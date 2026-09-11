@@ -1,0 +1,29 @@
+# 大文件（原始数据和数据库）
+data/sources/*.jsonl
+data/unified_db/*.db
+
+# Python缓存
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 临时文件
+*.tmp
+*.log
+*.swp
+*.swo
+
+# IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# 压缩包
+*.zip
+*.tar.gz
