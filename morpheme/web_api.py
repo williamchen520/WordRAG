@@ -25,11 +25,20 @@ from collections import defaultdict
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 
+# 导入 AI 助手
+try:
+    from ai_helper import AIHelper
+except ImportError:
+    AIHelper = None
+
 app = Flask(__name__, static_folder='static', static_url_path='')
 CORS(app)
 
 # 全局数据库路径
 DB_PATH = None
+
+# 全局 AI 助手实例
+AI_HELPER = None
 
 
 def get_db():
@@ -835,6 +844,46 @@ def api_calculate_layout():
 
 
 # ============================================================================
+# AI 智能问答接口
+# ============================================================================
+
+@app.route('/api/ask', methods=['POST'])
+def api_ask():
+    """AI 智能问答（基于通义千问 + 本地词汇数据库）"""
+    if AI_HELPER is None:
+        return jsonify({
+            'error': 'AI 功能未启用，请在启动时添加 --api-key 参数配置通义千问 API Key'
+        }), 400
+
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请提供问题内容'}), 400
+
+        question = data.get('question', '').strip()
+        if not question:
+            return jsonify({'error': '问题不能为空'}), 400
+
+        # 调用 AI 助手回答问题
+        result = AI_HELPER.ask(question)
+
+        return jsonify(result)
+
+    except Exception as e:
+        return jsonify({'error': f'AI 问答失败: {str(e)}'}), 500
+
+
+@app.route('/api/ai/status')
+def api_ai_status():
+    """查询 AI 功能状态"""
+    return jsonify({
+        'enabled': AI_HELPER is not None,
+        'model': AI_HELPER.model if AI_HELPER else None,
+        'api_key_configured': AI_HELPER is not None and AI_HELPER.api_key is not None,
+    })
+
+
+# ============================================================================
 # 主函数
 # ============================================================================
 
@@ -843,13 +892,34 @@ def main():
     parser.add_argument('--db', required=True, help='SQLite数据库路径')
     parser.add_argument('--port', type=int, default=5000, help='服务端口')
     parser.add_argument('--host', default='0.0.0.0', help='服务地址')
+    parser.add_argument('--api-key', default=None, help='通义千问 API Key（启用AI智能问答功能）')
+    parser.add_argument('--ai-model', default='qwen-turbo', help='AI模型名称（qwen-turbo/qwen-plus/qwen-max）')
     args = parser.parse_args()
 
-    global DB_PATH
+    global DB_PATH, AI_HELPER
     DB_PATH = args.db
 
+    # 初始化 AI 助手（如果配置了 API Key）
+    if args.api_key and AIHelper is not None:
+        AI_HELPER = AIHelper(
+            api_key=args.api_key,
+            db_path=args.db,
+            model=args.ai_model
+        )
+        print("=" * 70)
+        print("🤖 AI 智能问答功能已启用")
+        print(f"  模型: {args.ai_model}")
+        print("  接口: POST /api/ask")
+        print("=" * 70)
+    else:
+        print("=" * 70)
+        print("💡 AI 智能问答功能未启用")
+        print("  如需启用，请在启动时添加 --api-key 参数")
+        print("  示例: python3 web_api.py --db ./data/vocabulary.db --api-key sk-xxx")
+        print("=" * 70)
+
     print("=" * 70)
-    print("🔧 词源智能RAG - Web API 服务（V10.1）")
+    print("🔧 词源智能RAG - Web API 服务（V10.42.0）")
     print("=" * 70)
     print(f"  数据库: {DB_PATH}")
     print(f"  服务地址: http://{args.host}:{args.port}")
@@ -862,6 +932,10 @@ def main():
     print("    GET  /api/word/<word>/network       查询单词网络（探索模式）")
     print("    GET  /api/word/<word>/full_network  查询完整网络（全图模式）")
     print("    POST /api/translate                  翻译（英文→中文）")
+    print("    POST /api/layout                     布局计算")
+    if AI_HELPER:
+        print("    POST /api/ask                        AI 智能问答")
+        print("    GET  /api/ai/status                  AI 功能状态")
     print("=" * 70)
 
     app.run(host=args.host, port=args.port, debug=True)
