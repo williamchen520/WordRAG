@@ -1,0 +1,1251 @@
+#!/usr/bin/env python3
+"""
+词源智能RAG - Web API 服务（V10.1）
+基于分层联合检索架构 + SQLite数据库
+
+功能：
+1. 模糊搜索单词
+2. 查询单词元数据
+3. 查询单词关系（按数据源分组，用各自分类槽）
+4. 查询单词网络（探索模式，1跳邻居）
+5. 查询完整网络（全图模式，BFS多跳扩展）
+6. 翻译（英文→中文）
+
+用法:
+  python3 morpheme/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
+"""
+
+import argparse
+import json
+import logging
+import math
+import os
+import random
+import sqlite3
+import time
+from collections import defaultdict
+from datetime import datetime
+from flask import Flask, request, jsonify, send_from_directory
+from flask_cors import CORS
+
+# 导入 AI 助手
+try:
+    from ai_helper import AIHelper
+except ImportError:
+    AIHelper = None
+
+app = Flask(__name__, static_folder='static', static_url_path='')
+CORS(app)
+
+# 全局数据库路径
+DB_PATH = None
+
+# 全局 AI 助手实例
+AI_HELPER = None
+
+# ============================================================================
+# 日志配置
+# ============================================================================
+
+def setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG):
+    """配置日志：终端显示重要信息，文件记录详细信息"""
+    # 创建日志目录
+    if not os.path.exists(log_dir):
+        os.makedirs(log_dir)
+
+    # 日志文件名按日期
+    log_file = os.path.join(log_dir, f'app_{datetime.now().strftime("%Y%m%d")}.log')
+
+    # 设置根日志级别
+    app.logger.setLevel(logging.DEBUG)
+
+    # 文件处理器：记录所有详细日志
+    file_handler = logging.FileHandler(log_file, encoding='utf-8')
+    file_handler.setLevel(file_level)
+    file_formatter = logging.Formatter(
+        '%(asctime)s | %(levelname)-8s | %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    )
+    file_handler.setFormatter(file_formatter)
+    app.logger.addHandler(file_handler)
+
+    # 控制台处理器：只显示重要信息
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(console_level)
+    console_formatter = logging.Formatter(
+        '%(asctime)s | %(levelname)-8s | %(message)s',
+        datefmt='%H:%M:%S'
+    )
+    console_handler.setFormatter(console_formatter)
+    app.logger.addHandler(console_handler)
+
+    # 关闭werkzeug默认的请求日志（太啰嗦），我们自己记录
+    logging.getLogger('werkzeug').setLevel(logging.WARNING)
+
+    return log_file
+
+
+# 请求计数和统计
+request_stats = {
+    'total': 0,
+    'search': 0,
+    'word_detail': 0,
+    'network': 0,
+    'ai_ask': 0,
+    'translate': 0,
+    'errors': 0,
+}
+
+
+@app.before_request
+def before_request_log():
+    """请求前记录开始时间"""
+    request.start_time = time.time()
+
+
+@app.after_request
+def after_request_log(response):
+    """请求后记录详细日志到文件"""
+    global request_stats
+
+    # 计算耗时
+    duration = (time.time() - request.start_time) * 1000  # 毫秒
+
+    # 获取用户IP
+    user_ip = request.remote_addr or 'unknown'
+
+    # 请求路径分类
+    path = request.path
+    req_type = 'other'
+    if '/api/search' in path:
+        req_type = 'search'
+        request_stats['search'] += 1
+    elif '/api/word/' in path and '/network' not in path and '/relations' not in path and '/metadata' not in path:
+        req_type = 'word_detail'
+        request_stats['word_detail'] += 1
+    elif '/network' in path or '/full_network' in path:
+        req_type = 'network'
+        request_stats['network'] += 1
+    elif '/api/ask' in path:
+        req_type = 'ai_ask'
+        request_stats['ai_ask'] += 1
+    elif '/api/translate' in path:
+        req_type = 'translate'
+        request_stats['translate'] += 1
+
+    request_stats['total'] += 1
+
+    # 详细日志写到文件（DEBUG级别，终端不显示）
+    app.logger.debug(
+        f'[{user_ip}] {request.method} {path} '
+        f'| 类型:{req_type} '
+        f'| 状态:{response.status_code} '
+        f'| 耗时:{duration:.1f}ms'
+    )
+
+    # 错误日志（终端和文件都显示）
+    if response.status_code >= 400:
+        request_stats['errors'] += 1
+        app.logger.warning(
+            f'[{user_ip}] {request.method} {path} '
+            f'| 状态:{response.status_code} '
+            f'| 耗时:{duration:.1f}ms'
+        )
+
+    return response
+
+
+def get_db():
+    """获取数据库连接（每个请求一个连接，避免跨线程问题）"""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+# ============================================================================
+# 页面路由
+# ============================================================================
+
+@app.route('/')
+def index():
+    """首页"""
+    return send_from_directory('static', 'index.html')
+
+
+# ============================================================================
+# API 接口
+# ============================================================================
+
+@app.route('/api/search')
+def api_search():
+    """模糊搜索单词（前缀匹配）"""
+    prefix = request.args.get('q', '').lower().strip()
+    limit = int(request.args.get('limit', 10))
+
+    if not prefix:
+        return jsonify({'words': []})
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        'SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?',
+        (prefix + '%', limit)
+    )
+    rows = cursor.fetchall()
+    conn.close()
+
+    return jsonify({'words': [row['word'] for row in rows]})
+
+
+@app.route('/api/word/<word>')
+def api_word_full(word):
+    """查询单词完整信息（元数据+关系+分类槽）"""
+    word = word.lower().strip()
+    start = time.time()
+
+    conn = get_db()
+    metadata = query_word_metadata(conn, word)
+    relations_by_source = query_relations_by_source(conn, word)
+    relations_flat = query_relations_flat(conn, word)
+    conn.close()
+
+    return jsonify({
+        'word': word,
+        'metadata': metadata,
+        'relations_by_source': relations_by_source,
+        'relations_flat': relations_flat,
+        'query_time': time.time() - start
+    })
+
+
+@app.route('/api/word/<word>/metadata')
+def api_word_metadata(word):
+    """查询单词元数据"""
+    word = word.lower().strip()
+    conn = get_db()
+    metadata = query_word_metadata(conn, word)
+    conn.close()
+    return jsonify(metadata)
+
+
+@app.route('/api/word/<word>/relations')
+def api_word_relations(word):
+    """查询单词关系（按数据源分组，用各自分类槽展示）"""
+    word = word.lower().strip()
+    conn = get_db()
+    relations = query_relations_by_source(conn, word)
+    conn.close()
+    return jsonify(relations)
+
+
+@app.route('/api/word/<word>/network')
+def api_word_network(word):
+    """查询单词网络（探索模式，1跳邻居，用于点击节点增量扩展）"""
+    word = word.lower().strip()
+    max_nodes = int(request.args.get('max_nodes', 50))
+    relation_types = request.args.get('relation_types', '')
+
+    conn = get_db()
+    network = query_network(conn, word, max_nodes=max_nodes, relation_types=relation_types)
+    conn.close()
+
+    return jsonify(network)
+
+
+@app.route('/api/word/<word>/full_network')
+def api_word_full_network(word):
+    """查询完整网络（全图模式，BFS多跳扩展，一键生成全图）"""
+    word = word.lower().strip()
+    max_depth = int(request.args.get('max_depth', 3))
+    max_breadth = int(request.args.get('max_breadth', 30))
+    max_nodes = int(request.args.get('max_nodes', 500))
+    relation_types = request.args.get('relation_types', '')
+
+    conn = get_db()
+    network = query_full_network(
+        conn, word,
+        max_depth=max_depth,
+        max_breadth=max_breadth,
+        max_nodes=max_nodes,
+        relation_types=relation_types
+    )
+    conn.close()
+
+    return jsonify(network)
+
+
+@app.route('/api/translate', methods=['POST'])
+def api_translate():
+    """翻译（英文→中文），优先使用AI大模型翻译，简单词典兜底"""
+    data = request.get_json()
+    text = data.get('text', '')
+    source_lang = data.get('source_lang', 'en')
+    target_lang = data.get('target_lang', 'zh')
+
+    if not text or not text.strip():
+        return jsonify({
+            'original': text,
+            'translation': text,
+            'source': 'empty'
+        })
+
+    # 优先使用AI大模型翻译
+    if AI_HELPER is not None and AI_HELPER.api_key:
+        try:
+            translation = AI_HELPER.translate(text, source_lang=source_lang, target_lang=target_lang)
+            # 如果翻译结果不是错误提示，就返回AI翻译结果
+            if translation and not translation.startswith('⚠️'):
+                return jsonify({
+                    'original': text,
+                    'translation': translation,
+                    'source': 'ai_qwen',
+                    'model': AI_HELPER.model
+                })
+            # 如果是错误提示，记录日志，继续用词典兜底
+            app.logger.warning(f'AI翻译失败，使用词典兜底: {translation}')
+        except Exception as e:
+            app.logger.error(f'AI翻译异常，使用词典兜底: {str(e)}')
+
+    # 简单翻译词典兜底（AI不可用时使用）
+    translations = {
+        'happy': '快乐的', 'sad': '悲伤的', 'go': '去', 'dog': '狗',
+        'tree': '树', 'impossible': '不可能的', 'father': '父亲',
+        'mother': '母亲', 'biology': '生物学', 'phone': '电话',
+        'famous': '著名的', 'fable': '寓言', 'confess': '承认',
+        'profession': '职业', 'prophet': '先知', 'glad': '高兴的',
+        'joyful': '欢乐的', 'cheerful': '开朗的', 'blissful': '幸福的',
+        'unhappy': '不快乐的', 'depressed': '沮丧的', 'dejected': '垂头丧气的',
+        'emotional': '情绪化的', 'pleasure': '快乐', 'lucky': '幸运的',
+        'blessed': '受祝福的', 'happier': '更快乐的', 'happiest': '最快乐的',
+        'happiness': '幸福', 'happily': '快乐地', 'mishappy': '不幸的',
+        'overhappy': '过于快乐的', 'semihappy': '半快乐的', 'nonhappy': '不快乐的',
+    }
+
+    result = translations.get(text.lower(), text)
+
+    return jsonify({
+        'original': text,
+        'translation': result,
+        'source': 'local_dictionary'
+    })
+
+
+# ============================================================================
+# 数据库查询函数
+# ============================================================================
+
+def query_word_metadata(conn, word):
+    """查询单词元数据（从所有数据源取，合并去重）"""
+    result = {
+        'word': word,
+        'sources': {},
+        'merged': {
+            'pos_list': [],
+            'pronunciation': [],
+            'definitions': [],
+            'examples': [],
+            'etymology_text': '',
+        }
+    }
+
+    cursor = conn.cursor()
+    cursor.execute('SELECT * FROM words WHERE word = ?', (word,))
+    rows = cursor.fetchall()
+
+    for row in rows:
+        source = row['source']
+        metadata = {
+            'source': source,
+            'word': row['word'],
+            'pos_list': json.loads(row['pos_list']) if row['pos_list'] else [],
+            'pronunciation': json.loads(row['pronunciation']) if row['pronunciation'] else [],
+            'definitions': json.loads(row['definitions']) if row['definitions'] else [],
+            'examples': json.loads(row['examples']) if row['examples'] else [],
+            'etymology_text': row['etymology_text'] or '',
+            'etymology_detail': json.loads(row['etymology_detail']) if row['etymology_detail'] else {},
+            'morphemes': json.loads(row['morphemes']) if row['morphemes'] else [],
+            'cognates': json.loads(row['cognates']) if row['cognates'] else [],
+        }
+
+        result['sources'][source] = metadata
+
+        # 合并到 merged（去重）
+        for pos in metadata['pos_list']:
+            if pos not in result['merged']['pos_list']:
+                result['merged']['pos_list'].append(pos)
+
+        for p in metadata['pronunciation']:
+            if p not in result['merged']['pronunciation']:
+                result['merged']['pronunciation'].append(p)
+
+        for d in metadata['definitions']:
+            if d not in result['merged']['definitions']:
+                result['merged']['definitions'].append(d)
+
+        for e in metadata['examples']:
+            if e not in result['merged']['examples']:
+                result['merged']['examples'].append(e)
+
+        if not result['merged']['etymology_text'] and metadata['etymology_text']:
+            result['merged']['etymology_text'] = metadata['etymology_text']
+
+    return result
+
+
+def query_relations_flat(conn, word):
+    """查询扁平关系（按关系类型分组）"""
+    cursor = conn.cursor()
+    cursor.execute('SELECT * FROM relations WHERE word = ?', (word,))
+    rows = cursor.fetchall()
+
+    result = defaultdict(list)
+    for row in rows:
+        rel_type = row['relation_type']
+        sources = json.loads(row['sources']) if row['sources'] else []
+        refs = json.loads(row['refs']) if row['refs'] else []
+
+        result[rel_type].append({
+            'target': row['target'],
+            'sources': sources,
+            'refs': refs,
+        })
+
+    return dict(result)
+
+
+def query_relations_by_source(conn, word):
+    """查询关系，按数据源分组，用各自分类槽展示"""
+    cursor = conn.cursor()
+
+    cursor.execute('''
+        SELECT r.id, r.word, r.target, r.relation_type, r.sources,
+               c.source as cat_source, c.category, c.sub_category, c.detail_category, c.extra
+        FROM relations r
+        LEFT JOIN relation_categories c ON r.id = c.relation_id
+        WHERE r.word = ?
+        ORDER BY r.id
+    ''', (word,))
+
+    rows = cursor.fetchall()
+
+    # 按数据源分组，每个数据源内按分类槽组织（4层：source -> category -> sub_category -> detail_category）
+    result = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list))))
+
+    for row in rows:
+        sources = json.loads(row['sources']) if row['sources'] else []
+
+        if row['cat_source']:
+            source = row['cat_source']
+            cat = row['category'] or '未分类'
+            sub_cat = row['sub_category'] or '未分类'
+            detail_cat = row['detail_category'] or '未分类'
+
+            result[source][cat][sub_cat][detail_cat].append({
+                'target': row['target'],
+                'relation_type': row['relation_type'],
+                'sources': sources,
+            })
+        else:
+            # 没有分类信息，放到"未分类"
+            for source in sources:
+                result[source]['未分类']['未分类']['未分类'].append({
+                    'target': row['target'],
+                    'relation_type': row['relation_type'],
+                    'sources': sources,
+                })
+
+    return dict(result)
+
+
+def lemmatize(word):
+    """词形还原：返回可能的原形列表（按优先级排序）
+    处理：复数→单数、过去式→原形、现在分词→原形、比较级/最高级→原级
+    """
+    word = word.lower().strip()
+    candidates = []
+
+    # 不规则变化字典（常见的）
+    irregular = {
+        # 复数不规则
+        'men': 'man', 'women': 'woman', 'children': 'child',
+        'feet': 'foot', 'teeth': 'tooth', 'mice': 'mouse',
+        'geese': 'goose', 'oxen': 'ox', 'lice': 'louse',
+        # 过去式不规则
+        'ran': 'run', 'went': 'go', 'came': 'come', 'saw': 'see',
+        'ate': 'eat', 'took': 'take', 'gave': 'give', 'made': 'make',
+        'said': 'say', 'got': 'get', 'found': 'find', 'told': 'tell',
+        'thought': 'think', 'knew': 'know', 'put': 'put', 'cut': 'cut',
+        'hit': 'hit', 'let': 'let', 'set': 'set', 'read': 'read',
+        'wrote': 'write', 'spoke': 'speak', 'broke': 'break',
+        'chose': 'choose', 'forgot': 'forget', 'began': 'begin',
+        'drank': 'drink', 'sang': 'sing', 'swam': 'swim',
+        'flew': 'fly', 'grew': 'grow', 'threw': 'throw',
+        'drew': 'draw', 'knew': 'know', 'showed': 'show',
+        'felt': 'feel', 'kept': 'keep', 'slept': 'sleep',
+        'left': 'leave', 'lost': 'lose', 'meant': 'mean',
+        'met': 'meet', 'paid': 'pay', 'sent': 'send',
+        'spent': 'spend', 'stood': 'stand', 'understood': 'understand',
+        'won': 'win', 'brought': 'bring', 'bought': 'buy',
+        'caught': 'catch', 'fought': 'fight', 'taught': 'teach',
+        'thought': 'think', 'sought': 'seek', 'worked': 'work',
+    }
+
+    # 1. 先查不规则变化
+    if word in irregular:
+        candidates.append(irregular[word])
+
+    # 2. 复数 → 单数
+    if word.endswith('ies') and len(word) > 3:
+        candidates.append(word[:-3] + 'y')  # flies → fly
+    if word.endswith('ves') and len(word) > 3:
+        candidates.append(word[:-3] + 'f')   # knives → knif (可能不对，先加)
+        candidates.append(word[:-3] + 'fe')  # knives → knife
+    if word.endswith('es') and len(word) > 2:
+        # 以 s, x, z, ch, sh 结尾的加 es
+        if word[-3] in 'sxz' or word[-4:-2] in ('ch', 'sh'):
+            candidates.append(word[:-2])  # boxes → box, watches → watch
+    if word.endswith('s') and len(word) > 1 and not word.endswith('ss'):
+        candidates.append(word[:-1])  # weapons → weapon
+
+    # 3. 过去式 → 原形
+    if word.endswith('ied') and len(word) > 3:
+        candidates.append(word[:-3] + 'y')  # studied → study
+    if word.endswith('ed') and len(word) > 2:
+        candidates.append(word[:-2])  # walked → walk
+        # 双写辅音字母的情况：stopped → stop
+        if len(word) > 3 and word[-3] == word[-4]:
+            candidates.append(word[:-3])  # stopped → stop
+
+    # 4. 现在分词 → 原形
+    if word.endswith('ying') and len(word) > 4:
+        candidates.append(word[:-4] + 'y')  # studying → study
+    if word.endswith('ing') and len(word) > 3:
+        candidates.append(word[:-3])  # walking → walk
+        # 双写辅音字母的情况：running → run
+        if len(word) > 4 and word[-4] == word[-5]:
+            candidates.append(word[:-4])  # running → run
+
+    # 5. 比较级/最高级 → 原级
+    if word.endswith('ier') and len(word) > 3:
+        candidates.append(word[:-3] + 'y')  # happier → happy
+    if word.endswith('iest') and len(word) > 4:
+        candidates.append(word[:-4] + 'y')  # happiest → happy
+    if word.endswith('er') and len(word) > 2:
+        candidates.append(word[:-2])  # faster → fast
+    if word.endswith('est') and len(word) > 3:
+        candidates.append(word[:-3])  # fastest → fast
+
+    # 去重，保持顺序，排除和原词一样的
+    seen = set()
+    result = []
+    for c in candidates:
+        if c and c != word and c not in seen:
+            seen.add(c)
+            result.append(c)
+
+    return result
+
+
+def query_network(conn, word, max_nodes=50, relation_types=''):
+    """查询单词网络（探索模式，1跳邻居，用于点击节点增量扩展）
+    支持短语自动拆分：如果 word 是短语（含空格）且精确查询不到，
+    自动拆分成单词，优先用最后一个单词（英语核心词通常在最后）查询。
+    """
+    nodes = {}
+    edges = []
+    used_word = word  # 实际查询的单词（可能是短语拆分后的）
+    is_phrase_fallback = False  # 是否触发了短语拆分回退
+
+    def do_query(query_word):
+        """执行单次查询，返回是否查到了关系"""
+        cursor = conn.cursor()
+        if relation_types:
+            types = relation_types.split(',')
+            placeholders = ','.join(['?'] * len(types))
+            cursor.execute(
+                f'SELECT * FROM relations WHERE word = ? AND relation_type IN ({placeholders}) LIMIT ?',
+                [query_word] + types + [max_nodes]
+            )
+        else:
+            cursor.execute('SELECT * FROM relations WHERE word = ? LIMIT ?', (query_word, max_nodes))
+        rows = cursor.fetchall()
+
+        found = False
+        for row in rows:
+            target = row['target']
+            if target and target not in nodes:
+                found = True
+                rel_type = row['relation_type']
+                sources = json.loads(row['sources']) if row['sources'] else []
+
+                nodes[target] = {
+                    'id': target,
+                    'label': target,
+                    'type': rel_type,
+                    'sources': sources,
+                    'is_center': False,
+                    'depth': 1
+                }
+
+                edges.append({
+                    'source': query_word,
+                    'target': target,
+                    'relation_type': rel_type,
+                    'sources': sources,
+                })
+        return found
+
+    # 第一步：先精确查询原词
+    found = do_query(word)
+    is_lemmatized = False  # 是否触发了词形还原
+
+    # 第二步：如果没查到，且不是短语（不含空格），尝试词形还原
+    if not found and ' ' not in word:
+        lemma_candidates = lemmatize(word)
+        for candidate in lemma_candidates:
+            nodes.clear()
+            edges.clear()
+            found = do_query(candidate)
+            if found:
+                used_word = candidate
+                is_lemmatized = True
+                break  # 查到了就停止
+
+    # 第三步：如果没查到，且是短语（含空格），按空格拆分
+    if not found and ' ' in word:
+        words = word.split()
+        if len(words) >= 2:
+            # 最多拆3个单词（从最后一个开始取，因为英语核心词通常在最后）
+            # 2个单词的短语拆2个，3个及以上的短语也只拆3个
+            max_parts = 3
+            # 取最后 max_parts 个单词
+            words_to_split = words[-max_parts:] if len(words) > max_parts else words
+
+            # 先给每个拆分出来的单词都加节点和边（短语包含关系）
+            # 这样即使某个单词查不到关系，也能看到它
+            phrase_parts = []
+            for w in words_to_split:
+                w = w.strip()
+                if w and w != word:
+                    phrase_parts.append(w)
+                    nodes[w] = {
+                        'id': w,
+                        'label': w,
+                        'type': 'phrase_part',
+                        'sources': ['phrase_split'],
+                        'is_center': False,
+                        'depth': 1
+                    }
+                    edges.append({
+                        'source': word,
+                        'target': w,
+                        'relation_type': 'phrase_part',
+                        'sources': ['phrase_split'],
+                    })
+
+            # 然后从最后一个单词开始依次往前尝试，第一个查到关系的作为核心词
+            for i in range(len(phrase_parts) - 1, -1, -1):
+                candidate = phrase_parts[i]
+                # 临时保存当前的 nodes 和 edges，避免查询失败时污染
+                temp_nodes = dict(nodes)
+                temp_edges = list(edges)
+                found = do_query(candidate)
+                if found:
+                    used_word = candidate
+                    is_phrase_fallback = True
+                    # 把核心词标记为中心节点
+                    if used_word in nodes:
+                        nodes[used_word]['is_center'] = True
+                        nodes[used_word]['depth'] = 0
+                    break  # 查到了就停止
+                else:
+                    # 查询失败，恢复之前的 nodes 和 edges
+                    nodes = temp_nodes
+                    edges = temp_edges
+
+    # 中心节点（用实际查询的单词）
+    center_node = {
+        'id': used_word,
+        'label': used_word,
+        'type': 'word',
+        'is_center': True,
+        'depth': 0
+    }
+    # 如果触发了短语拆分，在中心节点里标记原始短语
+    if is_phrase_fallback:
+        center_node['original_phrase'] = word
+        center_node['phrase_fallback'] = True
+
+    # 确保中心节点在最前面
+    result_nodes = [center_node] + [n for n in nodes.values() if n['id'] != used_word]
+
+    return {
+        'nodes': result_nodes,
+        'edges': edges,
+        'node_count': len(result_nodes),
+        'edge_count': len(edges),
+        'used_word': used_word,  # 实际查询的单词
+        'is_phrase_fallback': is_phrase_fallback,  # 是否触发了短语拆分
+        'is_lemmatized': is_lemmatized,  # 是否触发了词形还原
+        'original_word': word,  # 用户原始查询的词
+    }
+
+
+def query_full_network(conn, word, max_depth=3, max_breadth=30, max_nodes=500, relation_types=''):
+    """查询完整网络（全图模式，BFS广度优先搜索，多跳扩展，一键生成全图）
+    动态权重截断：按关系价值分排序，只取高价值的前 max_breadth 个邻居
+    """
+    nodes = {}
+    edges = []
+    visited = set()
+
+    # 关系类型优先级（词源/词素 > 派生词/同义词 > 相关词）
+    type_priority = {
+        'etymology': 3.0, 'etymology_relation': 3.0, 'cognate': 3.0,
+        'root': 3.0, 'pie_root': 3.0, 'prefix': 2.5, 'suffix': 2.5,
+        'morpheme': 2.5, 'morphophonology': 2.5,
+        'derivation': 2.0, 'synonym': 2.0, 'antonym': 2.0,
+        'hypernym': 1.5, 'hyponym': 1.5, 'meronym': 1.5,
+        'coordinate': 1.0, 'inflection': 1.0, 'related': 0.5,
+    }
+
+    def calc_relation_score(rel_type, sources):
+        """计算关系价值分：类型优先级 + 数据源数量加分"""
+        base = type_priority.get(rel_type, 1.0)
+        source_bonus = len(sources) * 0.3 if sources else 0
+        return base + source_bonus
+
+    # 中心节点
+    nodes[word] = {
+        'id': word,
+        'label': word,
+        'type': 'word',
+        'depth': 0,
+        'is_center': True
+    }
+    visited.add(word)
+
+    # BFS队列：(word, depth)
+    queue = [(word, 0)]
+
+    cursor = conn.cursor()
+    truncated = False  # 是否因为达到上限被截断
+
+    while queue and len(nodes) < max_nodes:
+        current_word, depth = queue.pop(0)
+
+        if depth >= max_depth:
+            continue
+
+        # 查询当前节点的所有邻居（不限制数量，后面按价值分排序截断）
+        if relation_types:
+            types = relation_types.split(',')
+            placeholders = ','.join(['?'] * len(types))
+            cursor.execute(
+                f'SELECT * FROM relations WHERE word = ? AND relation_type IN ({placeholders})',
+                [current_word] + types
+            )
+        else:
+            cursor.execute(
+                'SELECT * FROM relations WHERE word = ?',
+                (current_word,)
+            )
+
+        rows = cursor.fetchall()
+
+        # 动态权重截断：计算每个关系的价值分，按分排序，取前 max_breadth 个
+        scored_rows = []
+        for row in rows:
+            target = row['target']
+            if target and target not in visited:
+                rel_type = row['relation_type']
+                sources = json.loads(row['sources']) if row['sources'] else []
+                score = calc_relation_score(rel_type, sources)
+                scored_rows.append((score, row, sources))
+
+        # 按价值分降序排序，取前 max_breadth 个
+        scored_rows.sort(key=lambda x: x[0], reverse=True)
+        top_rows = scored_rows[:max_breadth]
+
+        for score, row, sources in top_rows:
+            target = row['target']
+            if target and target not in visited:
+                visited.add(target)
+                rel_type = row['relation_type']
+
+                nodes[target] = {
+                    'id': target,
+                    'label': target,
+                    'type': rel_type,
+                    'depth': depth + 1,
+                    'sources': sources,
+                    'is_center': False
+                }
+
+                edges.append({
+                    'source': current_word,
+                    'target': target,
+                    'relation_type': rel_type,
+                    'sources': sources,
+                })
+
+                # 如果还没到最大深度，加入队列继续扩展
+                if depth + 1 < max_depth and len(nodes) < max_nodes:
+                    queue.append((target, depth + 1))
+                elif len(nodes) >= max_nodes:
+                    truncated = True
+
+    return {
+        'nodes': list(nodes.values()),
+        'edges': edges,
+        'node_count': len(nodes),
+        'edge_count': len(edges),
+        'max_depth': max_depth,
+        'max_breadth': max_breadth,
+        'truncated': truncated,  # 是否因为达到上限被截断
+    }
+
+
+# ============================================================================
+# 布局计算接口（用 NetworkX 计算布局，同类型节点自动聚类）
+# ============================================================================
+
+@app.route('/api/layout', methods=['POST'])
+def api_calculate_layout():
+    """
+    计算图谱布局坐标
+    接收节点和边数据，用 NetworkX 力导向布局计算坐标
+    同类型节点之间加虚拟边（高权重），实现自动聚类效果
+    """
+    import networkx as nx
+
+    data = request.get_json()
+    if not data:
+        return jsonify({'error': 'No data provided'}), 400
+
+    nodes = data.get('nodes', [])
+    edges = data.get('edges', [])
+    layout_type = data.get('layout_type', 'force')  # force / cluster / circular
+
+    if not nodes:
+        return jsonify({'positions': {}})
+
+    start = time.time()
+
+    # 构建 NetworkX 图
+    G = nx.Graph()
+
+    # 添加节点
+    node_types = {}
+    node_depths = {}
+    center_node = None
+    for node in nodes:
+        nid = node['id']
+        ntype = node.get('type', node.get('nodeType', 'unknown'))
+        ndepth = node.get('depth', 1)
+        is_center = node.get('is_center', False)
+        G.add_node(nid)
+        node_types[nid] = ntype
+        node_depths[nid] = ndepth
+        if is_center:
+            center_node = nid
+
+    # 添加真实边
+    for edge in edges:
+        source = edge.get('source')
+        target = edge.get('target')
+        if source and target and source in G and target in G:
+            G.add_edge(source, target, weight=1.0, real=True)
+
+    # 分层聚类：只给同一层(depth) + 同一类型(type)的节点加虚拟边
+    # 不同层之间不加虚拟边，只有真实边连接，层间互不干扰聚类
+    if layout_type == 'cluster':
+        # 按 (depth, type) 分组
+        layer_type_groups = {}
+        for nid in node_types:
+            ntype = node_types[nid]
+            ndepth = node_depths[nid]
+            key = (ndepth, ntype)
+            if key not in layer_type_groups:
+                layer_type_groups[key] = []
+            layer_type_groups[key].append(nid)
+
+        # 给同一层 + 同一类型的节点之间加虚拟边（高权重，吸引力强）
+        for (depth, ntype), group_nodes in layer_type_groups.items():
+            if len(group_nodes) > 1 and ntype != 'word':  # 中心词不加虚拟边
+                for i in range(len(group_nodes)):
+                    for j in range(i + 1, len(group_nodes)):
+                        # 虚拟边权重高，让同层同类型节点聚在一起
+                        G.add_edge(group_nodes[i], group_nodes[j], weight=8.0, real=False)
+
+    # 计算布局
+    try:
+        # 根据节点数量自适应布局参数（节点越多，间距越大，迭代越多）
+        node_count = len(nodes)
+        if node_count <= 100:
+            # 小规模：紧凑布局
+            layout_k = 2.5
+            layout_iterations = 300
+            layer_radius_base = 150
+            layer_radius_step = 130
+        elif node_count <= 300:
+            # 中等规模：平衡布局
+            layout_k = 3.0
+            layout_iterations = 500
+            layer_radius_base = 180
+            layer_radius_step = 160
+        else:
+            # 大规模（全图模式）：松散布局，减少重叠
+            layout_k = 4.0
+            layout_iterations = 800
+            layer_radius_base = 220
+            layer_radius_step = 200
+
+        if layout_type == 'circular':
+            # 环形布局
+            pos = nx.circular_layout(G, scale=400)
+        else:
+            # 力导向布局（spring layout）
+            # 中心词固定在中心
+            fixed_nodes = [center_node] if center_node else None
+            pos = nx.spring_layout(
+                G,
+                k=layout_k,             # 节点之间的理想距离（根据节点数量自适应）
+                iterations=layout_iterations,   # 迭代次数（根据节点数量自适应）
+                seed=42,          # 随机种子，保证结果可复现
+                weight='weight',  # 使用权重
+                fixed=fixed_nodes,
+                pos={center_node: (0, 0)} if center_node else None,
+            )
+
+        # 手动缩放坐标到合适范围，并按 depth 分层（每一层分布在不同半径的圈层上）
+        # 先找到最大距离
+        max_dist = 0.001  # 避免除零
+        for nid, (x, y) in pos.items():
+            dist = (x**2 + y**2) ** 0.5
+            if dist > max_dist:
+                max_dist = dist
+        # 缩放到半径 400px
+        scale_factor = 400.0 / max_dist
+
+        # 按 depth 设置目标半径（每一层分布在不同圈层上，层间距离根据节点数量自适应）
+        # depth=0/1（中心词）→ 半径0
+        # depth=2 → 半径 layer_radius_base
+        # depth=3 → 半径 layer_radius_base + layer_radius_step
+        # 以此类推
+        def get_target_radius(depth):
+            if depth <= 1:
+                return 0
+            return layer_radius_base + (depth - 2) * layer_radius_step
+
+        positions = {}
+        for nid, (x, y) in pos.items():
+            # 先缩放到基础范围
+            sx = float(x) * scale_factor
+            sy = float(y) * scale_factor
+
+            # 计算当前半径和角度
+            current_r = (sx**2 + sy**2) ** 0.5
+            if current_r < 0.001:
+                # 已经在中心，不用调整
+                positions[nid] = {'x': sx, 'y': sy}
+                continue
+
+            angle = math.atan2(sy, sx)
+
+            # 按 depth 设置目标半径（保持角度不变，只调整半径）
+            ndepth = node_depths.get(nid, 1)
+            target_r = get_target_radius(ndepth)
+
+            # 中心词固定在原点
+            if nid == center_node:
+                positions[nid] = {'x': 0.0, 'y': 0.0}
+            else:
+                # 保持角度，调整到目标半径（加一点随机扰动，避免同层节点完全重叠）
+                random.seed(hash(nid) % 10000)
+                jitter = random.uniform(-30, 30)  # 半径方向的小扰动
+                final_r = target_r + jitter
+                positions[nid] = {
+                    'x': final_r * math.cos(angle),
+                    'y': final_r * math.sin(angle)
+                }
+
+        elapsed = time.time() - start
+        return jsonify({
+            'positions': positions,
+            'node_count': len(nodes),
+            'edge_count': len(edges),
+            'layout_type': layout_type,
+            'elapsed_ms': round(elapsed * 1000, 2)
+        })
+
+    except Exception as e:
+        return jsonify({'error': f'Layout calculation failed: {str(e)}'}), 500
+
+
+# ============================================================================
+# AI 智能问答接口
+# ============================================================================
+
+@app.route('/api/ask', methods=['POST'])
+def api_ask():
+    """AI 智能问答（基于通义千问 + 本地词汇数据库）"""
+    if AI_HELPER is None:
+        return jsonify({
+            'error': 'AI 功能未启用，请在启动时添加 --api-key 参数配置通义千问 API Key'
+        }), 400
+
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请提供问题内容'}), 400
+
+        question = data.get('question', '').strip()
+        if not question:
+            return jsonify({'error': '问题不能为空'}), 400
+
+        # 调用 AI 助手回答问题
+        result = AI_HELPER.ask(question)
+
+        return jsonify(result)
+
+    except Exception as e:
+        return jsonify({'error': f'AI 问答失败: {str(e)}'}), 500
+
+
+@app.route('/api/analyze_morphology', methods=['POST'])
+def api_analyze_morphology():
+    """基于分类槽的构词法分析（核心功能）"""
+    if AI_HELPER is None:
+        return jsonify({
+            'error': 'AI 功能未启用，请在启动时添加 --api-key 参数配置通义千问 API Key'
+        }), 400
+
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请提供单词'}), 400
+
+        word = data.get('word', '').strip()
+        if not word:
+            return jsonify({'error': '单词不能为空'}), 400
+
+        # 调用构词法分析
+        result = AI_HELPER.analyze_morphology(word)
+
+        return jsonify(result)
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'error': f'构词法分析失败: {str(e)}'}), 500
+
+
+@app.route('/api/ai/status')
+def api_ai_status():
+    """查询 AI 功能状态"""
+    return jsonify({
+        'enabled': AI_HELPER is not None,
+        'model': AI_HELPER.model if AI_HELPER else None,
+        'api_key_configured': AI_HELPER is not None and AI_HELPER.api_key is not None,
+    })
+
+
+@app.route('/api/stats')
+def api_stats():
+    """查看请求统计（测试用）"""
+    return jsonify({
+        'total_requests': request_stats['total'],
+        'search': request_stats['search'],
+        'word_detail': request_stats['word_detail'],
+        'network': request_stats['network'],
+        'ai_ask': request_stats['ai_ask'],
+        'translate': request_stats['translate'],
+        'errors': request_stats['errors'],
+        'log_file': os.path.join('logs', f'app_{datetime.now().strftime("%Y%m%d")}.log'),
+        'server_time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+    })
+
+
+# ============================================================================
+# 意见反馈接口
+# ============================================================================
+
+FEEDBACK_FILE = os.path.join('logs', 'feedback.jsonl')
+
+
+@app.route('/api/feedback', methods=['POST'])
+def api_submit_feedback():
+    """提交意见反馈"""
+    try:
+        data = request.get_json(force=True)
+
+        # 基本验证
+        suggestion = (data.get('suggestion') or '').strip()
+        if not suggestion:
+            return jsonify({'error': '请填写您的意见和建议'}), 400
+
+        # 构建反馈记录
+        feedback = {
+            'id': int(time.time() * 1000),
+            'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'ip': request.remote_addr or 'unknown',
+            'user_agent': request.headers.get('User-Agent', '')[:200],
+            'name': (data.get('name') or '').strip()[:50],
+            'contact': (data.get('contact') or '').strip()[:100],
+            'rating': int(data.get('rating', 0)),
+            'problems': data.get('problems', []),
+            'favorite_features': data.get('favorite_features', []),
+            'suggestion': suggestion[:2000],
+        }
+
+        # 确保logs目录存在
+        os.makedirs('logs', exist_ok=True)
+
+        # 追加写入文件（每行一个JSON）
+        with open(FEEDBACK_FILE, 'a', encoding='utf-8') as f:
+            f.write(json.dumps(feedback, ensure_ascii=False) + '\n')
+
+        app.logger.info(f"收到新反馈 | 评分:{feedback['rating']} | IP:{feedback['ip']} | 建议:{suggestion[:50]}...")
+
+        return jsonify({
+            'success': True,
+            'message': '感谢您的反馈！我们会认真阅读每一条意见。',
+            'feedback_id': feedback['id']
+        })
+
+    except Exception as e:
+        app.logger.error(f"提交反馈失败: {str(e)}")
+        return jsonify({'error': f'提交失败: {str(e)}'}), 500
+
+
+@app.route('/api/feedback', methods=['GET'])
+def api_get_feedback():
+    """查看所有反馈（只允许本地IP访问，保护用户隐私）"""
+    # 只允许本地访问
+    client_ip = request.remote_addr or ''
+    if client_ip not in ('127.0.0.1', 'localhost', '::1'):
+        return jsonify({'error': '无权限访问，该接口仅允许本地查看'}), 403
+
+    try:
+        if not os.path.exists(FEEDBACK_FILE):
+            return jsonify({
+                'total': 0,
+                'feedbacks': [],
+                'average_rating': 0,
+                'message': '暂无反馈'
+            })
+
+        feedbacks = []
+        total_rating = 0
+        rating_count = 0
+
+        with open(FEEDBACK_FILE, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    try:
+                        fb = json.loads(line)
+                        feedbacks.append(fb)
+                        if fb.get('rating', 0) > 0:
+                            total_rating += fb['rating']
+                            rating_count += 1
+                    except json.JSONDecodeError:
+                        continue
+
+        # 按时间倒序
+        feedbacks.sort(key=lambda x: x.get('id', 0), reverse=True)
+
+        avg_rating = round(total_rating / rating_count, 1) if rating_count > 0 else 0
+
+        return jsonify({
+            'total': len(feedbacks),
+            'average_rating': avg_rating,
+            'feedbacks': feedbacks,
+            'file': FEEDBACK_FILE
+        })
+
+    except Exception as e:
+        return jsonify({'error': f'读取反馈失败: {str(e)}'}), 500
+
+
+# ============================================================================
+# 主函数
+# ============================================================================
+
+def main():
+    parser = argparse.ArgumentParser(description='词源智能RAG - Web API 服务')
+    parser.add_argument('--db', required=True, help='SQLite数据库路径')
+    parser.add_argument('--port', type=int, default=5000, help='服务端口')
+    parser.add_argument('--host', default='0.0.0.0', help='服务地址')
+    parser.add_argument('--api-key', default=None, help='通义千问 API Key（启用AI智能问答功能）')
+    parser.add_argument('--ai-model', default='qwen-turbo', help='AI模型名称（qwen-turbo/qwen-plus/qwen-max）')
+    args = parser.parse_args()
+
+    global DB_PATH, AI_HELPER
+    DB_PATH = args.db
+
+    # 初始化日志配置
+    log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)
+    app.logger.info(f"日志文件: {log_file}")
+    app.logger.info("详细请求日志已写入文件，终端只显示重要信息")
+
+    # 初始化 AI 助手（如果配置了 API Key）
+    if args.api_key and AIHelper is not None:
+        # 自动查找形态变化规则文件
+        variant_rules_path = None
+        possible_paths = [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), 'morpheme_variant_rules.json'),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'morpheme_variant_rules.json'),
+            'morpheme/morpheme_variant_rules.json',
+            'morpheme_variant_rules.json',
+        ]
+        for p in possible_paths:
+            if os.path.exists(p):
+                variant_rules_path = p
+                break
+
+        AI_HELPER = AIHelper(
+            api_key=args.api_key,
+            db_path=args.db,
+            model=args.ai_model,
+            variant_rules_path=variant_rules_path
+        )
+        app.logger.info("=" * 60)
+        app.logger.info("🤖 AI 智能问答功能已启用")
+        app.logger.info(f"  模型: {args.ai_model}")
+        app.logger.info("  接口: POST /api/ask")
+        app.logger.info("  接口: POST /api/analyze_morphology (构词法分析)")
+        if variant_rules_path:
+            app.logger.info(f"  分类槽规则: 已加载 ({variant_rules_path})")
+        else:
+            app.logger.info("  分类槽规则: 未找到（构词法分析将仅使用数据库数据）")
+        app.logger.info("=" * 60)
+    else:
+        app.logger.info("=" * 60)
+        app.logger.info("💡 AI 智能问答功能未启用")
+        app.logger.info("  如需启用，请在启动时添加 --api-key 参数")
+        app.logger.info("=" * 60)
+
+    app.logger.info("=" * 60)
+    app.logger.info("🔧 词源智能RAG - Web API 服务（V10.46.0 - 构词法分析 + Few Shot示例版）")
+    app.logger.info("=" * 60)
+    app.logger.info(f"  数据库: {DB_PATH}")
+    app.logger.info(f"  服务地址: http://{args.host}:{args.port}")
+    app.logger.info(f"  日志文件: {log_file}")
+    app.logger.info("=" * 60)
+    app.logger.info("  API 接口:")
+    app.logger.info("    GET  /api/search?q=xxx              模糊搜索单词")
+    app.logger.info("    GET  /api/word/<word>               查询单词完整信息")
+    app.logger.info("    GET  /api/word/<word>/network       查询单词网络")
+    app.logger.info("    GET  /api/stats                      查看请求统计")
+    if AI_HELPER:
+        app.logger.info("    POST /api/ask                        AI 智能问答")
+    app.logger.info("=" * 60)
+    app.logger.info("服务启动中... 详细请求日志将写入文件，终端保持干净")
+
+    app.run(host=args.host, port=args.port, debug=False, threaded=True)
+
+
+if __name__ == '__main__':
+    main()

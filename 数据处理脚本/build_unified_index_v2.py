@@ -1,0 +1,730 @@
+#!/usr/bin/env python3
+"""
+统一索引构建器 v2.0（分层联合检索架构 - 索引层 + 分类槽）
+
+在 v1.0 基础上增加：按各自词典特点做分类槽，不统一。
+- kaikki（维基词典）：三种形态学分类（屈折、派生、形态音位），七八十个分类槽
+- WordNet：语义关系分类 + 词性 + synset
+- Etymology DB：词源关系分类 + 词素类型 + 语言分类
+
+核心原则：
+- 数据层保持独立，不做任何修改
+- 索引层只存引用，不存完整数据
+- 每个数据源在 sources 数组里有自己的分类信息，不统一
+- 查询时按数据源分组，每个数据源用自己的分类槽展示
+
+用法:
+  python3 morpheme/build_unified_index_v2.py \
+    --kaikki ./data/sources/kaikki.org-dictionary-English.jsonl \
+    --wordnet ./data/sources/wordnet.jsonl \
+    --etymology-db ./data/sources/etymology_db.jsonl \
+    --output-dir ./data/unified_index_v2/
+"""
+
+import argparse
+import json
+import os
+import sys
+from collections import defaultdict
+
+
+# ============================================================================
+# 分类器：按各自词典特点做分类
+# ============================================================================
+
+class KaikkiClassifier:
+    """kaikki（维基词典）分类器：三种形态学分类"""
+    
+    @staticmethod
+    def classify_infection(form):
+        """屈折形态学分类"""
+        tags = form.get('tags', []) if isinstance(form, dict) else []
+        tags_set = set(tags)
+        
+        # 动词屈折
+        if 'past' in tags_set and 'participle' not in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '动词-过去式'}
+        if 'present' in tags_set and 'participle' in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '动词-现在分词'}
+        if 'past' in tags_set and 'participle' in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '动词-过去分词'}
+        if 'present' in tags_set and 'singular' in tags_set and 'third-person' in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '动词-第三人称单数现在式'}
+        if 'present' in tags_set and 'plural' in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '动词-复数现在式'}
+        
+        # 名词屈折
+        if 'plural' in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '名词-复数'}
+        if 'possessive' in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '名词-所有格'}
+        
+        # 形容词/副词屈折
+        if 'comparative' in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '形容词/副词-比较级'}
+        if 'superlative' in tags_set:
+            return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '形容词/副词-最高级'}
+        
+        # 其他
+        return {'category': '形态学', 'sub_category': '屈折形态学', 'detail_category': '其他屈折变化'}
+    
+    @staticmethod
+    def classify_derivation(word, derived_word):
+        """派生形态学分类"""
+        word = word.lower()
+        derived = derived_word.lower()
+        
+        # 前缀派生
+        prefixes = ['un-', 're-', 'pre-', 'dis-', 'in-', 'im-', 'ir-', 'il-', 'over-', 'under-', 
+                    'out-', 'up-', 'down-', 'mis-', 'anti-', 'auto-', 'co-', 'counter-', 'de-',
+                    'ex-', 'extra-', 'hyper-', 'hypo-', 'inter-', 'intra-', 'macro-', 'micro-',
+                    'mid-', 'mini-', 'mono-', 'multi-', 'non-', 'over-', 'post-', 'pro-', 'proto-',
+                    'pseudo-', 'quasi-', 'semi-', 'sub-', 'super-', 'supra-', 'trans-', 'tri-',
+                    'ultra-', 'uni-', 'with-', 'a-', 'ab-', 'ad-', 'ambi-', 'amphi-', 'ana-',
+                    'ante-', 'apo-', 'arch-', 'bi-', 'cata-', 'circum-', 'com-', 'con-', 'contra-',
+                    'crypto-', 'demi-', 'di-', 'dia-', 'dys-', 'en-', 'em-', 'epi-', 'eu-', 'exo-',
+                    'hemi-', 'hetero-', 'homo-', 'hydro-', 'hypo-', 'iso-', 'meta-', 'neo-', 'omni-',
+                    'ortho-', 'paleo-', 'para-', 'peri-', 'pleo-', 'poly-', 'preter-', 'retro-',
+                    'se-', 'self-', 'step-', 'tele-', 'vice-']
+        
+        for prefix in prefixes:
+            prefix_clean = prefix.rstrip('-')
+            if derived.startswith(prefix_clean) and derived != word:
+                # 检查去掉前缀后是否包含原词
+                rest = derived[len(prefix_clean):]
+                if rest == word or word.startswith(rest) or rest.startswith(word):
+                    return {'category': '形态学', 'sub_category': '派生形态学', 'detail_category': f'前缀派生-{prefix}'}
+        
+        # 后缀派生
+        suffixes = ['-ness', '-ly', '-tion', '-sion', '-ment', '-able', '-ible', '-ful', '-less',
+                    '-ous', '-ive', '-al', '-ial', '-ic', '-ical', '-ist', '-ism', '-ity', '-ty',
+                    '-ence', '-ance', '-er', '-or', '-ar', '-ist', '-eer', '-ize', '-ise', '-en',
+                    '-fy', '-ify', '-ate', '-ish', '-like', '-y', '-ly', '-ward', '-wards', '-wise',
+                    '-dom', '-hood', '-ship', '-age', '-ure', '-ture', '-ant', '-ent', '-ory', '-ary',
+                    '-an', '-ian', '-ese', '-ite', '-esque', '-ish', '-oid', '-o', '-a', '-um', '-us',
+                    '-on', '-ion', '-ation', '-ition', '-tion', '-sion', '-xion', '-ment', '-ness',
+                    '-ity', '-ty', '-ence', '-ance', '-ancy', '-ency', '-itude', '-tude', '-ism',
+                    '-ist', '-ite', '-ite', '-ary', '-ory', '-er', '-or', '-ar', '-ant', '-ent']
+        
+        for suffix in suffixes:
+            suffix_clean = suffix.lstrip('-')
+            if derived.endswith(suffix_clean) and derived != word:
+                # 检查去掉后缀后是否包含原词
+                rest = derived[:-len(suffix_clean)]
+                if rest == word or word.startswith(rest) or rest.startswith(word):
+                    return {'category': '形态学', 'sub_category': '派生形态学', 'detail_category': f'后缀派生-{suffix}'}
+        
+        # 词性转换（通过词缀判断）
+        if derived.endswith('ness'):
+            return {'category': '形态学', 'sub_category': '派生形态学', 'detail_category': '词性转换-名词化'}
+        if derived.endswith('ly'):
+            return {'category': '形态学', 'sub_category': '派生形态学', 'detail_category': '词性转换-副词化'}
+        if derived.endswith('ize') or derived.endswith('ise') or derived.endswith('ify') or derived.endswith('fy'):
+            return {'category': '形态学', 'sub_category': '派生形态学', 'detail_category': '词性转换-动词化'}
+        if derived.endswith('ful') or derived.endswith('ous') or derived.endswith('ive') or derived.endswith('al') or derived.endswith('ic'):
+            return {'category': '形态学', 'sub_category': '派生形态学', 'detail_category': '词性转换-形容词化'}
+        
+        # 其他派生
+        return {'category': '形态学', 'sub_category': '派生形态学', 'detail_category': '其他派生词'}
+    
+    @staticmethod
+    def classify_morphophonology(morpheme, template_name=''):
+        """形态音位学分类"""
+        morpheme = morpheme.lower()
+        
+        # 词根
+        if morpheme.startswith('*') or 'root' in template_name.lower() or 'etymon' in template_name.lower():
+            # 按语言分类
+            if 'pie' in morpheme or 'proto-indo-european' in morpheme:
+                return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词根-原始印欧语(PIE)'}
+            if 'latin' in morpheme or morpheme.startswith('*latin'):
+                return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词根-拉丁语'}
+            if 'greek' in morpheme or morpheme.startswith('*greek'):
+                return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词根-希腊语'}
+            if 'germanic' in morpheme or 'old english' in morpheme or 'proto-germanic' in morpheme:
+                return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词根-日耳曼语'}
+            if 'french' in morpheme or 'middle french' in morpheme or 'old french' in morpheme:
+                return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词根-法语'}
+            return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词根-其他语言'}
+        
+        # 前缀
+        if morpheme.endswith('-') or 'prefix' in template_name.lower():
+            return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词缀-前缀'}
+        
+        # 后缀
+        if morpheme.startswith('-') or 'suffix' in template_name.lower():
+            return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词缀-后缀'}
+        
+        # 中缀
+        if 'infix' in template_name.lower():
+            return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '词缀-中缀'}
+        
+        # 复合词
+        if 'compound' in template_name.lower():
+            return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '复合词'}
+        
+        # 其他
+        return {'category': '形态学', 'sub_category': '形态音位学', 'detail_category': '其他词素'}
+
+
+class WordNetClassifier:
+    """WordNet 分类器：语义关系分类 + 词性 + synset"""
+    
+    @staticmethod
+    def classify_relation(relation_type, pos=''):
+        """语义关系分类"""
+        relation_map = {
+            'synonym': {'category': '语义关系', 'sub_category': '同义关系', 'detail_category': '同义词'},
+            'antonym': {'category': '语义关系', 'sub_category': '反义关系', 'detail_category': '反义词'},
+            'hypernym': {'category': '语义关系', 'sub_category': '上下位关系', 'detail_category': '上位词（更泛的词）'},
+            'hyponym': {'category': '语义关系', 'sub_category': '上下位关系', 'detail_category': '下位词（更具体的词）'},
+            'meronym': {'category': '语义关系', 'sub_category': '部分整体关系', 'detail_category': '部分词（组成部分）'},
+            'holonym': {'category': '语义关系', 'sub_category': '部分整体关系', 'detail_category': '整体词（包含整体）'},
+            'coordinate': {'category': '语义关系', 'sub_category': '并列关系', 'detail_category': '并列词（同级词）'},
+            'related': {'category': '语义关系', 'sub_category': '相关关系', 'detail_category': '相关词'},
+            'derivation': {'category': '语义关系', 'sub_category': '派生关系', 'detail_category': '派生词'},
+        }
+        
+        result = relation_map.get(relation_type, {
+            'category': '语义关系', 'sub_category': '其他', 'detail_category': relation_type
+        })
+        
+        # 加上词性信息
+        if pos:
+            pos_map = {'n': '名词', 'v': '动词', 'a': '形容词', 'r': '副词', 's': '形容词（卫星）'}
+            pos_name = pos_map.get(pos, pos)
+            result = result.copy()
+            result['pos'] = pos_name
+        
+        return result
+
+
+class EtymologyDBClassifier:
+    """Etymology DB 分类器：词源关系分类 + 词素类型 + 语言分类"""
+    
+    @staticmethod
+    def classify_morpheme(morpheme_type='', source_language=''):
+        """词素分类"""
+        # 词素类型
+        type_map = {
+            'root': {'category': '词源关系', 'sub_category': '词素类型', 'detail_category': '词根'},
+            'prefix': {'category': '词源关系', 'sub_category': '词素类型', 'detail_category': '前缀'},
+            'suffix': {'category': '词源关系', 'sub_category': '词素类型', 'detail_category': '后缀'},
+            'infix': {'category': '词源关系', 'sub_category': '词素类型', 'detail_category': '中缀'},
+            'circumfix': {'category': '词源关系', 'sub_category': '词素类型', 'detail_category': '前后缀'},
+        }
+        
+        result = type_map.get(morpheme_type, {
+            'category': '词源关系', 'sub_category': '词素类型', 'detail_category': '其他词素'
+        })
+        
+        # 加上语言分类
+        if source_language:
+            result = result.copy()
+            result['language'] = EtymologyDBClassifier._classify_language(source_language)
+        
+        return result
+    
+    @staticmethod
+    def classify_etymology_relation(relation_type='', related_language=''):
+        """词源关系分类"""
+        relation_map = {
+            'has_root': {'category': '词源关系', 'sub_category': '词源关系类型', 'detail_category': '有词根（has_root）'},
+            'borrowed_from': {'category': '词源关系', 'sub_category': '词源关系类型', 'detail_category': '借自（borrowed_from）'},
+            'inherited_from': {'category': '词源关系', 'sub_category': '词源关系类型', 'detail_category': '继承自（inherited_from）'},
+            'derived_from': {'category': '词源关系', 'sub_category': '词源关系类型', 'detail_category': '派生自（derived_from）'},
+            'etymologically_related_to': {'category': '词源关系', 'sub_category': '词源关系类型', 'detail_category': '词源相关（etymologically_related_to）'},
+            'cognate': {'category': '词源关系', 'sub_category': '词源关系类型', 'detail_category': '同源词（cognate）'},
+        }
+        
+        result = relation_map.get(relation_type, {
+            'category': '词源关系', 'sub_category': '词源关系类型', 'detail_category': relation_type or '其他词源关系'
+        })
+        
+        # 加上语言分类
+        if related_language:
+            result = result.copy()
+            result['language'] = EtymologyDBClassifier._classify_language(related_language)
+        
+        return result
+    
+    @staticmethod
+    def _classify_language(language):
+        """语言分类"""
+        language = language.lower()
+        
+        if 'proto-indo-european' in language or 'pie' in language:
+            return '原始印欧语（PIE）'
+        if 'proto-germanic' in language or 'germanic' in language:
+            return '日耳曼语'
+        if 'old english' in language or 'anglo-saxon' in language:
+            return '古英语'
+        if 'middle english' in language:
+            return '中古英语'
+        if 'old norse' in language or 'norse' in language:
+            return '古诺斯语'
+        if 'latin' in language:
+            return '拉丁语'
+        if 'greek' in language:
+            return '希腊语'
+        if 'french' in language:
+            return '法语'
+        if 'italian' in language:
+            return '意大利语'
+        if 'spanish' in language:
+            return '西班牙语'
+        if 'portuguese' in language:
+            return '葡萄牙语'
+        if 'german' in language:
+            return '德语'
+        if 'dutch' in language:
+            return '荷兰语'
+        if 'celtic' in language:
+            return '凯尔特语'
+        if 'slavic' in language:
+            return '斯拉夫语'
+        if 'indian' in language or 'sanskrit' in language:
+            return '印度-伊朗语'
+        if 'arabic' in language:
+            return '阿拉伯语'
+        if 'hebrew' in language:
+            return '希伯来语'
+        if 'chinese' in language:
+            return '汉语'
+        if 'japanese' in language:
+            return '日语'
+        
+        return language
+
+
+# ============================================================================
+# 统一索引构建器
+# ============================================================================
+
+class UnifiedIndexBuilder:
+    """统一索引构建器 v2.0（带分类槽）"""
+    
+    def __init__(self):
+        # 统一索引：key = (word, target, relation_type), value = {sources: []}
+        self.relations = {}
+        self.stats = defaultdict(int)
+        self.category_stats = defaultdict(lambda: defaultdict(int))  # 按数据源统计分类
+    
+    def _add_relation(self, word, target, relation_type, source, ref, categories=None):
+        """添加一个关系到统一索引"""
+        word = word.lower().strip()
+        target = target.lower().strip()
+        
+        if not word or not target or word == target:
+            return
+        
+        key = (word, target, relation_type)
+        
+        if key not in self.relations:
+            self.relations[key] = {
+                'word': word,
+                'target': target,
+                'relation_type': relation_type,
+                'sources': []
+            }
+        
+        # 检查这个来源是否已经存在
+        source_exists = False
+        for s in self.relations[key]['sources']:
+            if s['source'] == source:
+                source_exists = True
+                break
+        
+        if not source_exists:
+            source_entry = {
+                'source': source,
+                'ref': ref
+            }
+            if categories:
+                source_entry['categories'] = categories
+            self.relations[key]['sources'].append(source_entry)
+            
+            # 统计分类
+            if categories:
+                cat_key = f"{categories.get('category', '')}/{categories.get('sub_category', '')}/{categories.get('detail_category', '')}"
+                self.category_stats[source][cat_key] += 1
+        
+        self.stats[relation_type] += 1
+    
+    def extract_from_kaikki(self, filepath):
+        """从 kaikki.org 提取关系（带分类）"""
+        print(f"  从 kaikki.org 提取关系: {filepath}")
+        
+        count = 0
+        with open(filepath, 'r', encoding='utf-8') as f:
+            for line_num, line in enumerate(f, 1):
+                try:
+                    r = json.loads(line)
+                    word = r.get('word', '').lower().strip()
+                    if not word:
+                        continue
+                    
+                    # 1. 屈折形态学（forms 字段）
+                    forms = r.get('forms', [])
+                    for form in forms:
+                        if isinstance(form, dict):
+                            form_word = form.get('form', '').lower().strip()
+                            if form_word and form_word != word:
+                                categories = KaikkiClassifier.classify_infection(form)
+                                self._add_relation(
+                                    word, form_word, 'inflection', 'kaikki',
+                                    {'line_num': line_num, 'tags': form.get('tags', [])},
+                                    categories
+                                )
+                    
+                    # 2. 派生形态学（derived 字段）
+                    derived = r.get('derived', [])
+                    for d in derived:
+                        if isinstance(d, dict):
+                            derived_word = d.get('word', '').lower().strip()
+                        elif isinstance(d, str):
+                            derived_word = d.lower().strip()
+                        else:
+                            continue
+                        if derived_word and derived_word != word:
+                            categories = KaikkiClassifier.classify_derivation(word, derived_word)
+                            self._add_relation(
+                                word, derived_word, 'derivation', 'kaikki',
+                                {'line_num': line_num},
+                                categories
+                            )
+                    
+                    # 3. 形态音位学（etymology_templates 字段，提取词素）
+                    etymology_templates = r.get('etymology_templates', [])
+                    for t in etymology_templates:
+                        if isinstance(t, dict):
+                            args = t.get('args', {})
+                            template_name = t.get('name', '')
+                            for arg_key, arg_val in args.items():
+                                if isinstance(arg_val, str) and arg_val and len(arg_val) < 50:
+                                    if arg_val.startswith('*') or '-' in arg_val or arg_val.endswith('-'):
+                                        categories = KaikkiClassifier.classify_morphophonology(arg_val, template_name)
+                                        self._add_relation(
+                                            word, arg_val.lower().strip(), 'morphophonology', 'kaikki',
+                                            {'line_num': line_num, 'template': template_name},
+                                            categories
+                                        )
+                    
+                    # 4. 语义关系
+                    semantic_fields = {
+                        'synonyms': 'synonym',
+                        'antonyms': 'antonym',
+                        'hypernyms': 'hypernym',
+                        'hyponyms': 'hyponym',
+                        'meronyms': 'meronym',
+                        'coordinate_terms': 'coordinate',
+                        'related': 'related',
+                    }
+                    
+                    for field, rel_type in semantic_fields.items():
+                        items = r.get(field, [])
+                        for item in items:
+                            if isinstance(item, dict):
+                                target_word = item.get('word', '').lower().strip()
+                            elif isinstance(item, str):
+                                target_word = item.lower().strip()
+                            else:
+                                continue
+                            if target_word and target_word != word:
+                                # kaikki 的语义关系也用形态学分类（简单标记）
+                                categories = {'category': '语义关系', 'sub_category': rel_type, 'detail_category': field}
+                                self._add_relation(
+                                    word, target_word, rel_type, 'kaikki',
+                                    {'line_num': line_num},
+                                    categories
+                                )
+                    
+                    count += 1
+                    if count % 100000 == 0:
+                        print(f"    已处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+                        
+                except Exception as e:
+                    if line_num <= 5:
+                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    continue
+        
+        print(f"    完成，处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+    
+    def extract_from_wordnet(self, filepath):
+        """从 WordNet 提取关系（带分类）"""
+        print(f"\n  从 WordNet 提取关系: {filepath}")
+        
+        count = 0
+        with open(filepath, 'r', encoding='utf-8') as f:
+            for line_num, line in enumerate(f, 1):
+                try:
+                    r = json.loads(line)
+                    word = r.get('word', '').lower().strip()
+                    pos = r.get('pos', '')
+                    if not word:
+                        continue
+                    
+                    # WordNet 关系字段映射
+                    field_mapping = {
+                        'synonyms': 'synonym',
+                        'antonyms': 'antonym',
+                        'hypernyms': 'hypernym',
+                        'hyponyms': 'hyponym',
+                        'derived_words': 'derivation',
+                        'related_words': 'related',
+                    }
+                    
+                    for field, rel_type in field_mapping.items():
+                        targets = r.get(field, [])
+                        if not targets:
+                            continue
+                        
+                        for target in targets:
+                            if isinstance(target, str):
+                                target_word = target.lower().strip()
+                            elif isinstance(target, dict):
+                                target_word = target.get('word', '').lower().strip()
+                            else:
+                                continue
+                            
+                            if target_word and target_word != word:
+                                categories = WordNetClassifier.classify_relation(rel_type, pos)
+                                self._add_relation(
+                                    word, target_word, rel_type, 'wordnet',
+                                    {'line_num': line_num, 'pos': pos},
+                                    categories
+                                )
+                    
+                    count += 1
+                    if count % 20000 == 0:
+                        print(f"    已处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+                        
+                except Exception as e:
+                    if line_num <= 5:
+                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    continue
+        
+        print(f"    完成，处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+    
+    def extract_from_etymology_db(self, filepath):
+        """从 Etymology DB 提取关系（带分类）"""
+        print(f"\n  从 Etymology DB 提取关系: {filepath}")
+        
+        count = 0
+        with open(filepath, 'r', encoding='utf-8') as f:
+            for line_num, line in enumerate(f, 1):
+                try:
+                    r = json.loads(line)
+                    word = r.get('word', '').lower().strip()
+                    if not word:
+                        continue
+                    
+                    # 1. 词素关系（morphemes 字段）
+                    morphemes = r.get('morphemes', [])
+                    for m in morphemes:
+                        if isinstance(m, dict):
+                            morpheme_form = m.get('form', '').lower().strip()
+                            morpheme_type = m.get('type', 'root')
+                            source_language = m.get('source_language', '')
+                        elif isinstance(m, str):
+                            morpheme_form = m.lower().strip()
+                            morpheme_type = 'root'
+                            source_language = ''
+                        else:
+                            continue
+                        
+                        if morpheme_form and morpheme_form != word:
+                            categories = EtymologyDBClassifier.classify_morpheme(morpheme_type, source_language)
+                            self._add_relation(
+                                word, morpheme_form, 'morphophonology', 'etymology_db',
+                                {
+                                    'line_num': line_num,
+                                    'morpheme_type': morpheme_type,
+                                    'source_language': source_language
+                                },
+                                categories
+                            )
+                    
+                    # 2. 词源关系（etymology.etymology_relations 字段）
+                    etym = r.get('etymology', {})
+                    etym_relations = etym.get('etymology_relations', [])
+                    for er in etym_relations:
+                        if isinstance(er, dict):
+                            rel_type = er.get('relation_type', '')
+                            related_word = er.get('related_word', '').lower().strip()
+                            related_language = er.get('related_language', '')
+                            
+                            if related_word and related_word != word:
+                                categories = EtymologyDBClassifier.classify_etymology_relation(rel_type, related_language)
+                                # 词源关系统一用 etymology_relation 类型
+                                self._add_relation(
+                                    word, related_word, 'etymology_relation', 'etymology_db',
+                                    {
+                                        'line_num': line_num,
+                                        'relation_type': rel_type,
+                                        'related_language': related_language
+                                    },
+                                    categories
+                                )
+                    
+                    count += 1
+                    if count % 50000 == 0:
+                        print(f"    已处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+                        
+                except Exception as e:
+                    if line_num <= 5:
+                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    continue
+        
+        print(f"    完成，处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+    
+    def build_indexes(self, output_dir):
+        """构建正向索引、倒排索引、位图索引、分类索引"""
+        print(f"\n  构建索引...")
+        
+        os.makedirs(output_dir, exist_ok=True)
+        
+        # 1. 统一关系索引（完整的关系列表）
+        print(f"    保存统一关系索引...")
+        relations_list = list(self.relations.values())
+        with open(os.path.join(output_dir, 'unified_relations.jsonl'), 'w', encoding='utf-8') as f:
+            for r in relations_list:
+                f.write(json.dumps(r, ensure_ascii=False) + '\n')
+        
+        # 2. 正向索引：word -> [relations]
+        print(f"    构建正向索引...")
+        forward_index = defaultdict(list)
+        for r in relations_list:
+            forward_index[r['word']].append(r)
+        
+        with open(os.path.join(output_dir, 'forward_index.json'), 'w', encoding='utf-8') as f:
+            json.dump(forward_index, f, ensure_ascii=False)
+        
+        # 3. 倒排索引：target -> [relations]
+        print(f"    构建倒排索引...")
+        inverted_index = defaultdict(list)
+        for r in relations_list:
+            inverted_index[r['target']].append(r)
+        
+        with open(os.path.join(output_dir, 'inverted_index.json'), 'w', encoding='utf-8') as f:
+            json.dump(inverted_index, f, ensure_ascii=False)
+        
+        # 4. 位图索引：relation_type -> {word: set of targets}
+        print(f"    构建位图索引...")
+        bitmap_index = defaultdict(lambda: defaultdict(set))
+        for r in relations_list:
+            bitmap_index[r['relation_type']][r['word']].add(r['target'])
+        
+        bitmap_serializable = {}
+        for rel_type, word_map in bitmap_index.items():
+            bitmap_serializable[rel_type] = {
+                word: list(targets) for word, targets in word_map.items()
+            }
+        
+        with open(os.path.join(output_dir, 'bitmap_index.json'), 'w', encoding='utf-8') as f:
+            json.dump(bitmap_serializable, f, ensure_ascii=False)
+        
+        # 5. 分类索引：source -> category -> sub_category -> detail_category -> [relations]
+        print(f"    构建分类索引...")
+        category_index = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list))))
+        
+        for r in relations_list:
+            for source_info in r.get('sources', []):
+                source = source_info.get('source', '')
+                categories = source_info.get('categories', {})
+                if categories:
+                    cat = categories.get('category', '未分类')
+                    sub_cat = categories.get('sub_category', '未分类')
+                    detail_cat = categories.get('detail_category', '未分类')
+                    category_index[source][cat][sub_cat][detail_cat].append({
+                        'word': r['word'],
+                        'target': r['target'],
+                        'relation_type': r['relation_type']
+                    })
+        
+        with open(os.path.join(output_dir, 'category_index.json'), 'w', encoding='utf-8') as f:
+            json.dump(category_index, f, ensure_ascii=False)
+        
+        # 6. 索引元数据
+        print(f"    保存索引元数据...")
+        meta = {
+            'total_relations': len(relations_list),
+            'total_words': len(forward_index),
+            'total_targets': len(inverted_index),
+            'relation_types': dict(self.stats),
+            'sources': ['kaikki', 'wordnet', 'etymology_db'],
+            'category_stats': {k: dict(v) for k, v in self.category_stats.items()},
+            'index_version': '2.0',
+            'architecture': 'layered_unified_retrieval_with_categories',
+            'category_principle': '按各自词典特点做分类槽，不统一'
+        }
+        
+        with open(os.path.join(output_dir, 'index_meta.json'), 'w', encoding='utf-8') as f:
+            json.dump(meta, f, ensure_ascii=False, indent=2)
+        
+        print(f"    完成！")
+        print(f"\n  📊 索引统计:")
+        print(f"    总关系数: {len(relations_list):,}")
+        print(f"    总单词数: {len(forward_index):,}")
+        print(f"    总目标词数: {len(inverted_index):,}")
+        print(f"    关系类型分布:")
+        for rel_type, count in sorted(self.stats.items(), key=lambda x: -x[1]):
+            print(f"      {rel_type:25s}: {count:,}")
+        
+        print(f"\n  📂 分类槽统计（按数据源）:")
+        for source, cats in self.category_stats.items():
+            print(f"    [{source}]")
+            for cat_key, count in sorted(cats.items(), key=lambda x: -x[1])[:10]:
+                print(f"      {cat_key:60s}: {count:,}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description='统一索引构建器 v2.0（带分类槽，按各自词典特点分类）')
+    parser.add_argument('--kaikki', required=True, help='kaikki.org 数据文件 (jsonl)')
+    parser.add_argument('--wordnet', required=True, help='WordNet 数据文件 (jsonl)')
+    parser.add_argument('--etymology-db', required=True, help='Etymology DB 数据文件 (jsonl)')
+    parser.add_argument('--output-dir', required=True, help='索引输出目录')
+    
+    args = parser.parse_args()
+    
+    print("=" * 70)
+    print("🔗 统一索引构建器 v2.0（分层联合检索架构 + 分类槽）")
+    print("=" * 70)
+    print(f"  数据源:")
+    print(f"    kaikki: {args.kaikki}")
+    print(f"    wordnet: {args.wordnet}")
+    print(f"    etymology_db: {args.etymology_db}")
+    print(f"  输出目录: {args.output_dir}")
+    print("=" * 70)
+    print()
+    print("  分类原则：按各自词典特点做分类槽，不统一")
+    print("    - kaikki（维基词典）：三种形态学分类（屈折、派生、形态音位）")
+    print("    - WordNet：语义关系分类 + 词性 + synset")
+    print("    - Etymology DB：词源关系分类 + 词素类型 + 语言分类")
+    print("=" * 70)
+    
+    builder = UnifiedIndexBuilder()
+    
+    # 从各个数据源提取关系
+    builder.extract_from_kaikki(args.kaikki)
+    builder.extract_from_wordnet(args.wordnet)
+    builder.extract_from_etymology_db(args.etymology_db)
+    
+    # 构建索引
+    builder.build_indexes(args.output_dir)
+    
+    print("\n" + "=" * 70)
+    print("✅ 统一索引构建完成（v2.0，带分类槽）！")
+    print(f"   输出目录: {args.output_dir}")
+    print(f"   索引文件:")
+    print(f"     - unified_relations.jsonl  (统一关系索引，带分类)")
+    print(f"     - forward_index.json        (正向索引)")
+    print(f"     - inverted_index.json       (倒排索引)")
+    print(f"     - bitmap_index.json         (位图索引)")
+    print(f"     - category_index.json       (分类索引，按数据源分组)")
+    print(f"     - index_meta.json           (索引元数据)")
+    print("=" * 70)
+
+
+if __name__ == '__main__':
+    main()

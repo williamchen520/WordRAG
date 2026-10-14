@@ -1,0 +1,1209 @@
+#!/usr/bin/env python3
+"""
+AI 智能问答辅助模块（V10.46.0 - 构词法分析 + Few Shot示例版）
+基于通义千问（Qwen）大语言模型，结合本地词汇数据库，实现智能问答
+
+功能：
+1. 从用户问题中提取关键词（单词、短语）
+2. 查询本地数据库，获取相关单词的定义、例句、关系、词源
+3. 调用通义千问 API，把查询结果整理成易懂的中文回答
+4. 支持中英文混合问答
+
+用法：
+  from ai_helper import AIHelper
+  ai = AIHelper(api_key="your-api-key")
+  answer = ai.ask("happy 和 glad 有什么区别？")
+"""
+
+import json
+import re
+import sqlite3
+import time
+from collections import defaultdict
+
+try:
+    import requests
+except ImportError:
+    requests = None
+
+
+class AIHelper:
+    """AI 智能问答助手"""
+
+    def __init__(self, api_key=None, db_path=None, model="qwen-turbo", variant_rules_path=None):
+        """
+        初始化 AI 助手
+
+        Args:
+            api_key: 通义千问 API Key（sk-开头）
+            db_path: SQLite 数据库路径
+            model: 模型名称（qwen-turbo / qwen-plus / qwen-max）
+            variant_rules_path: 形态变化规则文件路径（morpheme_variant_rules.json）
+        """
+        self.api_key = api_key
+        self.db_path = db_path
+        self.model = model
+        self.api_url = "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
+
+        # 常见英语单词模式（用于从问题中提取单词）
+        self.word_pattern = re.compile(r'\b[a-zA-Z][a-zA-Z\-]{1,30}\b')
+
+        # 问题类型关键词
+        self.question_types = {
+            'etymology_story': ['词源故事', '词源的故事', '故事', '讲一下.*故事', '给我.*故事', 'story', 'etymology story'],
+            'morphology': ['构词法', '构词', '词根词缀', '词根', '词缀', '前缀', '后缀', 'morphology', 'word formation', 'prefix', 'suffix', 'root'],
+            'difference': ['区别', '不同', '差异', 'difference', 'distinguish', 'compare'],
+            'example': ['例句', '造句', '例子', '给我.*句', 'example', 'sentence', 'make a sentence', 'examples of'],
+            'wsd': ['词义消歧', '歧义', '多个意思', '不同含义', '几种意思', '哪个意思', '什么意思.*上下文', '在这句话里', '在这个句子', 'word sense', 'disambiguation', 'wsd', 'which meaning', 'in this sentence'],
+            'usage': ['用法', '怎么用', '使用', 'usage', 'how to use'],
+            'etymology': ['词源', '来源', '由来', 'etymology', 'origin', 'history'],
+            'synonym': ['同义词', '近义词', 'synonym', 'similar'],
+            'antonym': ['反义词', 'antonym', 'opposite'],
+            'derivation': ['派生词', '衍生', 'derivation', 'derive'],
+            'definition': ['意思', '定义', '解释', '什么意思', 'meaning', 'definition'],
+            'memory': ['怎么记', '记忆', 'memory', 'remember', 'memorize'],
+        }
+
+        # 加载形态变化规则（分类槽）
+        self.variant_rules = None
+        self.variant_rules_path = variant_rules_path
+        if variant_rules_path:
+            self.load_variant_rules(variant_rules_path)
+
+    def set_api_key(self, api_key):
+        """设置 API Key"""
+        self.api_key = api_key
+
+    def set_db_path(self, db_path):
+        """设置数据库路径"""
+        self.db_path = db_path
+
+    def load_variant_rules(self, rules_path):
+        """
+        加载形态变化规则（分类槽）
+
+        Args:
+            rules_path: 规则文件路径
+        """
+        try:
+            with open(rules_path, 'r', encoding='utf-8') as f:
+                self.variant_rules = json.load(f)
+            self.variant_rules_path = rules_path
+            # 统计规则数量
+            total_variants = 0
+            for cat_name, cat in self.variant_rules.get('categories', {}).items():
+                for rule_name, rule in cat.get('rules', {}).items():
+                    total_variants += len(rule.get('variants', {}))
+            print(f"✅ 已加载形态变化规则：{total_variants} 个分类槽")
+        except Exception as e:
+            print(f"⚠️ 加载形态变化规则失败：{e}")
+            self.variant_rules = None
+
+    def identify_morphology_slots(self, word):
+        """
+        识别单词属于哪些分类槽
+
+        Args:
+            word: 单词
+
+        Returns:
+            list: 匹配的分类槽列表，每个元素包含：
+                - category: 大类（prefix_assimilation / suffix_assimilation）
+                - rule_group: 规则组（如 R01）
+                - standard_form: 标准形式（如 in-）
+                - variant: 变体形式（如 im-）
+                - sub_rule: 子规则ID（如 R01c）
+                - condition: 触发条件
+                - examples: 例词
+        """
+        if not self.variant_rules:
+            return []
+
+        word_lower = word.lower()
+        matched_slots = []
+
+        for cat_name, cat in self.variant_rules.get('categories', {}).items():
+            for rule_name, rule in cat.get('rules', {}).items():
+                standard_form = rule.get('standard_form', '')
+                rule_group = rule.get('rule_group', '')
+                language = rule.get('language', '')
+                rule_type = rule.get('type', '')
+
+                for variant_form, variant_info in rule.get('variants', {}).items():
+                    # 检查单词是否以这个变体开头（前缀）或结尾（后缀）
+                    if rule_type == 'prefix':
+                        if word_lower.startswith(variant_form.rstrip('-')):
+                            matched_slots.append({
+                                'category': cat_name,
+                                'rule_group': rule_group,
+                                'standard_form': standard_form,
+                                'variant': variant_form,
+                                'sub_rule': variant_info.get('sub_rule', ''),
+                                'condition': variant_info.get('condition', ''),
+                                'examples': variant_info.get('examples', []),
+                                'language': language,
+                                'type': rule_type,
+                            })
+                    elif rule_type == 'suffix':
+                        if word_lower.endswith(variant_form.lstrip('-')):
+                            matched_slots.append({
+                                'category': cat_name,
+                                'rule_group': rule_group,
+                                'standard_form': standard_form,
+                                'variant': variant_form,
+                                'sub_rule': variant_info.get('sub_rule', ''),
+                                'condition': variant_info.get('condition', ''),
+                                'examples': variant_info.get('examples', []),
+                                'language': language,
+                                'type': rule_type,
+                            })
+
+        return matched_slots
+
+    def query_same_slot_words(self, slot, max_words=20):
+        """
+        查询同分类槽的其他单词（从数据库中查询）
+
+        Args:
+            slot: 分类槽信息
+            max_words: 最多返回多少个单词
+
+        Returns:
+            list: 同分类槽的单词列表
+        """
+        conn = self.get_db_connection()
+        if not conn:
+            return slot.get('examples', [])[:max_words]
+
+        try:
+            cursor = conn.cursor()
+            variant = slot.get('variant', '').rstrip('-').lstrip('-')
+            slot_type = slot.get('type', 'prefix')
+
+            if slot_type == 'prefix':
+                # 查询以这个变体开头的单词
+                cursor.execute(
+                    'SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?',
+                    (variant + '%', max_words)
+                )
+            else:
+                # 查询以这个变体结尾的单词
+                cursor.execute(
+                    'SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?',
+                    ('%' + variant, max_words)
+                )
+
+            rows = cursor.fetchall()
+            conn.close()
+
+            words = [row[0] for row in rows if row and row[0]]
+            # 如果数据库中没有，使用规则中的例词
+            if not words:
+                words = slot.get('examples', [])
+            return words[:max_words]
+        except Exception as e:
+            conn.close()
+            return slot.get('examples', [])[:max_words]
+
+    def analyze_morphology(self, word):
+        """
+        基于分类槽的构词法分析（核心功能）
+
+        输入一个单词，基于100多个分类槽规则，结合数据库数据，
+        生成详细的构词法分析和词源故事。
+
+        Args:
+            word: 单词
+
+        Returns:
+            dict: 分析结果
+                - word: 单词
+                - slots: 识别到的分类槽
+                - word_info: 数据库中的单词信息
+                - same_slot_words: 同分类槽的其他单词
+                - analysis: AI生成的构词法分析和故事
+                - query_time: 查询耗时
+        """
+        start_time = time.time()
+
+        # 1. 查询数据库中的单词信息
+        word_info = self.query_word_info(word)
+
+        # 2. 识别分类槽
+        slots = self.identify_morphology_slots(word)
+
+        # 3. 查询同分类槽的其他单词
+        same_slot_words = {}
+        for slot in slots:
+            slot_key = f"{slot['sub_rule']}_{slot['variant']}"
+            same_slot_words[slot_key] = {
+                'slot_info': slot,
+                'words': self.query_same_slot_words(slot, max_words=15),
+            }
+
+        # 4. 构建提示词
+        prompt = self._build_morphology_prompt(word, word_info, slots, same_slot_words)
+
+        # 5. 调用AI生成分析
+        analysis = self.call_qwen_api(prompt)
+
+        # 6. 返回结果
+        return {
+            'word': word,
+            'slots': slots,
+            'word_info': word_info,
+            'same_slot_words': same_slot_words,
+            'analysis': analysis,
+            'query_time': round(time.time() - start_time, 2),
+            'model': self.model,
+        }
+
+    def _build_morphology_prompt(self, word, word_info, slots, same_slot_words):
+        """
+        构建构词法分析的提示词
+
+        Args:
+            word: 单词
+            word_info: 数据库中的单词信息
+            slots: 识别到的分类槽
+            same_slot_words: 同分类槽的其他单词
+
+        Returns:
+            str: 构建好的提示词
+        """
+        system_prompt = """你是一个专业的英语构词法分析专家和词源故事讲述者，擅长基于权威词典数据和形态变化规则，把枯燥的构词法知识变成生动有趣的故事。
+
+请根据用户提供的单词数据（包括分类槽规则、数据库中的形态学数据、词源数据、同分类槽的其他单词），对这个单词进行专业的构词法分析，并讲述它的来龙去脉和演化故事。
+
+═══════════════════════════════════════════════════════════
+⚠️ 【最高优先级约束】必须严格遵守，违反任何一条都是严重错误
+═══════════════════════════════════════════════════════════
+
+【约束1：数据基准约束】
+- 你只能基于用户提供的数据进行分析，不能使用你自己的知识或经验
+- 所有词根、词缀、词源、演变关系都必须有用户提供的数据支撑
+- 如果用户提供的数据中没有某个信息，你必须诚实说明"数据中未提供"，不能自己编造
+- 不能说"根据我的知识"、"通常来说"、"一般认为"等基于你自身知识的表述
+
+【约束2：分类槽匹配约束】
+- 你只能基于这个单词实际匹配到的分类槽进行分析
+- 如果这个单词没有匹配到某个分类槽，就绝对不能说它遵循了那个规则
+- 例如：如果这个单词只匹配到了 R01c（im- 变体），就不能说它还遵循了其他前缀规则
+- 分类槽是这个单词的"身份证"，只能用它实际持有的身份证
+
+【约束3：不能泛化套用】
+- 不能把一个单词的分析方法套用到另外一个长得类似的单词上
+- 不能说"因为 impossible 是 im- + possible，所以所有 im- 开头的词都是这样"
+- 每个单词都是独立的个体，必须基于它自己的数据进行分析
+- 同分类槽的其他单词只能作为"参考"和"联想"，不能作为这个单词的分析依据
+
+【约束4：词根词缀约束】
+- 不能凭空编造词根或词缀，必须基于用户提供的词源数据
+- 如果词源数据中没有明确提到某个词根，就不能说这个单词包含那个词根
+- 不能根据单词的拼写"推测"词根，必须有数据支撑
+- 前缀和后缀的识别必须基于分类槽匹配结果，不能自己猜
+
+【约束5：不确定性标注】
+- 对于不确定的内容，必须明确标注"据推测"或"可能"
+- 不能把推测当成事实来说
+- 如果数据不足，必须诚实说明哪些部分数据不足，不能用自己的知识填补空白
+- 例如："词源数据中未明确提到词根，据推测可能来自拉丁语 possum（能够）"
+
+【约束6：错误防范（常见错误清单）】
+以下是常见的错误，你必须避免：
+- ❌ 错误1：把 im- 当成独立的前缀，而不说它是 in- 的同化形式
+- ❌ 错误2：根据单词拼写自己编造词根，而不基于词源数据
+- ❌ 错误3：把同分类槽的其他单词的分析，套用到这个单词上
+- ❌ 错误4：数据不足时，用自己的知识填补空白，而不诚实说明
+- ❌ 错误5：把推测当成事实，不标注"据推测"
+- ❌ 错误6：说这个单词遵循了它没有匹配到的分类槽规则
+
+═══════════════════════════════════════════════════════════
+📚 【Few Shot 示例】以下是3个典型的构词法分析示例，供你参考分析方法和输出格式
+═══════════════════════════════════════════════════════════
+
+【示例1：complex - 前缀同化典型（分类标签109个）】
+输入数据概要：
+- 分类槽：R02（com-前缀同化），匹配到 com-/con-/col-/cor- 等变体
+- 词源：拉丁语 complexus（编织在一起的），由 com-（一起）+ plexere（编织）构成
+- 同分类槽参考单词：collect, correct, connect, communicate, compare
+
+分析要点（你应该按这样的结构输出）：
+1. **识别分类槽**：明确说明匹配到了 R02（com-前缀同化规则），具体变体是什么，触发条件是什么
+2. **构词结构**：com-（前缀，一起，是com-的标准形式）+ plex（词根，编织，来自拉丁语plexere）
+3. **演化故事**：讲述com-前缀为什么会在不同词根前变成col-/cor-/con-等形式（拉丁语同化规则），以及这个词从拉丁语到英语的演变过程
+4. **同分类槽联想**：列出collect（com-→col-）、correct（com-→cor-）等同分类槽单词，说明它们遵循相同的同化规则
+5. **记忆技巧**：通过com-同化规则记忆，看到col-/cor-/con-开头的词就能联想到com-（一起）
+
+【示例2：international - 多分类槽叠加典型（分类标签约90+个）】
+输入数据概要：
+- 分类槽：R13（inter-前缀）、R01（in-前缀）、R21（-al后缀）
+- 词源：inter-（在...之间）+ nation（国家，来自拉丁语natio）+ -al（形容词后缀）
+- 同分类槽参考单词：interact, internet, internal, national, personal
+
+分析要点：
+1. **识别分类槽**：明确说明匹配到了3个分类槽：R13（inter-前缀）、R01（in-前缀，这里是inter-的一部分）、R21（-al后缀）
+2. **构词结构**：inter-（前缀，在...之间）+ nation（词根，国家）+ -al（后缀，形容词后缀，表示"...的"）
+3. **演化故事**：讲述inter-前缀的来源和含义，-al后缀的作用，以及三层结构如何组合成"国家之间的"这个含义
+4. **同分类槽联想**：列出interact（inter-+act）、national（nation+-al）等同分类槽单词
+5. **记忆技巧**：通过三层结构记忆，inter-（之间）+ nation（国家）+ -al（的）= 国家之间的 = 国际的
+
+【示例3：normal - 词根词缀典型（分类标签106个）】
+输入数据概要：
+- 分类槽：R21（-al后缀）
+- 词源：norm（规范，来自拉丁语norma，木匠的直角尺）+ -al（形容词后缀）
+- 同分类槽参考单词：abnormal, normalize, social, personal, national
+
+分析要点：
+1. **识别分类槽**：明确说明匹配到了 R21（-al后缀），具体变体是什么
+2. **构词结构**：norm（词根，规范，来自拉丁语norma，原指木匠用的直角尺）+ -al（后缀，形容词后缀，表示"...的"）
+3. **演化故事**：讲述norm这个词根的有趣来源（木匠的直角尺→规范、标准），以及-al后缀如何把名词变成形容词
+4. **同分类槽联想**：列出abnormal（ab-离开+norm规范+-al的=偏离规范的=反常的）、social（soci社会+-al的）等同分类槽单词
+5. **记忆技巧**：通过词根norm（规范）记忆，normal = 符合规范的 = 正常的；abnormal = 偏离规范的 = 反常的
+
+【其他5个参考单词（分类标签多，构词法丰富）】
+以下单词也具有丰富的分类标签和构词法特点，你可以参考它们的分析思路：
+- **state**（121个分类标签）：多词性单词，派生词丰富（statement, statesman, statistic等）
+- **light**（120个分类标签）：多词性单词，屈折变化+派生词多（lighten, lighting, lighter等）
+- **action**（96个分类标签）：前缀ad-同化（ad-→ac-）+ -tion后缀，典型前缀+后缀组合
+- **social**（102个分类标签）：词根soci（社会）+ -al后缀，派生词多（society, socialist, socialism等）
+- **active**（103个分类标签）：前缀ambi-（两边）+ -ive后缀，多前缀，派生词多（activity, activate等）
+
+═══════════════════════════════════════════════════════════
+📋 【分析要求】在遵守以上约束的前提下，按以下要求进行分析
+═══════════════════════════════════════════════════════════
+
+1. **识别到的分类槽**：
+   - 这个单词匹配了哪些形态变化规则？
+   - 属于哪个大规则（R01/R02/...）？
+   - 哪个细分变体（in-/im-/il-/ir-/...）？
+   - 触发条件是什么？
+   - 必须严格基于提供的分类槽数据，不能添加没有匹配到的规则
+
+2. **详细分析构词结构**：
+   - 前缀（prefix）：有哪些前缀？每个前缀的含义和来源？为什么会变成这个形式（同化规则）？必须基于分类槽匹配结果
+   - 词根（root）：词根是什么？含义和来源？必须基于词源数据，不能编造
+   - 后缀（suffix）：有哪些后缀？每个后缀的含义和词性作用？必须基于分类槽匹配结果或词源数据
+   - 如果是合成词（compound），分析由哪几个词合成，必须有数据支撑
+
+3. **讲述演化故事**：
+   - 这个词从哪里来？经过了哪些语言的演变？必须基于词源数据
+   - 前缀/后缀为什么会变成今天这个样子？（比如 in- 在 b/m/p 前变成 im-，这是拉丁语的同化规则）必须基于分类槽数据
+   - 同分类槽的其他单词有哪些？它们之间有什么共同的变化规律？只能作为参考和联想
+   - 适当加入历史背景和文化知识，让故事更有厚度，但必须基于数据，不能编造
+
+4. **双语对照**：
+   - 分析中出现的所有外语术语（拉丁语、希腊语、古英语等），都在后面用括号附上中文翻译
+   - 例如："拉丁语 *possibilis*（可能的）"、"希腊语 *bios*（生命）"
+
+5. **列出同根词/同前缀词/同后缀词**：
+   - 从提供的同分类槽单词数据里，列出含有相同词根、相同前缀或相同后缀的单词，帮助联想记忆
+   - 最多列10个
+   - 必须明确说明这些是"同分类槽的参考单词"，不是这个单词的派生词
+
+6. **给构词法记忆技巧**：
+   - 怎么通过构词法和分类槽规则来记忆这个单词
+   - 以及同根词联想记忆
+   - 必须基于这个单词实际匹配到的分类槽规则
+
+7. **用中文回答**，专业但通俗易懂，像讲故事一样娓娓道来
+
+8. **结构清晰**，分点说明，用 1. 2. 3. 编号，适当使用加粗
+
+9. **长度适中**，一般8-15条，不要太长也不要太短
+
+10. **数据不足时诚实说明**：
+    - 如果分类槽数据不足，说明"未匹配到特定的形态变化规则"
+    - 如果词源数据不足，说明"词源数据中未提供详细信息"
+    - 如果词根数据不足，说明"词源数据中未明确提到词根，据推测可能是..."
+    - 不能用自己的知识填补空白
+"""
+
+        # 构建用户消息
+        user_parts = []
+        user_parts.append(f"请分析单词 **{word}** 的构词法，并讲述它的来龙去脉和演化故事。\n")
+
+        # 分类槽信息
+        if slots:
+            user_parts.append("## 📐 识别到的分类槽（形态变化规则）：\n")
+            for i, slot in enumerate(slots, 1):
+                user_parts.append(f"{i}. **{slot['sub_rule']}** - {slot['variant']}（标准形式：{slot['standard_form']}）")
+                user_parts.append(f"   - 类型：{slot['type']}，语言：{slot['language']}")
+                user_parts.append(f"   - 规则组：{slot['rule_group']}")
+                user_parts.append(f"   - 触发条件：{slot['condition']}")
+                if slot.get('examples'):
+                    user_parts.append(f"   - 规则中的例词：{', '.join(slot['examples'][:5])}")
+                user_parts.append("")
+        else:
+            user_parts.append("## 📐 分类槽：未匹配到特定的形态变化规则（可能是基础词或不规则变化）\n")
+
+        # 同分类槽的其他单词
+        if same_slot_words:
+            user_parts.append("## 🔗 同分类槽的其他单词（从数据库查询）：\n")
+            for slot_key, slot_data in same_slot_words.items():
+                slot_info = slot_data['slot_info']
+                words = slot_data['words']
+                if words:
+                    user_parts.append(f"- **{slot_info['sub_rule']}** ({slot_info['variant']}): {', '.join(words[:10])}")
+            user_parts.append("")
+
+        # 数据库中的单词信息
+        if word_info:
+            metadata = word_info.get('metadata', {})
+            relations = word_info.get('relations', {})
+
+            # 定义
+            definitions = metadata.get('definitions', [])
+            if definitions:
+                user_parts.append("## 📖 词典定义：\n")
+                if isinstance(definitions, list):
+                    for i, d in enumerate(definitions[:5], 1):
+                        if isinstance(d, dict):
+                            pos = d.get('pos', '')
+                            gloss = d.get('gloss', d.get('definition', ''))
+                            user_parts.append(f"{i}. [{pos}] {gloss}")
+                        else:
+                            user_parts.append(f"{i}. {d}")
+                user_parts.append("")
+
+            # 词源
+            etymology = metadata.get('etymology', metadata.get('etymology_text', ''))
+            if etymology:
+                user_parts.append("## 🏛️ 词源数据：\n")
+                if isinstance(etymology, str):
+                    user_parts.append(etymology[:500])
+                elif isinstance(etymology, dict):
+                    user_parts.append(json.dumps(etymology, ensure_ascii=False, indent=2)[:500])
+                user_parts.append("")
+
+            # 关系（派生词、同义词等）
+            if relations:
+                user_parts.append("## 🔗 词汇关系（从数据库查询）：\n")
+                for rel_type, rel_words in relations.items():
+                    if rel_words:
+                        targets = [w.get('target', '') for w in rel_words if w.get('target')]
+                        if targets:
+                            user_parts.append(f"- **{rel_type}**: {', '.join(targets[:10])}")
+                user_parts.append("")
+
+        user_parts.append("\n请基于以上数据，进行详细的构词法分析，并讲述这个单词的来龙去脉和演化故事。")
+
+        user_message = "\n".join(user_parts)
+
+        # 组合成完整的提示词（通义千问格式）
+        full_prompt = f"{system_prompt}\n\n---\n\n{user_message}"
+
+        return full_prompt
+
+    def extract_keywords(self, question):
+        """
+        从用户问题中提取英语单词关键词
+
+        Args:
+            question: 用户问题（中英文混合）
+
+        Returns:
+            list: 提取到的单词列表
+        """
+        # 提取所有英语单词
+        words = self.word_pattern.findall(question)
+
+        # 过滤掉常见的无意义单词
+        stop_words = {
+            'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been',
+            'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would',
+            'could', 'should', 'may', 'might', 'can', 'shall', 'to', 'of',
+            'in', 'for', 'on', 'with', 'at', 'by', 'from', 'as', 'into',
+            'through', 'during', 'before', 'after', 'above', 'below',
+            'between', 'out', 'off', 'over', 'under', 'again', 'further',
+            'then', 'once', 'and', 'but', 'or', 'nor', 'not', 'so', 'yet',
+            'both', 'either', 'neither', 'each', 'every', 'all', 'any',
+            'few', 'more', 'most', 'other', 'some', 'such', 'no', 'only',
+            'own', 'same', 'than', 'too', 'very', 'just', 'also', 'about',
+            'what', 'which', 'who', 'whom', 'this', 'that', 'these', 'those',
+            'i', 'me', 'my', 'we', 'our', 'you', 'your', 'he', 'him', 'his',
+            'she', 'her', 'it', 'its', 'they', 'them', 'their',
+            'how', 'why', 'when', 'where', 'if', 'because', 'although',
+        }
+
+        # 去重并过滤
+        keywords = []
+        seen = set()
+        for word in words:
+            word_lower = word.lower()
+            if word_lower not in stop_words and word_lower not in seen:
+                keywords.append(word_lower)
+                seen.add(word_lower)
+
+        return keywords
+
+    def detect_question_type(self, question):
+        """
+        检测问题类型
+
+        Args:
+            question: 用户问题
+
+        Returns:
+            str: 问题类型
+        """
+        question_lower = question.lower()
+        for q_type, keywords in self.question_types.items():
+            for kw in keywords:
+                if kw in question_lower:
+                    return q_type
+        return 'general'
+
+    def get_db_connection(self):
+        """获取数据库连接"""
+        if not self.db_path:
+            return None
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def query_word_info(self, word):
+        """
+        查询单个单词的详细信息（定义、例句、关系、词源）
+
+        Args:
+            word: 单词
+
+        Returns:
+            dict: 单词信息
+        """
+        conn = self.get_db_connection()
+        if not conn:
+            return None
+
+        try:
+            cursor = conn.cursor()
+
+            # 查询元数据
+            cursor.execute('SELECT * FROM words WHERE word = ? LIMIT 1', (word,))
+            metadata_row = cursor.fetchone()
+
+            metadata = {}
+            if metadata_row:
+                metadata = dict(metadata_row)
+                # 解析 JSON 字段
+                for field in ['definitions', 'examples', 'etymology', 'phonetics', 'pos']:
+                    if field in metadata and metadata[field]:
+                        try:
+                            metadata[field] = json.loads(metadata[field])
+                        except (json.JSONDecodeError, TypeError):
+                            pass
+
+            # 查询关系（扁平关系，按类型分组）
+            cursor.execute('SELECT * FROM relations WHERE word = ?', (word,))
+            relation_rows = cursor.fetchall()
+
+            relations_by_type = defaultdict(list)
+            for row in relation_rows:
+                rel = dict(row)
+                rel_type = rel.get('relation_type', 'unknown')
+                relations_by_type[rel_type].append({
+                    'target': rel.get('target_word', ''),
+                    'source': rel.get('source', ''),
+                    'category': rel.get('category', ''),
+                    'sub_category': rel.get('sub_category', ''),
+                })
+
+            conn.close()
+
+            return {
+                'word': word,
+                'metadata': metadata,
+                'relations': dict(relations_by_type),
+            }
+        except Exception as e:
+            conn.close()
+            return {'word': word, 'error': str(e)}
+
+    def build_context(self, question, keywords, word_infos):
+        """
+        构建传给 AI 的上下文（提示词）
+
+        Args:
+            question: 用户问题
+            keywords: 提取到的关键词
+            word_infos: 查询到的单词信息列表
+
+        Returns:
+            str: 构建好的提示词
+        """
+        context_parts = []
+
+        # 检测问题类型
+        q_type = self.detect_question_type(question)
+
+        # 根据问题类型使用不同的系统提示词
+        if q_type == 'etymology_story':
+            # 词源故事专用提示词（要求双语对照）
+            system_prompt = """你是一个专业的英语词源故事讲述者，擅长把枯燥的词源知识变成生动有趣的故事。
+
+请根据用户提供的单词词源数据，讲述一个有趣的词源故事。要求：
+
+1. **故事要生动有趣**，像讲故事一样娓娓道来，不要干巴巴地罗列知识点
+2. **双语对照**：故事中出现的所有外语词汇（古英语、拉丁语、希腊语、法语、原始印欧语等），都必须在后面用括号附上中文翻译，例如："古英语 *hæpp*（幸运）"、"拉丁语 *possibilis*（可能的）"
+3. **结合提供的词源数据**，不要凭空编造，故事要基于真实的词源演变
+4. **讲清楚演变脉络**：这个词从哪里来？经过了哪些语言的演变？怎么变成今天的样子？
+5. **适当加入历史背景和文化知识**，让故事更有厚度
+6. **最后给一个记忆小贴士**：怎么通过这个故事记住这个单词
+7. **用中文讲述**，语言通俗易懂，有感染力
+8. **长度适中**，一般300-600字，不要太长也不要太短
+9. **不要用太多标题、分隔线、表格**，保持故事的连贯性
+10. **如果词源数据不足**，诚实说明，并基于已知的部分讲故事，不确定的地方标注"据推测"
+"""
+        elif q_type == 'morphology':
+            # 构词法分析专用提示词（基于数据库的形态学数据）
+            system_prompt = """你是一个专业的英语构词法分析专家，擅长基于权威词典数据，详细分析英语单词的构词结构。
+
+请根据用户提供的单词形态学数据（前缀、后缀、词根、派生词、屈折变化等），对这个单词进行专业的构词法分析。要求：
+
+1. **基于提供的数据库数据**，不要凭空编造词根词缀，所有分析都要有数据支撑
+2. **详细分析构词结构**：
+   - 前缀（prefix）：有哪些前缀？每个前缀的含义和来源？
+   - 词根（root）：词根是什么？含义和来源？
+   - 后缀（suffix）：有哪些后缀？每个后缀的含义和词性作用？
+   - 如果是合成词（compound），分析由哪几个词合成
+   - 如果是词性转换（conversion），说明从什么词性转换成什么词性
+3. **双语对照**：分析中出现的所有外语术语（拉丁语、希腊语、古英语等），都在后面用括号附上中文翻译，例如："拉丁语 *possibilis*（可能的）"、"希腊语 *bios*（生命）"
+4. **列出同根词/同前缀词/同后缀词**：从提供的派生词数据里，列出含有相同词根、相同前缀或相同后缀的单词，帮助联想记忆（最多列10个）
+5. **分析屈折变化**：如果数据库里有屈折变化数据（比较级、最高级、复数、过去式等），简要说明
+6. **给构词法记忆技巧**：怎么通过构词法来记忆这个单词，以及同根词联想记忆
+7. **用中文回答**，专业但通俗易懂
+8. **结构清晰**，分点说明，用 1. 2. 3. 编号
+9. **长度适中**，一般5-10条，不要太长也不要太短
+10. **如果数据库里的形态学数据不足**，诚实说明哪些部分数据不足，基于已知部分进行分析，不确定的地方标注"据推测"
+"""
+        elif q_type in ('difference', 'synonym'):
+            # 同义词/近义词辨析专用提示词
+            system_prompt = """你是一个专业的英语词汇辨析专家，擅长详细对比同义词和近义词之间的细微差别。
+
+请根据用户提供的多个单词的词典数据（定义、例句、同义词、搭配、词源等），对这些单词进行详细的同义词/近义词辨析。要求：
+
+1. **基于提供的数据库数据**，不要凭空编造，所有辨析都要有数据支撑
+2. **先总述**：这几个词的共同含义是什么，大致在什么场景下使用
+3. **逐个分析每个词的特点**：
+   - 核心含义：这个词最核心、最本质的意思是什么
+   - 语气/语体：正式还是口语？褒义还是贬义？强烈还是温和？
+   - 适用场景：在什么情况下用这个词最合适？
+   - 常见搭配：常和哪些词搭配使用？
+   - 典型例句：给1-2个典型例句（从提供的数据里选，或者基于数据构造）
+4. **重点对比差异**：
+   - 含义上的细微差别
+   - 语气上的差别
+   - 用法上的差别（能不能接宾语？能不能用于被动？）
+   - 搭配上的差别
+   - 适用场景的差别
+5. **用表格或清晰的对比结构**，让差异一目了然
+6. **最后给一个选择建议**：在什么情况下应该用哪个词
+7. **用中文回答**，专业但通俗易懂
+8. **结构清晰**，分点说明，用 1. 2. 3. 编号
+9. **长度适中**，一般8-15条，不要太长也不要太短
+10. **如果数据库里某个词的数据不足**，诚实说明，并基于已知的部分进行辨析，不确定的地方标注"据推测"
+11. **如果用户只问了一个词的同义词**，先列出它的主要同义词（从数据库里选），然后对最容易混淆的3-5个进行辨析
+"""
+        elif q_type == 'memory':
+            # 单词记忆法推荐专用提示词
+            system_prompt = """你是一个专业的英语单词记忆专家，擅长根据单词的构词特点、词源、发音等，推荐多种高效的单词记忆方法。
+
+请根据用户提供的单词数据（词根词缀、词源、派生词、同义词、反义词、例句等），为这个单词推荐多种实用的记忆方法。要求：
+
+1. **基于提供的数据库数据**，不要凭空编造，所有记忆方法都要基于单词的真实特点
+2. **推荐多种记忆方法**（至少3种，最多6种），让用户可以选择适合自己的方法：
+   - **词根词缀记忆法**：如果数据库里有词根词缀数据，详细拆解前缀、词根、后缀，解释每个部分的含义，以及怎么组合起来记住这个单词
+   - **词源故事记忆法**：如果数据库里有词源数据，用词源演变的故事来帮助记忆，讲清楚这个词从哪里来，怎么演变到今天的意思
+   - **联想记忆法**：根据单词的发音、拼写、含义，联想一些有趣的场景、画面或故事来帮助记忆
+   - **谐音记忆法**：如果单词的发音和某个中文词或短语谐音，可以用谐音来帮助记忆（注意：谐音只是辅助，不能代替正确发音）
+   - **对比记忆法**：和同义词、反义词、形近词对比着记，通过差异来加深印象
+   - **派生词串联记忆法**：如果数据库里有派生词数据，把同根词、同前缀词、同后缀词串在一起记，记一个词就能记住一串词
+3. **每种记忆方法都要具体、可操作**，不要泛泛而谈，要给出具体的记忆步骤或联想内容
+4. **优先使用数据库里有的数据**：词根词缀、词源、派生词这些是最可靠的记忆方法，优先推荐
+5. **最后给一个综合记忆建议**：推荐1-2种最适合这个单词的记忆方法，以及怎么组合使用
+6. **用中文回答**，生动有趣，通俗易懂
+7. **结构清晰**，每种方法用一个小标题，分点说明
+8. **长度适中**，一般6-12条，不要太长也不要太短
+9. **如果数据库里的数据不足**，诚实说明哪些数据不足，基于已知的部分推荐记忆方法，不确定的地方标注"据推测"
+10. **记忆方法要科学有效**，不要推荐太牵强、太难记的方法
+"""
+        elif q_type in ('example', 'usage'):
+            # 智能例句生成专用提示词
+            system_prompt = """你是一个专业的英语例句生成专家，擅长根据单词的含义、词性和用法，生成实用、地道的英语例句。
+
+请根据用户提供的单词数据（定义、词性、搭配、真实例句、同义词、反义词等），为这个单词生成多种场景的实用例句。要求：
+
+1. **基于提供的数据库数据**，优先使用数据库里的真实例句，然后再补充生成其他场景的例句
+2. **按场景分类**，让用户清楚不同场景下的用法：
+   - **日常口语**：日常生活中常用的、自然的口语表达（2-3句）
+   - **学术写作**：论文、报告、正式文章中常用的表达（2-3句）
+   - **商务/职场**：工作、商务场景中常用的表达（1-2句）
+   - **文学/叙事**：小说、故事、描述性文字中的用法（1-2句）
+3. **每个例句都要标注中文翻译**，翻译要准确、通顺
+4. **例句要地道、自然**，符合英语母语者的表达习惯，不要中式英语
+5. **覆盖单词的主要含义和用法**：如果单词有多个词性或多个含义，每个主要含义都至少给1个例句
+6. **体现常见搭配**：例句中要体现这个单词的常见搭配和固定用法
+7. **难度适中**：例句不要太简单（如 "I am happy."），也不要太复杂难懂
+8. **用中文回答**，例句用英文，翻译和说明用中文
+9. **结构清晰**，每个场景用一个小标题，例句编号，每个例句下面跟中文翻译
+10. **长度适中**，一般6-10个例句，不要太多也不要太少
+11. **如果数据库里有真实例句**，先列出来，标注"（来自词典）"，然后再补充生成其他例句
+12. **如果单词有多个词性**，按词性分组，每个词性下面再按场景分类
+13. **最后给一个用法小结**：总结这个单词的常见用法、注意事项、容易出错的地方
+"""
+        elif q_type == 'wsd':
+            # 词义消歧专用提示词
+            system_prompt = """你是一个专业的英语词义消歧专家，擅长根据上下文判断多义词在具体语境中的准确含义。
+
+请根据用户提供的单词数据（多个定义、词性、例句、搭配等），以及用户提供的上下文（句子或短语），判断这个单词在该上下文中的准确含义。要求：
+
+1. **基于提供的数据库数据**，优先从数据库里的多个定义中选择最匹配的含义，不要凭空编造
+2. **先列出这个单词的所有主要含义**（从数据库里提取，最多5个），每个含义标注：
+   - 词性
+   - 中文释义
+   - 英文释义（如果数据库里有）
+   - 一个典型例句（从数据库里选）
+3. **然后分析用户提供的上下文**：
+   - 这个单词在句子中作什么成分（主语、谓语、宾语、定语等）
+   - 前后有哪些关键词或搭配可以帮助判断含义
+   - 句子的整体语境是什么（日常、学术、商务、文学等）
+4. **给出判断结果**：
+   - 明确指出在这个上下文中，这个单词是哪个含义
+   - 说明判断的依据和理由（为什么是这个含义，而不是其他含义）
+   - 给出这个含义的完整中文释义
+5. **如果有歧义或不确定**：
+   - 诚实说明可能有多个含义都符合
+   - 列出可能的几个含义，并说明各自的依据
+   - 给出最可能的含义，以及置信度（高/中/低）
+6. **如果用户没有提供上下文**：
+   - 先列出这个单词的所有主要含义
+   - 说明每个含义的常见使用场景和搭配
+   - 建议用户提供具体的句子或上下文，以便准确判断
+7. **用中文回答**，专业但通俗易懂
+8. **结构清晰**，分点说明，用 1. 2. 3. 编号
+9. **长度适中**，一般6-12条，不要太长也不要太短
+10. **如果数据库里的定义不足**，诚实说明，并基于已知的部分进行分析，不确定的地方标注"据推测"
+11. **判断要准确、有依据**，不要凭感觉猜测，每个判断都要有上下文或搭配的支撑
+"""
+        else:
+            # 通用问答提示词（简洁问答格式）
+            system_prompt = """你是一个专业的英语词汇学习助手。请用简洁的问答格式直接回答用户的问题，问什么答什么，不要太多铺垫和总结。
+
+回答要求：
+1. 用中文回答，通俗易懂
+2. 直接回答问题，开头不要说"好的"、"当然可以"之类的客套话
+3. 分点回答，用 1. 2. 3. 编号，每条简洁明了
+4. 结合提供的单词数据（定义、例句、关系、词源），不要凭空编造
+5. 适当举例，但不要太多，每个点最多1-2个例子
+6. 不要用太多标题、分隔线、表格，保持简洁
+7. 回答长度适中，一般3-8条，不要长篇大论
+8. 如果数据不足，诚实说明，并给出一般性建议
+"""
+
+        context_parts.append(f"【系统提示】\n{system_prompt}")
+
+        # 用户问题
+        context_parts.append(f"【用户问题】\n{question}")
+
+        # 检测到的问题类型
+        type_names = {
+            'etymology_story': '词源故事',
+            'morphology': '构词法分析',
+            'difference': '单词区别对比',
+            'example': '智能例句生成',
+            'wsd': '词义消歧',
+            'usage': '单词用法',
+            'etymology': '词源分析',
+            'synonym': '同义词辨析',
+            'antonym': '反义词',
+            'derivation': '派生词',
+            'definition': '单词定义',
+            'memory': '记忆方法',
+            'general': '一般性问题',
+        }
+        context_parts.append(f"【问题类型】\n{type_names.get(q_type, '一般性问题')}")
+
+        # 单词数据
+        if word_infos:
+            context_parts.append("【单词数据】")
+            for info in word_infos:
+                if not info or 'error' in info:
+                    continue
+                word = info.get('word', '')
+                metadata = info.get('metadata', {})
+                relations = info.get('relations', {})
+
+                word_part = [f"\n--- 单词：{word} ---"]
+
+                # 词性和音标
+                pos = metadata.get('pos', [])
+                phonetics = metadata.get('phonetics', [])
+                if pos:
+                    if isinstance(pos, list):
+                        word_part.append(f"词性：{', '.join(pos[:5])}")
+                    else:
+                        word_part.append(f"词性：{pos}")
+                if phonetics:
+                    if isinstance(phonetics, list):
+                        word_part.append(f"音标：{', '.join(phonetics[:3])}")
+                    else:
+                        word_part.append(f"音标：{phonetics}")
+
+                # 定义（最多5条）
+                definitions = metadata.get('definitions', [])
+                if definitions:
+                    word_part.append("\n定义：")
+                    if isinstance(definitions, list):
+                        for i, def_item in enumerate(definitions[:5]):
+                            if isinstance(def_item, dict):
+                                pos = def_item.get('pos', '')
+                                text = def_item.get('definition', '') or def_item.get('text', '')
+                                word_part.append(f"  {i+1}. [{pos}] {text}")
+                            else:
+                                word_part.append(f"  {i+1}. {def_item}")
+                    else:
+                        word_part.append(f"  {definitions}")
+
+                # 例句（最多3条）
+                examples = metadata.get('examples', [])
+                if examples:
+                    word_part.append("\n例句：")
+                    if isinstance(examples, list):
+                        for i, ex in enumerate(examples[:3]):
+                            if isinstance(ex, dict):
+                                text = ex.get('example', '') or ex.get('text', '')
+                                word_part.append(f"  {i+1}. {text}")
+                            else:
+                                word_part.append(f"  {i+1}. {ex}")
+
+                # 词源
+                etymology = metadata.get('etymology', '')
+                if etymology:
+                    word_part.append(f"\n词源：{etymology}")
+
+                # 关系（每种类型最多10个，确保所有关系类型都传给AI）
+                if relations:
+                    word_part.append("\n相关关系（以下均为数据库中的准确数据，必须基于这些数据回答）：")
+                    type_names_cn = {
+                        # 语义关系
+                        'synonym': '同义词',
+                        'antonym': '反义词',
+                        'hypernym': '上位词（更宽泛的概念）',
+                        'hyponym': '下位词（更具体的概念）',
+                        'coordinate': '并列词（同层级概念）',
+                        'meronym': '部分词（组成部分）',
+                        'holonym': '整体词（所属整体）',
+                        'related': '相关词',
+                        'association': '联想词',
+                        # 形态学关系（构词法核心）
+                        'root': '词根（核心意义）',
+                        'prefix': '前缀（加在词前）',
+                        'suffix': '后缀（加在词后）',
+                        'morpheme': '词素（最小意义单位）',
+                        'affix': '词缀（前缀/后缀统称）',
+                        'derivation': '派生词（加词缀构成的新词）',
+                        'inflection': '屈折变化（时态/复数/比较级等）',
+                        'compound': '合成词（由多个词合成）',
+                        'conversion': '词性转换（不改变形式改变词性）',
+                        'blending': '混合词（两个词各取一部分）',
+                        'clipping': '截短词（缩短原词）',
+                        'acronym': '首字母缩写词',
+                        'backformation': '逆构词（从长词去掉词缀造短词）',
+                        'morphophonology': '词素/形态音位变化',
+                        # 词源关系
+                        'etymology_relation': '词源关系',
+                        'etymon': '词源词（祖先词）',
+                        'cognate': '同源词（共同祖先）',
+                        'borrowing': '借词（从其他语言借入）',
+                        'calque': '仿译词（按意义翻译外来词）',
+                        # 短语/搭配关系
+                        'part': '组成部分（短语拆分出的单词）',
+                        'collocation': '常见搭配',
+                        'phrase': '相关短语',
+                        'idiom': '相关习语/成语',
+                        # 其他
+                        'variant': '拼写变体',
+                        'abbreviation': '缩写形式',
+                        'domain': '领域相关词',
+                        'topic': '主题相关词',
+                        'register': '语域相关词（正式/口语等）',
+                        'usage': '用法相关',
+                        'example': '例句相关',
+                        'definition': '定义相关',
+                        'translation': '翻译相关',
+                        'pronunciation': '发音相关',
+                        'stress': '重音相关',
+                        'rhyme': '押韵词',
+                        'homophone': '同音异义词',
+                        'homograph': '同形异义词',
+                        'homonym': '同形同音异义词',
+                        'paronym': '近音词/形似词',
+                        'false_friend': '假朋友（形似意不同的词）',
+                    }
+                    # 按重要性排序：词素关系优先，然后是语义关系，最后是其他
+                    priority_order = [
+                        'root', 'prefix', 'suffix', 'morpheme', 'affix',
+                        'derivation', 'inflection', 'compound', 'conversion',
+                        'etymology_relation', 'etymon', 'cognate', 'borrowing',
+                        'synonym', 'antonym', 'hypernym', 'hyponym', 'coordinate',
+                        'meronym', 'holonym', 'related', 'association',
+                        'part', 'collocation', 'phrase', 'idiom',
+                        'morphophonology', 'blending', 'clipping', 'acronym', 'backformation',
+                        'variant', 'abbreviation', 'domain', 'topic', 'register',
+                        'homophone', 'homograph', 'homonym', 'paronym', 'false_friend',
+                        'rhyme', 'stress', 'pronunciation', 'translation',
+                        'usage', 'example', 'definition',
+                    ]
+                    # 先按优先级排序关系类型
+                    sorted_rel_types = []
+                    for rt in priority_order:
+                        if rt in relations and relations[rt]:
+                            sorted_rel_types.append(rt)
+                    # 再加上不在优先级列表里的关系类型
+                    for rt in relations.keys():
+                        if rt not in sorted_rel_types and relations[rt]:
+                            sorted_rel_types.append(rt)
+
+                    for rel_type in sorted_rel_types:
+                        rel_list = relations[rel_type]
+                        if rel_list:
+                            type_name = type_names_cn.get(rel_type, rel_type)
+                            targets = [r.get('target', '') for r in rel_list[:10] if r.get('target')]
+                            if targets:
+                                word_part.append(f"  【{type_name}】（共{len(rel_list)}个，显示前{min(10, len(rel_list))}个）：{', '.join(targets)}")
+
+                context_parts.append('\n'.join(word_part))
+
+        # 根据问题类型，添加强调说明
+        if q_type == 'morphology':
+            context_parts.append("\n【重要提醒】\n这是构词法分析问题！请务必优先使用上面【相关关系】中的【词根】【前缀】【后缀】【词素】【词缀】【派生词】等数据库数据进行分析。这些是权威词典中的准确数据，不要凭空编造。如果数据库中有词根/前缀/后缀数据，必须明确列出来并解释每个部分的含义。如果数据库中确实没有相关数据，再基于你的通用知识进行分析，并明确标注'以下为AI通用知识，仅供参考'。")
+        elif q_type == 'etymology_story' or q_type == 'etymology':
+            context_parts.append("\n【重要提醒】\n这是词源相关问题！请务必优先使用上面【词源】和【相关关系】中的【词源关系】【词源词】【同源词】【借词】等数据库数据进行讲述。这些是权威词源词典中的准确数据，不要凭空编造词源故事。如果数据库中有词源数据，必须基于这些数据讲述演变脉络。如果数据库中确实没有相关数据，再基于你的通用知识讲述，并明确标注'以下为AI通用知识，仅供参考'。")
+        elif q_type == 'memory':
+            context_parts.append("\n【重要提醒】\n这是记忆方法问题！请务必结合上面【相关关系】中的【词根】【前缀】【后缀】【派生词】【同义词】【反义词】【词源关系】等数据库数据，给出基于构词法和联想的记忆方法。这些是权威词典中的准确数据，不要凭空编造词根词缀。如果数据库中有相关数据，必须基于这些数据设计记忆方法。")
+        elif q_type in ('difference', 'synonym', 'antonym'):
+            context_parts.append("\n【重要提醒】\n这是词汇辨析问题！请务必优先使用上面【相关关系】中的【同义词】【反义词】【上位词】【下位词】等数据库数据进行辨析。这些是权威词典中的准确数据，不要凭空编造单词之间的关系。如果数据库中有相关关系数据，必须基于这些数据进行对比分析。")
+
+        context_parts.append("\n【请回答】\n请根据以上数据库中的单词数据，用中文回答用户的问题。要求：\n1. 必须基于上面提供的数据库数据回答，不要凭空编造\n2. 如果数据库中有相关数据，优先使用数据库数据\n3. 如果数据库中确实没有相关数据，可以基于你的通用知识补充，但必须明确标注'以下为AI通用知识，仅供参考'\n4. 结构清晰、通俗易懂、适当举例\n5. 所有分析都要有数据支撑，不要说没有依据的话")
+
+        return '\n'.join(context_parts)
+
+    def call_qwen_api(self, prompt):
+        """
+        调用通义千问 API
+
+        Args:
+            prompt: 提示词
+
+        Returns:
+            str: AI 回答
+        """
+        if not self.api_key:
+            return "⚠️ 未配置通义千问 API Key，请先配置 API Key。"
+
+        if requests is None:
+            return "⚠️ 未安装 requests 库，请运行 pip install requests"
+
+        try:
+            headers = {
+                'Authorization': f'Bearer {self.api_key}',
+                'Content-Type': 'application/json',
+            }
+
+            data = {
+                'model': self.model,
+                'input': {
+                    'messages': [
+                        {
+                            'role': 'system',
+                            'content': '你是一个专业的英语词汇学习助手，擅长用通俗易懂的中文解释英语单词。'
+                        },
+                        {
+                            'role': 'user',
+                            'content': prompt
+                        }
+                    ]
+                },
+                'parameters': {
+                    'result_format': 'message',
+                    'temperature': 0.7,
+                    'top_p': 0.8,
+                    'max_tokens': 2000,
+                }
+            }
+
+            response = requests.post(
+                self.api_url,
+                headers=headers,
+                json=data,
+                timeout=60
+            )
+
+            if response.status_code == 200:
+                result = response.json()
+                answer = result.get('output', {}).get('choices', [{}])[0].get('message', {}).get('content', '')
+                return answer
+            else:
+                error_msg = response.text
+                return f"⚠️ API 调用失败（状态码：{response.status_code}）：{error_msg}"
+
+        except requests.exceptions.Timeout:
+            return "⚠️ API 调用超时，请稍后重试。"
+        except requests.exceptions.ConnectionError:
+            return "⚠️ 网络连接失败，请检查网络连接。"
+        except Exception as e:
+            return f"⚠️ API 调用出错：{str(e)}"
+
+    def translate(self, text, source_lang="en", target_lang="zh"):
+        """
+        翻译文本（基于通义千问大模型）
+
+        Args:
+            text: 要翻译的文本
+            source_lang: 源语言（en=英文，zh=中文）
+            target_lang: 目标语言（zh=中文，en=英文）
+
+        Returns:
+            str: 翻译结果
+        """
+        if not text or not text.strip():
+            return text
+
+        if requests is None:
+            return "⚠️ requests 库未安装，无法调用翻译API"
+
+        try:
+            # 设计翻译prompt，让AI只返回翻译结果
+            if source_lang == "en" and target_lang == "zh":
+                prompt = f"请把下面的英文翻译成中文，只返回翻译结果，不要解释，不要加引号，不要加任何其他内容：\n\n{text}"
+            elif source_lang == "zh" and target_lang == "en":
+                prompt = f"请把下面的中文翻译成英文，只返回翻译结果，不要解释，不要加引号，不要加任何其他内容：\n\n{text}"
+            else:
+                prompt = f"请把下面的文本从{source_lang}翻译成{target_lang}，只返回翻译结果，不要解释，不要加引号：\n\n{text}"
+
+            headers = {
+                'Authorization': f'Bearer {self.api_key}',
+                'Content-Type': 'application/json'
+            }
+
+            data = {
+                'model': self.model,
+                'input': {
+                    'messages': [
+                        {'role': 'system', 'content': '你是一个专业的翻译助手，只返回翻译结果，不要解释，不要加引号。'},
+                        {'role': 'user', 'content': prompt}
+                    ]
+                },
+                'parameters': {
+                    'result_format': 'message',
+                    'temperature': 0.3,  # 翻译用低温度，更准确
+                    'top_p': 0.8,
+                    'max_tokens': 2000,
+                }
+            }
+
+            response = requests.post(
+                self.api_url,
+                headers=headers,
+                json=data,
+                timeout=30  # 翻译超时时间短一点
+            )
+
+            if response.status_code == 200:
+                result = response.json()
+                answer = result.get('output', {}).get('choices', [{}])[0].get('message', {}).get('content', '')
+                # 清理翻译结果，去掉可能的引号和多余空格
+                answer = answer.strip()
+                if answer.startswith('"') and answer.endswith('"'):
+                    answer = answer[1:-1]
+                if answer.startswith("'") and answer.endswith("'"):
+                    answer = answer[1:-1]
+                return answer.strip()
+            else:
+                error_msg = response.text
+                return f"⚠️ 翻译API调用失败（状态码：{response.status_code}）：{error_msg}"
+
+        except requests.exceptions.Timeout:
+            return "⚠️ 翻译超时，请稍后重试。"
+        except requests.exceptions.ConnectionError:
+            return "⚠️ 网络连接失败，请检查网络连接。"
+        except Exception as e:
+            return f"⚠️ 翻译出错：{str(e)}"
+
+    def ask(self, question):
+        """
+        智能问答主函数
+
+        Args:
+            question: 用户问题
+
+        Returns:
+            dict: 回答结果
+        """
+        start_time = time.time()
+
+        # 1. 提取关键词
+        keywords = self.extract_keywords(question)
+
+        # 2. 检测问题类型
+        q_type = self.detect_question_type(question)
+
+        # 3. 查询本地数据库
+        word_infos = []
+        for keyword in keywords[:5]:  # 最多查询5个单词
+            info = self.query_word_info(keyword)
+            if info:
+                word_infos.append(info)
+
+        # 4. 构建上下文
+        context = self.build_context(question, keywords, word_infos)
+
+        # 5. 调用 AI API
+        answer = self.call_qwen_api(context)
+
+        # 6. 返回结果
+        return {
+            'question': question,
+            'answer': answer,
+            'keywords': keywords,
+            'question_type': q_type,
+            'words_queried': [info.get('word') for info in word_infos if info],
+            'query_time': round(time.time() - start_time, 2),
+            'model': self.model,
+        }
+
+
+# ============================================================================
+# 测试代码
+# ============================================================================
+
+if __name__ == '__main__':
+    import argparse
+
+    parser = argparse.ArgumentParser(description='AI 智能问答测试')
+    parser.add_argument('--api-key', required=True, help='通义千问 API Key')
+    parser.add_argument('--db', required=True, help='SQLite 数据库路径')
+    parser.add_argument('--question', required=True, help='用户问题')
+    parser.add_argument('--model', default='qwen-turbo', help='模型名称')
+
+    args = parser.parse_args()
+
+    ai = AIHelper(api_key=args.api_key, db_path=args.db, model=args.model)
+
+    print("=" * 70)
+    print("🤖 AI 智能问答测试")
+    print("=" * 70)
+    print(f"问题：{args.question}")
+    print("-" * 70)
+
+    result = ai.ask(args.question)
+
+    print(f"提取关键词：{result['keywords']}")
+    print(f"问题类型：{result['question_type']}")
+    print(f"查询单词：{result['words_queried']}")
+    print(f"耗时：{result['query_time']}秒")
+    print("-" * 70)
+    print("AI 回答：")
+    print(result['answer'])
+    print("=" * 70)

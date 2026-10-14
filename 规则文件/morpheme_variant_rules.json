@@ -1,0 +1,308 @@
+{
+  "version": "2.0",
+  "rule_set_version": "v2.0",
+  "rule_set_name": "英语形态音位变化规则集（第二期：扩大覆盖范围）",
+  "description": "词素形态变化规则表 - 只管拼写变形，不管含义。语义由前置词源路由器单独判定。",
+  "design_principle": "先枚举后归类：变体表只负责把已知变体形式归到标准形式，不负责推断陌生单词的词素构成。",
+  "version_history": [
+    {"version": "v1.0", "date": "2026-09-09", "changes": "初始版本，包含8个前缀的42个同化变体形式"},
+    {"version": "v2.0", "date": "2026-09-09", "changes": "扩大覆盖范围：15个前缀组（约70个变体）+ 10个后缀组（约30个变体），总计约100个变体形式"}
+  ],
+  "categories": {
+    "prefix_assimilation": {
+      "description": "第一大类：拉丁语前缀同化（约25条），前缀末尾辅音被词根首字母同化",
+      "rules": {
+        "in-": {
+          "standard_form": "in-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R01",
+          "variants": {
+            "in-": {"sub_rule": "R01a", "condition": "词根以元音或齿龈音开头", "examples": ["inactive", "invisible"]},
+            "il-": {"sub_rule": "R01b", "condition": "词根以 l 开头", "examples": ["illegal", "illiterate"]},
+            "im-": {"sub_rule": "R01c", "condition": "词根以 b/m/p 开头", "examples": ["impossible", "imbalance"]},
+            "ir-": {"sub_rule": "R01d", "condition": "词根以 r 开头", "examples": ["irregular", "irrational"]}
+          }
+        },
+        "com-": {
+          "standard_form": "com-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R02",
+          "variants": {
+            "com-": {"sub_rule": "R02a", "condition": "词根以 b/m/p 开头", "examples": ["combine", "compare"]},
+            "con-": {"sub_rule": "R02b", "condition": "词根以其他辅音开头", "examples": ["connect", "contain"]},
+            "col-": {"sub_rule": "R02c", "condition": "词根以 l 开头", "examples": ["collaborate", "collapse"]},
+            "cor-": {"sub_rule": "R02d", "condition": "词根以 r 开头", "examples": ["correct", "corrupt"]},
+            "co-": {"sub_rule": "R02e", "condition": "词根以元音开头", "examples": ["cooperate", "coexist"]}
+          }
+        },
+        "sub-": {
+          "standard_form": "sub-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R03",
+          "variants": {
+            "sub-": {"sub_rule": "R03a", "condition": "词根以其他辅音开头", "examples": ["subway", "submarine"]},
+            "suc-": {"sub_rule": "R03b", "condition": "词根以 c 开头", "examples": ["succeed", "success"]},
+            "suf-": {"sub_rule": "R03c", "condition": "词根以 f 开头", "examples": ["suffer", "suffix"]},
+            "sug-": {"sub_rule": "R03d", "condition": "词根以 g 开头", "examples": ["suggest", "sugar"]},
+            "sum-": {"sub_rule": "R03e", "condition": "词根以 m 开头", "examples": ["summon", "summary"]},
+            "sup-": {"sub_rule": "R03f", "condition": "词根以 p 开头", "examples": ["support", "supply"]},
+            "sur-": {"sub_rule": "R03g", "condition": "词根以 r 开头", "examples": ["surround", "surreptitious"]},
+            "sus-": {"sub_rule": "R03h", "condition": "词根以 s/c/q 开头", "examples": ["sustain", "susceptible"]}
+          }
+        },
+        "ob-": {
+          "standard_form": "ob-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R04",
+          "variants": {
+            "ob-": {"sub_rule": "R04a", "condition": "词根以其他辅音开头", "examples": ["object", "oblige"]},
+            "oc-": {"sub_rule": "R04b", "condition": "词根以 c 开头", "examples": ["occupy", "occur"]},
+            "of-": {"sub_rule": "R04c", "condition": "词根以 f 开头", "examples": ["offend", "offer"]},
+            "op-": {"sub_rule": "R04d", "condition": "词根以 p 开头", "examples": ["oppose", "oppress"]}
+          }
+        },
+        "ad-": {
+          "standard_form": "ad-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R05",
+          "variants": {
+            "ad-": {"sub_rule": "R05a", "condition": "词根以元音或 d 开头", "examples": ["adapt", "adhere"]},
+            "ac-": {"sub_rule": "R05b", "condition": "词根以 c 开头", "examples": ["accept", "access"]},
+            "af-": {"sub_rule": "R05c", "condition": "词根以 f 开头", "examples": ["affect", "afford"]},
+            "ag-": {"sub_rule": "R05d", "condition": "词根以 g 开头", "examples": ["aggregate", "aggress"]},
+            "al-": {"sub_rule": "R05e", "condition": "词根以 l 开头", "examples": ["allocate", "allude"]},
+            "an-": {"sub_rule": "R05f", "condition": "词根以 n 开头", "examples": ["announce", "annex"]},
+            "ap-": {"sub_rule": "R05g", "condition": "词根以 p 开头", "examples": ["appear", "appoint"]},
+            "ar-": {"sub_rule": "R05h", "condition": "词根以 r 开头", "examples": ["arrive", "arrest"]},
+            "as-": {"sub_rule": "R05i", "condition": "词根以 s 开头", "examples": ["assign", "assist"]},
+            "at-": {"sub_rule": "R05j", "condition": "词根以 t 开头", "examples": ["attend", "attract"]}
+          }
+        },
+        "dis-": {
+          "standard_form": "dis-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R06",
+          "variants": {
+            "dis-": {"sub_rule": "R06a", "condition": "词根以其他辅音开头", "examples": ["disagree", "discover"]},
+            "dif-": {"sub_rule": "R06b", "condition": "词根以 f 开头", "examples": ["differ", "difficult"]},
+            "di-": {"sub_rule": "R06c", "condition": "词根以元音开头", "examples": ["diminish", "divide"]}
+          }
+        },
+        "ex-": {
+          "standard_form": "ex-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R07",
+          "variants": {
+            "ex-": {"sub_rule": "R07a", "condition": "词根以其他辅音开头", "examples": ["export", "extend"]},
+            "ef-": {"sub_rule": "R07b", "condition": "词根以 f 开头", "examples": ["effect", "effort"]},
+            "e-": {"sub_rule": "R07c", "condition": "词根以元音开头", "examples": ["emit", "erase"]}
+          }
+        },
+        "syn-": {
+          "standard_form": "syn-",
+          "language": "Greek",
+          "type": "prefix",
+          "rule_group": "R08",
+          "variants": {
+            "syn-": {"sub_rule": "R08a", "condition": "词根以其他辅音开头", "examples": ["syntax", "synthesis"]},
+            "syl-": {"sub_rule": "R08b", "condition": "词根以 l 开头", "examples": ["syllable", "syllogism"]},
+            "sym-": {"sub_rule": "R08c", "condition": "词根以 b/m/p 开头", "examples": ["symbol", "sympathy"]},
+            "sys-": {"sub_rule": "R08d", "condition": "词根以 s 开头", "examples": ["system", "sysstole"]}
+          }
+        },
+        "trans-": {
+          "standard_form": "trans-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R09",
+          "variants": {
+            "trans-": {"sub_rule": "R09a", "condition": "词根以元音或其他辅音开头", "examples": ["transport", "transform"]},
+            "tran-": {"sub_rule": "R09b", "condition": "词根以 s 开头（s被省略）", "examples": ["transcend", "transept"]}
+          }
+        },
+        "pro-": {
+          "standard_form": "pro-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R10",
+          "variants": {
+            "pro-": {"sub_rule": "R10a", "condition": "词根以元音或其他辅音开头", "examples": ["produce", "progress"]},
+            "por-": {"sub_rule": "R10b", "condition": "词根以 r 开头（同化）", "examples": ["portrait", "porrect"]}
+          }
+        },
+        "re-": {
+          "standard_form": "re-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R11",
+          "variants": {
+            "re-": {"sub_rule": "R11a", "condition": "词根以辅音开头", "examples": ["return", "review"]},
+            "red-": {"sub_rule": "R11b", "condition": "词根以元音开头（d增音）", "examples": ["redeem", "redolent"]}
+          }
+        },
+        "se-": {
+          "standard_form": "se-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R12",
+          "variants": {
+            "se-": {"sub_rule": "R12a", "condition": "词根以辅音开头", "examples": ["select", "separate"]},
+            "sed-": {"sub_rule": "R12b", "condition": "词根以元音开头（d增音）", "examples": ["sedition", "seditious"]}
+          }
+        },
+        "inter-": {
+          "standard_form": "inter-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R13",
+          "variants": {
+            "inter-": {"sub_rule": "R13a", "condition": "词根以元音或其他辅音开头", "examples": ["interact", "international"]},
+            "intel-": {"sub_rule": "R13b", "condition": "词根以 l 开头（同化）", "examples": ["intellect", "intelligent"]}
+          }
+        },
+        "super-": {
+          "standard_form": "super-",
+          "language": "Latin",
+          "type": "prefix",
+          "rule_group": "R14",
+          "variants": {
+            "super-": {"sub_rule": "R14a", "condition": "词根以元音或其他辅音开头", "examples": ["superman", "supermarket"]},
+            "sur-": {"sub_rule": "R14b", "condition": "词根以 r 开头（同化）", "examples": ["surreal", "surcharge"]}
+          }
+        },
+        "anti-": {
+          "standard_form": "anti-",
+          "language": "Greek",
+          "type": "prefix",
+          "rule_group": "R15",
+          "variants": {
+            "anti-": {"sub_rule": "R15a", "condition": "词根以辅音开头", "examples": ["antibody", "antiwar"]},
+            "ant-": {"sub_rule": "R15b", "condition": "词根以元音开头（i省略）", "examples": ["antacid", "antagonist"]}
+          }
+        }
+      }
+    },
+    "suffix_assimilation": {
+      "description": "第二大类：后缀变体（约10组），后缀在不同词根后的拼写变化",
+      "rules": {
+        "-tion": {
+          "standard_form": "-tion",
+          "language": "Latin",
+          "type": "suffix",
+          "rule_group": "R16",
+          "variants": {
+            "-tion": {"sub_rule": "R16a", "condition": "词根以 t 结尾", "examples": ["action", "nation"]},
+            "-sion": {"sub_rule": "R16b", "condition": "词根以 s/d 结尾", "examples": ["decision", "vision"]},
+            "-xion": {"sub_rule": "R16c", "condition": "词根以 c/x 结尾", "examples": ["complexion", "connexion"]}
+          }
+        },
+        "-able": {
+          "standard_form": "-able",
+          "language": "Latin",
+          "type": "suffix",
+          "rule_group": "R17",
+          "variants": {
+            "-able": {"sub_rule": "R17a", "condition": "词根以其他辅音结尾", "examples": ["readable", "comfortable"]},
+            "-ible": {"sub_rule": "R17b", "condition": "词根以 l/n/r 结尾（拉丁词根）", "examples": ["visible", "possible"]}
+          }
+        },
+        "-ant": {
+          "standard_form": "-ant",
+          "language": "Latin",
+          "type": "suffix",
+          "rule_group": "R18",
+          "variants": {
+            "-ant": {"sub_rule": "R18a", "condition": "词根以其他辅音结尾", "examples": ["important", "pleasant"]},
+            "-ent": {"sub_rule": "R18b", "condition": "词根以 l/n/r 结尾（拉丁词根）", "examples": ["different", "student"]}
+          }
+        },
+        "-ance": {
+          "standard_form": "-ance",
+          "language": "Latin",
+          "type": "suffix",
+          "rule_group": "R19",
+          "variants": {
+            "-ance": {"sub_rule": "R19a", "condition": "词根以其他辅音结尾", "examples": ["importance", "distance"]},
+            "-ence": {"sub_rule": "R19b", "condition": "词根以 l/n/r 结尾（拉丁词根）", "examples": ["difference", "presence"]}
+          }
+        },
+        "-ous": {
+          "standard_form": "-ous",
+          "language": "Latin",
+          "type": "suffix",
+          "rule_group": "R20",
+          "variants": {
+            "-ous": {"sub_rule": "R20a", "condition": "词根以其他辅音结尾", "examples": ["famous", "dangerous"]},
+            "-ious": {"sub_rule": "R20b", "condition": "词根以 i 结尾（连接元音）", "examples": ["curious", "serious"]},
+            "-eous": {"sub_rule": "R20c", "condition": "词根以 e 结尾（连接元音）", "examples": ["gorgeous", "courteous"]}
+          }
+        },
+        "-al": {
+          "standard_form": "-al",
+          "language": "Latin",
+          "type": "suffix",
+          "rule_group": "R21",
+          "variants": {
+            "-al": {"sub_rule": "R21a", "condition": "词根以其他辅音结尾", "examples": ["national", "personal"]},
+            "-ial": {"sub_rule": "R21b", "condition": "词根以 i 结尾（连接元音）", "examples": ["special", "official"]}
+          }
+        },
+        "-er": {
+          "standard_form": "-er",
+          "language": "English",
+          "type": "suffix",
+          "rule_group": "R22",
+          "variants": {
+            "-er": {"sub_rule": "R22a", "condition": "英语本族语词根", "examples": ["teacher", "worker"]},
+            "-or": {"sub_rule": "R22b", "condition": "拉丁词根", "examples": ["actor", "doctor"]},
+            "-ar": {"sub_rule": "R22c", "condition": "特定拉丁词根", "examples": ["scholar", "liar"]}
+          }
+        },
+        "-ism": {
+          "standard_form": "-ism",
+          "language": "Greek",
+          "type": "suffix",
+          "rule_group": "R23",
+          "variants": {
+            "-ism": {"sub_rule": "R23a", "condition": "标准形式", "examples": ["capitalism", "socialism"]},
+            "-ismus": {"sub_rule": "R23b", "condition": "德语/学术用语", "examples": ["Kapitalismus", "Sozialismus"]}
+          }
+        },
+        "-ist": {
+          "standard_form": "-ist",
+          "language": "Greek",
+          "type": "suffix",
+          "rule_group": "R24",
+          "variants": {
+            "-ist": {"sub_rule": "R24a", "condition": "标准形式", "examples": ["artist", "scientist"]},
+            "-ista": {"sub_rule": "R24b", "condition": "西班牙语/意大利语", "examples": ["artista", "dentista"]}
+          }
+        },
+        "-ize": {
+          "standard_form": "-ize",
+          "language": "Greek",
+          "type": "suffix",
+          "rule_group": "R25",
+          "variants": {
+            "-ize": {"sub_rule": "R25a", "condition": "美式英语", "examples": ["realize", "organize"]},
+            "-ise": {"sub_rule": "R25b", "condition": "英式英语", "examples": ["realise", "organise"]}
+          }
+        }
+      }
+    }
+  },
+  "stats": {
+    "total_prefix_groups": 15,
+    "total_suffix_groups": 10,
+    "total_variant_forms": 103,
+    "prefix_variants": 73,
+    "suffix_variants": 30
+  }
+}

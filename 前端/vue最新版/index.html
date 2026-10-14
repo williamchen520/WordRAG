@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>词源智能RAG - Vue版</title>
+    <!-- Vue 3 CDN引入 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Cytoscape.js CDN引入 -->
+    <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div id="app">
+        <!-- 顶部标题栏 -->
+        <header class="top-header">
+            <div class="header-left">
+                <h1>📚 词源智能RAG <span class="version-badge">Vue版 V10.50</span></h1>
+            </div>
+            <div class="header-right">
+                <span class="graph-stats" v-if="graphReady">
+                    节点: {{ graphStats.nodes }} | 边: {{ graphStats.edges }} | 深度: {{ graphStats.depth }}
+                </span>
+            </div>
+        </header>
+
+        <!-- 主体：左右分栏 -->
+        <div class="main-container">
+            <!-- ==================== 左侧：搜索+详情 ==================== -->
+            <div class="left-panel">
+                <!-- 搜索区域 -->
+                <div class="search-section">
+                    <div class="search-box">
+                        <input
+                            type="text"
+                            v-model="searchWord"
+                            @keyup.enter="handleSearch"
+                            placeholder="输入单词，比如：biology"
+                            class="search-input"
+                        >
+                        <button @click="toggleSearchVoice" :class="['voice-btn', { recording: isSearchRecording }]" title="语音输入">
+                            <span v-if="isSearchRecording">🔴</span>
+                            <span v-else>🎤</span>
+                        </button>
+                        <button @click="handleSearch" :disabled="loading" class="search-btn">
+                            <span v-if="loading">搜索中...</span>
+                            <span v-else>🔍 搜索</span>
+                        </button>
+                        <button @click="translateWord" :disabled="isTranslating" class="translate-btn" title="翻译">
+                            <span v-if="isTranslating">翻译中...</span>
+                            <span v-else>🌐</span>
+                        </button>
+                    </div>
+                    <!-- 快捷单词 -->
+                    <div class="quick-words">
+                        <span class="quick-label">试试：</span>
+                        <span
+                            v-for="word in quickWords"
+                            :key="word"
+                            @click="quickSearch(word)"
+                            class="quick-tag"
+                        >
+                            {{ word }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 标签页切换 -->
+                <div class="tabs">
+                    <div
+                        v-for="tab in tabs"
+                        :key="tab.id"
+                        @click="switchTab(tab.id)"
+                        :class="['tab', { active: activeTab === tab.id }]"
+                    >
+                        <img v-if="tab.iconImg" :src="tab.iconImg" :alt="tab.name" class="tab-icon-img" @error="tab.iconImg = ''">
+                        <span v-else>{{ tab.icon }}</span>
+                        {{ tab.name }}
+                        <span v-if="tab.id === 'vocab' && vocabList.length > 0" class="tab-badge">
+                            {{ vocabList.length }}
+                        </span>
+                        <span v-if="tab.id === 'history' && searchHistory.length > 0" class="tab-badge">
+                            {{ searchHistory.length }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 错误提示 -->
+                <div v-if="error" class="error-box" @click="error = ''">
+                    ⚠️ {{ error }} <span class="error-close">（点击关闭）</span>
+                </div>
+
+                <!-- 内容区域 -->
+                <div class="content-area">
+                    <!-- ==================== 标签页1：单词详情 ==================== -->
+                    <div v-if="activeTab === 'word'">
+                        <!-- 加载中 -->
+                        <div v-if="loading" class="loading-box">
+                            <div class="loading-spinner"></div>
+                            <p>正在查询单词...</p>
+                        </div>
+
+                        <!-- 单词详情 -->
+                        <div v-else-if="wordInfo" class="word-detail">
+                            <!-- 翻译结果 -->
+                            <div v-if="translatedText" class="translate-result">
+                                <span class="translate-label">🌐 翻译：</span>
+                                <span class="translate-text">{{ translatedText }}</span>
+                            </div>
+
+                            <!-- 单词标题栏 -->
+                            <div class="word-header">
+                                <div class="word-title-row">
+                                    <h2 class="word-title">{{ wordInfo.word }}</h2>
+                                    <button
+                                        v-if="phoneticDisplay"
+                                        @click="speakWord"
+                                        class="speak-btn"
+                                        title="点击发音"
+                                    >
+                                        🔊 {{ phoneticDisplay }}
+                                    </button>
+                                </div>
+                                <div class="word-actions">
+                                    <button @click="toggleBilingual" :class="['action-btn', { active: showBilingual }]" title="显示/隐藏中文翻译">
+                                        {{ showBilingual ? '🌐 双语中' : '🌐 双语' }}
+                                    </button>
+                                    <button @click="addToVocab" class="action-btn">
+                                        {{ isInVocab ? '✅ 已收藏' : '⭐ 收藏' }}
+                                    </button>
+                                    <button @click="copyWord" class="action-btn">
+                                        📋 复制
+                                    </button>
+                                    <button @click="expandInGraph" class="action-btn highlight-btn" title="在图谱中展开该节点">
+                                        🕸️ 图谱展开
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 词性标签 -->
+                            <div v-if="posList.length > 0" class="pos-tags">
+                                <span v-for="pos in posList" :key="pos" class="pos-tag">
+                                    {{ pos }}
+                                </span>
+                            </div>
+
+                            <!-- 释义 -->
+                            <div class="section">
+                                <h3>📖 释义</h3>
+                                <div v-if="definitionsList.length > 0">
+                                    <div
+                                        v-for="(def, index) in definitionsList.slice(0, 5)"
+                                        :key="index"
+                                        class="def-item"
+                                    >
+                                        <span class="def-num">{{ index + 1 }}.</span>
+                                        <span v-if="def.pos" class="def-pos">{{ def.pos }}</span>
+                                        <span class="def-text">{{ def.text }}</span>
+                                        <div v-if="showBilingual && getDefTranslation(index)" class="def-translation">
+                                            📝 {{ getDefTranslation(index) }}
+                                        </div>
+                                    </div>
+                                    <div v-if="showBilingual && isDetailTranslating" class="translation-loading">
+                                        正在翻译中...
+                                    </div>
+                                    <div v-if="definitionsList.length > 5" class="more-tip">
+                                        还有 {{ definitionsList.length - 5 }} 条释义...
+                                    </div>
+                                </div>
+                                <div v-else class="empty-tip">暂无释义数据</div>
+                            </div>
+
+                            <!-- 例句 -->
+                            <div v-if="examplesList.length > 0" class="section">
+                                <h3>💬 例句</h3>
+                                <div
+                                    v-for="(ex, index) in examplesList.slice(0, 3)"
+                                    :key="index"
+                                    class="example-item"
+                                >
+                                    <p class="example-text">{{ ex }}</p>
+                                    <p v-if="showBilingual && getExampleTranslation(index)" class="example-translation">
+                                        📝 {{ getExampleTranslation(index) }}
+                                    </p>
+                                </div>
+                                <div v-if="examplesList.length > 3" class="more-tip">
+                                    还有 {{ examplesList.length - 3 }} 条例句...
+                                </div>
+                            </div>
+
+                            <!-- 词源 -->
+                            <div v-if="etymologyText" class="section">
+                                <h3>🌱 词源</h3>
+                                <p class="etymology-text">{{ etymologyText }}</p>
+                                <p v-if="showBilingual && translatedEtymology" class="etymology-translation">
+                                    📝 {{ translatedEtymology }}
+                                </p>
+                            </div>
+
+                            <!-- 关系词（可展开） -->
+                            <div v-if="relationsCount > 0" class="section">
+                                <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span></h3>
+                                <div class="relation-types">
+                                    <div
+                                        v-for="(count, type) in relationsByType"
+                                        :key="type"
+                                        @click="toggleRelationType(type)"
+                                        :class="['relation-type-tag', { expanded: expandedRelations[type] }]"
+                                        :style="{ 
+                                            borderColor: getRelationColor(type),
+                                            color: '#000',
+                                            background: expandedRelations[type] ? getRelationColor(type) : getRelationColor(type) + '33'
+                                        }"
+                                    >
+                                        {{ relationTypeName(type) }} ({{ count }})
+                                        <span class="expand-icon">{{ expandedRelations[type] ? '▲' : '▼' }}</span>
+                                    </div>
+                                </div>
+                                <div
+                                    v-for="(count, type) in relationsByType"
+                                    :key="'list-' + type"
+                                    v-show="expandedRelations[type]"
+                                    class="relation-word-list"
+                                >
+                                    <h4 :style="{ background: getRelationColor(type), color: '#000' }">
+                                        {{ relationTypeName(type) }} ({{ count }})
+                                    </h4>
+                                    <div class="relation-words">
+                                        <span
+                                            v-for="w in getRelationWords(type).slice(0, 30)"
+                                            :key="w"
+                                            @click="quickSearch(w)"
+                                            class="relation-word"
+                                            :style="{ 
+                                                color: '#000', 
+                                                borderColor: getRelationColor(type),
+                                                background: getRelationColor(type) + '33'
+                                            }"
+                                            :title="'点击查询 ' + w"
+                                        >
+                                            {{ w }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 空状态 -->
+                        <div v-else class="empty-state">
+                            <div class="empty-icon">📝</div>
+                            <p>输入一个单词开始查询</p>
+                            <p class="empty-tip">右侧知识图谱会随搜索自动展开</p>
+                        </div>
+                    </div>
+
+                    <!-- ==================== 标签页2：AI助手 ==================== -->
+                    <div v-if="activeTab === 'ai'">
+                        <div class="ai-chat-panel">
+                            <!-- AI状态栏 -->
+                            <div class="ai-status-bar">
+                                <div class="ai-status-left">
+                                    <span class="ai-status-icon" :class="{ enabled: aiEnabled }">
+                                        {{ aiEnabled ? '🟢' : '🔴' }}
+                                    </span>
+                                    <span class="ai-status-text">
+                                        AI助手 · {{ aiStatus }}
+                                        <span v-if="aiModel" class="ai-model-name">（{{ aiModel }}）</span>
+                                    </span>
+                                </div>
+                                <div class="ai-status-buttons">
+                                    <button @click="toggleSound" class="ai-sound-btn" :title="soundEnabled ? '关闭音效' : '开启音效'">
+                                        {{ soundEnabled ? '🔊' : '🔇' }}
+                                    </button>
+                                    <button @click="clearAIChat" class="ai-clear-btn" title="清空聊天记录">
+                                        🗑️ 清空
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 聊天消息区域 -->
+                            <div class="ai-messages" ref="aiMessagesContainer">
+                                <div
+                                    v-for="(msg, index) in aiMessages"
+                                    :key="index"
+                                    :class="['ai-message', msg.type, { loading: msg.loading }]"
+                                    v-html="msg.content"
+                                ></div>
+                            </div>
+
+                            <!-- 快捷建议 -->
+                            <div class="ai-suggestions">
+                                <div class="ai-suggestions-title">💡 快捷提问（结合当前单词）</div>
+                                <div class="ai-suggestions-list">
+                                    <button
+                                        v-for="(suggestion, index) in aiSuggestions"
+                                        :key="index"
+                                        @click="quickAIQuestion(suggestion)"
+                                        :disabled="aiLoading"
+                                        class="ai-suggestion-btn"
+                                    >
+                                        {{ suggestion }}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 输入区域 -->
+                            <div class="ai-input-area">
+                                <textarea
+                                    v-model="aiInput"
+                                    @keydown.enter.exact.prevent="sendAIQuestionWithSound(aiInput)"
+                                    placeholder="输入你的问题，按回车发送（Shift+回车换行）..."
+                                    class="ai-input"
+                                    :disabled="aiLoading"
+                                    rows="2"
+                                ></textarea>
+                                <button
+                                    @click="toggleAIVoice"
+                                    :class="['ai-voice-btn', { recording: isAIRecording }]"
+                                    title="语音输入"
+                                >
+                                    <span v-if="isAIRecording">🔴</span>
+                                    <span v-else>🎤</span>
+                                </button>
+                                <button
+                                    @click="sendAIQuestionWithSound(aiInput)"
+                                    :disabled="aiLoading || !aiInput.trim()"
+                                    class="ai-send-btn"
+                                >
+                                    <span v-if="aiLoading">思考中...</span>
+                                    <span v-else>发送 🚀</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ==================== 标签页3：搜索历史 ==================== -->
+                    <div v-if="activeTab === 'history'">
+                        <div class="list-panel">
+                            <div class="list-header">
+                                <h3>🕐 搜索历史</h3>
+                                <button v-if="searchHistory.length > 0" @click="clearHistory" class="clear-btn">
+                                    🗑️ 清空历史
+                                </button>
+                            </div>
+                            <div v-if="searchHistory.length > 0" class="history-list">
+                                <div
+                                    v-for="(word, index) in searchHistory"
+                                    :key="index"
+                                    class="history-item"
+                                    @click="quickSearch(word)"
+                                >
+                                    <span class="history-word">{{ word }}</span>
+                                    <span class="history-action">点击查询 →</span>
+                                </div>
+                            </div>
+                            <div v-else class="empty-tip">暂无搜索历史</div>
+                        </div>
+                    </div>
+
+                    <!-- ==================== 标签页3：我的收藏 ==================== -->
+                    <!-- ==================== 标签页5：单词本+艾宾浩斯复习 ==================== -->
+                    <div v-if="activeTab === 'vocab'">
+                        <div class="vocab-panel">
+                            <!-- 单词本头部 -->
+                            <div class="vocab-header">
+                                <h3>📚 单词本</h3>
+                                <div class="vocab-header-actions">
+                                    <select v-model="vocabSettings.stage" @change="changeStage(vocabSettings.stage)" class="stage-select">
+                                        <option v-for="(config, key) in STAGE_CONFIG" :key="key" :value="key">
+                                            {{ config.name }}
+                                        </option>
+                                    </select>
+                                    <button @click="showImportPanel = !showImportPanel" class="import-btn">
+                                        📥 批量导入
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 批量导入面板 -->
+                            <div v-if="showImportPanel" class="import-panel">
+                                <div class="import-title">批量导入单词（每行一个，支持"单词 释义"格式）</div>
+                                <textarea
+                                    v-model="importText"
+                                    class="import-textarea"
+                                    placeholder="例如：&#10;biology 生物学&#10;happy 快乐的&#10;impossible 不可能的"
+                                    rows="5"
+                                ></textarea>
+                                <div class="import-actions">
+                                    <button @click="var n = importWordsFromText(importText); importText = ''; showImportPanel = false; alert('成功导入 ' + n + ' 个单词！')" class="import-confirm-btn">
+                                        ✅ 确认导入（随机打乱）
+                                    </button>
+                                    <button @click="showImportPanel = false" class="import-cancel-btn">
+                                        取消
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 学习统计概览 -->
+                            <div class="vocab-stats-overview">
+                                <div class="stat-item">
+                                    <span class="stat-number">{{ getVocabStats().total }}</span>
+                                    <span class="stat-label">总单词</span>
+                                </div>
+                                <div class="stat-item">
+                                    <span class="stat-number">{{ getVocabStats().newToday }}</span>
+                                    <span class="stat-label">今日新词</span>
+                                </div>
+                                <div class="stat-item">
+                                    <span class="stat-number">{{ getVocabStats().dueToday }}</span>
+                                    <span class="stat-label">待复习</span>
+                                </div>
+                                <div class="stat-item">
+                                    <span class="stat-number">{{ getVocabStats().streak }}</span>
+                                    <span class="stat-label">连续天数</span>
+                                </div>
+                            </div>
+
+                            <!-- 学习进度条 -->
+                            <div class="progress-bar-container">
+                                <div class="progress-bar">
+                                    <div class="progress-fill" :style="{ width: getVocabStats().progress + '%' }"></div>
+                                </div>
+                                <span class="progress-text">已学 {{ getVocabStats().learned }} / {{ getVocabStats().total }}（{{ getVocabStats().progress }}%）</span>
+                            </div>
+
+                            <!-- 子标签页 -->
+                            <div class="vocab-subtabs">
+                                <div
+                                    @click="vocabActiveTab = 'today'"
+                                    :class="['vocab-subtab', { active: vocabActiveTab === 'today' }]"
+                                >
+                                    🆕 今日新词
+                                </div>
+                                <div
+                                    @click="vocabActiveTab = 'review'"
+                                    :class="['vocab-subtab', { active: vocabActiveTab === 'review' }]"
+                                >
+                                    🔄 今日复习
+                                    <span v-if="getVocabStats().dueToday > 0" class="review-badge">{{ getVocabStats().dueToday }}</span>
+                                </div>
+                                <div
+                                    @click="vocabActiveTab = 'all'"
+                                    :class="['vocab-subtab', { active: vocabActiveTab === 'all' }]"
+                                >
+                                    📋 全部单词
+                                </div>
+                            </div>
+
+                            <!-- 今日新词列表 -->
+                            <div v-if="vocabActiveTab === 'today'" class="vocab-word-list">
+                                <div v-if="getTodayNewWords().length === 0" class="empty-tip">
+                                    🎉 今日新词已学完！去批量导入更多单词吧~
+                                </div>
+                                <div
+                                    v-for="word in getTodayNewWords()"
+                                    :key="word.word"
+                                    class="vocab-word-item"
+                                >
+                                    <div class="word-main" @click="quickSearch(word.word)">
+                                        <span class="word-text">{{ word.word }}</span>
+                                        <span v-if="word.phonetic" class="word-phonetic">{{ word.phonetic }}</span>
+                                        <span v-if="word.meaning" class="word-meaning">{{ word.meaning }}</span>
+                                    </div>
+                                    <div class="word-actions">
+                                        <button @click="markWordReviewed(word.word, 'good')" class="action-btn good-btn" title="记得">
+                                            😊 记得
+                                        </button>
+                                        <button @click="removeFromVocabBook(word.word)" class="action-btn remove-btn" title="删除">
+                                            ❌
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 今日复习列表 -->
+                            <div v-if="vocabActiveTab === 'review'" class="vocab-word-list">
+                                <div v-if="getTodayReviewWords().length === 0" class="empty-tip">
+                                    🎉 今日复习已完成！太棒了！
+                                </div>
+                                <div
+                                    v-for="word in getTodayReviewWords()"
+                                    :key="word.word"
+                                    class="vocab-word-item review-item"
+                                >
+                                    <div class="word-main" @click="quickSearch(word.word)">
+                                        <span class="word-text">{{ word.word }}</span>
+                                        <span v-if="word.phonetic" class="word-phonetic">{{ word.phonetic }}</span>
+                                        <span v-if="word.meaning" class="word-meaning">{{ word.meaning }}</span>
+                                        <span class="review-info">已复习 {{ word.reviewCount }} 次</span>
+                                    </div>
+                                    <div class="word-actions">
+                                        <button @click="markWordReviewed(word.word, 'good')" class="action-btn good-btn" title="记得">
+                                            😊 记得
+                                        </button>
+                                        <button @click="markWordReviewed(word.word, 'hard')" class="action-btn hard-btn" title="模糊">
+                                            🤔 模糊
+                                        </button>
+                                        <button @click="markWordReviewed(word.word, 'forgot')" class="action-btn forgot-btn" title="忘记">
+                                            😵 忘记
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 全部单词列表 -->
+                            <div v-if="vocabActiveTab === 'all'" class="vocab-word-list">
+                                <div v-if="Object.keys(vocabWords).length === 0" class="empty-tip">
+                                    单词本是空的，去搜索单词并添加，或批量导入吧~
+                                </div>
+                                <div
+                                    v-for="(word, key) in vocabWords"
+                                    :key="key"
+                                    class="vocab-word-item"
+                                >
+                                    <div class="word-main" @click="quickSearch(word.word)">
+                                        <span class="word-text">{{ word.word }}</span>
+                                        <span v-if="word.phonetic" class="word-phonetic">{{ word.phonetic }}</span>
+                                        <span v-if="word.meaning" class="word-meaning">{{ word.meaning }}</span>
+                                        <span class="word-status">
+                                            <span v-if="word.mastered" class="status mastered">✅ 已掌握</span>
+                                            <span v-else-if="word.reviewCount > 0" class="status learning">📖 学习中（{{ word.reviewCount }}次）</span>
+                                            <span v-else class="status new">🆕 新词</span>
+                                        </span>
+                                    </div>
+                                    <div class="word-actions">
+                                        <button @click="removeFromVocabBook(word.word)" class="action-btn remove-btn" title="删除">
+                                            ❌
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 底部操作 -->
+                            <div class="vocab-footer">
+                                <button v-if="Object.keys(vocabWords).length > 0" @click="clearVocabBook" class="clear-vocab-btn">
+                                    🗑️ 清空单词本
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==================== 右侧：知识图谱 ==================== -->
+            <div class="right-panel">
+                <!-- 图谱工具栏 -->
+                <div class="graph-toolbar">
+                    <div class="toolbar-group">
+                        <button @click="zoomIn" class="tool-btn" title="放大">🔍+</button>
+                        <button @click="zoomOut" class="tool-btn" title="缩小">🔍-</button>
+                        <button @click="fitGraph" class="tool-btn" title="适应窗口">⊡ 适应</button>
+                        <button @click="resetGraph" class="tool-btn" title="重置图谱">🔄 重置</button>
+                    </div>
+                    <div class="toolbar-group">
+                        <button
+                            @click="toggleFullNetwork"
+                            :class="['tool-btn', { active: fullNetworkMode }]"
+                            title="全图模式"
+                        >
+                            {{ fullNetworkMode ? '🌐 全图中' : '🌐 全图模式' }}
+                        </button>
+                        <button
+                            @click="togglePhysics"
+                            :class="['tool-btn', { active: physicsEnabled }]"
+                            title="物理碰撞"
+                        >
+                            {{ physicsEnabled ? '⚡ 碰撞开' : '⚡ 碰撞关' }}
+                        </button>
+                        <button @click="runCollision" class="tool-btn" title="执行一次碰撞检测">💥 碰撞</button>
+                    </div>
+                    <div class="toolbar-group relation-filter-wrapper">
+                        <button
+                            @click="showRelationFilter = !showRelationFilter"
+                            :class="['tool-btn', { active: selectedRelationTypes.length > 0 }]"
+                            title="多选关系类型筛选"
+                        >
+                            🔍 多选筛选 {{ selectedRelationTypes.length > 0 ? '(' + selectedRelationTypes.length + ')' : '' }}
+                        </button>
+                        <!-- 多选筛选面板 -->
+                        <div v-if="showRelationFilter" class="relation-filter-panel" @click.stop>
+                            <div class="filter-panel-header">
+                                <span>选择要显示的关系类型</span>
+                                <button @click="showRelationFilter = false" class="filter-close-btn">×</button>
+                            </div>
+                            <div class="filter-panel-body">
+                                <div
+                                    v-for="opt in relationTypeOptions.filter(function(o) { return o.value !== 'all'; })"
+                                    :key="opt.value"
+                                    @click="toggleRelationFilter(opt.value)"
+                                    :class="['filter-option', { selected: isRelationSelected(opt.value) }]"
+                                >
+                                    <span class="filter-checkbox">{{ isRelationSelected(opt.value) ? '☑' : '☐' }}</span>
+                                    <span class="filter-color-dot" :style="{ background: getRelationColor(opt.value) }"></span>
+                                    <span class="filter-option-name">{{ opt.name }}</span>
+                                </div>
+                            </div>
+                            <div class="filter-panel-footer">
+                                <button @click="selectAllRelations" class="filter-action-btn">全选</button>
+                                <button @click="clearAllRelations" class="filter-action-btn">清空</button>
+                            </div>
+                            <div class="filter-panel-tip">
+                                {{ selectedRelationTypes.length === 0 ? '当前显示全部关系类型' : '已选择 ' + selectedRelationTypes.length + ' 种关系类型' }}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="toolbar-group">
+                        <button
+                            @click="toggleEdgeFocus"
+                            :class="['tool-btn', { active: edgeFocusMode }]"
+                            title="边聚焦模式：只高亮选中节点的边"
+                        >
+                            {{ edgeFocusMode ? '🎯 聚焦开' : '🎯 边聚焦' }}
+                        </button>
+                        <button
+                            @click="toggleFisheye"
+                            :class="['tool-btn', { active: fisheyeEnabled }]"
+                            title="鱼眼效果：鼠标附近节点放大"
+                        >
+                            {{ fisheyeEnabled ? '👁️ 鱼眼开' : '👁️ 鱼眼' }}
+                        </button>
+                    </div>
+                    <div class="toolbar-group">
+                        <select
+                            v-model="displayDepth"
+                            @change="setDisplayDepth(displayDepth)"
+                            class="filter-select"
+                            title="按层数显示"
+                        >
+                            <option v-for="opt in displayDepthOptions" :key="opt.value" :value="opt.value">
+                                📊 {{ opt.name }}
+                            </option>
+                        </select>
+                        <select
+                            v-model="edgeStyle"
+                            @change="setEdgeStyle(edgeStyle)"
+                            class="filter-select"
+                            title="边的样式"
+                        >
+                            <option v-for="opt in edgeStyleOptions" :key="opt.value" :value="opt.value">
+                                {{ opt.name }}
+                            </option>
+                        </select>
+                    </div>
+                    <div class="toolbar-group">
+                        <span class="depth-indicator">最大深度: {{ maxDepth }}</span>
+                    </div>
+                </div>
+
+                <!-- 图谱容器 -->
+                <div id="cy-graph" class="graph-container"></div>
+
+                <!-- 图谱空状态 -->
+                <div v-if="!graphReady" class="graph-empty">
+                    <div class="graph-empty-icon">🕸️</div>
+                    <h3>知识图谱</h3>
+                    <p>搜索一个单词，图谱会自动展开</p>
+                    <p class="empty-tip">单击节点查看简介，双击节点展开下一级</p>
+                    <div class="graph-legend">
+                        <div class="legend-item"><span class="legend-color" style="background: #ff8c42"></span>中心词</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #ffb3ba"></span>派生词</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #bae1ff"></span>同义词</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #ff6b6b"></span>反义词</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #baffc9"></span>词源关系</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #87ceeb"></span>词根</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #dda0dd"></span>后缀</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #e0bbff"></span>其他</div>
+                    </div>
+                </div>
+
+                <!-- 节点简要信息框（单击节点时显示） -->
+                <div
+                    v-if="nodeInfoVisible"
+                    class="node-info-popup"
+                    :style="{ left: nodeInfoPosition.x + 'px', top: nodeInfoPosition.y + 'px' }"
+                >
+                    <div class="node-info-header">
+                        <span class="node-info-word">{{ nodeInfoData.word }}</span>
+                        <button class="node-info-close" @click="hideNodeInfo" title="关闭">×</button>
+                    </div>
+                    <div class="node-info-body">
+                        <div class="node-info-phonetic" v-if="nodeInfoData.phonetic">
+                            📢 {{ nodeInfoData.phonetic }}
+                        </div>
+                        <div class="node-info-pos" v-if="nodeInfoData.pos">
+                            <span class="pos-tag">{{ nodeInfoData.pos }}</span>
+                        </div>
+                        <div class="node-info-definition" :class="{ loading: nodeInfoLoading }">
+                            {{ nodeInfoData.definition }}
+                        </div>
+                        <div class="node-info-meta">
+                            <span class="meta-tag">🔗 {{ relationTypeName(nodeInfoData.relationType) }}</span>
+                            <span class="meta-tag">📊 第{{ nodeInfoData.depth }}层</span>
+                            <span v-if="nodeInfoData.expanded" class="meta-tag expanded">✅ 已展开</span>
+                            <span v-else class="meta-tag">💡 双击展开</span>
+                        </div>
+                    </div>
+                    <div class="node-info-footer">
+                        <button class="node-info-detail-btn" @click="viewNodeDetail">
+                            📖 查看完整详情
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

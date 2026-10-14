@@ -1,0 +1,61 @@
+{
+  "version": "1.0",
+  "description": "不可拆词黑名单 - 拼写上看似能拆，但词源上各部分语义无关或已固化的词。这些词不参与词素提取和衍生网络，避免语义污染。",
+  "design_principle": "宁可错杀不可放过。拿不准的词先放进黑名单，后续人工审核确认后再移除。",
+  "categories": {
+    "semantic_drift": {
+      "description": "语义漂移词 - 拆分后的词义组合与完整词义完全无关",
+      "words": {
+        "understand": {"reason": "under+stand，但古英语understandan意为'站在...之间'，与'在下面站'无关", "confidence": "high"},
+        "withstand": {"reason": "with+stand，但with此处意为'反对'，不是'和...一起'", "confidence": "high"},
+        "outstanding": {"reason": "out+standing，但意为'杰出的'，不是'站在外面'", "confidence": "medium"},
+        "understandable": {"reason": "understand的派生词，不可拆", "confidence": "high"},
+        "understanding": {"reason": "understand的派生词，不可拆", "confidence": "high"},
+        "misunderstand": {"reason": "mis+understand，但understand本身不可拆", "confidence": "high"}
+      }
+    },
+    "fossilized_prefix": {
+      "description": "前缀固化词 - 前缀已失去原始含义，成为词的一部分",
+      "words": {
+        "apology": {"reason": "apo+logy，但apo此处已固化，不表'远离'", "confidence": "medium"},
+        "example": {"reason": "ex+ample，但ex此处已固化", "confidence": "medium"},
+        "except": {"reason": "ex+cept，但已固化为固定词", "confidence": "medium"}
+      }
+    },
+    "false_friend": {
+      "description": "假朋友词 - 拼写巧合，并非真正的词素组合",
+      "words": {
+        "island": {"reason": "is+land，但is并非词素，古英语iegland意为'水中之地'", "confidence": "high"},
+        "forever": {"reason": "for+ever，但for此处为古英语前缀'永远'，不是现代for", "confidence": "medium"},
+        "however": {"reason": "how+ever，但已固化为连词", "confidence": "medium"},
+        "therefore": {"reason": "there+fore，但已固化为连词", "confidence": "medium"},
+        "wherever": {"reason": "where+ever，但已固化", "confidence": "medium"}
+      }
+    },
+    "loanword_fossilized": {
+      "description": "外来词固化 - 从其他语言整体借入，拆分无意义",
+      "words": {
+        "champagne": {"reason": "法语借词，整体借入，拆分无意义", "confidence": "high"},
+        "restaurant": {"reason": "法语借词，整体借入", "confidence": "high"},
+        "safari": {"reason": "斯瓦希里语借词，整体借入", "confidence": "high"},
+        "karaoke": {"reason": "日语借词，整体借入", "confidence": "high"}
+      }
+    }
+  },
+  "flat_word_list": [
+    "understand", "withstand", "outstanding", "understandable", "understanding", "misunderstand",
+    "apology", "example", "except",
+    "island", "forever", "however", "therefore", "wherever",
+    "champagne", "restaurant", "safari", "karaoke"
+  ],
+  "stats": {
+    "total_words": 20,
+    "by_category": {
+      "semantic_drift": 6,
+      "fossilized_prefix": 3,
+      "false_friend": 5,
+      "loanword_fossilized": 4
+    }
+  },
+  "usage": "提取器遇到此列表中的词时，直接跳过词素提取，标记为'is_unbreakable: true'，不进入衍生网络。"
+}

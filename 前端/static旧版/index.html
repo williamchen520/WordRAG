@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>词源智能RAG - 探索式知识网络</title>
+    <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+    <!-- fcose 布局依赖链：layout-base → cose-base → cytoscape-fcose -->
+    <script src="layout-base.js"></script>
+    <script src="cose-base.js"></script>
+    <script src="cytoscape-fcose.min.js"></script>
+    <link rel="stylesheet" href="css/base.css">
+    <link rel="stylesheet" href="css/sidebar.css">
+    <link rel="stylesheet" href="css/graph.css">
+    <link rel="stylesheet" href="css/explain-panel.css">
+    <link rel="stylesheet" href="css/ai.css">
+    <link rel="stylesheet" href="css/wordbook.css">
+    <link rel="stylesheet" href="css/responsive.css">
+</head>
+<body>
+    <div class="container">
+        <!-- 移动端顶部栏 -->
+        <div class="mobile-topbar">
+            <button class="mobile-menu-btn" onclick="toggleSidebar()" title="菜单">☰</button>
+            <div class="mobile-title">📚 词源智能RAG</div>
+            <button class="mobile-ai-btn" onclick="toggleAIChat()" title="AI助手">🤖</button>
+        </div>
+
+        <!-- 侧边栏遮罩 -->
+        <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <h1>📚 词源智能RAG</h1>
+                <p>探索式知识网络 · 分层联合检索</p>
+            </div>
+
+            <div class="search-box">
+                <div class="search-input-wrapper">
+                    <input type="text" id="searchInput" placeholder="输入单词，如 happy、biology..." onkeydown="if(event.key==='Enter')searchWord()" />
+                    <button class="btn-voice" id="voiceBtn" onclick="toggleVoiceInput()" title="语音输入">
+                        <span class="mic-icon">🎤</span>
+                        <span class="mic-wave" style="display:none;">
+                            <span></span><span></span><span></span>
+                        </span>
+                    </button>
+                </div>
+                <div class="search-actions">
+                    <button class="btn-search" onclick="searchWord()">🔍 探索搜索</button>
+                    <button class="btn-full" onclick="searchFullNetwork()">🌐 生成全图</button>
+                </div>
+                <div id="voiceHint" class="voice-hint" style="display:none;">
+                    🎙️ 正在聆听... 请说一个英语单词
+                </div>
+                <div id="breadcrumb" class="breadcrumb"></div>
+                <div class="search-history" id="searchHistory">
+                    <div class="search-history-header">
+                        <span>🕐 最近搜索</span>
+                        <span class="search-history-clear" onclick="clearSearchHistory()">清除</span>
+                    </div>
+                    <div class="search-history-list" id="searchHistoryList"></div>
+                </div>
+
+                <!-- 单词本/复习入口 -->
+                <div class="vocab-actions">
+                    <button class="vocab-btn vocab-btn-book" onclick="openVocabModal('book')">
+                        📚 单词本
+                    </button>
+                    <button class="vocab-btn vocab-btn-review" onclick="openVocabModal('review')">
+                        🔄 开始复习
+                        <span class="badge" id="reviewBadge" style="display:none;">0</span>
+                    </button>
+                    <button class="vocab-btn vocab-btn-stats" onclick="openVocabModal('stats')">
+                        📊 学习统计
+                    </button>
+                </div>
+            </div>
+
+            <div class="mode-switch">
+                <h3>📊 图谱模式</h3>
+                <div class="mode-tabs">
+                    <div class="mode-tab active" data-mode="explore" onclick="switchMode('explore')">🔍 探索模式</div>
+                    <div class="mode-tab" data-mode="full" onclick="switchMode('full')">🌐 全图模式</div>
+                </div>
+            </div>
+
+            <div class="layout-switch">
+                <h3>🎨 布局方式</h3>
+                <div class="layout-tabs">
+                    <div class="layout-tab active" data-layout="networkx" onclick="switchLayout('networkx')">后端聚类</div>
+                    <div class="layout-tab" data-layout="cluster" onclick="switchLayout('cluster')">聚类</div>
+                    <div class="layout-tab" data-layout="fcose" onclick="switchLayout('fcose')">自组织</div>
+                    <div class="layout-tab" data-layout="force" onclick="switchLayout('force')">力导向</div>
+                    <div class="layout-tab" data-layout="tree" onclick="switchLayout('tree')">树状</div>
+                    <div class="layout-tab" data-layout="mindmap" onclick="switchLayout('mindmap')">脑图</div>
+                    <div class="layout-tab" data-layout="circular" onclick="switchLayout('circular')">环形</div>
+                </div>
+            </div>
+
+            <div class="controls">
+                <div class="control-group">
+                    <label>扩展深度 <span class="value" id="depthValue">3</span></label>
+                    <input type="range" id="depthSlider" min="1" max="6" value="3" oninput="updateDepth()" />
+                </div>
+                <div class="control-group">
+                    <label>每节点最大扩展数 <span class="value" id="breadthValue">30</span></label>
+                    <input type="range" id="breadthSlider" min="5" max="50" value="30" oninput="updateBreadth()" />
+                </div>
+                <div class="control-group">
+                    <label>全图最大节点数 <span class="value" id="maxNodesValue">500</span></label>
+                    <input type="range" id="maxNodesSlider" min="50" max="2000" value="500" step="100" oninput="updateMaxNodes()" />
+                </div>
+            </div>
+
+            <div class="filter-group">
+                <h3>🎯 节点类型筛选
+                    <span class="filter-actions">
+                        <button class="filter-btn" onclick="selectAllFilters(true)">全选</button>
+                        <button class="filter-btn" onclick="selectAllFilters(false)">全不选</button>
+                    </span>
+                </h3>
+                <div id="typeFilters">
+                    <div class="filter-item"><input type="checkbox" id="filter_word" checked onchange="updateFilters()" /><span class="filter-color" style="background:#9EACEA"></span><span>单词（中心）</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_synonym" checked onchange="updateFilters()" /><span class="filter-color" style="background:#F4B393"></span><span>同义词</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_antonym" checked onchange="updateFilters()" /><span class="filter-color" style="background:#EAA7B2"></span><span>反义词</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_derivation" checked onchange="updateFilters()" /><span class="filter-color" style="background:#8BC8EA"></span><span>派生词</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_inflection" checked onchange="updateFilters()" /><span class="filter-color" style="background:#94D8C3"></span><span>屈折变化</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_hypernym" checked onchange="updateFilters()" /><span class="filter-color" style="background:#C9A7E8"></span><span>上位词</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_hyponym" checked onchange="updateFilters()" /><span class="filter-color" style="background:#BDE09A"></span><span>下位词</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_related" checked onchange="updateFilters()" /><span class="filter-color" style="background:#E1B98F"></span><span>相关词</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_morpheme" checked onchange="updateFilters()" /><span class="filter-color" style="background:#FFB74D"></span><span>词素</span></div>
+                    <div class="filter-item"><input type="checkbox" id="filter_etymology" checked onchange="updateFilters()" /><span class="filter-color" style="background:#FFD54F"></span><span>词源</span></div>
+                </div>
+            </div>
+
+            <div class="stats">
+                <h3>📊 图谱统计</h3>
+                <div class="stat-grid">
+                    <div class="stat-item"><div class="stat-value" id="statNodes">0</div><div class="stat-label">节点数</div></div>
+                    <div class="stat-item"><div class="stat-value" id="statEdges">0</div><div class="stat-label">边数</div></div>
+                    <div class="stat-item"><div class="stat-value" id="statDegree">0</div><div class="stat-label">平均度数</div></div>
+                    <div class="stat-item"><div class="stat-value" id="statDensity">0</div><div class="stat-label">网络密度</div></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="graph-area">
+            <div id="graph"></div>
+            <div class="graph-toolbar">
+                <button class="toolbar-btn" onclick="zoomIn()">🔍+</button>
+                <button class="toolbar-btn" onclick="zoomOut()">🔍-</button>
+                <button class="toolbar-btn" onclick="fitView()">⊡ 适应</button>
+                <button class="toolbar-btn" onclick="relayout()">🔄 重排</button>
+                <button class="toolbar-btn" id="physicsBtn" onclick="togglePhysicsMode()" style="background:#f0f0f0;">🎱 物理</button>
+                <button class="toolbar-btn" onclick="exportPNG()">🖼️ 导出图</button>
+                <button class="toolbar-btn" onclick="exportJSON()">📄 导出数据</button>
+                <button class="toolbar-btn" onclick="clearGraph()">🗑️ 清空</button>
+            </div>
+
+            <div class="detail-panel" id="detailPanel">
+                <div class="detail-header">
+                    <div class="detail-title" id="detailTitle">节点详情</div>
+                    <button class="detail-close" onclick="closeDetail()">×</button>
+                </div>
+                <div id="detailContent"></div>
+                <button class="toolbar-btn" style="width:100%;margin-top:12px;background:#667eea;color:#fff;" onclick="expandSelectedNode()">
+                    🔍 扩展此节点（探索模式）
+                </button>
+            </div>
+
+            <div class="loading" id="loading" style="display:none;">
+                <div class="loading-spinner"></div>
+                <div>正在生成知识网络...</div>
+            </div>
+
+            <div class="tooltip" id="tooltip"></div>
+
+            <!-- 节点悬停提示（显示完整短语） -->
+            <div class="node-tooltip" id="nodeTooltip"></div>
+        </div>
+    </div>
+
+    <!-- 底部单词解释面板（可折叠，给中心词做详细解释） -->
+    <div class="word-explain-panel" id="wordExplainPanel">
+        <div class="explain-panel-header" id="explainPanelHeader">
+            <div class="explain-panel-title">
+                <span class="explain-panel-icon">📖</span>
+                <span id="explainPanelWord">单词解释</span>
+                <span class="explain-panel-phonetic" id="explainPanelPhonetic"></span>
+                <button id="addToVocabBtn" onclick="toggleVocabulary()" style="margin-left:12px;padding:4px 12px;font-size:12px;border:none;border-radius:6px;cursor:pointer;background:#667eea;color:#fff;transition:all 0.2s;">+ 加入单词本</button>
+            </div>
+            <div class="explain-panel-toggle" id="explainPanelToggle">▼</div>
+        </div>
+        <div class="explain-panel-body" id="explainPanelBody">
+            <div style="text-align:center;color:#999;padding:30px;">搜索一个单词，这里会显示详细的单词解释</div>
+        </div>
+    </div>
+
+    <!-- AI 智能问答浮动窗口 -->
+    <button class="ai-fab" id="aiFab" title="AI 智能问答">🤖</button>
+    <div class="ai-panel" id="aiPanel">
+        <div class="ai-panel-header">
+            <div>
+                <h3>🤖 AI 智能问答</h3>
+                <div class="ai-status" id="aiStatus">正在检查 AI 功能...</div>
+            </div>
+            <button class="ai-panel-close" id="aiClose">×</button>
+        </div>
+        <div class="ai-messages" id="aiMessages">
+            <div class="ai-message assistant">
+                你好！我是你的英语词汇学习助手 📚<br><br>
+                你可以问我任何关于英语单词的问题，比如：<br>
+                • happy 和 glad 有什么区别？<br>
+                • impossible 的词源是什么？<br>
+                • 怎么记忆 biological 这个词？<br>
+                • 给我几个用 emotional 的例句<br><br>
+                我会结合本地词汇数据库，用通俗易懂的中文回答你的问题！
+            </div>
+        </div>
+        <div class="ai-suggestions" id="aiSuggestions">
+            <span class="ai-suggestion" id="etymologyStoryBtn" style="background:#fff0f5;border-color:#ffc0cb;color:#d63384;">📖 词源故事</span>
+            <span class="ai-suggestion" id="morphologyBtn" style="background:#f0fff4;border-color:#b7eb8f;color:#389e0d;">🔬 构词法分析</span>
+            <span class="ai-suggestion" id="synonymBtn" style="background:#f0f5ff;border-color:#adc6ff;color:#2f54eb;">🔍 同义词辨析</span>
+            <span class="ai-suggestion" id="memoryBtn" style="background:#fffbe6;border-color:#ffe58f;color:#d48806;">💡 记忆法推荐</span>
+            <span class="ai-suggestion" id="exampleBtn" style="background:#f6ffed;border-color:#b7eb8f;color:#52c41a;">📝 智能例句</span>
+            <span class="ai-suggestion" id="wsdBtn" style="background:#f9f0ff;border-color:#d3adf7;color:#722ed1;">🎯 词义消歧</span>
+            <span class="ai-suggestion" data-q="happy 和 glad 有什么区别？">happy 和 glad 有什么区别？</span>
+            <span class="ai-suggestion" data-q="impossible 的词源是什么？">impossible 的词源</span>
+            <span class="ai-suggestion" data-q="怎么记忆 biological 这个词？">怎么记 biological</span>
+            <span class="ai-suggestion" data-q="emotional 怎么用？给几个例句">emotional 用法</span>
+        </div>
+        <div class="ai-input-area">
+            <textarea id="aiInput" placeholder="输入你的问题，按 Enter 发送..." rows="1"></textarea>
+            <button class="ai-voice-btn" id="aiVoiceBtn" title="语音输入">
+                <span class="ai-mic-icon">🎤</span>
+                <span class="ai-mic-wave" style="display:none;">
+                    <span></span><span></span><span></span>
+                </span>
+            </button>
+            <button class="ai-send-btn" id="aiSend">发送</button>
+        </div>
+    </div>
+
+
+    <!-- ========== 单词本/复习系统模态框 ========== -->
+    <div class="modal-overlay" id="vocabModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2 id="vocabModalTitle">📚 单词本</h2>
+                <button class="modal-close" onclick="closeVocabModal()">×</button>
+            </div>
+            <div class="modal-tabs">
+                <div class="modal-tab active" data-tab="book" onclick="switchVocabTab('book')">📖 单词本</div>
+                <div class="modal-tab" data-tab="daily" onclick="switchVocabTab('daily')">📅 今日学习</div>
+                <div class="modal-tab" data-tab="review" onclick="switchVocabTab('review')">🔄 复习模式</div>
+                <div class="modal-tab" data-tab="stats" onclick="switchVocabTab('stats')">📊 学习统计</div>
+                <div class="modal-tab" data-tab="report" onclick="switchVocabTab('report')">📈 学习报告</div>
+            </div>
+            <div class="modal-body">
+                <!-- 单词本标签页 -->
+                <div class="tab-content active" id="tab-book">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+                        <div style="font-size:14px;color:#666;">
+                            共 <span id="vocabTotalCount">0</span> 个单词 |
+                            已掌握 <span id="vocabMasteredCount">0</span> 个 |
+                            待复习 <span id="vocabReviewCount">0</span> 个
+                        </div>
+                        <div style="display:flex;gap:8px;align-items:center;">
+                            <select id="vocabFilter" onchange="renderVocabList()" style="padding:6px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;">
+                                <option value="all">全部</option>
+                                <option value="learning">学习中</option>
+                                <option value="review">待复习</option>
+                                <option value="mastered">已掌握</option>
+                                <option value="hard">难词</option>
+                            </select>
+                            <button onclick="showWrongAnalysis()" style="padding:6px 14px;border:none;border-radius:6px;background:linear-gradient(135deg,#ff6b6b 0%,#ee5a24 100%);color:#fff;font-size:13px;cursor:pointer;transition:all 0.2s;">🔍 错词分析</button>
+                            <button onclick="showImportPage()" style="padding:6px 14px;border:none;border-radius:6px;background:linear-gradient(135deg,#11998e 0%,#38ef7d 100%);color:#fff;font-size:13px;cursor:pointer;transition:all 0.2s;">📥 批量导入</button>
+                            <button onclick="startQuizSetup()" style="padding:6px 14px;border:none;border-radius:6px;background:linear-gradient(135deg,#f093fb 0%,#f5576c 100%);color:#fff;font-size:13px;cursor:pointer;transition:all 0.2s;">📝 AI出题测试</button>
+                        </div>
+                    </div>
+                    <div class="vocab-list" id="vocabList">
+                        <div class="review-empty">
+                            <div class="review-empty-icon">📭</div>
+                            <div class="review-empty-text">单词本还是空的<br>搜索单词后点击"加入单词本"开始学习吧！</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 今日学习标签页 -->
+                <div class="tab-content" id="tab-daily">
+                    <div id="dailyPlanContent">
+                        <!-- 内容由JS动态渲染 -->
+                    </div>
+                </div>
+
+                <!-- 复习模式标签页 -->
+                <div class="tab-content" id="tab-review">
+                    <div id="reviewContent">
+                        <div class="review-empty">
+                            <div class="review-empty-icon">🎉</div>
+                            <div class="review-empty-text">今天没有需要复习的单词<br>去单词本添加新单词吧！</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 学习统计标签页 -->
+                <div class="tab-content" id="tab-stats">
+                    <div class="stats-section">
+                        <h3>🎯 学习阶段</h3>
+                        <div class="stage-selector" id="stageSelector">
+                            <div class="stage-option" data-stage="junior" onclick="setStage('junior')">初中</div>
+                            <div class="stage-option" data-stage="senior" onclick="setStage('senior')">高中</div>
+                            <div class="stage-option" data-stage="cet4" onclick="setStage('cet4')">四级</div>
+                            <div class="stage-option" data-stage="cet6" onclick="setStage('cet6')">六级</div>
+                            <div class="stage-option" data-stage="ielts" onclick="setStage('ielts')">雅思</div>
+                            <div class="stage-option" data-stage="toefl" onclick="setStage('toefl')">托福</div>
+                            <div class="stage-option" data-stage="kaoyan" onclick="setStage('kaoyan')">考研</div>
+                            <div class="stage-option" data-stage="professional" onclick="setStage('professional')">专业词汇</div>
+                            <div class="stage-option" data-stage="daily" onclick="setStage('daily')">日常实用</div>
+                        </div>
+                        <div style="font-size:13px;color:#999;margin-top:8px;">
+                            当前阶段：<span id="currentStageName">高中</span> |
+                            每日新词目标：<span id="currentNewWordGoal">10</span> 个 |
+                            每日复习上限：<span id="currentReviewLimit">30</span> 个
+                        </div>
+                    </div>
+                    <div class="stats-section">
+                        <h3>📈 学习概览</h3>
+                        <div class="stats-grid">
+                            <div class="stat-card">
+                                <div class="stat-number" id="statTotal">0</div>
+                                <div class="stat-label">总单词数</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number" id="statMastered">0</div>
+                                <div class="stat-label">已掌握</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number" id="statLearning">0</div>
+                                <div class="stat-label">学习中</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number" id="statTodayReview">0</div>
+                                <div class="stat-label">今日待复习</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number" id="statStreak">0</div>
+                                <div class="stat-label">连续学习天数</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number" id="statTotalReviews">0</div>
+                                <div class="stat-label">累计复习次数</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="stats-section">
+                        <h3>📅 今日进度</h3>
+                        <div style="background:#f9f9f9;border-radius:12px;padding:20px;">
+                            <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:14px;">
+                                <span>今日复习进度</span>
+                                <span><span id="todayReviewed">0</span> / <span id="todayTotal">0</span></span>
+                            </div>
+                            <div class="review-progress-bar">
+                                <div class="review-progress-fill" id="todayProgressBar" style="width:0%"></div>
+                            </div>
+                            <div style="margin-top:16px;font-size:13px;color:#666;">
+                                <div>✅ 今日已复习：<span id="todayRemembered">0</span> 个</div>
+                                <div>❌ 今日没记住：<span id="todayForgot">0</span> 个</div>
+                                <div>📚 今日可学新词：<span id="todayNewWords">10</span> 个</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 学习报告标签页 -->
+                <div class="tab-content" id="tab-report">
+                    <div id="reportContent">
+                        <!-- 内容由JS动态渲染 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 业务JS模块（按依赖顺序引入） -->
+    <script src="js/graph-core.js"></script>
+    <script src="js/explain-panel.js"></script>
+    <script src="js/layout-utils.js"></script>
+    <script src="js/ai-chat.js"></script>
+    <script src="js/wordbook.js"></script>
+    <script src="js/quiz-studyplan.js"></script>
+    <script src="js/report-advice.js"></script>
+
+</body>
+</html>

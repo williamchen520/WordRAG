@@ -1,0 +1,181 @@
+        /* 左侧面板 */
+        .sidebar {
+            width: 340px; background: #fff; border-right: 1px solid #e0e0e0;
+            display: flex; flex-direction: column;
+            box-shadow: 2px 0 8px rgba(0,0,0,0.05); overflow-y: auto;
+        }
+        .sidebar-header {
+            padding: 16px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff;
+        }
+        .sidebar-header h1 { font-size: 18px; margin-bottom: 4px; }
+        .sidebar-header p { font-size: 12px; opacity: 0.9; }
+
+        .search-box { padding: 16px; border-bottom: 1px solid #f0f0f0; }
+        .search-box input {
+            width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px;
+            font-size: 14px; outline: none; transition: border-color 0.2s;
+        }
+        .search-box input:focus { border-color: #667eea; }
+        .search-actions { display: flex; gap: 8px; margin-top: 8px; }
+        .search-actions button {
+            flex: 1; padding: 10px 8px; font-size: 13px; border: none; border-radius: 8px;
+            cursor: pointer; transition: all 0.2s; color: #fff;
+        }
+        .btn-search { background: #667eea; }
+        .btn-search:hover { background: #5568d3; }
+        .btn-full { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); }
+        .btn-full:hover { opacity: 0.9; }
+
+        /* 语音输入样式 */
+        .search-input-wrapper {
+            position: relative;
+            width: 100%;
+        }
+        .search-input-wrapper input {
+            padding-right: 45px;
+        }
+        .btn-voice {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 32px;
+            height: 32px;
+            border: none;
+            border-radius: 50%;
+            background: #f0f2ff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            padding: 0;
+        }
+        .btn-voice:hover {
+            background: #e0e4ff;
+        }
+        .btn-voice.recording {
+            background: #ff4757;
+            animation: pulse 1.5s infinite;
+        }
+        .btn-voice.recording .mic-icon {
+            display: none;
+        }
+        .btn-voice.recording .mic-wave {
+            display: flex !important;
+        }
+        .mic-icon {
+            font-size: 16px;
+        }
+        .mic-wave {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            height: 16px;
+        }
+        .mic-wave span {
+            width: 3px;
+            background: #fff;
+            border-radius: 2px;
+            animation: wave 1s infinite ease-in-out;
+        }
+        .mic-wave span:nth-child(1) { animation-delay: 0s; height: 6px; }
+        .mic-wave span:nth-child(2) { animation-delay: 0.2s; height: 12px; }
+        .mic-wave span:nth-child(3) { animation-delay: 0.4s; height: 8px; }
+        @keyframes wave {
+            0%, 100% { transform: scaleY(0.5); }
+            50% { transform: scaleY(1); }
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(255, 71, 87, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0); }
+        }
+        .voice-hint {
+            margin-top: 8px;
+            padding: 8px 12px;
+            background: #fff5f5;
+            border: 1px solid #ffcdd2;
+            border-radius: 6px;
+            font-size: 12px;
+            color: #d32f2f;
+            text-align: center;
+        }
+
+        .breadcrumb {
+            display: none; margin-top: 10px; padding: 8px 10px; background: #f5f5f7;
+            border-radius: 6px; font-size: 12px; color: #555; flex-wrap: wrap;
+            gap: 4px; align-items: center; line-height: 1.8;
+        }
+        .breadcrumb.show { display: flex; }
+        .breadcrumb-item {
+            display: inline-block; padding: 2px 8px; background: white; border: 1px solid #ddd;
+            border-radius: 4px; cursor: pointer; transition: all 0.2s; max-width: 100px;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .breadcrumb-item:hover { background: #667eea; color: white; border-color: #667eea; }
+        .breadcrumb-item.current { background: #667eea; color: white; border-color: #667eea; cursor: default; }
+        .breadcrumb-separator { color: #999; margin: 0 2px; }
+
+        /* 搜索历史记录 */
+        .search-history { margin-top: 10px; padding: 8px 10px; background: #f5f5f7; border-radius: 6px; }
+        .search-history-header {
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 12px; color: #666; margin-bottom: 6px;
+        }
+        .search-history-clear { cursor: pointer; color: #999; font-size: 11px; }
+        .search-history-clear:hover { color: #667eea; }
+        .search-history-list { display: flex; flex-wrap: wrap; gap: 4px; }
+        .search-history-item {
+            display: inline-block; padding: 3px 8px; background: white; border: 1px solid #ddd;
+            border-radius: 4px; cursor: pointer; transition: all 0.2s; font-size: 12px;
+            max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .search-history-item:hover { background: #667eea; color: white; border-color: #667eea; }
+
+        .mode-switch { padding: 12px 16px; border-bottom: 1px solid #f0f0f0; }
+        .mode-switch h3 { font-size: 13px; color: #666; margin-bottom: 8px; }
+        .mode-tabs { display: flex; background: #f0f0f0; border-radius: 8px; padding: 3px; }
+        .mode-tab {
+            flex: 1; padding: 8px; text-align: center; font-size: 13px; cursor: pointer;
+            border-radius: 6px; transition: all 0.2s; color: #666;
+        }
+        .mode-tab.active { background: #fff; color: #667eea; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+
+        .layout-switch { padding: 12px 16px; border-bottom: 1px solid #f0f0f0; }
+        .layout-switch h3 { font-size: 13px; color: #666; margin-bottom: 8px; }
+        .layout-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+        .layout-tab {
+            padding: 6px 4px; text-align: center; font-size: 11px; cursor: pointer;
+            border-radius: 6px; border: 1px solid #e0e0e0; transition: all 0.2s;
+            color: #666; background: #fff;
+        }
+        .layout-tab:hover { border-color: #667eea; color: #667eea; }
+        .layout-tab.active { background: #667eea; color: #fff; border-color: #667eea; }
+
+        .controls { padding: 12px 16px; border-bottom: 1px solid #f0f0f0; }
+        .control-group { margin-bottom: 12px; }
+        .control-group:last-child { margin-bottom: 0; }
+        .control-group label {
+            display: flex; justify-content: space-between; font-size: 12px; color: #666; margin-bottom: 6px;
+        }
+        .control-group label .value { color: #667eea; font-weight: 600; }
+        .control-group input[type="range"] { width: 100%; cursor: pointer; }
+
+        .filter-group { padding: 12px 16px; border-bottom: 1px solid #f0f0f0; }
+        .filter-group h3 { font-size: 13px; color: #666; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+        .filter-actions { display: flex; gap: 6px; }
+        .filter-btn { font-size: 11px; padding: 2px 8px; border: 1px solid #ddd; border-radius: 4px; background: #fff; cursor: pointer; color: #666; }
+        .filter-btn:hover { background: #f5f5f5; border-color: #999; }
+        .filter-item { display: flex; align-items: center; padding: 4px 0; font-size: 12px; }
+        .filter-item input[type="checkbox"] { margin-right: 8px; cursor: pointer; }
+        .filter-color { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+
+        .stats { padding: 12px 16px; background: #fafafa; }
+        .stats h3 { font-size: 13px; color: #666; margin-bottom: 10px; }
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .stat-item { text-align: center; padding: 8px; background: #fff; border-radius: 6px; }
+        .stat-value { font-size: 18px; font-weight: 700; color: #667eea; }
+        .stat-label { font-size: 11px; color: #999; margin-top: 2px; }
+
