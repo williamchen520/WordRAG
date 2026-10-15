@@ -983,16 +983,17 @@
                                         <span v-if="word.phonetic" class="word-phonetic">{{ word.phonetic }}</span>
                                         <span v-if="word.meaning" class="word-meaning">{{ word.meaning }}</span>
                                         <span class="review-info">已复习 {{ word.reviewCount }} 次</span>
+                                        <span class="review-interval">间隔 {{ word.interval || 1 }} 天</span>
                                     </div>
                                     <div class="word-actions">
                                         <button @click="markWordReviewed(word.word, 'good')" class="action-btn good-btn" title="记得">
-                                            😊 记得
+                                            😊 记得 {{ previewNextInterval(word.word, 'good') }}天
                                         </button>
                                         <button @click="markWordReviewed(word.word, 'hard')" class="action-btn hard-btn" title="模糊">
-                                            🤔 模糊
+                                            🤔 模糊 {{ previewNextInterval(word.word, 'hard') }}天
                                         </button>
                                         <button @click="markWordReviewed(word.word, 'forgot')" class="action-btn forgot-btn" title="忘记">
-                                            😵 忘记
+                                            😵 忘记 明天
                                         </button>
                                     </div>
                                 </div>

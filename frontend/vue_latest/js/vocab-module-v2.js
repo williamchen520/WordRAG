@@ -248,30 +248,80 @@ window.createVocabModule = function(ctx) {
             words.sort(function(a, b) { return a.nextReviewDate.localeCompare(b.nextReviewDate); });
             return words;
         };
+        // ==================== V11.12：SM-2 自适应间隔（SuperMemo 2） ====================
+        // 之前是固定间隔 [1,2,4,7,15]，对所有单词一视同仁 —— 简单的 cat 和
+        // 生僻的 pneumonoultramicroscopic 走同一套节奏，这是效率的最大短板。
+        // SM-2 给每个单词维护：
+        //   ef         难度系数（初始 2.5，答得好上调、答得差下调，下限 1.3）
+        //   interval   当前间隔天数（答对时按 ef 放大）
+        //   repetition 连续答对次数（答错归零）
+        var SM2_GRADE = { good: 5, hard: 3, forgot: 1 };
+        var EF_MIN = 1.3;
+        var EF_INIT = 2.5;
+        var INTERVAL_MAX = 365;
+
+        // 老数据兼容：历史单词只有 reviewCount，补上 ef / interval / repetition
+        var ensureSm2Fields = function(w) {
+            if (typeof w.ef !== 'number') {
+                w.ef = EF_INIT;
+                var idx = Math.max(0, Math.min((w.reviewCount || 0) - 1, REVIEW_INTERVALS.length - 1));
+                w.interval = REVIEW_INTERVALS[idx];
+                w.repetition = w.reviewCount || 0;
+            }
+            if (typeof w.interval !== 'number') w.interval = REVIEW_INTERVALS[0];
+            if (typeof w.repetition !== 'number') w.repetition = 0;
+        };
+
+        // 预览：某个单词今天复习后，下一次间隔会是多少天（用于 UI 提示）
+        var previewNextInterval = function(word, quality) {
+            var w = vocabWords.value[String(word || '').trim().toLowerCase()];
+            if (!w) return null;
+            ensureSm2Fields(w);
+            var q = SM2_GRADE[quality] != null ? SM2_GRADE[quality] : 3;
+            if (q < 3) return 1;
+            var iv;
+            if (w.repetition === 0) iv = 1;
+            else if (w.repetition === 1) iv = 6;
+            else iv = Math.round(w.interval * w.ef);
+            if (q === 3) iv = Math.max(1, Math.round(iv * 0.6));
+            return Math.min(INTERVAL_MAX, iv);
+        };
+
         var markWordReviewed = function(word, quality) {
             // quality: 'good'（记得）、'hard'（模糊）、'forgot'（忘记）
             word = word.trim().toLowerCase();
             var w = vocabWords.value[word];
             if (!w) return;
+            ensureSm2Fields(w);
             var today = getTodayStr();
+            var q = SM2_GRADE[quality] != null ? SM2_GRADE[quality] : 3;
+
             w.reviewCount++;
             w.lastReviewDate = today;
             w.history.push({ date: today, quality: quality });
 
-            // 根据复习质量调整下次复习时间
-            var intervalIndex = Math.min(w.reviewCount - 1, REVIEW_INTERVALS.length - 1);
-            var interval = REVIEW_INTERVALS[intervalIndex];
-            if (quality === 'hard') {
-                interval = Math.max(1, Math.floor(interval * 0.5)); // 模糊的话间隔减半
+            if (q < 3) {
+                // 没想起来：熟练度归零，明天重来
+                w.repetition = 0;
+                w.interval = 1;
                 w.mastered = false;
-            } else if (quality === 'forgot') {
-                interval = 1; // 忘记的话明天再复习
-                w.reviewCount = Math.max(0, w.reviewCount - 1); // 回退一次
-                w.mastered = false;
-            } else if (quality === 'good' && w.reviewCount >= 6) {
-                w.mastered = true; // 连续复习6次都记得，标记为已掌握
+            } else {
+                if (w.repetition === 0) w.interval = 1;
+                else if (w.repetition === 1) w.interval = 6;
+                else w.interval = Math.round(w.interval * w.ef);
+                w.repetition++;
+                // 模糊（想起来了但很吃力）：只给六成间隔
+                if (q === 3) w.interval = Math.max(1, Math.round(w.interval * 0.6));
+                if (w.interval > INTERVAL_MAX) w.interval = INTERVAL_MAX;
+                // 连续答对 5 次以上且间隔已拉到 21 天 -> 判定掌握
+                if (q === 5 && w.repetition >= 5 && w.interval >= 21) w.mastered = true;
             }
-            w.nextReviewDate = addDays(today, interval);
+
+            // SM-2 的 ef 更新公式，下限 1.3（越难的词 ef 越低，间隔增长越慢）
+            w.ef = w.ef + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
+            if (w.ef < EF_MIN) w.ef = EF_MIN;
+
+            w.nextReviewDate = addDays(today, w.interval);
 
             // 更新统计
             vocabSettings.value.totalReviews++;
@@ -284,6 +334,7 @@ window.createVocabModule = function(ctx) {
                 vocabSettings.value.lastStudyDate = today;
             }
             saveVocab();
+            return { interval: w.interval, ef: Math.round(w.ef * 100) / 100, repetition: w.repetition, mastered: !!w.mastered };
         };
         // V11.9：把「文本 -> 词条列表」的解析独立出来，导入与预览共用同一套规则
         // 支持的写法（每行一个）：
@@ -565,5 +616,8 @@ window.createVocabModule = function(ctx) {
         getUnsortedCount: getUnsortedCount,
         setActiveDeck: setActiveDeck,
         getDailyQuota: getDailyQuota,
+        // V11.12：SM-2 自适应间隔
+        previewNextInterval: previewNextInterval,
+        ensureSm2Fields: ensureSm2Fields,
     };
 };

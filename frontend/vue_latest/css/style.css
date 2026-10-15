@@ -3110,3 +3110,14 @@ input, textarea, select {
     border-radius: 3px;
     padding: 1px 4px;
 }
+
+/* ==================== V11.12：SM-2 自适应间隔 ==================== */
+.review-interval {
+    font-size: 11px;
+    color: #0f6e56;
+    background: #e1f5ee;
+    border-radius: 6px;
+    padding: 1px 6px;
+    margin-left: 4px;
+    white-space: nowrap;
+}
