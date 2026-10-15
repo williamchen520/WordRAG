@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.8';
+var APP_VERSION = 'V11.9';
 
 // ==================== 图谱配置常量 ====================
 
@@ -233,9 +233,14 @@ createApp({
             streak: 0,
             totalReviews: 0
         });
-        var vocabActiveTab = ref('today');  // today/review/all/stats
+        var vocabActiveTab = ref('today');  // today/review/all/curve
         var importText = ref('');
         var showImportPanel = ref(false);
+        // V11.9：txt/ csv 文件导入
+        var importFileName = ref('');
+        var importFileInfo = ref('');
+        var importFileError = ref('');
+        var importDragOver = ref(false);
 
         // 日期工具函数
 
@@ -1332,6 +1337,83 @@ createApp({
             return ctx.getWordProgressList ? ctx.getWordProgressList() : [];
         });
 
+        // V11.9：单词本导入文本文件（txt / csv / md / tsv）
+        // 中文 Windows 导出的 txt 常是 GBK，直接用 UTF-8 读会满屏乱码，
+        // 所以先按 UTF-8 读，发现替换字符 U+FFFD 再用 TextDecoder('gbk') 解一次。
+        var readFileAsText = function(file, cb) {
+            var reader = new FileReader();
+            reader.onload = function() {
+                var txt = String(reader.result || '');
+                if (txt.indexOf('\uFFFD') >= 0) {
+                    try {
+                        var reader2 = new FileReader();
+                        reader2.onload = function() {
+                            var gbk = new TextDecoder('gbk').decode(reader2.result);
+                            cb(gbk.indexOf('\uFFFD') >= 0 || !gbk.trim() ? txt : gbk);
+                        };
+                        reader2.onerror = function() { cb(txt); };
+                        reader2.readAsArrayBuffer(file);
+                        return;
+                    } catch (e) {
+                        cb(txt);
+                        return;
+                    }
+                }
+                cb(txt);
+            };
+            reader.onerror = function() { cb(''); };
+            reader.readAsText(file, 'utf-8');
+        };
+
+        var handleImportFile = function(file) {
+            if (!file) return;
+            importFileError.value = '';
+            importFileInfo.value = '';
+            var name = file.name || '';
+            if (!/\.(txt|csv|md|text|tsv|log)$/i.test(name)) {
+                importFileError.value = '只支持 .txt / .csv / .md / .tsv 文本文件';
+                importFileName.value = '';
+                return;
+            }
+            if (file.size && file.size > 2 * 1024 * 1024) {
+                importFileError.value = '文件超过 2MB，请先拆分再导入';
+                importFileName.value = '';
+                return;
+            }
+            readFileAsText(file, function(text) {
+                if (!text || !text.trim()) {
+                    importFileError.value = '文件内容为空，或编码无法识别';
+                    return;
+                }
+                importText.value = text;
+                importFileName.value = name;
+                var parsed = ctx.parseWordList ? ctx.parseWordList(text) : [];
+                importFileInfo.value = '已读取「' + name + '」共 ' + text.split('\n').length +
+                    ' 行，识别出 ' + parsed.length + ' 个单词。可在下方编辑后再导入。';
+                showImportPanel.value = true;
+            });
+        };
+
+        var onImportFileChange = function(e) {
+            var files = e && e.target && e.target.files;
+            handleImportFile(files && files[0]);
+            // 允许重复选同一个文件
+            if (e && e.target) e.target.value = '';
+        };
+
+        var onImportDrop = function(e) {
+            importDragOver.value = false;
+            var files = e && e.dataTransfer && e.dataTransfer.files;
+            if (files && files[0]) handleImportFile(files[0]);
+        };
+
+        var clearImportFile = function() {
+            importText.value = '';
+            importFileName.value = '';
+            importFileInfo.value = '';
+            importFileError.value = '';
+        };
+
         return {
         // V11.7：展开各模块方法
         ...vocabModule,
@@ -1512,6 +1594,14 @@ createApp({
             vocabActiveTab: vocabActiveTab,
             importText: importText,
             showImportPanel: showImportPanel,
+            // V11.9：txt 文件导入
+            importFileName: importFileName,
+            importFileInfo: importFileInfo,
+            importFileError: importFileError,
+            importDragOver: importDragOver,
+            onImportFileChange: onImportFileChange,
+            onImportDrop: onImportDrop,
+            clearImportFile: clearImportFile,
 
             // 图谱方法
             selectedRelationTypes: selectedRelationTypes,

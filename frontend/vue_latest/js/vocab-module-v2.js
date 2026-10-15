@@ -119,20 +119,67 @@ window.createVocabModule = function(ctx) {
             }
             saveVocab();
         };
-        var importWordsFromText = function(text) {
-            if (!text || !text.trim()) return 0;
-            var lines = text.split('\n');
-            var imported = 0;
-            var wordsToAdd = [];
+        // V11.9：把「文本 -> 词条列表」的解析独立出来，导入与预览共用同一套规则
+        // 支持的写法（每行一个）：
+        //   biology 生物学            （空格分隔）
+        //   biology\t生物学           （制表符，Excel 复制出来常见）
+        //   biology,生物学            （逗号，csv 常见）
+        //   biology /baɪˈɒlədʒi/ 生物学（第二列是音标时自动识别）
+        //   1. biology 生物学         （行号前缀自动去掉）
+        //   # 这是注释                 （# 或 // 开头的行跳过）
+        var parseWordList = function(text) {
+            var out = [];
+            var seen = {};
+            if (!text) return out;
+            var lines = String(text).replace(/\r\n?/g, '\n').split('\n');
             for (var i = 0; i < lines.length; i++) {
                 var line = lines[i].trim();
                 if (!line) continue;
-                // 支持格式：单词 释义（用空格或制表符分隔）
-                var parts = line.split(/[\s\t]+/);
-                var word = parts[0].trim().toLowerCase();
-                var meaning = parts.slice(1).join(' ');
-                if (word && !vocabWords.value[word]) {
-                    wordsToAdd.push({ word: word, meaning: meaning });
+                if (line.charAt(0) === '#' || line.indexOf('//') === 0) continue;
+                // 去掉行号/项目符号前缀：1.  1)  1、  -  *  •
+                line = line.replace(/^\s*(?:\d+\s*[.、)]|[-*•])\s*/, '');
+                if (!line) continue;
+
+                // 分隔符优先级：制表符 > 逗号（中英文）> 空白
+                var parts;
+                if (line.indexOf('\t') >= 0) parts = line.split('\t');
+                else if (line.indexOf(',') >= 0 || line.indexOf('，') >= 0) parts = line.split(/[,，]/);
+                else parts = line.split(/\s+/);
+
+                var word = (parts[0] || '').trim().toLowerCase();
+                var meaning = parts.slice(1).join(' ').trim();
+                var phonetic = '';
+
+                // 第二列是 /音标/ 或 [音标] 时单独提取
+                if (parts.length >= 3) {
+                    var p1 = (parts[1] || '').trim();
+                    if (/^\/[^/]+\/$/.test(p1) || /^\[[^\]]+\]$/.test(p1)) {
+                        phonetic = p1.replace(/^\/|\/$|^\[|\]$/g, '');
+                        meaning = parts.slice(2).join(' ').trim();
+                    }
+                }
+                // 释义开头的音标也一并去掉
+                meaning = meaning.replace(/^\s*\/[^/]*\/\s*/, '').replace(/^\s*\[[^\]]*\]\s*/, '');
+
+                // 只保留字母、连字符、撇号；剔除空词与超长串
+                word = word.replace(/[^a-z'-]/g, '');
+                if (!word || word.length > 45) continue;
+                if (seen[word]) continue;
+                seen[word] = 1;
+                out.push({ word: word, phonetic: phonetic, meaning: meaning });
+            }
+            return out;
+        };
+
+        var importWordsFromText = function(text) {
+            if (!text || !text.trim()) return 0;
+            var imported = 0;
+            var wordsToAdd = [];
+            var parsed = parseWordList(text);
+            for (var i = 0; i < parsed.length; i++) {
+                var item = parsed[i];
+                if (item.word && !vocabWords.value[item.word]) {
+                    wordsToAdd.push({ word: item.word, phonetic: item.phonetic, meaning: item.meaning });
                 }
             }
             // Fisher-Yates 随机打乱
@@ -148,7 +195,7 @@ window.createVocabModule = function(ctx) {
                 var w = wordsToAdd[i];
                 vocabWords.value[w.word] = {
                     word: w.word,
-                    phonetic: '',
+                    phonetic: w.phonetic || '',
                     meaning: w.meaning,
                     addedDate: today,
                     reviewCount: 0,
@@ -331,6 +378,7 @@ window.createVocabModule = function(ctx) {
         getTodayReviewWords: getTodayReviewWords,
         markWordReviewed: markWordReviewed,
         importWordsFromText: importWordsFromText,
+        parseWordList: parseWordList,
         getVocabStats: getVocabStats,
         changeStage: changeStage,
         clearVocabBook: clearVocabBook,

@@ -622,6 +622,37 @@
                             <!-- 批量导入面板 -->
                             <div v-if="showImportPanel" class="import-panel">
                                 <div class="import-title">批量导入单词（每行一个，支持"单词 释义"格式）</div>
+
+                                <!-- V11.9：从 txt 文件导入 -->
+                                <div
+                                    class="import-dropzone"
+                                    :class="{ dragging: importDragOver }"
+                                    @dragover.prevent="importDragOver = true"
+                                    @dragenter.prevent="importDragOver = true"
+                                    @dragleave.prevent="importDragOver = false"
+                                    @drop.prevent="onImportDrop($event)"
+                                >
+                                    <div class="dropzone-hint">📄 把 .txt 文件拖到这里，或</div>
+                                    <label class="import-file-btn">
+                                        选择文件
+                                        <input
+                                            type="file"
+                                            accept=".txt,.csv,.md,.tsv,.text,.log,text/plain"
+                                            class="import-file-input"
+                                            @change="onImportFileChange($event)"
+                                        >
+                                    </label>
+                                </div>
+
+                                <div v-if="importFileInfo" class="import-file-info">{{ importFileInfo }}</div>
+                                <div v-if="importFileError" class="import-file-error">{{ importFileError }}</div>
+
+                                <div class="import-format-tip">
+                                    支持格式：<code>biology 生物学</code>、<code>biology,生物学</code>、
+                                    <code>biology /baɪˈɒlədʒi/ 生物学</code>、带行号 <code>1. biology 生物学</code>；
+                                    <code>#</code> 开头为注释会跳过；GBK / UTF-8 编码自动识别
+                                </div>
+
                                 <textarea
                                     v-model="importText"
                                     class="import-textarea"
@@ -629,8 +660,14 @@
                                     rows="5"
                                 ></textarea>
                                 <div class="import-actions">
-                                    <button @click="var n = importWordsFromText(importText); importText = ''; showImportPanel = false; alert('成功导入 ' + n + ' 个单词！')" class="import-confirm-btn">
+                                    <button
+                                        @click="var n = importWordsFromText(importText); clearImportFile(); showImportPanel = false; alert('成功导入 ' + n + ' 个单词！')"
+                                        class="import-confirm-btn"
+                                    >
                                         ✅ 确认导入（随机打乱）
+                                    </button>
+                                    <button v-if="importText" @click="clearImportFile" class="import-clear-btn">
+                                        🧹 清空内容
                                     </button>
                                     <button @click="showImportPanel = false" class="import-cancel-btn">
                                         取消

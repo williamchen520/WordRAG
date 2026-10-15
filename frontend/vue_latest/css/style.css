@@ -2725,3 +2725,99 @@ input, textarea, select {
 }
 
 .wp-fill.mastered { background: #10b981; }
+
+/* ==================== V11.9：txt 文件导入 ==================== */
+.import-dropzone {
+    margin: 10px 0;
+    padding: 14px 12px;
+    border: 1.5px dashed #c7cbd1;
+    border-radius: 8px;
+    background: #fafbfc;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    transition: border-color .15s ease, background .15s ease;
+}
+
+.import-dropzone.dragging {
+    border-color: #4c8bf5;
+    background: #eef4fe;
+}
+
+.dropzone-hint {
+    font-size: 12px;
+    color: #666;
+}
+
+.import-file-btn {
+    position: relative;
+    display: inline-block;
+    padding: 4px 12px;
+    font-size: 12px;
+    color: #185fa5;
+    background: #e6f1fb;
+    border: 1px solid #b5d4f4;
+    border-radius: 6px;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+.import-file-btn:hover { background: #d6e9fa; }
+
+.import-file-input {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.import-file-info {
+    font-size: 12px;
+    color: #0f6e56;
+    background: #e1f5ee;
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    line-height: 1.5;
+}
+
+.import-file-error {
+    font-size: 12px;
+    color: #a32d2d;
+    background: #fcebeb;
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    line-height: 1.5;
+}
+
+.import-format-tip {
+    font-size: 11px;
+    color: #888;
+    line-height: 1.7;
+    margin-bottom: 8px;
+}
+
+.import-format-tip code {
+    background: #f1f3f5;
+    border-radius: 3px;
+    padding: 1px 4px;
+    font-size: 11px;
+}
+
+.import-clear-btn {
+    padding: 6px 14px;
+    font-size: 13px;
+    color: #666;
+    background: #f1f3f5;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.import-clear-btn:hover { background: #e9ecef; }
