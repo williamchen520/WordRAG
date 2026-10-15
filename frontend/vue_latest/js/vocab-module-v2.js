@@ -7,6 +7,9 @@
 window.createVocabModule = function(ctx) {
     var vocabSettings = ctx.vocabSettings;
     var vocabWords = ctx.vocabWords;
+    var vocabDecks = ctx.vocabDecks;          // V11.10：词表 { [id]: deck }
+    var activeDeckId = ctx.activeDeckId;      // V11.10：当前词表（'' 表示全部）
+    var DECK_UNSORTED = '__unsorted__';       // 历史数据（无 deckId 的词）归到「未分类」
 
         var loadVocab = function() {
             try {
@@ -14,6 +17,8 @@ window.createVocabModule = function(ctx) {
                 if (savedWords) vocabWords.value = JSON.parse(savedWords);
                 var savedSettings = localStorage.getItem('vue_vocab_settings');
                 if (savedSettings) vocabSettings.value = Object.assign(vocabSettings.value, JSON.parse(savedSettings));
+                var savedDecks = localStorage.getItem('vue_vocab_decks');
+                if (savedDecks) vocabDecks.value = JSON.parse(savedDecks);
             } catch (e) {
                 console.warn('加载单词本失败', e);
             }
@@ -21,8 +26,154 @@ window.createVocabModule = function(ctx) {
         var saveVocab = function() {
             localStorage.setItem('vue_vocab_words', JSON.stringify(vocabWords.value));
             localStorage.setItem('vue_vocab_settings', JSON.stringify(vocabSettings.value));
+            localStorage.setItem('vue_vocab_decks', JSON.stringify(vocabDecks.value));
         };
-        var addToVocabBook = function(word, phonetic, meaning) {
+
+        // ==================== V11.10：词表（Deck）管理 ====================
+        var makeDeckId = function() {
+            return 'deck_' + Date.now().toString(36) + Math.floor(Math.random() * 1000).toString(36);
+        };
+
+        // 新建词表：planDays 决定每天该背多少新词（自动向上取整）
+        // 返回 { id, wordsPerDay, targetDate }
+        var createDeck = function(name, source, planDays) {
+            var id = makeDeckId();
+            var days = Math.max(1, parseInt(planDays, 10) || 30);
+            vocabDecks.value[id] = {
+                id: id,
+                name: (name || '').trim() || '未命名词表',
+                source: source || '',
+                total: 0,
+                createdAt: getTodayStr(),
+                planDays: days,
+                wordsPerDay: 0,        // setTotal 时按 planDays 反推
+                targetDate: addDays(getTodayStr(), days),
+                tag: ''
+            };
+            saveVocab();
+            return vocabDecks.value[id];
+        };
+
+        // 词表录入词后更新 total / wordsPerDay
+        var refreshDeckTotal = function(deckId) {
+            if (!deckId || !vocabDecks.value[deckId]) return;
+            var n = 0;
+            var keys = Object.keys(vocabWords.value);
+            for (var i = 0; i < keys.length; i++) {
+                if (vocabWords.value[keys[i]] && vocabWords.value[keys[i]].deckId === deckId) n++;
+            }
+            var d = vocabDecks.value[deckId];
+            d.total = n;
+            d.wordsPerDay = Math.max(1, Math.ceil(n / (d.planDays || 30)));
+            saveVocab();
+        };
+
+        // 修改计划天数 -> 重算每日新词量与预计完成日
+        var updateDeckPlan = function(deckId, planDays) {
+            var d = vocabDecks.value[deckId];
+            if (!d) return false;
+            d.planDays = Math.max(1, parseInt(planDays, 10) || 30);
+            d.wordsPerDay = Math.max(1, Math.ceil((d.total || 0) / d.planDays));
+            d.targetDate = addDays(d.createdAt || getTodayStr(), d.planDays);
+            saveVocab();
+            return true;
+        };
+
+        var renameDeck = function(deckId, name) {
+            if (!vocabDecks.value[deckId]) return false;
+            vocabDecks.value[deckId].name = (name || '').trim() || vocabDecks.value[deckId].name;
+            saveVocab();
+            return true;
+        };
+
+        // 删除词表；withWords=true 时连同属于它的单词一起删
+        var deleteDeck = function(deckId, withWords) {
+            if (!vocabDecks.value[deckId]) return 0;
+            var removed = 0;
+            if (withWords) {
+                var keys = Object.keys(vocabWords.value);
+                for (var i = 0; i < keys.length; i++) {
+                    var w = vocabWords.value[keys[i]];
+                    if (w && w.deckId === deckId) { delete vocabWords.value[keys[i]]; removed++; }
+                }
+            } else {
+                var keys2 = Object.keys(vocabWords.value);
+                for (var j = 0; j < keys2.length; j++) {
+                    var w2 = vocabWords.value[keys2[j]];
+                    if (w2 && w2.deckId === deckId) w2.deckId = '';
+                }
+            }
+            delete vocabDecks.value[deckId];
+            if (activeDeckId.value === deckId) activeDeckId.value = '';
+            saveVocab();
+            return removed;
+        };
+
+        // 词表列表 + 每个词表的进度统计
+        var getDeckList = function() {
+            var today = getTodayStr();
+            var out = [];
+            var ids = Object.keys(vocabDecks.value);
+            for (var i = 0; i < ids.length; i++) {
+                var d = vocabDecks.value[ids[i]];
+                var total = 0, learned = 0, mastered = 0, due = 0;
+                var keys = Object.keys(vocabWords.value);
+                for (var k = 0; k < keys.length; k++) {
+                    var w = vocabWords.value[keys[k]];
+                    if (!w || w.deckId !== d.id) continue;
+                    total++;
+                    if (w.reviewCount > 0) learned++;
+                    if (w.mastered) mastered++;
+                    if (w.reviewCount > 0 && !w.mastered && w.nextReviewDate && w.nextReviewDate <= today) due++;
+                }
+                out.push({
+                    id: d.id,
+                    name: d.name,
+                    source: d.source,
+                    planDays: d.planDays,
+                    wordsPerDay: d.wordsPerDay || Math.max(1, Math.ceil(total / (d.planDays || 30))),
+                    targetDate: d.targetDate,
+                    createdAt: d.createdAt,
+                    total: total,
+                    learned: learned,
+                    mastered: mastered,
+                    due: due,
+                    percent: total > 0 ? Math.round(mastered / total * 100) : 0,
+                    learnedPercent: total > 0 ? Math.round(learned / total * 100) : 0
+                });
+            }
+            out.sort(function(a, b) { return (a.createdAt || '').localeCompare(b.createdAt || ''); });
+            return out;
+        };
+
+        // 「未分类」里有多少词（历史数据，导入前手动加的）
+        var getUnsortedCount = function() {
+            var n = 0;
+            var keys = Object.keys(vocabWords.value);
+            for (var i = 0; i < keys.length; i++) {
+                var w = vocabWords.value[keys[i]];
+                if (w && !w.deckId) n++;
+            }
+            return n;
+        };
+
+        var setActiveDeck = function(deckId) {
+            activeDeckId.value = deckId || '';
+        };
+
+        // 按当前词表过滤单词（词表内 / 全部）
+        var wordsInActiveDeck = function() {
+            var keys = Object.keys(vocabWords.value);
+            var out = [];
+            for (var i = 0; i < keys.length; i++) {
+                var w = vocabWords.value[keys[i]];
+                if (!w) continue;
+                if (activeDeckId.value && w.deckId !== activeDeckId.value) continue;
+                out.push(w);
+            }
+            return out;
+        };
+        var addToVocabBook = function(word, phonetic, meaning, deckId) {
             if (!word || !word.trim()) return false;
             word = word.trim().toLowerCase();
             if (vocabWords.value[word]) return false; // 已存在
@@ -36,9 +187,11 @@ window.createVocabModule = function(ctx) {
                 nextReviewDate: addDays(today, REVIEW_INTERVALS[0]),
                 lastReviewDate: null,
                 mastered: false,
-                history: []
+                history: [],
+                deckId: deckId || (activeDeckId ? activeDeckId.value : '') || ''
             };
             saveVocab();
+            if (deckId) refreshDeckTotal(deckId);
             return true;
         };
         var removeFromVocabBook = function(word) {
@@ -51,12 +204,23 @@ window.createVocabModule = function(ctx) {
             if (!word) return false;
             return !!vocabWords.value[word.trim().toLowerCase()];
         };
+        // V11.10：今日新词上限 = 当前词表的每日配额；未选词表时用全局档位
+        var getDailyQuota = function() {
+            var id = activeDeckId ? activeDeckId.value : '';
+            if (id && vocabDecks.value[id]) {
+                return vocabDecks.value[id].wordsPerDay || vocabSettings.value.wordsPerDay;
+            }
+            return vocabSettings.value.wordsPerDay;
+        };
         var getTodayNewWords = function() {
             var today = getTodayStr();
             var words = [];
             var keys = Object.keys(vocabWords.value);
             for (var i = 0; i < keys.length; i++) {
                 var w = vocabWords.value[keys[i]];
+                if (!w) continue;
+                // V11.10：限定在当前词表内
+                if (activeDeckId && activeDeckId.value && w.deckId !== activeDeckId.value) continue;
                 // 新词：reviewCount=0 且 添加日期<=今天
                 if (w.reviewCount === 0 && w.addedDate <= today) {
                     words.push(w);
@@ -64,8 +228,7 @@ window.createVocabModule = function(ctx) {
             }
             // 按添加日期排序
             words.sort(function(a, b) { return a.addedDate.localeCompare(b.addedDate); });
-            // 取前wordsPerDay个
-            return words.slice(0, vocabSettings.value.wordsPerDay);
+            return words.slice(0, getDailyQuota());
         };
         var getTodayReviewWords = function() {
             var today = getTodayStr();
@@ -73,6 +236,9 @@ window.createVocabModule = function(ctx) {
             var keys = Object.keys(vocabWords.value);
             for (var i = 0; i < keys.length; i++) {
                 var w = vocabWords.value[keys[i]];
+                if (!w) continue;
+                // V11.10：限定在当前词表内
+                if (activeDeckId && activeDeckId.value && w.deckId !== activeDeckId.value) continue;
                 // 需要复习：reviewCount>0 且 nextReviewDate<=今天 且 未掌握
                 if (w.reviewCount > 0 && w.nextReviewDate <= today && !w.mastered) {
                     words.push(w);
@@ -171,7 +337,8 @@ window.createVocabModule = function(ctx) {
             return out;
         };
 
-        var importWordsFromText = function(text) {
+        // V11.10：deckId 非空时，导入的词都归入该词表
+        var importWordsFromText = function(text, deckId) {
             if (!text || !text.trim()) return 0;
             var imported = 0;
             var wordsToAdd = [];
@@ -202,11 +369,13 @@ window.createVocabModule = function(ctx) {
                     nextReviewDate: addDays(today, REVIEW_INTERVALS[0]),
                     lastReviewDate: null,
                     mastered: false,
-                    history: []
+                    history: [],
+                    deckId: deckId || ''
                 };
                 imported++;
             }
             saveVocab();
+            if (deckId) refreshDeckTotal(deckId);
             return imported;
         };
         var getVocabStats = function() {
@@ -348,6 +517,8 @@ window.createVocabModule = function(ctx) {
             for (var i = 0; i < keys.length; i++) {
                 var w = vocabWords.value[keys[i]];
                 if (!w) continue;
+                // V11.10：限定在当前词表内
+                if (activeDeckId && activeDeckId.value && w.deckId !== activeDeckId.value) continue;
                 var cnt = w.reviewCount || 0;
                 list.push({
                     word: w.word,
@@ -385,5 +556,14 @@ window.createVocabModule = function(ctx) {
         // V11.8：学习曲线可视化 + 单词复习进度（供模板渲染）
         getForgettingCurve: getForgettingCurve,
         getWordProgressList: getWordProgressList,
+        // V11.10：词表（Deck）
+        createDeck: createDeck,
+        updateDeckPlan: updateDeckPlan,
+        renameDeck: renameDeck,
+        deleteDeck: deleteDeck,
+        getDeckList: getDeckList,
+        getUnsortedCount: getUnsortedCount,
+        setActiveDeck: setActiveDeck,
+        getDailyQuota: getDailyQuota,
     };
 };

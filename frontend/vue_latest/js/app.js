@@ -234,6 +234,12 @@ createApp({
             totalReviews: 0
         });
         var vocabActiveTab = ref('today');  // today/review/all/curve
+        // V11.10：词表（Deck）
+        var vocabDecks = ref({});           // { [id]: {id,name,source,planDays,wordsPerDay,total,...} }
+        var activeDeckId = ref('');         // '' = 全部
+        var newDeckName = ref('');          // 导入时新建词表的名字
+        var newDeckPlanDays = ref(30);      // 计划天数
+        var createNewDeck = ref(true);      // 导入时是否新建词表
         var importText = ref('');
         var showImportPanel = ref(false);
         // V11.9：txt/ csv 文件导入
@@ -1273,6 +1279,11 @@ createApp({
             vocabList: vocabList,
             vocabSettings: vocabSettings,
             vocabWords: vocabWords,
+            // V11.10：词表
+            vocabDecks: vocabDecks,
+            activeDeckId: activeDeckId,
+            newDeckName: newDeckName,
+            newDeckPlanDays: newDeckPlanDays,
             wordInfo: wordInfo,
         };
 
@@ -1412,6 +1423,43 @@ createApp({
             importFileName.value = '';
             importFileInfo.value = '';
             importFileError.value = '';
+        };
+
+        // V11.10：确认导入 —— 新建词表 or 加入已有词表
+        var confirmImport = function() {
+            if (!importText.value || !importText.value.trim()) {
+                importFileError.value = '请先选择 txt 文件或粘贴单词';
+                return;
+            }
+            var deckId = '';
+            var deckName = '';
+            if (createNewDeck.value) {
+                var name = (newDeckName.value || '').trim();
+                if (!name) {
+                    importFileError.value = '请给新词表起个名字';
+                    return;
+                }
+                var deck = ctx.createDeck(name, importFileName.value || '手动输入', newDeckPlanDays.value || 30);
+                deckId = deck.id;
+                deckName = deck.name;
+            } else {
+                deckId = activeDeckId.value || '';
+            }
+            var n = ctx.importWordsFromText(importText.value, deckId);
+            clearImportFile();
+            newDeckName.value = '';
+            newDeckPlanDays.value = 30;
+            createNewDeck.value = true;
+            showImportPanel.value = false;
+            if (deckId) {
+                ctx.setActiveDeck(deckId);
+                var quota = ctx.getDailyQuota();
+                alert('成功导入 ' + n + ' 个单词到词表「' + deckName + '」\n' +
+                      '计划 ' + (ctx.vocabDecks.value[deckId] ? ctx.vocabDecks.value[deckId].planDays : 30) +
+                      ' 天过完，每天约 ' + quota + ' 个新词');
+            } else {
+                alert('成功导入 ' + n + ' 个单词（未归入词表）');
+            }
         };
 
         return {
@@ -1592,6 +1640,13 @@ createApp({
             vocabWords: vocabWords,
             vocabSettings: vocabSettings,
             vocabActiveTab: vocabActiveTab,
+            // V11.10：词表（Deck）
+            vocabDecks: vocabDecks,
+            activeDeckId: activeDeckId,
+            newDeckName: newDeckName,
+            newDeckPlanDays: newDeckPlanDays,
+            createNewDeck: createNewDeck,
+            confirmImport: confirmImport,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

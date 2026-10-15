@@ -619,6 +619,55 @@
                                 </div>
                             </div>
 
+                            <!-- V11.10：词表切换 -->
+                            <div class="deck-bar">
+                                <span class="deck-bar-label">词表</span>
+                                <select v-model="activeDeckId" class="deck-select">
+                                    <option value="">全部单词</option>
+                                    <option v-for="d in getDeckList()" :key="d.id" :value="d.id">
+                                        {{ d.name }}（{{ d.mastered }}/{{ d.total }}）
+                                    </option>
+                                </select>
+                                <span v-if="activeDeckId" class="deck-quota">每天 {{ getDailyQuota() }} 个新词</span>
+                                <span v-else-if="getUnsortedCount() > 0" class="deck-quota muted">
+                                    未分类 {{ getUnsortedCount() }} 词
+                                </span>
+                            </div>
+
+                            <!-- V11.10：词表进度卡片 -->
+                            <div v-if="getDeckList().length > 0" class="deck-cards">
+                                <div
+                                    v-for="d in getDeckList()"
+                                    :key="'deck-' + d.id"
+                                    :class="['deck-card', { active: activeDeckId === d.id }]"
+                                    @click="setActiveDeck(d.id)"
+                                >
+                                    <div class="deck-card-head">
+                                        <span class="deck-name">{{ d.name }}</span>
+                                        <span class="deck-count">{{ d.mastered }}/{{ d.total }}</span>
+                                    </div>
+                                    <div class="deck-bar-outer">
+                                        <div class="deck-bar-fill" :style="{ width: d.percent + '%' }"></div>
+                                    </div>
+                                    <div class="deck-meta">
+                                        <span>计划 {{ d.planDays }} 天 · 每天 {{ d.wordsPerDay }} 词</span>
+                                        <span v-if="d.due > 0" class="deck-due">待复习 {{ d.due }}</span>
+                                        <span v-else class="deck-ok">进度正常</span>
+                                    </div>
+                                    <div class="deck-ops">
+                                        <button @click.stop="var n = prompt('把「' + d.name + '」的计划天数改为（当前 ' + d.planDays + ' 天）', d.planDays); if (n) { updateDeckPlan(d.id, n); }" class="deck-op-btn">
+                                            改计划
+                                        </button>
+                                        <button @click.stop="var nm = prompt('重命名词表', d.name); if (nm) { renameDeck(d.id, nm); }" class="deck-op-btn">
+                                            重命名
+                                        </button>
+                                        <button @click.stop="if (confirm('删除词表「' + d.name + '」？\n确定 = 连同词表内的单词一起删除\n取消 = 只删词表，单词保留为未分类')) { deleteDeck(d.id, true); } else { deleteDeck(d.id, false); }" class="deck-op-btn danger">
+                                            删除
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- 批量导入面板 -->
                             <div v-if="showImportPanel" class="import-panel">
                                 <div class="import-title">批量导入单词（每行一个，支持"单词 释义"格式）</div>
@@ -659,9 +708,41 @@
                                     placeholder="例如：&#10;biology 生物学&#10;happy 快乐的&#10;impossible 不可能的"
                                     rows="5"
                                 ></textarea>
+                                <!-- V11.10：导入时归到哪个词表 -->
+                                <div class="import-deck-row">
+                                    <label class="import-deck-item">
+                                        <input type="checkbox" v-model="createNewDeck">
+                                        存为新词表
+                                    </label>
+                                    <div v-if="createNewDeck" class="import-deck-fields">
+                                        <input
+                                            v-model="newDeckName"
+                                            class="deck-name-input"
+                                            placeholder="词表名称，如：考研核心词"
+                                        >
+                                        <div class="deck-plan-field">
+                                            计划
+                                            <input
+                                                v-model.number="newDeckPlanDays"
+                                                type="number"
+                                                min="1"
+                                                max="3650"
+                                                class="deck-days-input"
+                                            >
+                                            天过完
+                                        </div>
+                                    </div>
+                                    <select v-else v-model="activeDeckId" class="deck-select small">
+                                        <option value="">不归入词表（未分类）</option>
+                                        <option v-for="d in getDeckList()" :key="d.id" :value="d.id">
+                                            加入「{{ d.name }}」
+                                        </option>
+                                    </select>
+                                </div>
+
                                 <div class="import-actions">
                                     <button
-                                        @click="var n = importWordsFromText(importText); clearImportFile(); showImportPanel = false; alert('成功导入 ' + n + ' 个单词！')"
+                                        @click="confirmImport"
                                         class="import-confirm-btn"
                                     >
                                         ✅ 确认导入（随机打乱）
