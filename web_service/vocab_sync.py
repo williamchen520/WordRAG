@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""
+vocab_sync.py（V11.11）—— 单词本后端持久化与云同步
+
+解决的问题：
+    单词本此前只存在浏览器 localStorage 里，换设备 / 清缓存 / 换浏览器即全部丢失。
+    本模块把单词本（含 V11.10 的词表）搬到服务端 SQLite，前端仍保留 localStorage
+    作为离线缓存，联网时双向同步。
+
+设计取舍：
+    - 独立的 SQLite 文件（默认 data/vocab_user.db），不混进 4GB 的 vocabulary.db
+    - 同步策略用「整表 upsert + 客户端拉取覆盖」，实现简单、冲突行为可预测
+      （服务端为准；单词以 word 为主键，后写覆盖）
+    - 鉴权最简：用户名 + 口令（PBKDF2 加盐哈希），登录后发内存态 token，
+      前端存 localStorage，每次同步带在请求头里
+
+对外接口（Blueprint，挂载在 /api/vocab）：
+    POST /api/vocab/auth/register   {name, pass}          -> {ok, token}
+    POST /api/vocab/auth/login      {name, pass}          -> {ok, token}
+    GET  /api/vocab/state           (X-Vocab-Token)       -> {decks, words, settings}
+    POST /api/vocab/sync            (X-Vocab-Token)       -> {ok, saved}
+    GET  /api/vocab/status                                -> {enabled, version}
+"""
+
+import hashlib
+import hmac
+import json
+import logging
+import os
+import secrets
+import sqlite3
+import time
+from datetime import datetime
+
+from flask import Blueprint, request, jsonify
+
+logger = logging.getLogger(__name__)
+
+SYNC_VERSION = 'V11.11'
+
+# ---------------------------------------------------------------------------
+# 数据库
+# ---------------------------------------------------------------------------
+_DB_PATH = None
+_TOKENS = {}          # token -> {'user_id': int, 'name': str, 'ts': float}
+_TOKEN_TTL = 60 * 60 * 24 * 30   # 30 天
+
+
+def set_db_path(path):
+    global _DB_PATH
+    _DB_PATH = path
+    _init_db()
+
+
+def _conn():
+    conn = sqlite3.connect(_DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _init_db():
+    os.makedirs(os.path.dirname(os.path.abspath(_DB_PATH)), exist_ok=True)
+    with _conn() as conn:
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS vocab_users (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL UNIQUE,
+                salt        TEXT NOT NULL,
+                pass_hash   TEXT NOT NULL,
+                created_at  TEXT NOT NULL
+            )
+        ''')
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS vocab_decks (
+                id            TEXT PRIMARY KEY,
+                user_id       INTEGER NOT NULL,
+                name          TEXT NOT NULL,
+                source        TEXT DEFAULT '',
+                plan_days     INTEGER DEFAULT 30,
+                words_per_day INTEGER DEFAULT 0,
+                created_at    TEXT DEFAULT '',
+                target_date   TEXT DEFAULT '',
+                payload       TEXT DEFAULT '{}',
+                updated_at    TEXT NOT NULL
+            )
+        ''')
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS vocab_words (
+                user_id          INTEGER NOT NULL,
+                word             TEXT NOT NULL,
+                phonetic         TEXT DEFAULT '',
+                meaning          TEXT DEFAULT '',
+                deck_id          TEXT DEFAULT '',
+                added_date       TEXT DEFAULT '',
+                review_count     INTEGER DEFAULT 0,
+                next_review_date TEXT DEFAULT '',
+                last_review_date TEXT DEFAULT '',
+                mastered         INTEGER DEFAULT 0,
+                payload          TEXT DEFAULT '{}',
+                updated_at       TEXT NOT NULL,
+                PRIMARY KEY (user_id, word)
+            )
+        ''')
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS vocab_settings (
+                user_id    INTEGER PRIMARY KEY,
+                payload    TEXT DEFAULT '{}',
+                updated_at TEXT NOT NULL
+            )
+        ''')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_vw_user_deck ON vocab_words(user_id, deck_id)')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_vd_user ON vocab_decks(user_id)')
+    logger.info('单词本同步库已就绪：%s', _DB_PATH)
+
+
+# ---------------------------------------------------------------------------
+# 口令哈希
+# ---------------------------------------------------------------------------
+def _hash_pass(passwd, salt):
+    return hashlib.pbkdf2_hmac('sha256', passwd.encode('utf-8'), salt.encode('utf-8'), 100000).hex()
+
+
+def _now():
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _user_by_token(token):
+    rec = _TOKENS.get(token or '')
+    if not rec:
+        return None
+    if time.time() - rec['ts'] > _TOKEN_TTL:
+        _TOKENS.pop(token, None)
+        return None
+    return rec
+
+
+def _require_user():
+    token = request.headers.get('X-Vocab-Token') or request.args.get('token')
+    return _user_by_token(token)
+
+
+# ---------------------------------------------------------------------------
+# Blueprint
+# ---------------------------------------------------------------------------
+bp = Blueprint('vocab_sync', __name__)
+
+
+@bp.route('/api/vocab/status', methods=['GET'])
+def api_status():
+    return jsonify({'enabled': _DB_PATH is not None, 'version': SYNC_VERSION})
+
+
+@bp.route('/api/vocab/auth/register', methods=['POST'])
+def api_register():
+    data = request.get_json(silent=True) or {}
+    name = (data.get('name') or '').strip()
+    passwd = data.get('pass') or ''
+    if not name or not passwd:
+        return jsonify({'ok': False, 'error': '用户名和密码都不能为空'}), 400
+    if len(passwd) < 4:
+        return jsonify({'ok': False, 'error': '密码至少 4 位'}), 400
+
+    with _conn() as conn:
+        row = conn.execute('SELECT id FROM vocab_users WHERE name = ?', (name,)).fetchone()
+        if row:
+            return jsonify({'ok': False, 'error': '用户名已存在'}), 409
+        salt = secrets.token_hex(16)
+        conn.execute(
+            'INSERT INTO vocab_users (name, salt, pass_hash, created_at) VALUES (?, ?, ?, ?)',
+            (name, salt, _hash_pass(passwd, salt), _now())
+        )
+        row = conn.execute('SELECT id FROM vocab_users WHERE name = ?', (name,)).fetchone()
+
+    token = secrets.token_urlsafe(32)
+    _TOKENS[token] = {'user_id': row['id'], 'name': name, 'ts': time.time()}
+    logger.info('新用户注册：%s', name)
+    return jsonify({'ok': True, 'token': token, 'name': name})
+
+
+@bp.route('/api/vocab/auth/login', methods=['POST'])
+def api_login():
+    data = request.get_json(silent=True) or {}
+    name = (data.get('name') or '').strip()
+    passwd = data.get('pass') or ''
+    with _conn() as conn:
+        row = conn.execute('SELECT * FROM vocab_users WHERE name = ?', (name,)).fetchone()
+    if not row or not hmac.compare_digest(row['pass_hash'], _hash_pass(passwd, row['salt'])):
+        return jsonify({'ok': False, 'error': '用户名或密码错误'}), 401
+    token = secrets.token_urlsafe(32)
+    _TOKENS[token] = {'user_id': row['id'], 'name': name, 'ts': time.time()}
+    return jsonify({'ok': True, 'token': token, 'name': name})
+
+
+@bp.route('/api/vocab/state', methods=['GET'])
+def api_get_state():
+    user = _require_user()
+    if not user:
+        return jsonify({'ok': False, 'error': '未登录或登录已过期'}), 401
+    uid = user['user_id']
+    with _conn() as conn:
+        decks = {}
+        for r in conn.execute('SELECT * FROM vocab_decks WHERE user_id = ?', (uid,)).fetchall():
+            d = json.loads(r['payload'] or '{}')
+            d.update({
+                'id': r['id'], 'name': r['name'], 'source': r['source'],
+                'planDays': r['plan_days'], 'wordsPerDay': r['words_per_day'],
+                'createdAt': r['created_at'], 'targetDate': r['target_date'],
+            })
+            decks[r['id']] = d
+        words = {}
+        for r in conn.execute('SELECT * FROM vocab_words WHERE user_id = ?', (uid,)).fetchall():
+            w = json.loads(r['payload'] or '{}')
+            w.update({
+                'word': r['word'], 'phonetic': r['phonetic'], 'meaning': r['meaning'],
+                'deckId': r['deck_id'], 'addedDate': r['added_date'],
+                'reviewCount': r['review_count'], 'nextReviewDate': r['next_review_date'],
+                'lastReviewDate': r['last_review_date'] or None,
+                'mastered': bool(r['mastered']),
+            })
+            words[r['word']] = w
+        srow = conn.execute('SELECT payload FROM vocab_settings WHERE user_id = ?', (uid,)).fetchone()
+    settings = json.loads(srow['payload']) if srow else {}
+    return jsonify({'ok': True, 'decks': decks, 'words': words, 'settings': settings, 'syncedAt': _now()})
+
+
+@bp.route('/api/vocab/sync', methods=['POST'])
+def api_sync():
+    user = _require_user()
+    if not user:
+        return jsonify({'ok': False, 'error': '未登录或登录已过期'}), 401
+    uid = user['user_id']
+    data = request.get_json(silent=True) or {}
+    decks = data.get('decks') or {}
+    words = data.get('words') or {}
+    settings = data.get('settings') or {}
+    now = _now()
+
+    with _conn() as conn:
+        for did, d in decks.items():
+            conn.execute('''
+                INSERT INTO vocab_decks (id, user_id, name, source, plan_days, words_per_day,
+                                         created_at, target_date, payload, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name=excluded.name, source=excluded.source, plan_days=excluded.plan_days,
+                    words_per_day=excluded.words_per_day, created_at=excluded.created_at,
+                    target_date=excluded.target_date, payload=excluded.payload,
+                    updated_at=excluded.updated_at
+            ''', (
+                str(did), uid, d.get('name', ''), d.get('source', ''),
+                int(d.get('planDays', 30) or 30), int(d.get('wordsPerDay', 0) or 0),
+                d.get('createdAt', ''), d.get('targetDate', ''),
+                json.dumps(d, ensure_ascii=False), now
+            ))
+        for wname, w in words.items():
+            conn.execute('''
+                INSERT INTO vocab_words (user_id, word, phonetic, meaning, deck_id, added_date,
+                                         review_count, next_review_date, last_review_date,
+                                         mastered, payload, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, word) DO UPDATE SET
+                    phonetic=excluded.phonetic, meaning=excluded.meaning, deck_id=excluded.deck_id,
+                    added_date=excluded.added_date, review_count=excluded.review_count,
+                    next_review_date=excluded.next_review_date,
+                    last_review_date=excluded.last_review_date, mastered=excluded.mastered,
+                    payload=excluded.payload, updated_at=excluded.updated_at
+            ''', (
+                uid, str(wname), w.get('phonetic', ''), w.get('meaning', ''),
+                w.get('deckId', '') or '', w.get('addedDate', ''),
+                int(w.get('reviewCount', 0) or 0), w.get('nextReviewDate', ''),
+                w.get('lastReviewDate') or '', 1 if w.get('mastered') else 0,
+                json.dumps(w, ensure_ascii=False), now
+            ))
+        conn.execute('''
+            INSERT INTO vocab_settings (user_id, payload, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at
+        ''', (uid, json.dumps(settings, ensure_ascii=False), now))
+
+    return jsonify({'ok': True, 'saved': {'decks': len(decks), 'words': len(words)}, 'syncedAt': now})
+
+
+@bp.route('/api/vocab/logout', methods=['POST'])
+def api_logout():
+    token = request.headers.get('X-Vocab-Token')
+    _TOKENS.pop(token, None)
+    return jsonify({'ok': True})

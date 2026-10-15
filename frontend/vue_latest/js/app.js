@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.9';
+var APP_VERSION = 'V11.11';
 
 // ==================== 图谱配置常量 ====================
 
@@ -240,6 +240,13 @@ createApp({
         var newDeckName = ref('');          // 导入时新建词表的名字
         var newDeckPlanDays = ref(30);      // 计划天数
         var createNewDeck = ref(true);      // 导入时是否新建词表
+        // V11.11：后端持久化（云同步）
+        var syncUser = ref('');
+        var syncPass = ref('');
+        var syncStatus = ref('off');        // off / ok / syncing / error / offline
+        var syncMessage = ref('');
+        var syncLastAt = ref('');
+        var syncPanelOpen = ref(false);
         var importText = ref('');
         var showImportPanel = ref(false);
         // V11.9：txt/ csv 文件导入
@@ -1284,6 +1291,13 @@ createApp({
             activeDeckId: activeDeckId,
             newDeckName: newDeckName,
             newDeckPlanDays: newDeckPlanDays,
+            // V11.11：云同步
+            syncUser: syncUser,
+            syncPass: syncPass,
+            syncStatus: syncStatus,
+            syncMessage: syncMessage,
+            syncLastAt: syncLastAt,
+            syncPanelOpen: syncPanelOpen,
             wordInfo: wordInfo,
         };
 
@@ -1297,6 +1311,8 @@ createApp({
         for (var k in morphologyModule) { ctx[k] = morphologyModule[k]; }
         var graphModule = window.createGraphModule(ctx);
         for (var k in graphModule) { ctx[k] = graphModule[k]; }
+        var syncModule = window.createVocabSyncModule(ctx);
+        for (var k in syncModule) { ctx[k] = syncModule[k]; }
 
         // app.js 剩余代码仍按原名调用的函数 -> 别名指向模块方法
         var checkAIStatus = ctx.checkAIStatus;
@@ -1338,6 +1354,12 @@ createApp({
         // ⚠️ 任何在 setup 执行期间就要跑的模块初始化，都必须放在这里（模块创建之后）。
         // 放在上面会因为别名还没赋值而报 "xxx is not a function"。
         loadVocab();   // 单词本初始化（原 L267，V11.7 下移至此）
+
+        // V11.11：已登录则先拉云端；本地任何变更防抖后自动上传
+        ctx.syncInit();
+        watch([vocabWords, vocabDecks], function() {
+            ctx.scheduleSync();
+        }, { deep: true });
 
         // V11.8：学习曲线数据（模块方法 -> 计算属性，避免模板里重复计算）
         var forgettingCurve = computed(function() {
@@ -1469,6 +1491,7 @@ createApp({
         ...aiModule,
         ...morphologyModule,
         ...graphModule,
+        ...syncModule,
             // 版本号
             appVersion: APP_VERSION,
 
@@ -1647,6 +1670,13 @@ createApp({
             newDeckPlanDays: newDeckPlanDays,
             createNewDeck: createNewDeck,
             confirmImport: confirmImport,
+            // V11.11：云同步
+            syncUser: syncUser,
+            syncPass: syncPass,
+            syncStatus: syncStatus,
+            syncMessage: syncMessage,
+            syncLastAt: syncLastAt,
+            syncPanelOpen: syncPanelOpen,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

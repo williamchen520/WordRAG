@@ -47,7 +47,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.9'
+API_VERSION = 'V11.11'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -62,8 +62,24 @@ FRONTEND_DIR = os.path.join(_PROJECT_ROOT, 'frontend', 'vue_latest')
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
 
+# V11.11：单词本后端持久化（vocab_sync 蓝图）
+try:
+    from vocab_sync import bp as vocab_sync_bp, set_db_path as vocab_sync_set_db
+    VOCAB_SYNC_AVAILABLE = True
+except ImportError as _e:
+    vocab_sync_bp = None
+    vocab_sync_set_db = None
+    VOCAB_SYNC_AVAILABLE = False
+    logger.warning('vocab_sync 模块未加载（%s），单词本将只存本地', _e)
+
+if VOCAB_SYNC_AVAILABLE:
+    app.register_blueprint(vocab_sync_bp)
+
 # 全局数据库路径
 DB_PATH = None
+
+# V11.11：单词本同步库路径
+USER_DB_PATH = None
 
 # 全局 AI 助手实例
 AI_HELPER = None
@@ -1224,10 +1240,19 @@ def main():
     parser.add_argument('--api-key', default=None, help='已废弃，V11.0 之前是通义千问 API Key；V11.1 起忽略（Ollama 无需鉴权）')
     parser.add_argument('--ai-model', default='qwen2.5', help='AI模型名称（Ollama 模型，默认 qwen2.5）')
     parser.add_argument('--ollama-url', default='http://localhost:11434', help='Ollama 服务地址（默认 http://localhost:11434）')
+    parser.add_argument('--user-db', default=None,
+                        help='V11.11 单词本同步库路径（默认 data/vocab_user.db；设为 off 可关闭后端持久化）')
     args = parser.parse_args()
 
-    global DB_PATH, AI_HELPER
+    global DB_PATH, AI_HELPER, USER_DB_PATH
     DB_PATH = args.db
+
+    if getattr(args, 'user_db', None) == 'off':
+        USER_DB_PATH = None
+    else:
+        USER_DB_PATH = getattr(args, 'user_db', None) or os.path.join(_PROJECT_ROOT, 'data', 'vocab_user.db')
+    if USER_DB_PATH and VOCAB_SYNC_AVAILABLE:
+        vocab_sync_set_db(USER_DB_PATH)
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)
@@ -1278,6 +1303,7 @@ def main():
     app.logger.info("  五源：kaikki / wordnet / etymology_db / unimorph / morpholex")
     app.logger.info("=" * 60)
     app.logger.info(f"  数据库: {DB_PATH}")
+    app.logger.info(f"  单词本: {USER_DB_PATH if USER_DB_PATH else '仅本地（未启用后端持久化）'}")
     app.logger.info(f"  服务地址: http://{args.host}:{args.port}")
     app.logger.info(f"  日志文件: {log_file}")
     app.logger.info("=" * 60)
@@ -1286,6 +1312,10 @@ def main():
     app.logger.info("    GET  /api/word/<word>               查询单词完整信息")
     app.logger.info("    GET  /api/word/<word>/network       查询单词网络")
     app.logger.info("    GET  /api/stats                      查看请求统计")
+    if USER_DB_PATH:
+        app.logger.info("    POST /api/vocab/auth/register        注册单词本账号")
+        app.logger.info("    GET  /api/vocab/state                拉取单词本（含词表）")
+        app.logger.info("    POST /api/vocab/sync                 上传单词本（含词表）")
     if AI_HELPER:
         app.logger.info("    POST /api/ask                        AI 智能问答")
     app.logger.info("=" * 60)

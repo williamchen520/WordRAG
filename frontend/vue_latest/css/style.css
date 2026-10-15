@@ -3002,3 +3002,111 @@ input, textarea, select {
     border-radius: 6px;
     margin: 0 4px;
 }
+
+/* ==================== V11.11：云同步 ==================== */
+.sync-btn {
+    padding: 6px 12px;
+    font-size: 13px;
+    color: #444;
+    background: #f6f8fa;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.sync-btn.ok { color: #0f6e56; background: #e1f5ee; border-color: #9fe1cb; }
+.sync-btn.syncing { color: #185fa5; background: #e6f1fb; border-color: #b5d4f4; }
+.sync-btn.error,
+.sync-btn.offline { color: #a32d2d; background: #fcebeb; border-color: #f7c1c1; }
+
+.sync-panel {
+    margin: 10px 0;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #e8eaed;
+    border-radius: 10px;
+}
+
+.sync-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: #333;
+    margin-bottom: 8px;
+}
+
+.sync-status {
+    font-size: 12px;
+    line-height: 1.6;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: #f1f3f5;
+    color: #666;
+    margin-bottom: 10px;
+}
+
+.sync-status.ok { background: #e1f5ee; color: #0f6e56; }
+.sync-status.syncing { background: #e6f1fb; color: #185fa5; }
+.sync-status.error,
+.sync-status.offline { background: #fcebeb; color: #a32d2d; }
+
+.sync-form,
+.sync-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.sync-input {
+    padding: 5px 8px;
+    font-size: 12px;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    width: 140px;
+}
+
+.sync-form-actions { display: flex; gap: 8px; }
+
+.sync-primary-btn {
+    padding: 5px 14px;
+    font-size: 12px;
+    color: #fff;
+    background: #4c8bf5;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.sync-primary-btn:hover { background: #3a7ae0; }
+
+.sync-normal-btn {
+    padding: 5px 14px;
+    font-size: 12px;
+    color: #555;
+    background: #f1f3f5;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.sync-normal-btn:hover { background: #e9ecef; }
+.sync-normal-btn.danger { color: #a32d2d; }
+
+.sync-time {
+    margin-top: 8px;
+    font-size: 11px;
+    color: #888;
+}
+
+.sync-tip {
+    margin-top: 8px;
+    font-size: 11px;
+    color: #888;
+    line-height: 1.7;
+}
+
+.sync-tip code {
+    background: #f1f3f5;
+    border-radius: 3px;
+    padding: 1px 4px;
+}

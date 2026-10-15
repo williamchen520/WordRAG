@@ -616,6 +616,40 @@
                                     <button @click="showImportPanel = !showImportPanel" class="import-btn">
                                         📥 批量导入
                                     </button>
+                                    <button
+                                        :class="['sync-btn', syncStatus]"
+                                        @click="syncPanelOpen = !syncPanelOpen"
+                                        title="云同步：把单词本存到服务器，换设备不丢"
+                                    >
+                                        ☁️ 云同步
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- V11.11：云同步面板 -->
+                            <div v-if="syncPanelOpen" class="sync-panel">
+                                <div class="sync-title">☁️ 云同步（把单词本存到服务器）</div>
+                                <div :class="['sync-status', syncStatus]">{{ syncMessage }}</div>
+
+                                <div v-if="syncStatus === 'off' || syncStatus === 'error'" class="sync-form">
+                                    <input v-model="syncUser" class="sync-input" placeholder="用户名">
+                                    <input v-model="syncPass" type="password" class="sync-input" placeholder="密码（至少 4 位）">
+                                    <div class="sync-form-actions">
+                                        <button @click="syncLogin" class="sync-primary-btn">登录</button>
+                                        <button @click="syncRegister" class="sync-normal-btn">注册</button>
+                                    </div>
+                                </div>
+
+                                <div v-else class="sync-actions">
+                                    <button @click="syncNow" class="sync-primary-btn">立即上传</button>
+                                    <button @click="syncPull" class="sync-normal-btn">拉取云端</button>
+                                    <button @click="syncLogout" class="sync-normal-btn danger">退出登录</button>
+                                </div>
+
+                                <div v-if="syncLastAt" class="sync-time">上次同步：{{ syncLastAt }}</div>
+                                <div class="sync-tip">
+                                    💡 需后端开启：启动时带 <code>--user-db data/vocab_user.db</code>（默认已开启）。
+                                    未开启时数据仍存在本浏览器，只是不能跨设备。
                                 </div>
                             </div>
 
@@ -1179,6 +1213,7 @@
     <script src="js/ai-module.js"></script>
     <script src="js/morphology-module.js"></script>
     <script src="js/graph-module.js"></script>
+    <script src="js/vocab-sync.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>
