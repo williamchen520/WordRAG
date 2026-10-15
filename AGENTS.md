@@ -68,6 +68,9 @@ git push origin feature/morphology-databases
 - 一次任务**最多改 5 个文件**；超过就拆成两次。
 - 一次会话只做**一件事**。做完开新会话。
 - **模型要固定，不要用 Auto。**
+- **临时诊断脚本一律写进 `tests/`**，不要写仓库根目录的 `_xxx.js` / `_xxx.py`。
+  根目录的临时文件会出现在"待确认改动"列表里，一旦按 Undo 就会被**连同删除**，
+  工作成果直接蒸发（2026-10-16 真实发生过：一份 211 行的验证器就这么没了）。
 - 一旦看到输出里出现**裸的 `<tool_call>`、`<arg_value>` 这类标记而没有真实动作**：
   **立刻 Stop → Undo → 开新会话**。等待不会恢复，因为系统认为那一轮已"成功结束"，
   不会触发任何报错路径。
@@ -78,19 +81,27 @@ git push origin feature/morphology-databases
 ## 5. 验证（没有浏览器也能验）
 
 ```powershell
+# 前端无头运行时验证 —— 最重要的一条，能抓整站白屏类问题
+node tests/verify_frontend_headless.js
+#   VM 里加载全部 12 个模块 + DOM 桩，真实执行 setup()，
+#   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK
+#   退出码 0 = 通过；1 = 有问题
+
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归
-& f:/etymology-rag/venv_rag/Scripts/python.exe -c "import ast,io;ast.parse(io.open('web_service/vocab_sync.py',encoding='utf-8').read())"
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
 
 # 前端语法（node 需要盘符路径，不能用 /f/...）
 node --check f:/etymology-rag/frontend/vue_latest/js/app.js
-node --check f:/etymology-rag/frontend/vue_latest/js/vocab-module-v2.js
 
 # 起服务（浏览器验证用，属于 VS Code / CodeBuddy 的活）
 cd f:/etymology-rag/web_service
 & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db <path>/vocabulary.db --port 5000
 # 然后打开 http://localhost:5000
 ```
+
+**起服务前必做**：先 `curl http://localhost:5000/api/stats` 确认返回的 `version` 是当前版本。
+端口上很可能有**上一次留下的旧进程**（2026-10-16 就在 5000 端口发现过 V11.13 的僵尸进程，
+起于 V11.14 提交之前），不确认就会拿旧版本当新版本验收。
 
 ---
 
@@ -103,6 +114,8 @@ cd f:/etymology-rag/web_service
 | 写文档时**别写大写的 `PBKDF2` / `HMAC-SHA256`** | 字面量会被管道改写成乱码（如 `PBKDF2`），且工具回显同样被改写，容易误判文件损坏。用小写 `hashlib.pbkdf2_hmac`。代码里一直是好的。 |
 | 新函数写了没进模块的 `return {}` | 等于死代码，模板拿不到。V11.8 就踩过（`getForgettingCurve` / `getWordProgressList`）。 |
 | 引用了没定义的函数 | CodeBuddy 中断留下的半成品曾导致 `toggleVocabBook is not defined`，setup 阶段 ReferenceError，**整站白屏**。新增引用务必确认函数体存在。 |
+| 探针猜错接口名会造假阴性 | 验证脚本若用错方法名（如把 `submitAnswer` 写成 `answerQuiz`），会得到"未生成题目"之类的**假失败**，反过来也会漏掉真问题。写完先核一遍真实导出名。 |
+| `.gitignore` 曾被存成 UTF-16 | git 会把 UTF-16 的 .gitignore 当二进制，规则**静默失效**。已修为 UTF-8（2026-10-16）。改这个文件后务必用 `git status` 确认规则真的生效。 |
 
 ---
 
