@@ -203,6 +203,124 @@ window.createVocabModule = function(ctx) {
             }
         };
 
+        // ==================== V11.8：学习曲线可视化 ====================
+        // 艾宾浩斯遗忘曲线原理：
+        //   不复习   -> 记忆保持率按指数衰减，迅速趋近 0
+        //   间隔复习 -> 每次复习把保持率拉回 100%，且记忆强度逐次增强（S 翻倍），
+        //              由于复习间隔也大致翻倍，每次复习前的保持率稳定在 ~45%
+        // 模型：R(t) = 100 * exp(-t / S)，t 单位=天，S=记忆强度
+        var CURVE_MAX_DAYS = 31;                       // 横轴最大天数
+        var CURVE_W = 340, CURVE_H = 180;              // viewBox 尺寸
+        var CURVE_X0 = 42, CURVE_X1 = 330;             // 绘图区左右
+        var CURVE_Y0 = 14, CURVE_Y1 = 152;             // 绘图区上下（上=100%）
+
+        // X 轴用对数刻度：否则前几天的剧烈变化会被压成一条竖线
+        var curveX = function(day) {
+            var t = day <= 0 ? 0 : Math.log(1 + day) / Math.log(1 + CURVE_MAX_DAYS);
+            return CURVE_X0 + t * (CURVE_X1 - CURVE_X0);
+        };
+        var curveY = function(percent) {
+            var p = Math.max(0, Math.min(100, percent));
+            return CURVE_Y1 - (p / 100) * (CURVE_Y1 - CURVE_Y0);
+        };
+
+        var getForgettingCurve = function() {
+            // ---- 1) 不复习：连续采样 ----
+            var pts = [];
+            var steps = 140;
+            for (var i = 0; i <= steps; i++) {
+                // 用幂函数采样，使曲线在前期更密
+                var d0 = CURVE_MAX_DAYS * Math.pow(i / steps, 2);
+                var r0 = 100 * Math.exp(-d0 / 1.2);
+                pts.push(curveX(d0).toFixed(1) + ',' + curveY(r0).toFixed(1));
+            }
+            var forgetPath = 'M' + pts.join(' L');
+
+            // ---- 2) 间隔复习：按 REVIEW_INTERVALS 逐段衰减 + 复习时重置 100% ----
+            var strength = 1.2;                        // 初始记忆强度
+            var day = 0;
+            var rpts = [curveX(0).toFixed(1) + ',' + curveY(100).toFixed(1)];
+            var markers = [];
+            for (var n = 0; n < REVIEW_INTERVALS.length; n++) {
+                var gap = REVIEW_INTERVALS[n];
+                var endDay = Math.min(CURVE_MAX_DAYS, day + gap);
+                var seg = 20;
+                for (var k = 1; k <= seg; k++) {
+                    var d1 = day + (endDay - day) * (k / seg);
+                    var r1 = 100 * Math.exp(-(d1 - day) / strength);
+                    rpts.push(curveX(d1).toFixed(1) + ',' + curveY(r1).toFixed(1));
+                }
+                var beforeR = 100 * Math.exp(-(endDay - day) / strength);
+                if (endDay < CURVE_MAX_DAYS) {
+                    markers.push({
+                        day: endDay,
+                        x: curveX(endDay),
+                        y: curveY(beforeR),
+                        before: Math.round(beforeR),
+                        index: n + 1
+                    });
+                    // 复习 -> 保持率回到 100%
+                    rpts.push(curveX(endDay).toFixed(1) + ',' + curveY(100).toFixed(1));
+                }
+                day = endDay;
+                strength = strength * 2;               // 每成功复习一次，记忆强度翻倍
+                if (day >= CURVE_MAX_DAYS) break;
+            }
+            var reviewPath = 'M' + rpts.join(' L');
+
+            // ---- 3) 网格与刻度 ----
+            var gridY = [];
+            for (var v = 0; v <= 100; v += 25) {
+                gridY.push({ y: curveY(v), label: v });
+            }
+            var gridX = [];
+            var xTicks = [0, 1, 3, 7, 14, 31];
+            for (var t = 0; t < xTicks.length; t++) {
+                gridX.push({ x: curveX(xTicks[t]), label: xTicks[t] });
+            }
+
+            return {
+                width: CURVE_W,
+                height: CURVE_H,
+                x0: CURVE_X0, x1: CURVE_X1, y0: CURVE_Y0, y1: CURVE_Y1,
+                forgetPath: forgetPath,
+                reviewPath: reviewPath,
+                markers: markers,
+                gridY: gridY,
+                gridX: gridX,
+                intervals: REVIEW_INTERVALS
+            };
+        };
+
+        // 每个单词的复习进度（复习 REVIEW_INTERVALS.length 次即标记已掌握）
+        var getWordProgressList = function() {
+            var keys = Object.keys(vocabWords.value);
+            var total = REVIEW_INTERVALS.length;
+            var today = getTodayStr();
+            var list = [];
+            for (var i = 0; i < keys.length; i++) {
+                var w = vocabWords.value[keys[i]];
+                if (!w) continue;
+                var cnt = w.reviewCount || 0;
+                list.push({
+                    word: w.word,
+                    meaning: w.meaning || '',
+                    reviewCount: cnt,
+                    total: total,
+                    percent: Math.min(100, Math.round(cnt / total * 100)),
+                    mastered: !!w.mastered,
+                    nextReviewDate: w.nextReviewDate || '',
+                    due: !w.mastered && cnt > 0 && !!w.nextReviewDate && w.nextReviewDate <= today
+                });
+            }
+            // 未掌握的排前面，其次复习次数多的排前面
+            list.sort(function(a, b) {
+                if (a.mastered !== b.mastered) return a.mastered ? 1 : -1;
+                return b.reviewCount - a.reviewCount;
+            });
+            return list;
+        };
+
     return {
         loadVocab: loadVocab,
         saveVocab: saveVocab,
@@ -216,5 +334,8 @@ window.createVocabModule = function(ctx) {
         getVocabStats: getVocabStats,
         changeStage: changeStage,
         clearVocabBook: clearVocabBook,
+        // V11.8：学习曲线可视化 + 单词复习进度（供模板渲染）
+        getForgettingCurve: getForgettingCurve,
+        getWordProgressList: getWordProgressList,
     };
 };

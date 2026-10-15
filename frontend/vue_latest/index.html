@@ -687,6 +687,107 @@
                                 >
                                     📋 全部单词
                                 </div>
+                                <div
+                                    @click="vocabActiveTab = 'curve'"
+                                    :class="['vocab-subtab', { active: vocabActiveTab === 'curve' }]"
+                                >
+                                    📈 学习曲线
+                                </div>
+                            </div>
+
+                            <!-- 学习曲线（V11.8） -->
+                            <div v-if="vocabActiveTab === 'curve' && forgettingCurve" class="vocab-curve-panel">
+                                <div class="curve-title">📈 艾宾浩斯遗忘曲线：复习 vs 不复习</div>
+                                <svg
+                                    class="curve-svg"
+                                    :viewBox="'0 0 ' + forgettingCurve.width + ' ' + forgettingCurve.height"
+                                    preserveAspectRatio="xMidYMid meet"
+                                >
+                                    <!-- 横向网格 + Y 轴刻度（记忆保持率 %） -->
+                                    <line
+                                        v-for="g in forgettingCurve.gridY"
+                                        :key="'gy-' + g.label"
+                                        :x1="forgettingCurve.x0" :x2="forgettingCurve.x1"
+                                        :y1="g.y" :y2="g.y"
+                                        stroke="#e5e7eb" stroke-width="1"
+                                    />
+                                    <text
+                                        v-for="g in forgettingCurve.gridY"
+                                        :key="'gyl-' + g.label"
+                                        :x="forgettingCurve.x0 - 6" :y="g.y + 4"
+                                        text-anchor="end" font-size="9" fill="#9ca3af"
+                                    >{{ g.label }}</text>
+
+                                    <!-- X 轴刻度（天数，对数刻度） -->
+                                    <text
+                                        v-for="g in forgettingCurve.gridX"
+                                        :key="'gx-' + g.label"
+                                        :x="g.x" :y="forgettingCurve.y1 + 14"
+                                        text-anchor="middle" font-size="9" fill="#9ca3af"
+                                    >{{ g.label }}d</text>
+
+                                    <!-- 坐标轴 -->
+                                    <line :x1="forgettingCurve.x0" :x2="forgettingCurve.x0" :y1="forgettingCurve.y0" :y2="forgettingCurve.y1" stroke="#d1d5db" stroke-width="1"/>
+                                    <line :x1="forgettingCurve.x0" :x2="forgettingCurve.x1" :y1="forgettingCurve.y1" :y2="forgettingCurve.y1" stroke="#d1d5db" stroke-width="1"/>
+
+                                    <!-- 不复习：记忆保持率一路衰减 -->
+                                    <path :d="forgettingCurve.forgetPath" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round"/>
+                                    <!-- 间隔复习：每次复习拉回 100% -->
+                                    <path :d="forgettingCurve.reviewPath" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round"/>
+
+                                    <!-- 复习节点 -->
+                                    <circle
+                                        v-for="m in forgettingCurve.markers"
+                                        :key="'m-' + m.index"
+                                        :cx="m.x" :cy="m.y" r="2.6" fill="#10b981"
+                                    />
+                                    <text
+                                        v-for="m in forgettingCurve.markers"
+                                        :key="'mt-' + m.index"
+                                        :x="m.x" :y="m.y - 6"
+                                        text-anchor="middle" font-size="8" fill="#059669"
+                                    >{{ m.before }}%</text>
+
+                                    <!-- 轴标题 -->
+                                    <text :x="forgettingCurve.x0 - 34" :y="forgettingCurve.y0 + 4" font-size="9" fill="#6b7280">保持率</text>
+                                    <text :x="forgettingCurve.x1" :y="forgettingCurve.y1 + 26" text-anchor="end" font-size="9" fill="#6b7280">天数（对数刻度）</text>
+                                </svg>
+
+                                <div class="curve-legend">
+                                    <span class="legend-item"><i class="legend-line forget"></i>不复习 → 迅速遗忘</span>
+                                    <span class="legend-item"><i class="legend-line review"></i>按计划复习 → 稳定保持</span>
+                                </div>
+
+                                <div class="curve-intervals">
+                                    <span class="intervals-label">复习间隔：</span>
+                                    <span v-for="(d, i) in forgettingCurve.intervals" :key="'iv-' + i" class="interval-chip">
+                                        第{{ i + 1 }}次 +{{ d }}天
+                                    </span>
+                                </div>
+
+                                <div class="curve-tip">
+                                    💡 每次复习把保持率拉回 100%，且记忆强度翻倍 —— 这就是间隔重复能「把短期记忆变成长期记忆」的原理。
+                                </div>
+
+                                <!-- 每个单词的复习进度 -->
+                                <div class="curve-progress-title">📊 单词复习进度（共 {{ wordProgressList.length }} 词）</div>
+                                <div v-if="wordProgressList.length === 0" class="empty-tip">
+                                    还没有单词，先去搜索添加或批量导入吧~
+                                </div>
+                                <div v-else class="word-progress-list">
+                                    <div v-for="p in wordProgressList" :key="'wp-' + p.word" class="word-progress-item">
+                                        <div class="wp-head">
+                                            <span class="wp-word" @click="quickSearch(p.word)">{{ p.word }}</span>
+                                            <span v-if="p.meaning" class="wp-meaning">{{ p.meaning }}</span>
+                                            <span :class="['wp-status', p.mastered ? 'mastered' : (p.due ? 'due' : 'learning')]">
+                                                {{ p.mastered ? '✅ 已掌握' : (p.due ? '⏰ 待复习' : '📖 ' + p.reviewCount + '/' + p.total) }}
+                                            </span>
+                                        </div>
+                                        <div class="wp-bar">
+                                            <div class="wp-fill" :class="{ mastered: p.mastered }" :style="{ width: p.percent + '%' }"></div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- 今日新词列表 -->

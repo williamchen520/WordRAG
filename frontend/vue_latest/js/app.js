@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.7';
+var APP_VERSION = 'V11.8';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1289,9 +1289,48 @@ createApp({
         var renderGraph = ctx.renderGraph;
         var resetMorphologyAnalysis = ctx.resetMorphologyAnalysis;
 
+        // V11.8：单词本（艾宾浩斯）操作，供下面的 toggleVocabBook 调用
+        var addToVocabBook = ctx.addToVocabBook;
+        var removeFromVocabBook = ctx.removeFromVocabBook;
+        var isInVocabBook = ctx.isInVocabBook;
+
+        // V11.8：加入/移出艾宾浩斯单词本
+        // 不传参数时默认操作「当前查询词」，音标释义自动从当前词条取；
+        // 也可显式传 (word, phonetic, meaning) 操作任意单词（如单词本列表页）。
+        // 返回值 = 操作后该词是否在单词本中（true=已加入 / false=已移出）
+        var toggleVocabBook = function(word, phonetic, meaning) {
+            var w = (word && String(word).trim()) ||
+                    (wordInfo.value && wordInfo.value.word) ||
+                    (searchWord.value && String(searchWord.value).trim());
+            if (!w) return false;
+            w = String(w).trim().toLowerCase();
+
+            if (isInVocabBook(w)) {
+                removeFromVocabBook(w);
+                return false;
+            }
+            var ph = phonetic || (phoneticDisplay && phoneticDisplay.value) || '';
+            var mn = meaning || '';
+            if (!mn && definitionsList && definitionsList.value && definitionsList.value.length) {
+                var d0 = definitionsList.value[0];
+                mn = (d0 && d0.pos ? '[' + d0.pos + '] ' : '') + ((d0 && d0.text) || '');
+            }
+            addToVocabBook(w, ph, mn);
+            return true;
+        };
+
         // ⚠️ 任何在 setup 执行期间就要跑的模块初始化，都必须放在这里（模块创建之后）。
         // 放在上面会因为别名还没赋值而报 "xxx is not a function"。
         loadVocab();   // 单词本初始化（原 L267，V11.7 下移至此）
+
+        // V11.8：学习曲线数据（模块方法 -> 计算属性，避免模板里重复计算）
+        var forgettingCurve = computed(function() {
+            return ctx.getForgettingCurve ? ctx.getForgettingCurve() : null;
+        });
+        // V11.8：每个单词的复习进度（供「学习曲线」页展示）
+        var wordProgressList = computed(function() {
+            return ctx.getWordProgressList ? ctx.getWordProgressList() : [];
+        });
 
         return {
         // V11.7：展开各模块方法
@@ -1389,6 +1428,11 @@ createApp({
             addToVocab: addToVocab,
             removeFromVocab: removeFromVocab,
             clearVocab: clearVocab,
+            // V11.8：加入/移出单词本（艾宾浩斯复习）
+            toggleVocabBook: toggleVocabBook,
+            // V11.8：学习曲线可视化数据
+            forgettingCurve: forgettingCurve,
+            wordProgressList: wordProgressList,
             speakWord: speakWord,
             copyWord: copyWord,
             getRelationWords: getRelationWords,
