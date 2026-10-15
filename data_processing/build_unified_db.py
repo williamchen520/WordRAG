@@ -27,6 +27,14 @@ import time
 from collections import defaultdict
 
 
+# UniMorph schema 首段 → 词性（用于 words.pos_list）
+UNIMORPH_POS = {
+    'N': 'noun', 'V': 'verb', 'ADJ': 'adj', 'ADV': 'adv',
+    'PTCP': 'verb', 'PRO': 'pron', 'PRON': 'pron', 'DET': 'det',
+    'NUM': 'num', 'PST': 'verb', 'NFIN': 'verb', 'CMP': 'adj', 'SUP': 'adj',
+}
+
+
 class UnifiedDBBuilder:
     """统一数据库构建器"""
     
@@ -370,6 +378,160 @@ class UnifiedDBBuilder:
         print(f"    完成，共导入 {count:,} 个单词")
         self.stats['etymology_db_words'] = count
     
+    def import_words_from_unimorph(self, filepath):
+        """从 UniMorph 关系数据导入词级元数据（按词形聚合）
+        
+        输入（convert_unimorph_to_jsonl.py 产出）:
+        {word, target, relation_type: 'inflection', tags: [...], unimorph_schema}
+        
+        UniMorph 只有屈折关系、没有释义，这里存：
+        - pos_list：从 schema 首段推断的词性
+        - etymology_detail：{'unimorph_schemas', 'lemmas', 'inflection_count'}
+        """
+        print(f"  从 UniMorph 导入单词元数据: {filepath}")
+        cursor = self.conn.cursor()
+        
+        agg = defaultdict(lambda: {'pos': [], 'schemas': [], 'lemmas': [], 'count': 0, 'line': 0})
+        
+        with open(filepath, 'r', encoding='utf-8') as f:
+            for line_num, line in enumerate(f, 1):
+                try:
+                    r = json.loads(line)
+                    word = r.get('word', '').lower().strip()
+                    if not word:
+                        continue
+                    
+                    a = agg[word]
+                    if not a['line']:
+                        a['line'] = line_num
+                    
+                    schema = r.get('unimorph_schema', '') or ''
+                    for s in schema.split('|'):
+                        s = s.strip()
+                        if not s:
+                            continue
+                        if s not in a['schemas'] and len(a['schemas']) < 10:
+                            a['schemas'].append(s)
+                        pos = UNIMORPH_POS.get(s.split(';')[0].strip().upper(), '')
+                        if pos and pos not in a['pos']:
+                            a['pos'].append(pos)
+                    
+                    lemma = r.get('target', '').lower().strip()
+                    if lemma and lemma not in a['lemmas'] and len(a['lemmas']) < 10:
+                        a['lemmas'].append(lemma)
+                    
+                    a['count'] += 1
+                    
+                except Exception as e:
+                    if line_num <= 5:
+                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    continue
+        
+        batch = []
+        count = 0
+        for word, a in agg.items():
+            detail = json.dumps({
+                'unimorph_schemas': a['schemas'],
+                'lemmas': a['lemmas'],
+                'inflection_count': a['count'],
+            }, ensure_ascii=False)
+            batch.append((
+                word, 'unimorph', json.dumps(a['pos']), '[]',
+                '[]', '[]', '', detail, '[]', '[]', a['line']
+            ))
+            count += 1
+            
+            if len(batch) >= 10000:
+                cursor.executemany('''
+                    INSERT INTO words (word, source, pos_list, pronunciation, definitions, examples, 
+                        etymology_text, etymology_detail, morphemes, cognates, line_num)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', batch)
+                self.conn.commit()
+                batch = []
+                
+                if count % 50000 == 0:
+                    print(f"    已导入 {count:,} 个单词")
+        
+        if batch:
+            cursor.executemany('''
+                INSERT INTO words (word, source, pos_list, pronunciation, definitions, examples, 
+                    etymology_text, etymology_detail, morphemes, cognates, line_num)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', batch)
+            self.conn.commit()
+        
+        print(f"    完成，共导入 {count:,} 个单词")
+        self.stats['unimorph_words'] = count
+    
+    def import_words_from_morpholex(self, filepath):
+        """从 MorphoLex 词素数据导入词级元数据
+        
+        输入（convert_morpholex_to_jsonl.py 产出）:
+        {word, pos, nmorph, prs_signature, segmentation, morphemes: [{form, type}]}
+        
+        这里存：
+        - pos_list：POS（转换脚本已映射为中英词性名）
+        - morphemes：完整词素切分 [{form, type}]
+        - etymology_detail：{'nmorph', 'prs_signature', 'segmentation'}
+        """
+        print(f"  从 MorphoLex 导入单词元数据: {filepath}")
+        cursor = self.conn.cursor()
+        
+        batch = []
+        count = 0
+        
+        with open(filepath, 'r', encoding='utf-8') as f:
+            for line_num, line in enumerate(f, 1):
+                try:
+                    r = json.loads(line)
+                    word = r.get('word', '').lower().strip()
+                    if not word:
+                        continue
+                    
+                    pos = r.get('pos', '')
+                    morphemes = r.get('morphemes', [])
+                    detail = json.dumps({
+                        'nmorph': r.get('nmorph'),
+                        'prs_signature': r.get('prs_signature', ''),
+                        'segmentation': r.get('segmentation', ''),
+                    }, ensure_ascii=False)
+                    
+                    batch.append((
+                        word, 'morpholex', json.dumps([pos]) if pos else '[]', '[]',
+                        '[]', '[]', '', detail, json.dumps(morphemes, ensure_ascii=False), '[]',
+                        line_num
+                    ))
+                    count += 1
+                    
+                    if len(batch) >= 10000:
+                        cursor.executemany('''
+                            INSERT INTO words (word, source, pos_list, pronunciation, definitions, examples, 
+                                etymology_text, etymology_detail, morphemes, cognates, line_num)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ''', batch)
+                        self.conn.commit()
+                        batch = []
+                        
+                        if count % 50000 == 0:
+                            print(f"    已导入 {count:,} 个单词")
+                            
+                except Exception as e:
+                    if line_num <= 5:
+                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    continue
+        
+        if batch:
+            cursor.executemany('''
+                INSERT INTO words (word, source, pos_list, pronunciation, definitions, examples, 
+                    etymology_text, etymology_detail, morphemes, cognates, line_num)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', batch)
+            self.conn.commit()
+        
+        print(f"    完成，共导入 {count:,} 个单词")
+        self.stats['morpholex_words'] = count
+    
     def import_relations(self, index_dir):
         """从统一索引导入关系"""
         print(f"  从统一索引导入关系: {index_dir}")
@@ -507,7 +669,8 @@ class UnifiedDBBuilder:
         print(f"    完成，共导入 {count:,} 条分类")
         self.stats['categories'] = count
     
-    def build(self, index_dir, kaikki_path, wordnet_path, etymology_db_path):
+    def build(self, index_dir, kaikki_path, wordnet_path, etymology_db_path,
+              unimorph_path=None, morpholex_path=None):
         """构建数据库"""
         start = time.time()
         
@@ -528,6 +691,10 @@ class UnifiedDBBuilder:
             self.import_words_from_wordnet(wordnet_path)
         if etymology_db_path:
             self.import_words_from_etymology_db(etymology_db_path)
+        if unimorph_path:
+            self.import_words_from_unimorph(unimorph_path)
+        if morpholex_path:
+            self.import_words_from_morpholex(morpholex_path)
         
         # 导入关系
         self.import_relations(index_dir)
@@ -568,12 +735,15 @@ def main():
     parser.add_argument('--kaikki', help='kaikki.org 数据文件')
     parser.add_argument('--wordnet', help='WordNet 数据文件')
     parser.add_argument('--etymology-db', help='Etymology DB 数据文件')
+    parser.add_argument('--unimorph', help='UniMorph 关系数据文件（词级元数据，可选）')
+    parser.add_argument('--morpholex', help='MorphoLex 词素数据文件（词级元数据，可选）')
     parser.add_argument('--output', required=True, help='输出数据库文件路径')
     
     args = parser.parse_args()
     
     builder = UnifiedDBBuilder(args.output)
-    builder.build(args.index_dir, args.kaikki, args.wordnet, args.etymology_db)
+    builder.build(args.index_dir, args.kaikki, args.wordnet, args.etymology_db,
+                  args.unimorph, args.morpholex)
 
 
 if __name__ == '__main__':

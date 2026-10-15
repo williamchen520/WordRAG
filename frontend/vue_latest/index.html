@@ -15,7 +15,7 @@
         <!-- 顶部标题栏 -->
         <header class="top-header">
             <div class="header-left">
-                <h1>📚 词源智能RAG <span class="version-badge">Vue版 V10.50</span></h1>
+                <h1>📚 词源智能RAG <span class="version-badge">Vue版 {{ appVersion }}</span></h1>
             </div>
             <div class="header-right">
                 <span class="graph-stats" v-if="graphReady">
@@ -200,46 +200,127 @@
                             <!-- 关系词（可展开） -->
                             <div v-if="relationsCount > 0" class="section">
                                 <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span></h3>
-                                <div class="relation-types">
-                                    <div
-                                        v-for="(count, type) in relationsByType"
-                                        :key="type"
-                                        @click="toggleRelationType(type)"
-                                        :class="['relation-type-tag', { expanded: expandedRelations[type] }]"
-                                        :style="{ 
-                                            borderColor: getRelationColor(type),
-                                            color: '#000',
-                                            background: expandedRelations[type] ? getRelationColor(type) : getRelationColor(type) + '33'
-                                        }"
-                                    >
-                                        {{ relationTypeName(type) }} ({{ count }})
-                                        <span class="expand-icon">{{ expandedRelations[type] ? '▲' : '▼' }}</span>
+
+                                <!-- 筛选面板：数据源 / 分类槽 / 标签 -->
+                                <div class="relation-tag-filter">
+                                    <div class="relation-tag-bar">
+                                        <button class="rf-btn" @click="toggleRelationTagPanel">
+                                            🔍 筛选
+                                            <span v-if="activeRelationFilterCount > 0" class="rf-badge">{{ activeRelationFilterCount }}</span>
+                                            <span class="rf-arrow">{{ showRelationTagFilter ? '▲' : '▼' }}</span>
+                                        </button>
+                                        <button class="rf-btn" @click="toggleRelationViewMode">
+                                            {{ relationsViewMode === 'type' ? '🗂 按类型' : '📚 按数据源' }}
+                                        </button>
+                                        <button
+                                            v-if="activeRelationFilterCount > 0"
+                                            class="rf-btn rf-clear"
+                                            @click="clearRelationFilters"
+                                        >清空筛选</button>
+                                    </div>
+
+                                    <div v-show="showRelationTagFilter" class="relation-tag-panel">
+                                        <div v-if="sourceOptions.length" class="rf-group">
+                                            <span class="rf-label">数据源</span>
+                                            <span
+                                                v-for="s in sourceOptions"
+                                                :key="'rf-src-' + s"
+                                                @click="toggleSourceFilter(s)"
+                                                :class="['rf-chip', { active: isRelationSourceActive(s) }]"
+                                            >{{ s }}</span>
+                                        </div>
+                                        <div v-if="slotOptions.length" class="rf-group">
+                                            <span class="rf-label">分类槽</span>
+                                            <span
+                                                v-for="opt in slotOptions"
+                                                :key="'rf-slot-' + opt.slot"
+                                                @click="toggleSlotFilter(opt.slot)"
+                                                :class="['rf-chip', { active: isRelationSlotActive(opt.slot) }]"
+                                                :title="opt.slot"
+                                            >{{ opt.detail }}</span>
+                                        </div>
+                                        <div v-if="tagOptions.length" class="rf-group">
+                                            <span class="rf-label">标签</span>
+                                            <span
+                                                v-for="t in tagOptions"
+                                                :key="'rf-tag-' + t"
+                                                @click="toggleTagFilter(t)"
+                                                :class="['rf-chip', { active: isRelationTagActive(t) }]"
+                                            >{{ t }}</span>
+                                        </div>
                                     </div>
                                 </div>
-                                <div
-                                    v-for="(count, type) in relationsByType"
-                                    :key="'list-' + type"
-                                    v-show="expandedRelations[type]"
-                                    class="relation-word-list"
-                                >
-                                    <h4 :style="{ background: getRelationColor(type), color: '#000' }">
-                                        {{ relationTypeName(type) }} ({{ count }})
-                                    </h4>
-                                    <div class="relation-words">
-                                        <span
-                                            v-for="w in getRelationWords(type).slice(0, 30)"
-                                            :key="w"
-                                            @click="quickSearch(w)"
-                                            class="relation-word"
+
+                                <!-- 视图一：按关系类型 -->
+                                <template v-if="relationsViewMode === 'type'">
+                                    <div class="relation-types">
+                                        <div
+                                            v-for="(count, type) in relationsByType"
+                                            :key="type"
+                                            @click="toggleRelationType(type)"
+                                            :class="['relation-type-tag', { expanded: expandedRelations[type] }]"
                                             :style="{ 
-                                                color: '#000', 
                                                 borderColor: getRelationColor(type),
-                                                background: getRelationColor(type) + '33'
+                                                color: '#000',
+                                                background: expandedRelations[type] ? getRelationColor(type) : getRelationColor(type) + '33'
                                             }"
-                                            :title="'点击查询 ' + w"
                                         >
-                                            {{ w }}
-                                        </span>
+                                            {{ relationTypeName(type) }} ({{ count }})
+                                            <span class="expand-icon">{{ expandedRelations[type] ? '▲' : '▼' }}</span>
+                                        </div>
+                                    </div>
+                                    <div
+                                        v-for="(count, type) in relationsByType"
+                                        :key="'list-' + type"
+                                        v-show="expandedRelations[type]"
+                                        class="relation-word-list"
+                                    >
+                                        <h4 :style="{ background: getRelationColor(type), color: '#000' }">
+                                            {{ relationTypeName(type) }} ({{ count }})
+                                        </h4>
+                                        <div class="relation-words">
+                                            <span
+                                                v-for="(item, i) in getRelationItems(type).slice(0, 30)"
+                                                :key="'rw-' + type + '-' + i"
+                                                @click="quickSearch(item.target)"
+                                                class="relation-word"
+                                                :style="{ 
+                                                    color: '#000', 
+                                                    borderColor: getRelationColor(type),
+                                                    background: getRelationColor(type) + '33'
+                                                }"
+                                                :title="'点击查询 ' + item.target + '　来源：' + item.slot"
+                                            >
+                                                {{ item.target }}
+                                                <span class="rw-source">{{ item.source }}</span>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <!-- 视图二：按数据源分组（各源独立展示，不合并） -->
+                                <div v-else class="relation-source-view">
+                                    <div
+                                        v-for="(slots, src) in relationsBySourceView"
+                                        :key="'rs-' + src"
+                                        class="rs-source-block"
+                                    >
+                                        <h4 class="rs-source-title">
+                                            {{ src }}
+                                            <span class="rs-source-count">{{ getSourceRelationCount(src) }} 条</span>
+                                        </h4>
+                                        <div v-for="(words, slot) in slots" :key="'rs-slot-' + src + slot" class="rs-slot">
+                                            <div class="rs-slot-name" :title="slot">{{ slot }}</div>
+                                            <div class="relation-words">
+                                                <span
+                                                    v-for="(w, i) in words.slice(0, 30)"
+                                                    :key="'rs-word-' + i"
+                                                    @click="quickSearch(w)"
+                                                    class="relation-word rs-word"
+                                                    :title="'点击查询 ' + w"
+                                                >{{ w }}</span>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

@@ -310,8 +310,13 @@ class UnifiedIndexBuilder:
         self.stats = defaultdict(int)
         self.category_stats = defaultdict(lambda: defaultdict(int))  # 按数据源统计分类
     
-    def _add_relation(self, word, target, relation_type, source, ref, categories=None):
-        """添加一个关系到统一索引"""
+    def _add_relation(self, word, target, relation_type, source, ref, categories=None, extra=None):
+        """添加一个关系到统一索引
+        
+        extra: 该数据源自己的细节（tags/schema/morpheme_type/pos 等），
+               会并入 categories 顶层，最终落到数据库 relation_categories.extra 列，
+               供前端按标签过滤。
+        """
         word = word.lower().strip()
         target = target.lower().strip()
         
@@ -336,17 +341,26 @@ class UnifiedIndexBuilder:
                 break
         
         if not source_exists:
+            # 合并分类槽 + 该源自己的细节标签（tags/schema/morpheme_type/pos...）
+            merged_cat = None
+            if categories or extra:
+                merged_cat = dict(categories) if categories else {}
+                if extra:
+                    for k, v in extra.items():
+                        if v not in (None, '', [], {}):
+                            merged_cat[k] = v
+
             source_entry = {
                 'source': source,
                 'ref': ref
             }
-            if categories:
-                source_entry['categories'] = categories
+            if merged_cat:
+                source_entry['categories'] = merged_cat
             self.relations[key]['sources'].append(source_entry)
             
             # 统计分类
-            if categories:
-                cat_key = f"{categories.get('category', '')}/{categories.get('sub_category', '')}/{categories.get('detail_category', '')}"
+            if merged_cat:
+                cat_key = f"{merged_cat.get('category', '')}/{merged_cat.get('sub_category', '')}/{merged_cat.get('detail_category', '')}"
                 self.category_stats[source][cat_key] += 1
         
         self.stats[relation_type] += 1
@@ -374,7 +388,8 @@ class UnifiedIndexBuilder:
                                 self._add_relation(
                                     word, form_word, 'inflection', 'kaikki',
                                     {'line_num': line_num, 'tags': form.get('tags', [])},
-                                    categories
+                                    categories,
+                                    extra={'tags': form.get('tags', [])}
                                 )
                     
                     # 2. 派生形态学（derived 字段）
@@ -382,16 +397,19 @@ class UnifiedIndexBuilder:
                     for d in derived:
                         if isinstance(d, dict):
                             derived_word = d.get('word', '').lower().strip()
+                            derived_tags = d.get('tags', [])
                         elif isinstance(d, str):
                             derived_word = d.lower().strip()
+                            derived_tags = []
                         else:
                             continue
                         if derived_word and derived_word != word:
                             categories = KaikkiClassifier.classify_derivation(word, derived_word)
                             self._add_relation(
                                 word, derived_word, 'derivation', 'kaikki',
-                                {'line_num': line_num},
-                                categories
+                                {'line_num': line_num, 'tags': derived_tags},
+                                categories,
+                                extra={'tags': derived_tags}
                             )
                     
                     # 3. 形态音位学（etymology_templates 字段，提取词素）
@@ -407,7 +425,8 @@ class UnifiedIndexBuilder:
                                         self._add_relation(
                                             word, arg_val.lower().strip(), 'morphophonology', 'kaikki',
                                             {'line_num': line_num, 'template': template_name},
-                                            categories
+                                            categories,
+                                            extra={'template': template_name}
                                         )
                     
                     # 4. 语义关系
@@ -542,7 +561,9 @@ class UnifiedIndexBuilder:
                                     'morpheme_type': morpheme_type,
                                     'source_language': source_language
                                 },
-                                categories
+                                categories,
+                                extra={'morpheme_type': morpheme_type,
+                                       'source_language': source_language}
                             )
                     
                     # 2. 词源关系（etymology.etymology_relations 字段）
@@ -564,8 +585,102 @@ class UnifiedIndexBuilder:
                                         'relation_type': rel_type,
                                         'related_language': related_language
                                     },
-                                    categories
+                                    categories,
+                                    extra={'etymology_relation_type': rel_type,
+                                           'related_language': related_language}
                                 )
+                    
+                    count += 1
+                    if count % 50000 == 0:
+                        print(f"    已处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+                        
+                except Exception as e:
+                    if line_num <= 5:
+                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    continue
+        
+        print(f"    完成，处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+    
+    def extract_from_unimorph(self, filepath):
+        """从 UniMorph 关系数据提取屈折形态（补充 kaikki 的 inflection）
+        
+        输入格式见 convert_unimorph_to_jsonl.py 产出：
+        {word, target, relation_type: 'inflection', tags: [...], unimorph_schema}
+        """
+        print(f"\n  从 UniMorph 提取屈折关系: {filepath}")
+        
+        count = 0
+        with open(filepath, 'r', encoding='utf-8') as f:
+            for line_num, line in enumerate(f, 1):
+                try:
+                    r = json.loads(line)
+                    word = r.get('word', '').lower().strip()
+                    target = r.get('target', '').lower().strip()
+                    if not word or not target or word == target:
+                        continue
+                    
+                    tags = r.get('tags', [])
+                    schema = r.get('unimorph_schema', '')
+                    categories = KaikkiClassifier.classify_infection({'tags': tags})
+                    self._add_relation(
+                        word, target, 'inflection', 'unimorph',
+                        {'line_num': line_num, 'tags': tags, 'schema': schema},
+                        categories,
+                        extra={'tags': tags, 'schema': schema}
+                    )
+                    
+                    count += 1
+                    if count % 100000 == 0:
+                        print(f"    已处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+                        
+                except Exception as e:
+                    if line_num <= 5:
+                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    continue
+        
+        print(f"    完成，处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
+    
+    def extract_from_morpholex(self, filepath):
+        """从 MorphoLex 词素数据提取形态音位学关系（补充词素覆盖）
+        
+        输入格式见 convert_morpholex_to_jsonl.py 产出：
+        {word, pos, nmorph, prs_signature, segmentation,
+         morphemes: [{form, type}], source: 'morpholex'}
+        """
+        print(f"\n  从 MorphoLex 提取词素关系: {filepath}")
+        
+        count = 0
+        with open(filepath, 'r', encoding='utf-8') as f:
+            for line_num, line in enumerate(f, 1):
+                try:
+                    r = json.loads(line)
+                    word = r.get('word', '').lower().strip()
+                    if not word:
+                        continue
+                    
+                    for m in r.get('morphemes', []):
+                        if isinstance(m, dict):
+                            morpheme_form = m.get('form', '').lower().strip()
+                            morpheme_type = m.get('type', 'root')
+                        elif isinstance(m, str):
+                            morpheme_form = m.lower().strip()
+                            morpheme_type = 'root'
+                        else:
+                            continue
+                        
+                        if not morpheme_form or morpheme_form == word:
+                            continue
+                        
+                        categories = EtymologyDBClassifier.classify_morpheme(morpheme_type, '')
+                        self._add_relation(
+                            word, morpheme_form, 'morphophonology', 'morpholex',
+                            {'line_num': line_num, 'morpheme_type': morpheme_type,
+                             'pos': r.get('pos', '')},
+                            categories,
+                            extra={'morpheme_type': morpheme_type,
+                                   'pos': r.get('pos', ''),
+                                   'prs_signature': r.get('prs_signature', '')}
+                        )
                     
                     count += 1
                     if count % 50000 == 0:
@@ -652,7 +767,7 @@ class UnifiedIndexBuilder:
             'total_words': len(forward_index),
             'total_targets': len(inverted_index),
             'relation_types': dict(self.stats),
-            'sources': ['kaikki', 'wordnet', 'etymology_db'],
+            'sources': ['kaikki', 'wordnet', 'etymology_db', 'unimorph', 'morpholex'],
             'category_stats': {k: dict(v) for k, v in self.category_stats.items()},
             'index_version': '2.0',
             'architecture': 'layered_unified_retrieval_with_categories',
@@ -683,6 +798,8 @@ def main():
     parser.add_argument('--kaikki', required=True, help='kaikki.org 数据文件 (jsonl)')
     parser.add_argument('--wordnet', required=True, help='WordNet 数据文件 (jsonl)')
     parser.add_argument('--etymology-db', required=True, help='Etymology DB 数据文件 (jsonl)')
+    parser.add_argument('--unimorph', help='UniMorph 关系数据文件 (jsonl，可选)')
+    parser.add_argument('--morpholex', help='MorphoLex 词素数据文件 (jsonl，可选)')
     parser.add_argument('--output-dir', required=True, help='索引输出目录')
     
     args = parser.parse_args()
@@ -709,6 +826,10 @@ def main():
     builder.extract_from_kaikki(args.kaikki)
     builder.extract_from_wordnet(args.wordnet)
     builder.extract_from_etymology_db(args.etymology_db)
+    if args.unimorph:
+        builder.extract_from_unimorph(args.unimorph)
+    if args.morpholex:
+        builder.extract_from_morpholex(args.morpholex)
     
     # 构建索引
     builder.build_indexes(args.output_dir)

@@ -622,6 +622,175 @@ body {
     border-color: #667eea;
 }
 
+/* 关系筛选（数据源 / 分类槽 / 标签） */
+.relation-tag-filter {
+    margin-bottom: 12px;
+}
+
+.relation-tag-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.rf-btn {
+    padding: 5px 12px;
+    background: #fff;
+    border: 1px solid #d9dce3;
+    border-radius: 6px;
+    font-size: 12px;
+    color: #555;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.rf-btn:hover {
+    border-color: #667eea;
+    color: #667eea;
+}
+
+.rf-badge {
+    display: inline-block;
+    min-width: 16px;
+    padding: 0 5px;
+    margin-left: 4px;
+    background: #667eea;
+    color: #fff;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+}
+
+.rf-arrow {
+    font-size: 9px;
+    margin-left: 3px;
+}
+
+.rf-clear {
+    color: #d9534f;
+    border-color: #f0c0be;
+}
+
+.rf-clear:hover {
+    color: #fff;
+    background: #d9534f;
+    border-color: #d9534f;
+}
+
+.relation-tag-panel {
+    padding: 10px 12px;
+    background: #f8f9fb;
+    border: 1px solid #e8eaed;
+    border-radius: 8px;
+}
+
+.rf-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0;
+}
+
+.rf-group + .rf-group {
+    border-top: 1px dashed #e8eaed;
+}
+
+.rf-label {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: #888;
+    margin-right: 2px;
+}
+
+.rf-chip {
+    padding: 3px 10px;
+    background: #fff;
+    border: 1px solid #e0e3e8;
+    border-radius: 10px;
+    font-size: 12px;
+    color: #666;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.rf-chip:hover {
+    border-color: #667eea;
+    color: #667eea;
+}
+
+.rf-chip.active {
+    background: #667eea;
+    border-color: #667eea;
+    color: #fff;
+}
+
+/* 关系词上的数据源标记 */
+.rw-source {
+    margin-left: 4px;
+    padding: 0 4px;
+    background: rgba(0, 0, 0, 0.08);
+    border-radius: 4px;
+    font-size: 10px;
+    color: #666;
+}
+
+.relation-word:hover .rw-source {
+    background: rgba(255, 255, 255, 0.25);
+    color: #fff;
+}
+
+/* 按数据源分组视图 */
+.relation-source-view {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.rs-source-block {
+    padding: 10px 12px;
+    background: #fbfbfd;
+    border: 1px solid #eceef2;
+    border-radius: 8px;
+}
+
+.rs-source-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    color: #444;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #eceef2;
+}
+
+.rs-source-count {
+    font-size: 11px;
+    color: #999;
+    font-weight: normal;
+}
+
+.rs-slot {
+    margin-bottom: 8px;
+}
+
+.rs-slot-name {
+    font-size: 11px;
+    color: #999;
+    margin-bottom: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rs-word {
+    background: #fff;
+    color: #333;
+}
+
 /* 空状态 */
 .empty-state {
     text-align: center;

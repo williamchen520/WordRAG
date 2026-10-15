@@ -1,7 +1,17 @@
 #!/usr/bin/env python3
 """
-词源智能RAG - Web API 服务（V10.1）
-基于分层联合检索架构 + SQLite数据库
+词源智能RAG - Web API 服务（V11.0）
+多源联合检索架构 + SQLite数据库
+
+V11.0 架构调整（相对 V10 的单库架构）：
+1. 从单库架构升级为多源联合检索架构，五个数据源各自独立存储、联合检索
+   - kaikki（维基词典）：形态学三分类（屈折 / 派生 / 形态音位）+ 语义关系
+   - wordnet：语义关系（上下位 / 同义 / 反义 / 相关 / 派生）
+   - etymology_db：词源关系 + 词素类型 + 语言链
+   - unimorph（新增）：屈折形态（schema 级标签）
+   - morpholex（新增）：词素切分 + 形态音位学（PRS / 词素数）
+2. 数据库规模：464 万条关系、485 万条分类槽（约 4GB），单词 212 万行
+3. 关系接口透出 refs / extra，前端可按「数据源 / 分类槽 / 标签」过滤
 
 功能：
 1. 模糊搜索单词
@@ -33,6 +43,12 @@ try:
     from ai_helper import AIHelper
 except ImportError:
     AIHelper = None
+
+# ============================================================================
+# 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
+# ============================================================================
+API_VERSION = 'V11.0'
+API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 app = Flask(__name__, static_folder='static', static_url_path='')
 CORS(app)
@@ -414,11 +430,16 @@ def query_relations_flat(conn, word):
 
 
 def query_relations_by_source(conn, word):
-    """查询关系，按数据源分组，用各自分类槽展示"""
+    """查询关系，按数据源分组，用各自分类槽展示
+
+    每个关系条目同时返回：
+    - refs：各数据源的原始引用（行号、tags、schema 等）
+    - extra：分类槽的附加标签（tags/pos/morpheme_type/language...），供前端按标签过滤
+    """
     cursor = conn.cursor()
 
     cursor.execute('''
-        SELECT r.id, r.word, r.target, r.relation_type, r.sources,
+        SELECT r.id, r.word, r.target, r.relation_type, r.sources, r.refs,
                c.source as cat_source, c.category, c.sub_category, c.detail_category, c.extra
         FROM relations r
         LEFT JOIN relation_categories c ON r.id = c.relation_id
@@ -433,6 +454,19 @@ def query_relations_by_source(conn, word):
 
     for row in rows:
         sources = json.loads(row['sources']) if row['sources'] else []
+        refs = json.loads(row['refs']) if row['refs'] else []
+        try:
+            extra = json.loads(row['extra']) if row['extra'] else {}
+        except (TypeError, ValueError):
+            extra = {}
+
+        item = {
+            'target': row['target'],
+            'relation_type': row['relation_type'],
+            'sources': sources,
+            'refs': refs,
+            'extra': extra,
+        }
 
         if row['cat_source']:
             source = row['cat_source']
@@ -440,19 +474,11 @@ def query_relations_by_source(conn, word):
             sub_cat = row['sub_category'] or '未分类'
             detail_cat = row['detail_category'] or '未分类'
 
-            result[source][cat][sub_cat][detail_cat].append({
-                'target': row['target'],
-                'relation_type': row['relation_type'],
-                'sources': sources,
-            })
+            result[source][cat][sub_cat][detail_cat].append(item)
         else:
             # 没有分类信息，放到"未分类"
             for source in sources:
-                result[source]['未分类']['未分类']['未分类'].append({
-                    'target': row['target'],
-                    'relation_type': row['relation_type'],
-                    'sources': sources,
-                })
+                result[source]['未分类']['未分类']['未分类'].append(item)
 
     return dict(result)
 
@@ -1064,6 +1090,8 @@ def api_stats():
         'errors': request_stats['errors'],
         'log_file': os.path.join('logs', f'app_{datetime.now().strftime("%Y%m%d")}.log'),
         'server_time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'version': API_VERSION,
+        'architecture': API_ARCHITECTURE,
     })
 
 
@@ -1228,7 +1256,8 @@ def main():
         app.logger.info("=" * 60)
 
     app.logger.info("=" * 60)
-    app.logger.info("🔧 词源智能RAG - Web API 服务（V10.46.0 - 构词法分析 + Few Shot示例版）")
+    app.logger.info(f"🔧 词源智能RAG - Web API 服务（{API_VERSION} - 多源联合检索架构版）")
+    app.logger.info("  五源：kaikki / wordnet / etymology_db / unimorph / morpholex")
     app.logger.info("=" * 60)
     app.logger.info(f"  数据库: {DB_PATH}")
     app.logger.info(f"  服务地址: http://{args.host}:{args.port}")

@@ -1,6 +1,12 @@
 /**
- * Vue 3 应用主逻辑 - 知识图谱版（V10.50）
+ * Vue 3 应用主逻辑 - 知识图谱版（V11.0）
  * 集成 Cytoscape.js 知识图谱可视化
+ *
+ * V11.0 架构调整（相对 V10 的单库架构）：
+ * 1. 从单库架构升级为多源联合检索架构，五个数据源各自独立展示、联合检索
+ *    kaikki（维基词典）/ wordnet / etymology_db / unimorph（新增）/ morpholex（新增）
+ * 2. 关系面板支持按「数据源 / 分类槽 / 标签」过滤（消费接口的 refs / extra）
+ * 3. 支持「按关系类型」与「按数据源分组」两种视图切换
  *
  * 功能：
  * 1. 单词查询（释义、例句、音标、词源、关系词）
@@ -10,6 +16,7 @@
  * 5. 物理碰撞防重叠
  * 6. 三级熔断（深度≤6、单节点≤50、全局≤2000）
  * 7. 搜索历史、收藏、发音
+ * 8. 多源关系筛选（数据源 / 分类槽 / 标签）
  */
 
 // 从Vue全局对象获取API
@@ -19,6 +26,9 @@ var reactive = Vue.reactive;
 var computed = Vue.computed;
 var onMounted = Vue.onMounted;
 var watch = Vue.watch;
+
+// 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
+var APP_VERSION = 'V11.0';
 
 // ==================== 图谱配置常量 ====================
 var GRAPH_CONFIG = {
@@ -126,6 +136,13 @@ createApp({
 
         // 展开的关系类型
         var expandedRelations = reactive({});
+
+        // 关系筛选：数据源 / 分类槽 / 标签（五源联合索引，不合并展示）
+        var sourceFilter = ref([]);           // 选中的数据源（空 = 全部）
+        var slotFilter = ref([]);             // 选中的分类槽
+        var tagFilter = ref([]);              // 选中的标签
+        var relationsViewMode = ref('type');  // type：按关系类型 | source：按数据源分组
+        var showRelationTagFilter = ref(false);  // 筛选面板是否展开（与图谱的多选筛选面板区分）
 
         // ==================== 图谱相关响应式数据 ====================
         var graphReady = ref(false);           // 图谱是否已就绪（有节点）
@@ -1010,21 +1027,208 @@ createApp({
             return text || '';
         });
 
-        // 关系词按类型分组（统计数量）
-        var relationsByType = computed(function() {
-            if (!wordInfo.value) return {};
-            var relations = wordInfo.value.relations_flat;
-            if (!relations) return {};
-            var result = {};
-            var keys = Object.keys(relations);
-            for (var i = 0; i < keys.length; i++) {
-                var type = keys[i];
-                var arr = relations[type];
-                if (Array.isArray(arr)) {
-                    result[type] = arr.length;
+        // ==================== 关系筛选（数据源 / 分类槽 / 标签）====================
+
+        // 从单条关系里收集可筛选的标签（tags / pos / 词素类型 / 语言 / 来源）
+        var collectRelationTags = function(item, source) {
+            var tags = [];
+            var push = function(v) {
+                if (v === null || v === undefined || v === '') return;
+                if (Array.isArray(v)) {
+                    for (var i = 0; i < v.length; i++) push(v[i]);
+                    return;
+                }
+                v = String(v);
+                if (tags.indexOf(v) === -1) tags.push(v);
+            };
+
+            var extra = (item && item.extra) || {};
+            push(extra.tags);
+            push(extra.pos);
+            push(extra.morpheme_type);
+            push(extra.language);
+            push(extra.related_language);
+            push(extra.schema);
+
+            var refs = (item && item.refs) || [];
+            for (var i = 0; i < refs.length; i++) {
+                if (refs[i] && typeof refs[i] === 'object') push(refs[i].tags);
+            }
+
+            // 多源共同命中的关系，把每个源也当作可筛选标签
+            var sources = (item && item.sources) || [];
+            for (var j = 0; j < sources.length; j++) push(sources[j]);
+
+            return tags;
+        };
+
+        // 扁平关系项：每条关系带 数据源 / 分类槽 / 标签（各源独立，不合并）
+        var relationItems = computed(function() {
+            var info = wordInfo.value;
+            if (!info) return [];
+            var items = [];
+
+            var bySource = info.relations_by_source;
+            if (bySource && typeof bySource === 'object') {
+                var sources = Object.keys(bySource);
+                for (var i = 0; i < sources.length; i++) {
+                    var src = sources[i];
+                    var cats = bySource[src] || {};
+                    var catKeys = Object.keys(cats);
+                    for (var a = 0; a < catKeys.length; a++) {
+                        var cat = catKeys[a];
+                        var subs = cats[cat] || {};
+                        var subKeys = Object.keys(subs);
+                        for (var b = 0; b < subKeys.length; b++) {
+                            var sub = subKeys[b];
+                            var dets = subs[sub] || {};
+                            var detKeys = Object.keys(dets);
+                            for (var c = 0; c < detKeys.length; c++) {
+                                var det = detKeys[c];
+                                var arr = dets[det] || [];
+                                for (var d = 0; d < arr.length; d++) {
+                                    var it = arr[d] || {};
+                                    if (!it.target) continue;
+                                    items.push({
+                                        target: it.target,
+                                        relation_type: it.relation_type,
+                                        source: src,
+                                        detail_category: det,
+                                        slot: src + ' / ' + cat + ' / ' + sub + ' / ' + det,
+                                        tags: collectRelationTags(it, src)
+                                    });
+                                }
+                            }
+                        }
+                    }
                 }
             }
+
+            // 兜底：接口无分类槽数据时退回 relations_flat
+            if (!items.length && info.relations_flat) {
+                var flat = info.relations_flat;
+                var types = Object.keys(flat);
+                for (var t = 0; t < types.length; t++) {
+                    var arr2 = flat[types[t]];
+                    if (!Array.isArray(arr2)) continue;
+                    for (var k = 0; k < arr2.length; k++) {
+                        var it2 = arr2[k];
+                        var target = (typeof it2 === 'string') ? it2 : (it2 && it2.target);
+                        if (!target) continue;
+                        var srcList = (it2 && it2.sources) || [];
+                        items.push({
+                            target: target,
+                            relation_type: types[t],
+                            source: srcList.length ? srcList.join(' + ') : '未知数据源',
+                            detail_category: '未分类',
+                            slot: '未分类',
+                            tags: collectRelationTags(it2 || {}, '未知数据源')
+                        });
+                    }
+                }
+            }
+
+            return items;
+        });
+
+        // 可选筛选项：数据源
+        var sourceOptions = computed(function() {
+            var seen = {}, out = [];
+            var items = relationItems.value;
+            for (var i = 0; i < items.length; i++) {
+                if (!seen[items[i].source]) {
+                    seen[items[i].source] = 1;
+                    out.push(items[i].source);
+                }
+            }
+            return out.sort();
+        });
+
+        // 可选筛选项：分类槽
+        var slotOptions = computed(function() {
+            var seen = {}, out = [];
+            var items = relationItems.value;
+            for (var i = 0; i < items.length; i++) {
+                var s = items[i].slot;
+                if (!seen[s]) {
+                    seen[s] = 1;
+                    out.push({ slot: s, detail: items[i].detail_category, source: items[i].source });
+                }
+            }
+            return out;
+        });
+
+        // 可选筛选项：标签
+        var tagOptions = computed(function() {
+            var seen = {}, out = [];
+            var items = relationItems.value;
+            for (var i = 0; i < items.length; i++) {
+                var tags = items[i].tags;
+                for (var j = 0; j < tags.length; j++) {
+                    if (!seen[tags[j]]) {
+                        seen[tags[j]] = 1;
+                        out.push(tags[j]);
+                    }
+                }
+            }
+            return out.sort().slice(0, 80);
+        });
+
+        // 过滤后的关系项（多选条件之间是 AND，同组内是 OR）
+        var filteredRelationItems = computed(function() {
+            var items = relationItems.value;
+            var srcSel = sourceFilter.value;
+            var slotSel = slotFilter.value;
+            var tagSel = tagFilter.value;
+            if (!srcSel.length && !slotSel.length && !tagSel.length) return items;
+
+            var out = [];
+            for (var i = 0; i < items.length; i++) {
+                var it = items[i];
+                if (srcSel.length && srcSel.indexOf(it.source) === -1) continue;
+                if (slotSel.length && slotSel.indexOf(it.slot) === -1) continue;
+                if (tagSel.length) {
+                    var hit = false;
+                    for (var j = 0; j < tagSel.length; j++) {
+                        if (it.tags.indexOf(tagSel[j]) !== -1) { hit = true; break; }
+                    }
+                    if (!hit) continue;
+                }
+                out.push(it);
+            }
+            return out;
+        });
+
+        // 已选筛选条件数
+        var activeRelationFilterCount = computed(function() {
+            return sourceFilter.value.length + slotFilter.value.length + tagFilter.value.length;
+        });
+
+        // 关系词按类型分组（统计数量，受筛选影响）
+        var relationsByType = computed(function() {
+            var items = filteredRelationItems.value;
+            var result = {};
+            for (var i = 0; i < items.length; i++) {
+                var type = items[i].relation_type;
+                result[type] = (result[type] || 0) + 1;
+            }
             return result;
+        });
+
+        // 按数据源分组的展示视图：source -> 分类槽 -> [关系词]
+        var relationsBySourceView = computed(function() {
+            var items = filteredRelationItems.value;
+            var out = {};
+            for (var i = 0; i < items.length; i++) {
+                var it = items[i];
+                if (!out[it.source]) out[it.source] = {};
+                var slots = out[it.source];
+                if (!slots[it.slot]) slots[it.slot] = [];
+                if (slots[it.slot].indexOf(it.target) === -1) {
+                    slots[it.slot].push(it.target);
+                }
+            }
+            return out;
         });
 
         // 关系词总数
@@ -1050,16 +1254,35 @@ createApp({
 
         // ==================== 方法 ====================
 
-        // 获取某类型的关系词列表（提取纯单词字符串）
+        // 获取某类型的关系词列表（提取纯单词字符串，受筛选条件影响）
         var getRelationWords = function(type) {
             if (!wordInfo.value) return [];
-            if (!wordInfo.value.relations_flat) return [];
-            var words = wordInfo.value.relations_flat[type];
-            if (!Array.isArray(words)) return [];
+            var items = filteredRelationItems.value;
             var result = [];
-            for (var i = 0; i < words.length; i++) {
-                var w = extractWord(words[i]);
+            for (var i = 0; i < items.length; i++) {
+                if (items[i].relation_type !== type) continue;
+                var w = items[i].target;
                 if (w && result.indexOf(w) === -1) result.push(w);
+            }
+            // 兜底：接口无分类槽数据且筛选未启用时，退回 relations_flat
+            if (!result.length && !activeRelationFilterCount.value && wordInfo.value.relations_flat) {
+                var words = wordInfo.value.relations_flat[type];
+                if (Array.isArray(words)) {
+                    for (var j = 0; j < words.length; j++) {
+                        var w2 = extractWord(words[j]);
+                        if (w2 && result.indexOf(w2) === -1) result.push(w2);
+                    }
+                }
+            }
+            return result;
+        };
+
+        // 取某类型下带来源信息的关系项（供列表项显示数据源标签 / 提示）
+        var getRelationItems = function(type) {
+            var items = filteredRelationItems.value;
+            var result = [];
+            for (var i = 0; i < items.length; i++) {
+                if (items[i].relation_type === type) result.push(items[i]);
             }
             return result;
         };
@@ -1096,6 +1319,51 @@ createApp({
             expandedRelations[type] = !expandedRelations[type];
         };
 
+        // 切换筛选面板显示
+        var toggleRelationTagPanel = function() {
+            showRelationTagFilter.value = !showRelationTagFilter.value;
+        };
+
+        // 切换关系视图（按类型 / 按数据源）
+        var toggleRelationViewMode = function() {
+            relationsViewMode.value = (relationsViewMode.value === 'type') ? 'source' : 'type';
+        };
+
+        // 通用：在筛选数组里增删一项
+        var toggleFilterValue = function(filterRef, value) {
+            var arr = filterRef.value.slice();
+            var idx = arr.indexOf(value);
+            if (idx === -1) arr.push(value);
+            else arr.splice(idx, 1);
+            filterRef.value = arr;
+        };
+
+        var toggleSourceFilter = function(source) { toggleFilterValue(sourceFilter, source); };
+        var toggleSlotFilter = function(slot) { toggleFilterValue(slotFilter, slot); };
+        var toggleTagFilter = function(tag) { toggleFilterValue(tagFilter, tag); };
+
+        // 清空全部关系筛选
+        var clearRelationFilters = function() {
+            sourceFilter.value = [];
+            slotFilter.value = [];
+            tagFilter.value = [];
+        };
+
+        // 是否命中某筛选条件（给模板做高亮）
+        var isRelationSourceActive = function(source) { return sourceFilter.value.indexOf(source) !== -1; };
+        var isRelationSlotActive = function(slot) { return slotFilter.value.indexOf(slot) !== -1; };
+        var isRelationTagActive = function(tag) { return tagFilter.value.indexOf(tag) !== -1; };
+
+        // 某数据源的关系数（按数据源视图标题显示）
+        var getSourceRelationCount = function(source) {
+            var items = filteredRelationItems.value;
+            var n = 0;
+            for (var i = 0; i < items.length; i++) {
+                if (items[i].source === source) n++;
+            }
+            return n;
+        };
+
         // 搜索单词
         var handleSearch = function() {
             var word = searchWord.value.trim();
@@ -1109,6 +1377,8 @@ createApp({
             WordAPI.getWordInfo(word)
                 .then(function(data) {
                     wordInfo.value = data;
+                    // 换词后清空关系筛选（筛选条件跟着上一个词走没有意义）
+                    clearRelationFilters();
                     // 添加到搜索历史
                     addToHistory(word);
                     // 渲染知识图谱
@@ -2665,6 +2935,9 @@ createApp({
 
         // ==================== 返回数据和方法 ====================
         return {
+            // 版本号
+            appVersion: APP_VERSION,
+
             // 响应式数据
             searchWord: searchWord,
             loading: loading,
@@ -2676,6 +2949,13 @@ createApp({
             searchHistory: searchHistory,
             vocabList: vocabList,
             expandedRelations: expandedRelations,
+
+            // 关系筛选（数据源 / 分类槽 / 标签）
+            sourceFilter: sourceFilter,
+            slotFilter: slotFilter,
+            tagFilter: tagFilter,
+            relationsViewMode: relationsViewMode,
+            showRelationTagFilter: showRelationTagFilter,
 
             // AI聊天相关
             aiEnabled: aiEnabled,
@@ -2722,6 +3002,13 @@ createApp({
             etymologyText: etymologyText,
             relationsByType: relationsByType,
             relationsCount: relationsCount,
+            relationItems: relationItems,
+            filteredRelationItems: filteredRelationItems,
+            relationsBySourceView: relationsBySourceView,
+            sourceOptions: sourceOptions,
+            slotOptions: slotOptions,
+            tagOptions: tagOptions,
+            activeRelationFilterCount: activeRelationFilterCount,
             isInVocab: isInVocab,
 
             // 方法
@@ -2734,9 +3021,20 @@ createApp({
             speakWord: speakWord,
             copyWord: copyWord,
             getRelationWords: getRelationWords,
+            getRelationItems: getRelationItems,
             relationTypeName: relationTypeName,
             getRelationColor: getRelationColor,
             toggleRelationType: toggleRelationType,
+            toggleRelationTagPanel: toggleRelationTagPanel,
+            toggleRelationViewMode: toggleRelationViewMode,
+            toggleSourceFilter: toggleSourceFilter,
+            toggleSlotFilter: toggleSlotFilter,
+            toggleTagFilter: toggleTagFilter,
+            clearRelationFilters: clearRelationFilters,
+            isRelationSourceActive: isRelationSourceActive,
+            isRelationSlotActive: isRelationSlotActive,
+            isRelationTagActive: isRelationTagActive,
+            getSourceRelationCount: getSourceRelationCount,
 
             // AI聊天方法
             checkAIStatus: checkAIStatus,
