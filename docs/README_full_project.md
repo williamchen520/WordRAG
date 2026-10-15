@@ -2,7 +2,7 @@
 
 > 一个基于知识图谱的英语词汇学习与探索系统，整合多源词典数据，通过交互式可视化网络，帮助用户把零散的词汇知识连成块，实现高效、深度、有趣的英语学习。
 
-[![Version](https://img.shields.io/badge/version-V11.4-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-V11.5-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.8+-green.svg)]()
 [![Flask](https://img.shields.io/badge/flask-2.0+-lightgrey.svg)]()
 [![SQLite](https://img.shields.io/badge/database-SQLite-blue.svg)]()
@@ -427,7 +427,7 @@ etymology-rag/
 
 ## 📜 版本历史
 
-本项目从 V10.1 开始迭代，目前最新版本为 **V11.4**，共经历了68个版本，7个开发阶段。
+本项目从 V10.1 开始迭代，目前最新版本为 **V11.5**，共经历了69个版本，7个开发阶段。
 
 ### 7个开发阶段
 
@@ -445,6 +445,7 @@ etymology-rag/
 | 🌐 释义双语 + 例句折叠 | **V11.3** | 释义默认英文+中文并排（零点击双语）；例句默认只显示 2 条，可展开全部 |
 | 🔍 AI 深度分析基于库内数据 | **V11.4** | 新增深度分析总纲（禁止编造 / 结论可追溯）；释义上限 8 条、例句 5 条、新增词素切分段传入 AI |
 | ⬜ 图谱纯白背景 | **V11.4** | 移除图谱区 dots 点阵背景，改为纯白 |
+| 🚫 AI 回答严格性加强 | **V11.5** | 禁止用通用知识补位（标注也不行）、禁止推测；库里没有就直说「数据库中没有相关信息」 |
 
 ### 16个核心功能里程碑
 
