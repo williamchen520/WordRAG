@@ -47,7 +47,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.14'
+API_VERSION = 'V11.15'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -75,11 +75,30 @@ except ImportError as _e:
 if VOCAB_SYNC_AVAILABLE:
     app.register_blueprint(vocab_sync_bp)
 
+# V11.15：词族学习路径（word_family 蓝图）
+try:
+    from word_family import bp as word_family_bp
+    from word_family import set_main_db as wf_set_main_db
+    from word_family import set_family_db as wf_set_family_db
+    WORD_FAMILY_AVAILABLE = True
+except ImportError as _e:
+    word_family_bp = None
+    wf_set_main_db = None
+    wf_set_family_db = None
+    WORD_FAMILY_AVAILABLE = False
+    logger.warning('word_family 模块未加载（%s），词族功能不可用', _e)
+
+if WORD_FAMILY_AVAILABLE:
+    app.register_blueprint(word_family_bp)
+
 # 全局数据库路径
 DB_PATH = None
 
 # V11.11：单词本同步库路径
 USER_DB_PATH = None
+
+# V11.15：词族反查库路径
+FAMILY_DB_PATH = None
 
 # 全局 AI 助手实例
 AI_HELPER = None
@@ -1242,9 +1261,11 @@ def main():
     parser.add_argument('--ollama-url', default='http://localhost:11434', help='Ollama 服务地址（默认 http://localhost:11434）')
     parser.add_argument('--user-db', default=None,
                         help='V11.11 单词本同步库路径（默认 data/vocab_user.db；设为 off 可关闭后端持久化）')
+    parser.add_argument('--family-db', default=None,
+                        help='V11.15 词族反查库路径（默认 data/word_family.db；设为 off 可关闭词族功能）')
     args = parser.parse_args()
 
-    global DB_PATH, AI_HELPER, USER_DB_PATH
+    global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
     DB_PATH = args.db
 
     if getattr(args, 'user_db', None) == 'off':
@@ -1253,6 +1274,16 @@ def main():
         USER_DB_PATH = getattr(args, 'user_db', None) or os.path.join(_PROJECT_ROOT, 'data', 'vocab_user.db')
     if USER_DB_PATH and VOCAB_SYNC_AVAILABLE:
         vocab_sync_set_db(USER_DB_PATH)
+
+    # V11.15：词族反查库（独立小库，需要先跑 word_family.py --build 建索引）
+    if getattr(args, 'family_db', None) == 'off':
+        FAMILY_DB_PATH = None
+    else:
+        FAMILY_DB_PATH = (getattr(args, 'family_db', None)
+                          or os.path.join(_PROJECT_ROOT, 'data', 'word_family.db'))
+    if FAMILY_DB_PATH and WORD_FAMILY_AVAILABLE:
+        wf_set_main_db(DB_PATH)
+        wf_set_family_db(FAMILY_DB_PATH)
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)
@@ -1304,6 +1335,15 @@ def main():
     app.logger.info("=" * 60)
     app.logger.info(f"  数据库: {DB_PATH}")
     app.logger.info(f"  单词本: {USER_DB_PATH if USER_DB_PATH else '仅本地（未启用后端持久化）'}")
+    if WORD_FAMILY_AVAILABLE and FAMILY_DB_PATH:
+        try:
+            import word_family as _wf
+            _ready = _wf.is_ready()
+        except Exception:
+            _ready = False
+        app.logger.info(f"  词族: {FAMILY_DB_PATH}（{'已建索引' if _ready else '未建索引，需跑 word_family.py --build'}）")
+    else:
+        app.logger.info("  词族: 未启用")
     app.logger.info(f"  服务地址: http://{args.host}:{args.port}")
     app.logger.info(f"  日志文件: {log_file}")
     app.logger.info("=" * 60)

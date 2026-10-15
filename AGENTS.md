@@ -89,6 +89,11 @@ node tests/verify_frontend_headless.js
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族纯函数与过滤器，28 项（秒级，不重建索引）
+
+# V11.15 词族：首次使用必须建索引（约 100 秒，只需一次）
+& f:/etymology-rag/venv_rag/Scripts/python.exe web_service/word_family.py --build
+# 建完可自查：--query portable
 
 # 前端语法（node 需要盘符路径，不能用 /f/...）
 node --check f:/etymology-rag/frontend/vue_latest/js/app.js

@@ -12,9 +12,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **V11.14** |
+| 版本 | **V11.15** |
 | 分支 | `feature/morphology-databases`（仓库默认分支；`main` 只有 LICENSE，**永不改动**） |
-| HEAD | `5f60379`（V11.14 文档补全 + 同步设置合并修复） |
+| HEAD | `4361b22`（V11.15 词族学习路径：后端 + 索引 + 回归） |
 | 后端状态 | 同步接口 8 项回归全过；`VOCAB_SYNC_AVAILABLE: True`，6 条 `/api/vocab/*` 路由 |
 | 前端状态 | **V11.8～V11.14 新增的所有 UI 都没在浏览器里跑过**（曲线 / 测验 / 报告 / 词表 / 导入 / 同步面板） |
 | 当前占用 | 无 |
@@ -113,15 +113,58 @@
 
 ### T3 · 词族学习路径（新模块）
 
-- **归属**：WorkBuddy（一次性生成完整模块）
-- **状态**：待领
+- **归属**：后端 WorkBuddy（已完）→ 前端待领
+- **状态**：**后端已完成并验证**，前端 UI 未做（见 T6）
 - **目标**：利用已有的词源图谱，做「词根 → 同族词」的批量学习路径。
-  例如学会 `port`（拿、运）后，一次带走 portable / import / export / transport / report / support。
-- **涉及文件**：新建 `frontend/vue_latest/js/family-module.js` + `index.html` 脚本 + css 块
-  （**不要塞进 app.js**，见 AGENTS.md 硬约束 #4）
-- **依赖**：需要先确认后端有可用的同根词查询接口。
+  例如学会 `port`（拿、运）后，一次带走 portable / import / export / transport / report。
+
+#### 后端已完成（2026-10-16 03:50 · WorkBuddy）
+
+- 新增 `web_service/word_family.py`（Blueprint `/api/word-family`），版本 → **V11.15**
+- **核心难点与解法**：词源数据里同根关系指向的是拉丁语中间形态
+  （`portō` / `portāre` / `portātor` / `portābilis`），直接按字符串反查**查不出词族**——
+  用 `port` 反查只能得到 airport / carport（"港口"族），**抓不到 import / export / report**。
+  解法：剥拉丁语屈折后缀做**词干归一**，让这些形态全部收敛到 `port`。
+- **两条决定成败的过滤器**（缺一条结果就没法用）：
+  1. 共享词干必须是**成员词**的字面子串 → 干掉 ford / firth / fjord / malta / part / posho
+     （它们只共享更上层的 PIE 词源，与"搬运"无关）
+  2. 共享词干还必须是**查询词自身**的字串 → 干掉 dictionary 带出的 aria / arian / aries
+  3. 另加专有名词过滤（pos_list 含 `name`）
+- **架构**：独立小库 `data/word_family.db`（不动 4GB 主库），离线建索引约 100 秒一次，查询毫秒级。
+  原因：主库缺 `(target, relation_type)` 复合索引，按 target 反查要 2.9 秒全表扫。
+- **实测**（19.2 万词干 / 88.8 万对）：
+  | 查询 | 词根 | 同族词（节选） |
+  |---|---|---|
+  | portable | port, abl | transportable / import / report / deport / porter / portal / portly / sport |
+  | spectator | spec, spect | spectate / aspect / suspect / species / specimen / spectrum / speculate |
+  | dictionary | dic, dict | dictator / dictatorial / malediction / dictatorship / predict / addict |
+- 建索引：`python web_service/word_family.py --build`（**必须先跑一次**，否则接口返回 503 并给出提示）
+- 回归：`tests/test_word_family.py` **28/28 通过**（纯函数与过滤器，秒级，不重建索引）
+- **已知局限**（诚实声明）：`spectator` 仍会带出 speccy / acespec 这类新造词；
+  `dictionary` 带出 dicer / dicey（共享 `dic`）。UI 侧已有 `score`（共享词干数）可用于排序提示。
 
 ---
+
+### T6 · 词族前端 UI（family-module.js）— **新，待领**
+
+- **归属**：WorkBuddy（一次性生成模块）或 VS Code + CodeBuddy —— 谁领都行，领了在「1 锁」登记
+- **状态**：待领（后端已就绪，随时可接）
+- **涉及文件**：新建 `frontend/vue_latest/js/family-module.js`；`index.html` 追加 `<script>`
+  （**放在 report-module.js 之后、app.js 之前**）+ 一个子页；`css/style.css` 追加 V11.15 块
+  （**不要塞进 app.js**，见 AGENTS.md 硬约束 #4）
+- **可用的后端接口**：
+  ```
+  GET /api/word-family/status                  -> {ready, stems, pairs, db}
+  GET /api/word-family/<word>?limit=20         -> {word, roots:[...], members:[{word,phonetic,meaning,shared,score}]}
+  GET /api/word-family/<word>/roots            -> {word, roots:[...]}
+  ```
+  索引未建时返回 **503** + `hint`，前端要**优雅降级**（显示"词族索引未构建"而不是崩）。
+- **验收清单**：
+  1. 查一个词能列出同族词，点任一词可跳转查询
+  2. 「一键加入当前词表」能把整族词批量加进 vocabWords（复用 `addToVocabBook`）
+  3. 未建索引时显示提示，页面不崩
+  4. 浏览器实机看一眼（曲线之外的第二处 UI）
+- **注意**：`/api/word-family/status` 的 `ready` 为 false 时不要发第二个请求。
 
 ### T4 · 盘点 V10 丢失的 126 个函数
 
