@@ -102,6 +102,65 @@
 
                         <!-- 单词详情 -->
                         <div v-else-if="wordInfo" class="word-detail">
+                            <!-- V11.1 关系过滤侧栏：数据源 + 分类槽 -->
+                            <aside v-if="relationItems.length > 0" class="relation-sidebar">
+                                <div class="rsb-header">
+                                    <span class="rsb-title">🔍 关系过滤</span>
+                                    <span class="rsb-stats">
+                                        {{ filteredRelationItems.length }} / {{ relationItems.length }} 条
+                                    </span>
+                                </div>
+
+                                <!-- 数据源（固定显示五个） -->
+                                <div class="rsb-group">
+                                    <div class="rsb-label">
+                                        <span>数据源</span>
+                                        <button v-if="sourceFilter.length > 0" class="rsb-mini-clear" @click="sourceFilter = []">清空</button>
+                                    </div>
+                                    <div class="rsb-chips">
+                                        <span
+                                            v-for="s in allSources"
+                                            :key="'rsb-src-' + s"
+                                            @click="toggleSourceFilter(s)"
+                                            :class="['rsb-chip', 'rsb-src', { active: isRelationSourceActive(s), empty: getSourceRelationCount(s) === 0 }]"
+                                            :title="getSourceRelationCount(s) + ' 条关系来自 ' + s"
+                                        >
+                                            <span class="rsb-src-name">{{ s }}</span>
+                                            <span class="rsb-src-count">{{ getSourceRelationCount(s) }}</span>
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- 分类槽（与数据源过滤组合） -->
+                                <div class="rsb-group">
+                                    <div class="rsb-label">
+                                        <span>分类槽</span>
+                                        <button v-if="slotFilter.length > 0" class="rsb-mini-clear" @click="slotFilter = []">清空</button>
+                                    </div>
+                                    <div v-if="sidebarSlotOptions.length === 0" class="rsb-empty">
+                                        {{ sourceFilter.length > 0 ? '当前选中数据源下无分类槽' : '暂无分类槽' }}
+                                    </div>
+                                    <div v-else class="rsb-chips">
+                                        <span
+                                            v-for="opt in sidebarSlotOptions"
+                                            :key="'rsb-slot-' + opt.slot"
+                                            @click="toggleSlotFilter(opt.slot)"
+                                            :class="['rsb-chip', 'rsb-slot', { active: isRelationSlotActive(opt.slot) }]"
+                                            :title="opt.slot"
+                                        >
+                                            <span class="rsb-slot-name">{{ opt.detail }}</span>
+                                            <span class="rsb-slot-src">{{ opt.source }}</span>
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- 整体操作 -->
+                                <div v-if="activeRelationFilterCount > 0" class="rsb-actions">
+                                    <span class="rsb-hint">已选 {{ activeRelationFilterCount }} 项筛选条件</span>
+                                    <button class="rsb-btn-clear" @click="clearRelationFilters">清空全部</button>
+                                </div>
+                            </aside>
+
                             <!-- 翻译结果 -->
                             <div v-if="translatedText" class="translate-result">
                                 <span class="translate-label">🌐 翻译：</span>

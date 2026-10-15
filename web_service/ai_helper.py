@@ -30,20 +30,27 @@ except ImportError:
 class AIHelper:
     """AI 智能问答助手"""
 
-    def __init__(self, api_key=None, db_path=None, model="qwen-turbo", variant_rules_path=None):
+    def __init__(self, api_key=None, db_path=None, model="qwen2.5",
+                 ollama_base="http://localhost:11434", variant_rules_path=None):
         """
-        初始化 AI 助手
+        初始化 AI 助手（V11.1：后端从通义千问切换到本地 Ollama）
 
         Args:
-            api_key: 通义千问 API Key（sk-开头）
+            api_key: 已废弃，保留仅为兼容旧调用（Ollama 无需鉴权）
             db_path: SQLite 数据库路径
-            model: 模型名称（qwen-turbo / qwen-plus / qwen-max）
+            model: Ollama 模型名称（默认 qwen2.5）
+            ollama_base: Ollama 服务地址（默认 http://localhost:11434）
             variant_rules_path: 形态变化规则文件路径（morpheme_variant_rules.json）
+
+        用法：
+            1) ollama serve        # 启动 Ollama
+            2) ollama pull qwen2.5  # 拉取模型（首次）
         """
         self.api_key = api_key
         self.db_path = db_path
         self.model = model
-        self.api_url = "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
+        self.ollama_base = ollama_base.rstrip('/')
+        self.api_url = f"{self.ollama_base}/api/chat"
 
         # 常见英语单词模式（用于从问题中提取单词）
         self.word_pattern = re.compile(r'\b[a-zA-Z][a-zA-Z\-]{1,30}\b')
@@ -991,7 +998,11 @@ class AIHelper:
 
     def call_qwen_api(self, prompt):
         """
-        调用通义千问 API
+        调用本地 Ollama 模型（V11.1：从通义千问 API 切换到本地 Ollama）
+
+        接口：POST {ollama_base}/api/chat
+        请求体：{"model": <name>, "messages": [{"role": "user", "content": <prompt>}], "stream": false}
+        响应：{"message": {"role": "assistant", "content": "..."}, ...}
 
         Args:
             prompt: 提示词
@@ -999,65 +1010,49 @@ class AIHelper:
         Returns:
             str: AI 回答
         """
-        if not self.api_key:
-            return "⚠️ 未配置通义千问 API Key，请先配置 API Key。"
-
         if requests is None:
             return "⚠️ 未安装 requests 库，请运行 pip install requests"
 
         try:
-            headers = {
-                'Authorization': f'Bearer {self.api_key}',
-                'Content-Type': 'application/json',
-            }
-
             data = {
                 'model': self.model,
-                'input': {
-                    'messages': [
-                        {
-                            'role': 'system',
-                            'content': '你是一个专业的英语词汇学习助手，擅长用通俗易懂的中文解释英语单词。'
-                        },
-                        {
-                            'role': 'user',
-                            'content': prompt
-                        }
-                    ]
-                },
-                'parameters': {
-                    'result_format': 'message',
+                'messages': [{'role': 'user', 'content': prompt}],
+                'stream': False,
+                'options': {
                     'temperature': 0.7,
                     'top_p': 0.8,
-                    'max_tokens': 2000,
+                    'num_predict': 2000,
                 }
             }
 
             response = requests.post(
                 self.api_url,
-                headers=headers,
                 json=data,
-                timeout=60
+                timeout=120
             )
 
             if response.status_code == 200:
                 result = response.json()
-                answer = result.get('output', {}).get('choices', [{}])[0].get('message', {}).get('content', '')
+                answer = (result.get('message') or {}).get('content', '') \
+                         or result.get('response', '') \
+                         or ''
+                if not answer:
+                    return f"⚠️ Ollama 返回了空内容（model={self.model}）。请确认模型已拉取：`ollama pull {self.model}`"
                 return answer
-            else:
-                error_msg = response.text
-                return f"⚠️ API 调用失败（状态码：{response.status_code}）：{error_msg}"
+            return f"⚠️ Ollama 调用失败（状态码：{response.status_code}）：{response.text[:200]}"
 
-        except requests.exceptions.Timeout:
-            return "⚠️ API 调用超时，请稍后重试。"
         except requests.exceptions.ConnectionError:
-            return "⚠️ 网络连接失败，请检查网络连接。"
+            return (f"⚠️ 无法连接 Ollama 服务（{self.ollama_base}）。\n"
+                    f"   请确认 Ollama 已启动：`ollama serve`\n"
+                    f"   并执行：`ollama pull {self.model}`")
+        except requests.exceptions.Timeout:
+            return f"⚠️ Ollama 调用超时（{self.model}），请稍后重试或换用更小的模型"
         except Exception as e:
-            return f"⚠️ API 调用出错：{str(e)}"
+            return f"⚠️ Ollama 调用出错：{type(e).__name__}: {str(e)}"
 
     def translate(self, text, source_lang="en", target_lang="zh"):
         """
-        翻译文本（基于通义千问大模型）
+        翻译文本（基于本地 Ollama 模型，V11.1）
 
         Args:
             text: 要翻译的文本
@@ -1082,54 +1077,43 @@ class AIHelper:
             else:
                 prompt = f"请把下面的文本从{source_lang}翻译成{target_lang}，只返回翻译结果，不要解释，不要加引号：\n\n{text}"
 
-            headers = {
-                'Authorization': f'Bearer {self.api_key}',
-                'Content-Type': 'application/json'
-            }
-
             data = {
                 'model': self.model,
-                'input': {
-                    'messages': [
-                        {'role': 'system', 'content': '你是一个专业的翻译助手，只返回翻译结果，不要解释，不要加引号。'},
-                        {'role': 'user', 'content': prompt}
-                    ]
-                },
-                'parameters': {
-                    'result_format': 'message',
+                'messages': [
+                    {'role': 'system', 'content': '你是一个专业的翻译助手，只返回翻译结果，不要解释，不要加引号。'},
+                    {'role': 'user', 'content': prompt}
+                ],
+                'stream': False,
+                'options': {
                     'temperature': 0.3,  # 翻译用低温度，更准确
                     'top_p': 0.8,
-                    'max_tokens': 2000,
+                    'num_predict': 2000,
                 }
             }
 
             response = requests.post(
                 self.api_url,
-                headers=headers,
                 json=data,
-                timeout=30  # 翻译超时时间短一点
+                timeout=60
             )
 
             if response.status_code == 200:
                 result = response.json()
-                answer = result.get('output', {}).get('choices', [{}])[0].get('message', {}).get('content', '')
-                # 清理翻译结果，去掉可能的引号和多余空格
+                answer = (result.get('message') or {}).get('content', '') or result.get('response', '')
                 answer = answer.strip()
                 if answer.startswith('"') and answer.endswith('"'):
                     answer = answer[1:-1]
                 if answer.startswith("'") and answer.endswith("'"):
                     answer = answer[1:-1]
                 return answer.strip()
-            else:
-                error_msg = response.text
-                return f"⚠️ 翻译API调用失败（状态码：{response.status_code}）：{error_msg}"
+            return f"⚠️ 翻译调用失败（状态码：{response.status_code}）：{response.text[:200]}"
 
+        except requests.exceptions.ConnectionError:
+            return f"⚠️ 无法连接 Ollama 服务（{self.ollama_base}）。请先启动 Ollama：`ollama serve`"
         except requests.exceptions.Timeout:
             return "⚠️ 翻译超时，请稍后重试。"
-        except requests.exceptions.ConnectionError:
-            return "⚠️ 网络连接失败，请检查网络连接。"
         except Exception as e:
-            return f"⚠️ 翻译出错：{str(e)}"
+            return f"⚠️ 翻译出错：{type(e).__name__}: {str(e)}"
 
     def ask(self, question):
         """
@@ -1181,15 +1165,15 @@ class AIHelper:
 if __name__ == '__main__':
     import argparse
 
-    parser = argparse.ArgumentParser(description='AI 智能问答测试')
-    parser.add_argument('--api-key', required=True, help='通义千问 API Key')
+    parser = argparse.ArgumentParser(description='AI 智能问答测试（V11.1：本地 Ollama）')
     parser.add_argument('--db', required=True, help='SQLite 数据库路径')
     parser.add_argument('--question', required=True, help='用户问题')
-    parser.add_argument('--model', default='qwen-turbo', help='模型名称')
+    parser.add_argument('--model', default='qwen2.5', help='Ollama 模型名称（默认 qwen2.5）')
+    parser.add_argument('--ollama-base', default='http://localhost:11434', help='Ollama 服务地址')
 
     args = parser.parse_args()
 
-    ai = AIHelper(api_key=args.api_key, db_path=args.db, model=args.model)
+    ai = AIHelper(db_path=args.db, model=args.model, ollama_base=args.ollama_base)
 
     print("=" * 70)
     print("🤖 AI 智能问答测试")

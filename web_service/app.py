@@ -5,7 +5,7 @@
 提供 RESTful API 接口，调用统一查询引擎（数据库版本）。
 
 用法:
-  python3 morpheme/app.py --db ./data/unified_db/vocabulary.db --port 5000
+  python3 web_service/app.py --db ./data/unified_db/vocabulary.db --port 5000
 
 API 接口:
   GET /                          - 前端页面
@@ -22,8 +22,11 @@ import os
 import sys
 from flask import Flask, jsonify, request, send_from_directory, g
 
-# 把当前目录加入 path，方便导入查询引擎
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 把当前目录与查询引擎目录加入 path，方便导入查询引擎
+_SERVICE_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.dirname(_SERVICE_DIR)
+sys.path.insert(0, _SERVICE_DIR)                                  # web_service/（同目录模块）
+sys.path.insert(0, os.path.join(_PROJECT_ROOT, 'query_engine'))   # query_engine/（统一查询引擎）
 
 from unified_query_engine_db import UnifiedQueryEngineDB
 

@@ -16,7 +16,7 @@ echo "============================================================"
 # 检查数据库文件是否存在
 if [ ! -f "$DB_PATH" ]; then
     echo "⚠️  警告: 数据库文件不存在: $DB_PATH"
-    echo "   请先运行构建脚本: python3 morpheme/build_unified_db.py"
+    echo "   请先运行构建脚本: python3 data_processing/build_unified_db.py"
     echo "   或者修改启动脚本中的 DB_PATH"
     echo "============================================================"
 fi
@@ -30,4 +30,4 @@ fi
 
 # 启动服务
 echo "🚀 正在启动服务..."
-python3 morpheme/web_api.py --db "$DB_PATH" --port "$PORT"
+python3 web_service/web_api.py --db "$DB_PATH" --port "$PORT"

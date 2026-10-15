@@ -2,16 +2,17 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.0
-> 技术栈：Python + Flask + SQLite + Cytoscape.js
+> 最新版本：V11.1
+> 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
 
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0
-  │        │         │         │         │          │
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1
+  │        │         │         │         │          │         │
+  │        │         │         │         │          │         └─ 关系过滤侧栏 + 本地 Ollama
   │        │         │         │         │          └─ 多源联合检索架构（五源 + 标签过滤）
   │        │         │         │         └─ 关系词展开/收起
   │        │         │         └─ 物理模式生效 + 全图优化 + 渲染优化 + 解释面板
@@ -264,7 +265,7 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 
 ---
 
-### 🧬 V11.0 - 多源联合检索架构版 ⭐⭐⭐（最新版本）
+### 🧬 V11.0 - 多源联合检索架构版 ⭐⭐⭐
 
 **核心变更：从单库架构升级为多源联合检索架构**
 
@@ -296,6 +297,31 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 
 ---
 
+### 🧬 V11.1 - 关系过滤侧栏 + 本地 Ollama 接入版 ⭐⭐⭐（最新版本）
+
+**核心变更：让用户更直接地控制「看哪个源的哪种关系」+ 让 AI 完全本地化**
+
+#### 1. 前端：关系过滤侧栏（始终可见）
+- 在左侧单词详情顶部新增 `🔍 关系过滤` 侧栏，两组筛选：
+  - **数据源**：固定显示五个 `kaikki / wordnet / etymology_db / unimorph / morpholex`，每个显示该源在当前单词下的关系数（0 也能显示，灰色不可点）
+  - **分类槽**：按四级路径（`数据源 / 大类 / 子类 / 细节`）展示，多选 chip
+- 组合关系：数据源与分类槽之间是 **AND**（分类槽列表只显示当前选中源下的项），同一组内是 OR
+- 复用 V11.0 的 `sourceFilter` / `slotFilter` / `filteredRelationItems` 状态，下方关系视图（按类型 / 按数据源）实时联动
+- 新增 `allSources` 常量（5 项固定顺序）+ `sidebarSlotOptions` computed
+
+#### 2. 后端：AI 问答切换到本地 Ollama
+- `ai_helper.py` 的 `call_qwen_api` / `translate` 从「通义千问 DashScope API」改为「本地 Ollama `POST /api/chat`」
+- 默认模型 `qwen-turbo` → `qwen2.5`，默认地址 `http://localhost:11434`
+- 启动不再需要 `--api-key`；新增 `--ollama-url` / `--ai-model`（默认 `qwen2.5`）命令行参数
+- 优雅降级：Ollama 未启动时，`/api/ask` / 翻译接口返回明确中文错误（`无法连接 Ollama 服务（http://localhost:11434）。请确认 Ollama 已启动：ollama serve`），不抛异常
+- `/api/ai/status` 新增 `backend: 'ollama'` 与 `ollama_base` 字段
+
+#### 3. 启动要求
+- 本地需运行 `ollama serve`，并执行 `ollama pull qwen2.5`（首次）
+- 可选：通过 `--ollama-url http://your-host:11434` 指向其他机器的 Ollama
+
+---
+
 ## 🏗️ 核心架构
 
 ### 数据层
@@ -309,7 +335,7 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 - **4步查询**：元数据 → 关系分类槽（按数据源分组）→ 扁平关系 → 单词网络
 
 ### API层
-- **Flask后端**：web_api.py（V11.0）
+- **Flask后端**：web_api.py（V11.1）
 - **主要接口**：
   - GET /api/search?q=xxx（模糊搜索）
   - GET /api/word/<word>（完整信息，含 relations_by_source / relations_flat）
@@ -348,6 +374,7 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 | V10.39.0 | 关系词颜色分类 | ⭐ 视觉统一 |
 | V10.41.0 | 关系词展开/收起 | ⭐ 体验优化 |
 | **V11.0** | **多源联合检索架构（五源 + 源/分类槽/标签过滤）** | ⭐⭐⭐ 架构升级 |
+| **V11.1** | **关系过滤侧栏 + 本地 Ollama（qwen2.5）** | ⭐⭐ 体验提升 + 隐私本地化 |
 
 ---
 
@@ -380,19 +407,28 @@ archive/历史版本/
 
 ## 🚀 快速开始
 
-### 1. 构建数据库
+### 1. 启动 Ollama（V11.1 起 AI 依赖）
 ```bash
-python3 morpheme/build_unified_db.py \
+ollama serve           # 启动 Ollama 服务（保持后台运行）
+ollama pull qwen2.5     # 首次拉取模型
+```
+
+### 2. 构建数据库
+```bash
+python3 data_processing/build_unified_db.py \
   --index-dir ./data/unified_index_v2/ \
-  --kaikki ./data/sources/kaikki.org-dictionary-English.jsonl \
-  --wordnet ./data/sources/wordnet.jsonl \
+  --kaikki ./data/sources/wiktionary/kaikki.org-dictionary-English.jsonl \
+  --wordnet ./data/sources/wordnet/wordnet.jsonl \
   --etymology-db ./data/sources/etymology_db.jsonl \
+  --unimorph ./data/sources/unimorph/unimorph_relations.jsonl \
+  --morpholex ./data/sources/morpholex/morpholex_morphemes.jsonl \
   --output ./data/unified_db/vocabulary.db
 ```
 
-### 2. 启动Web服务
+### 3. 启动Web服务
 ```bash
-python3 morpheme/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
+python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
+# 可选：--ollama-url http://localhost:11434  --ai-model qwen2.5
 ```
 
 ### 3. 访问
@@ -402,14 +438,14 @@ python3 morpheme/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 
 ## 📅 版本统计
 
-- **总版本数**：64个（包括小版本）
-- **大版本迭代**：V10.1 → V11.0
-- **核心功能版本**：约16个
+- **总版本数**：65个（包括小版本）
+- **大版本迭代**：V10.1 → V11.1
+- **核心功能版本**：约17个
 - **开发周期**：约2天（2026-09-09 ~ 2026-09-11）
 - **代码行数**：后端约3000行，前端约2500行
 
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-15（V11.0 - 多源联合检索架构）*
+*最近更新：2026-10-15（V11.1 - 关系过滤侧栏 + 本地 Ollama）*
 *项目版本：V11.0*

@@ -47,10 +47,19 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.0'
+API_VERSION = 'V11.1'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
-app = Flask(__name__, static_folder='static', static_url_path='')
+# ============================================================================
+# 前端静态目录
+# 直接指向 frontend/vue_latest（等价于 static_folder='../frontend/vue_latest'），
+# 不复制副本到 web_service/static/，改前端无需同步两份
+# ============================================================================
+_SERVICE_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.dirname(_SERVICE_DIR)
+FRONTEND_DIR = os.path.join(_PROJECT_ROOT, 'frontend', 'vue_latest')
+
+app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
 
 # 全局数据库路径
@@ -184,8 +193,8 @@ def get_db():
 
 @app.route('/')
 def index():
-    """首页"""
-    return send_from_directory('static', 'index.html')
+    """首页（前端 Vue 版，直接读 frontend/vue_latest/index.html）"""
+    return send_from_directory(FRONTEND_DIR, 'index.html')
 
 
 # ============================================================================
@@ -1015,10 +1024,10 @@ def api_calculate_layout():
 
 @app.route('/api/ask', methods=['POST'])
 def api_ask():
-    """AI 智能问答（基于通义千问 + 本地词汇数据库）"""
+    """AI 智能问答（V11.1：基于本地 Ollama + 本地词汇数据库）"""
     if AI_HELPER is None:
         return jsonify({
-            'error': 'AI 功能未启用，请在启动时添加 --api-key 参数配置通义千问 API Key'
+            'error': 'AI 功能未启用（ai_helper 未能导入）。请确认已安装 requests，且 Ollama 服务可用'
         }), 400
 
     try:
@@ -1041,10 +1050,10 @@ def api_ask():
 
 @app.route('/api/analyze_morphology', methods=['POST'])
 def api_analyze_morphology():
-    """基于分类槽的构词法分析（核心功能）"""
+    """基于分类槽的构词法分析（V11.1：核心功能，接本地 Ollama）"""
     if AI_HELPER is None:
         return jsonify({
-            'error': 'AI 功能未启用，请在启动时添加 --api-key 参数配置通义千问 API Key'
+            'error': 'AI 功能未启用（ai_helper 未能导入）。请确认已安装 requests，且 Ollama 服务可用'
         }), 400
 
     try:
@@ -1069,10 +1078,12 @@ def api_analyze_morphology():
 
 @app.route('/api/ai/status')
 def api_ai_status():
-    """查询 AI 功能状态"""
+    """查询 AI 功能状态（V11.1：后端切换到本地 Ollama）"""
     return jsonify({
         'enabled': AI_HELPER is not None,
         'model': AI_HELPER.model if AI_HELPER else None,
+        'backend': 'ollama' if AI_HELPER else None,
+        'ollama_base': AI_HELPER.ollama_base if AI_HELPER else None,
         'api_key_configured': AI_HELPER is not None and AI_HELPER.api_key is not None,
     })
 
@@ -1206,8 +1217,9 @@ def main():
     parser.add_argument('--db', required=True, help='SQLite数据库路径')
     parser.add_argument('--port', type=int, default=5000, help='服务端口')
     parser.add_argument('--host', default='0.0.0.0', help='服务地址')
-    parser.add_argument('--api-key', default=None, help='通义千问 API Key（启用AI智能问答功能）')
-    parser.add_argument('--ai-model', default='qwen-turbo', help='AI模型名称（qwen-turbo/qwen-plus/qwen-max）')
+    parser.add_argument('--api-key', default=None, help='已废弃，V11.0 之前是通义千问 API Key；V11.1 起忽略（Ollama 无需鉴权）')
+    parser.add_argument('--ai-model', default='qwen2.5', help='AI模型名称（Ollama 模型，默认 qwen2.5）')
+    parser.add_argument('--ollama-url', default='http://localhost:11434', help='Ollama 服务地址（默认 http://localhost:11434）')
     args = parser.parse_args()
 
     global DB_PATH, AI_HELPER
@@ -1218,8 +1230,8 @@ def main():
     app.logger.info(f"日志文件: {log_file}")
     app.logger.info("详细请求日志已写入文件，终端只显示重要信息")
 
-    # 初始化 AI 助手（如果配置了 API Key）
-    if args.api_key and AIHelper is not None:
+    # 初始化 AI 助手（V11.1：本地 Ollama 后端，无需 API Key）
+    if AIHelper is not None:
         # 自动查找形态变化规则文件
         variant_rules_path = None
         possible_paths = [
@@ -1237,10 +1249,12 @@ def main():
             api_key=args.api_key,
             db_path=args.db,
             model=args.ai_model,
+            ollama_base=args.ollama_url,
             variant_rules_path=variant_rules_path
         )
         app.logger.info("=" * 60)
-        app.logger.info("🤖 AI 智能问答功能已启用")
+        app.logger.info("🤖 AI 智能问答功能已启用（V11.1 - 本地 Ollama）")
+        app.logger.info(f"  后端: Ollama ({args.ollama_url})")
         app.logger.info(f"  模型: {args.ai_model}")
         app.logger.info("  接口: POST /api/ask")
         app.logger.info("  接口: POST /api/analyze_morphology (构词法分析)")
@@ -1251,8 +1265,8 @@ def main():
         app.logger.info("=" * 60)
     else:
         app.logger.info("=" * 60)
-        app.logger.info("💡 AI 智能问答功能未启用")
-        app.logger.info("  如需启用，请在启动时添加 --api-key 参数")
+        app.logger.info("💡 AI 智能问答功能未启用（ai_helper.py 未能导入）")
+        app.logger.info(f"  启动 Ollama：ollama serve; ollama pull {args.ai_model}")
         app.logger.info("=" * 60)
 
     app.logger.info("=" * 60)

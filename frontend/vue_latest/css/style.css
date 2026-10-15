@@ -2123,3 +2123,178 @@ input, textarea, select {
         min-height: 300px;
     }
 }
+
+/* ==================== V11.1 关系过滤侧栏 ==================== */
+.relation-sidebar {
+    background: #fafbfd;
+    border: 1px solid #e6e8ed;
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin: 12px 0 16px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+}
+
+.rsb-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #eceef2;
+}
+
+.rsb-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #333;
+}
+
+.rsb-stats {
+    font-size: 12px;
+    color: #888;
+}
+
+.rsb-group {
+    margin-bottom: 10px;
+}
+
+.rsb-group:last-of-type {
+    margin-bottom: 0;
+}
+
+.rsb-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: #666;
+    margin-bottom: 6px;
+    padding-left: 2px;
+}
+
+.rsb-mini-clear {
+    background: transparent;
+    border: none;
+    color: #d9534f;
+    font-size: 11px;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+
+.rsb-mini-clear:hover {
+    color: #b52b27;
+    text-decoration: underline;
+}
+
+.rsb-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.rsb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: #fff;
+    border: 1px solid #d9dce3;
+    border-radius: 12px;
+    font-size: 12px;
+    color: #555;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    user-select: none;
+}
+
+.rsb-chip:hover:not(.empty) {
+    border-color: #667eea;
+    color: #667eea;
+}
+
+.rsb-chip.empty {
+    opacity: 0.4;
+    cursor: not-allowed;
+    background: #f0f1f4;
+}
+
+.rsb-chip.active {
+    background: #667eea;
+    border-color: #667eea;
+    color: #fff;
+}
+
+.rsb-src-name {
+    font-weight: 500;
+}
+
+.rsb-src-count {
+    display: inline-block;
+    min-width: 18px;
+    padding: 0 5px;
+    background: rgba(0, 0, 0, 0.06);
+    color: inherit;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+}
+
+.rsb-chip.active .rsb-src-count {
+    background: rgba(255, 255, 255, 0.25);
+}
+
+.rsb-slot-name {
+    font-weight: 500;
+}
+
+.rsb-slot-src {
+    padding: 0 4px;
+    background: rgba(0, 0, 0, 0.05);
+    border-radius: 4px;
+    font-size: 10px;
+    color: #888;
+}
+
+.rsb-chip.active .rsb-slot-src {
+    background: rgba(255, 255, 255, 0.2);
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.rsb-empty {
+    font-size: 12px;
+    color: #aaa;
+    padding: 4px 2px;
+    font-style: italic;
+}
+
+.rsb-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed #eceef2;
+}
+
+.rsb-hint {
+    font-size: 11px;
+    color: #888;
+}
+
+.rsb-btn-clear {
+    background: #fff;
+    border: 1px solid #f0c0be;
+    border-radius: 6px;
+    color: #d9534f;
+    font-size: 12px;
+    padding: 3px 10px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.rsb-btn-clear:hover {
+    background: #d9534f;
+    color: #fff;
+    border-color: #d9534f;
+}

@@ -1,5 +1,5 @@
 /**
- * Vue 3 应用主逻辑 - 知识图谱版（V11.0）
+ * Vue 3 应用主逻辑 - 知识图谱版（V11.1）
  * 集成 Cytoscape.js 知识图谱可视化
  *
  * V11.0 架构调整（相对 V10 的单库架构）：
@@ -7,6 +7,12 @@
  *    kaikki（维基词典）/ wordnet / etymology_db / unimorph（新增）/ morpholex（新增）
  * 2. 关系面板支持按「数据源 / 分类槽 / 标签」过滤（消费接口的 refs / extra）
  * 3. 支持「按关系类型」与「按数据源分组」两种视图切换
+ *
+ * V11.1 新增：
+ * 1. 关系过滤侧栏：固定显示 kaikki/wordnet/etymology_db/unimorph/morpholex 五个数据源
+ *    （始终可见，源无关系时显示 0），加分类槽多选面板
+ * 2. 数据源与分类槽过滤组合（AND）：分类槽列表只显示当前选中数据源下的项
+ * 3. （后端）AI 问答从通义千问 API 切换到本地 Ollama qwen2.5（http://localhost:11434）
  *
  * 功能：
  * 1. 单词查询（释义、例句、音标、词源、关系词）
@@ -28,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
-var APP_VERSION = 'V11.0';
+var APP_VERSION = 'V11.1';
 
 // ==================== 图谱配置常量 ====================
 var GRAPH_CONFIG = {
@@ -1144,11 +1150,30 @@ createApp({
             return out.sort();
         });
 
+        // V11.1：固定的五个数据源（侧栏永远显示这五个，源无关系时显示 0）
+        var allSources = ['kaikki', 'wordnet', 'etymology_db', 'unimorph', 'morpholex'];
+
         // 可选筛选项：分类槽
         var slotOptions = computed(function() {
             var seen = {}, out = [];
             var items = relationItems.value;
             for (var i = 0; i < items.length; i++) {
+                var s = items[i].slot;
+                if (!seen[s]) {
+                    seen[s] = 1;
+                    out.push({ slot: s, detail: items[i].detail_category, source: items[i].source });
+                }
+            }
+            return out;
+        });
+
+        // V11.1：侧栏用的分类槽（与数据源过滤组合：只显示当前选中数据源下的分类槽）
+        var sidebarSlotOptions = computed(function() {
+            var sel = sourceFilter.value;
+            var seen = {}, out = [];
+            var items = relationItems.value;
+            for (var i = 0; i < items.length; i++) {
+                if (sel.length && sel.indexOf(items[i].source) === -1) continue;
                 var s = items[i].slot;
                 if (!seen[s]) {
                     seen[s] = 1;
@@ -3007,6 +3032,8 @@ createApp({
             relationsBySourceView: relationsBySourceView,
             sourceOptions: sourceOptions,
             slotOptions: slotOptions,
+            sidebarSlotOptions: sidebarSlotOptions,
+            allSources: allSources,
             tagOptions: tagOptions,
             activeRelationFilterCount: activeRelationFilterCount,
             isInVocab: isInVocab,
