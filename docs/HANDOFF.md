@@ -15,12 +15,50 @@
 | 版本 | **V11.15** |
 | 分支 | `feature/morphology-databases`（仓库默认分支；`main` 只有 LICENSE，**永不改动**） |
 | HEAD | 以 `git log -1` 为准（写死哈希必然过时；当前主线 V11.15 词族后端） |
-| 后端状态 | 同步接口 8 项回归全过；`VOCAB_SYNC_AVAILABLE: True`，6 条 `/api/vocab/*` 路由 |
+| 后端状态 | 同步回归 16/16、词族回归 28/28；`VOCAB_SYNC_AVAILABLE: True`、`WORD_FAMILY_AVAILABLE: True` |
 | 前端状态 | **V11.8～V11.14 新增的所有 UI 都没在浏览器里跑过**（曲线 / 测验 / 报告 / 词表 / 导入 / 同步面板） |
 | 当前占用 | 无 |
 | T1 进度 | **机验部分已全绿**（详见 T1「发现的问题」）；剩余**浏览器实机渲染与交互**未做 |
+| 词族索引 | **已构建**（`data/word_family.db`，52MB，19.2 万词干 / 88.8 万对）。该文件在 `data/` 下、已被 gitignore，**本机已有，无需重跑**；换机器或删库后才需要 `python web_service/word_family.py --build`（约 100 秒） |
 
 **一句话**：功能代码写完了也做了无浏览器回归，但**没被人眼看过**。下一步第一优先级是实机验证。
+
+---
+
+## 📌 明天开工：直接把这段贴给 VS Code 里的 CodeBuddy
+
+> 下面这段是**可直接复制粘贴**的开工指令，已经把上下文压到最小（它会自动读 `AGENTS.md`）。
+> 一次只做一件事：**先 T1 收尾（浏览器看），再 T6（词族前端）**。别一次全领。
+
+```
+读 AGENTS.md 和 docs/HANDOFF.md。分支 feature/morphology-databases，不要动 main。
+不要通读代码，只读 AGENTS.md 里指定的文档段落。
+
+本次只做 T1 收尾：浏览器实机验证，只读不改。
+
+准备（务必按顺序）：
+1. cd f:/etymology-rag/web_service
+2. & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
+3. 先 curl http://localhost:5000/api/stats 确认 version 是 V11.15
+   —— 端口上很可能有旧进程残留，不确认会拿旧版本当新版本验收
+4. 打开 http://localhost:5000 并开 F12 控制台，任何红色报错都记下来
+
+按 HANDOFF.md 里 T1 的 6 项验收清单逐条给结论，格式：
+「通过 / 异常 + 具体现象 + F12 报错原文」。
+发现的问题只记录到 HANDOFF.md 的「发现的问题」，不要改业务代码。
+
+做完再领 T6。每次只改 1-2 个文件。
+```
+
+**T1 做完后领 T6（词族前端 UI）**，指令：
+
+```
+领 docs/HANDOFF.md 的 T6：新建 frontend/vue_latest/js/family-module.js。
+后端已就绪，接口在 HANDOFF.md 的 T6 卡片里。
+硬约束：不要塞进 app.js；script 放在 report-module.js 之后、app.js 之前；
+不用 ES Module。索引未建时接口返回 503，前端必须优雅降级。
+改完在浏览器里看一眼，别只靠推断。
+```
 
 ---
 
