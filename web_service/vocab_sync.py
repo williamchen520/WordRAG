@@ -11,7 +11,7 @@ vocab_sync.py（V11.11）—— 单词本后端持久化与云同步
     - 独立的 SQLite 文件（默认 data/vocab_user.db），不混进 4GB 的 vocabulary.db
     - 同步策略用「整表 upsert + 客户端拉取覆盖」，实现简单、冲突行为可预测
       （服务端为准；单词以 word 为主键，后写覆盖）
-    - 鉴权最简：用户名 + 口令（PBKDF2 加盐哈希），登录后发内存态 token，
+    - 鉴权最简：用户名 + 口令（pbkdf2_hmac / sha256 加盐哈希，10 万轮），登录后发内存态 token，
       前端存 localStorage，每次同步带在请求头里
 
 对外接口（Blueprint，挂载在 /api/vocab）：
@@ -271,10 +271,26 @@ def api_sync():
                 w.get('lastReviewDate') or '', 1 if w.get('mastered') else 0,
                 json.dumps(w, ensure_ascii=False), now
             ))
+        # settings 用「合并」语义：客户端只带上自己关心的键，
+        # 避免空对象 / 不完整对象把服务端已有配置整块清空
+        # （与前端 syncPull 的 Object.assign 行为保持一致）
+        merged_settings = settings
+        try:
+            row = conn.execute(
+                'SELECT payload FROM vocab_settings WHERE user_id = ?', (uid,)
+            ).fetchone()
+            if row and row['payload']:
+                base = json.loads(row['payload'])
+                if isinstance(base, dict) and isinstance(settings, dict):
+                    merged_settings = dict(base)
+                    merged_settings.update(settings)
+        except Exception as e:
+            logging.warning('[vocab_sync] settings 合并失败，回退为直接覆盖: %s', e)
+
         conn.execute('''
             INSERT INTO vocab_settings (user_id, payload, updated_at) VALUES (?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at
-        ''', (uid, json.dumps(settings, ensure_ascii=False), now))
+        ''', (uid, json.dumps(merged_settings, ensure_ascii=False), now))
 
     return jsonify({'ok': True, 'saved': {'decks': len(decks), 'words': len(words)}, 'syncedAt': now})
 
