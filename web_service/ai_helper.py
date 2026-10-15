@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-AI 智能问答辅助模块（V11.0 - 多源联合检索架构版：构词法分析 + Few Shot示例）
-基于通义千问（Qwen）大语言模型，结合本地词汇数据库，实现智能问答
+AI 智能问答辅助模块（V11.4 - 基于数据库内容的深度分析版）
+基于本地 Ollama（Qwen）大语言模型，结合本地词汇数据库，实现智能问答
 
 功能：
 1. 从用户问题中提取关键词（单词、短语）
@@ -27,13 +27,58 @@ except ImportError:
     requests = None
 
 
+# ============================================================
+# V11.4 深度分析总纲
+# ------------------------------------------------------------
+# 背景：之前 AI 回答经常"凭空说"—— 因为 prompt 只零散地写了"不要凭空编造"，
+# 但没有明确界定「什么算编造」「允许做什么推理」「数据不足时该怎么办」，
+# 小模型（qwen2.5）就会用英语常识去补洞。
+#
+# 本总纲把 AI 的角色收紧为「数据库检索结果的解释器」：
+#   - 唯一事实来源 = 本次检索到的单词数据
+#   - 禁止出现无数据支撑的具体断言
+#   - 允许并鼓励基于数据做归纳推理（这才是"深度分析"），但结论必须可追溯
+#   - 数据缺失必须明说，补充库外知识要显式标注
+# ============================================================
+DEEP_ANALYSIS_RULE_V114 = """【V11.4 深度分析总纲 - 最高优先级，必须严格遵守】
+
+你的身份是「词源数据库检索结果的解释器」，不是自由创作的作者。
+
+1. **唯一事实来源**：下面【单词数据】里的内容（释义、例句、相关关系、词素切分、词源）
+   就是本次回答可用的全部事实。它们逐条来自 kaikki / wordnet / morpholex /
+   unimorph / etymology_db 等真实语料库，不是举例，也不是模板。
+
+2. **严格禁止凭空编造**：任何在【单词数据】和【可引用数据】中找不到依据的说法都不得出现。
+   - 不得编造数据库里没有的释义、例句、搭配、同义词、反义词、词根词缀
+   - 不得编造词源故事、演变脉络、历史背景、文化背景
+   - 不得凭"英语常识"给出具体断言（如"该词常用于正式场合"、"常见搭配是……"），
+     这类判断必须有数据库里的释义 / 例句 / 关系作为依据
+
+3. **允许并鼓励"深度分析"**（这是本次回答的核心价值，不要只做数据罗列）：
+   - 对比多条释义之间的细微差别，归纳核心义项与边缘义项
+   - 从例句归纳真实搭配、句法位置、语域（口语 / 书面 / 专业）
+   - 从相关关系（同义 / 反义 / 上下位 / 派生 / 词素 / 词源关系）归纳语义网络与构词规律
+   - 从词素切分推导构词结构，串联同根词
+   但**每一条结论都必须能追溯到上面数据中的某一项**，措辞上要体现依据，
+   例如"数据库给出的 3 条释义中，第 1 条是……说明……"。
+
+4. **优先引用数据库原文**：释义、例句尽量原样引用数据库文本，再跟中文说明，
+   不要改写成另一句你自己造的英语。
+
+5. **数据不足时如实说明**：某项数据缺失就直说"数据库暂无该数据"。
+   只有在你明确标注「以下为AI通用知识，仅供参考」之后，才允许补充数据库之外的内容。
+
+6. **回答结构**：先给基于数据的核心结论，再展开分析；不要写"好的""当然可以"之类客套话。
+"""
+
+
 class AIHelper:
     """AI 智能问答助手"""
 
     def __init__(self, api_key=None, db_path=None, model="qwen2.5",
                  ollama_base="http://localhost:11434", variant_rules_path=None):
         """
-        初始化 AI 助手（V11.2：后端 Ollama + 引用来源 + 构词法分析）
+        初始化 AI 助手（V11.4：后端 Ollama + 引用来源 + 构词法 + 基于库内数据的深度分析）
 
         Args:
             api_key: 已废弃，保留仅为兼容旧调用（Ollama 无需鉴权）
@@ -900,6 +945,11 @@ class AIHelper:
 8. 如果数据不足，诚实说明，并给出一般性建议
 """
 
+        # V11.4：深度分析总纲 —— 放在最前面，优先级高于下面各问题类型的系统提示。
+        # 目的：把 AI 的角色从"自由创作"收紧为"数据库检索结果的解释器"，
+        # 明确「哪些数据可用 / 什么算编造 / 允许做何种推理 / 数据不足怎么办」。
+        context_parts.append(DEEP_ANALYSIS_RULE_V114)
+
         context_parts.append(f"【系统提示】\n{system_prompt}")
 
         # 用户问题
@@ -935,6 +985,11 @@ class AIHelper:
 
                 word_part = [f"\n--- 单词：{word} ---"]
 
+                # V11.4：数据来源清单（让 AI 明确知道数据出自哪些语料库）
+                src_list = metadata.get('sources', []) or []
+                if src_list:
+                    word_part.append(f"数据来源：{', '.join(src_list)}")
+
                 # 词性和音标
                 pos = metadata.get('pos', [])
                 phonetics = metadata.get('phonetics', [])
@@ -949,32 +1004,59 @@ class AIHelper:
                     else:
                         word_part.append(f"音标：{phonetics}")
 
-                # 定义（最多5条）
+                # 释义（V11.4：上限 5 → 8，并标注数据库总数让 AI 知道全貌）
+                # 注：循环内改用 d_pos，避免覆盖上面的词性变量 pos（旧代码的变量遮蔽 bug）
                 definitions = metadata.get('definitions', [])
                 if definitions:
-                    word_part.append("\n定义：")
                     if isinstance(definitions, list):
-                        for i, def_item in enumerate(definitions[:5]):
+                        word_part.append(f"\n释义（数据库共 {len(definitions)} 条）：")
+                        for i, def_item in enumerate(definitions[:8]):
                             if isinstance(def_item, dict):
-                                pos = def_item.get('pos', '')
+                                d_pos = def_item.get('pos', '')
                                 text = def_item.get('definition', '') or def_item.get('text', '')
-                                word_part.append(f"  {i+1}. [{pos}] {text}")
+                                word_part.append(f"  {i+1}. [{d_pos}] {text}")
                             else:
                                 word_part.append(f"  {i+1}. {def_item}")
                     else:
-                        word_part.append(f"  {definitions}")
+                        word_part.append(f"\n释义：{definitions}")
 
-                # 例句（最多3条）
+                # 例句（V11.4：上限 3 → 5）
                 examples = metadata.get('examples', [])
                 if examples:
-                    word_part.append("\n例句：")
                     if isinstance(examples, list):
-                        for i, ex in enumerate(examples[:3]):
+                        word_part.append(f"\n例句（数据库共 {len(examples)} 条）：")
+                        for i, ex in enumerate(examples[:5]):
                             if isinstance(ex, dict):
                                 text = ex.get('example', '') or ex.get('text', '')
                                 word_part.append(f"  {i+1}. {text}")
                             else:
                                 word_part.append(f"  {i+1}. {ex}")
+                    else:
+                        word_part.append(f"\n例句：{examples}")
+
+                # V11.4：词素切分（形态学数据：MorphoLex 词素 + 词素数 + PRS 特征）
+                morphemes_by_source = metadata.get('morphemes_by_source', {}) or {}
+                etym_detail_by_source = metadata.get('etymology_detail_by_source', {}) or {}
+                if morphemes_by_source or etym_detail_by_source:
+                    word_part.append("\n词素切分（数据库形态学数据）：")
+                    for m_src, mlist in morphemes_by_source.items():
+                        if not mlist:
+                            continue
+                        forms = [m.get('form', '') for m in mlist if m.get('form')]
+                        if forms:
+                            word_part.append(f"  {m_src} 词素：{' + '.join(forms)}")
+                    for m_src, ed in etym_detail_by_source.items():
+                        if not isinstance(ed, dict):
+                            continue
+                        bits = []
+                        if ed.get('nmorph') is not None:
+                            bits.append(f"词素数={ed['nmorph']}")
+                        if ed.get('prs_signature'):
+                            bits.append(f"PRS特征={ed['prs_signature']}")
+                        if ed.get('segmentation'):
+                            bits.append(f"切分={ed['segmentation']}")
+                        if bits:
+                            word_part.append(f"  {m_src}：{', '.join(bits)}")
 
                 # 词源
                 etymology = metadata.get('etymology', '')
@@ -1072,6 +1154,31 @@ class AIHelper:
                             if targets:
                                 word_part.append(f"  【{type_name}】（共{len(rel_list)}个，显示前{min(10, len(rel_list))}个）：{', '.join(targets)}")
 
+                # V11.4：数据边界 —— 明确列出「数据库提供了什么 / 没提供什么」。
+                # 实测 qwen2.5 会编造古英语词源（如 eatan）、不存在的同根词（edible/overeat…），
+                # 光说"不要编造"不够，必须点名哪些类别是空的、哪些关系类型不存在。
+                present_parts, missing_parts = [], []
+                for _label, _flag in (('释义', bool(definitions)),
+                                      ('例句', bool(examples)),
+                                      ('词源文本', bool(etymology)),
+                                      ('词素切分', bool(morphemes_by_source or etym_detail_by_source)),
+                                      ('相关关系', bool(relations))):
+                    (present_parts if _flag else missing_parts).append(_label)
+
+                if missing_parts:
+                    word_part.append(
+                        "\n【数据边界】数据库未提供该词的："
+                        + "、".join(missing_parts)
+                        + "。回答中不得出现这部分内容，也不要用通用知识补写。"
+                    )
+                if relations:
+                    rel_types_present = sorted(rt for rt, lst in relations.items() if lst)
+                    word_part.append(
+                        "【关系边界】该词在数据库中**只**有以下关系类型："
+                        + "、".join(rel_types_present)
+                        + "。除此之外（例如派生词、同根词、词源关系、反义词等）数据库一概没有，不得编造。"
+                    )
+
                 context_parts.append('\n'.join(word_part))
 
         # 根据问题类型，添加强调说明
@@ -1084,7 +1191,17 @@ class AIHelper:
         elif q_type in ('difference', 'synonym', 'antonym'):
             context_parts.append("\n【重要提醒】\n这是词汇辨析问题！请务必优先使用上面【相关关系】中的【同义词】【反义词】【上位词】【下位词】等数据库数据进行辨析。这些是权威词典中的准确数据，不要凭空编造单词之间的关系。如果数据库中有相关关系数据，必须基于这些数据进行对比分析。")
 
-        context_parts.append("\n【请回答】\n请根据以上数据库中的单词数据，用中文回答用户的问题。要求：\n1. 必须基于上面提供的数据库数据回答，不要凭空编造\n2. 如果数据库中有相关数据，优先使用数据库数据\n3. 如果数据库中确实没有相关数据，可以基于你的通用知识补充，但必须明确标注'以下为AI通用知识，仅供参考'\n4. 结构清晰、通俗易懂、适当举例\n5. 所有分析都要有数据支撑，不要说没有依据的话")
+        context_parts.append(
+            "\n【请回答】\n"
+            "请严格依据上面【V11.4 深度分析总纲】和【单词数据】用中文回答用户的问题。要求：\n"
+            "1. 每一条结论都要能在上面的数据库数据中找到出处，不得凭空编造\n"
+            "2. 要做深度分析而不是数据罗列：对比释义、归纳搭配、梳理语义网络与构词规律\n"
+            "3. 引用数据库原文（释义 / 例句 / 关系词）后再给中文说明\n"
+            "4. 如果数据库中确实没有相关数据，直说「数据库暂无该数据」；要补充库外知识时必须标注"
+            "「以下为AI通用知识，仅供参考」\n"
+            "5. 结构清晰、通俗易懂，适当举例\n"
+            "6. 所有分析都要有数据支撑，不要说没有依据的话"
+        )
 
         return '\n'.join(context_parts)
 

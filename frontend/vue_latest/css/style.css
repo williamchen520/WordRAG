@@ -1180,14 +1180,12 @@ body {
     padding: 4px 8px;
 }
 
-/* 图谱容器 */
+/* 图谱容器（V11.4：去掉点状 dots 背景，改为纯白） */
 .graph-container {
     flex: 1;
     position: relative;
-    background: #fafbfc;
-    background-image:
-        radial-gradient(circle, #e8eaed 1px, transparent 1px);
-    background-size: 20px 20px;
+    background: #ffffff;
+    background-image: none;
 }
 
 /* 图谱空状态 */

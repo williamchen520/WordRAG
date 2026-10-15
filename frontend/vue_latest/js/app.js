@@ -33,8 +33,8 @@ var computed = Vue.computed;
 var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
-// 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2、V11.3 ...）
-var APP_VERSION = 'V11.3';
+// 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2、V11.3、V11.4 ...）
+var APP_VERSION = 'V11.4';
 
 // ==================== 图谱配置常量 ====================
 var GRAPH_CONFIG = {
