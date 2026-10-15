@@ -947,7 +947,20 @@
         </div>
     </div>
 
+    <!-- V11.7 模块化拆分：按依赖顺序引入 -->
+    <!-- 1. 常量（无依赖） -->
+    <script src="js/constants.js"></script>
+    <!-- 2. 工具函数（依赖 constants） -->
+    <script src="js/utils.js"></script>
+    <!-- 3. API 封装（无依赖） -->
     <script src="js/api.js"></script>
+    <!-- 4. 功能模块（依赖 constants / utils / api，仅定义工厂函数，不执行） -->
+    <script src="js/vocab-module-v2.js"></script>
+    <script src="js/speech-module.js"></script>
+    <script src="js/ai-module.js"></script>
+    <script src="js/morphology-module.js"></script>
+    <script src="js/graph-module.js"></script>
+    <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>
 </html>

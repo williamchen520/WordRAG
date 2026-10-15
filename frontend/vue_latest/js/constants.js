@@ -1,0 +1,70 @@
+/**
+ * constants.js（V11.7 模块化拆分）
+ *
+ * 常量配置：文件级全局，供所有模块使用。
+ */
+
+var GRAPH_CONFIG = {
+    maxDepth: 6,           // 最大展开深度（三级熔断1）
+    maxNodesPerExpand: 50, // 单次展开最大节点数（三级熔断2）
+    maxTotalNodes: 2000,   // 全局最大节点数（三级熔断3）
+    maxFullNetworkNodes: 500, // 全图模式最大节点数（防止卡死）
+    fullNetworkTimeout: 15000, // 全图模式加载超时（毫秒）
+    nodeHeight: 32,        // 节点高度（固定，减少高度让字体占比更大）
+    nodeMinWidth: 60,      // 节点最小宽度
+    nodeCharWidth: 10,      // 每个字符的宽度（字体变大了，宽度也要增加）
+    fontSize: 16,           // 节点文字大小（放大）
+    layoutPadding: 30,      // 布局内边距
+    idealEdgeLength: 120,   // 边的理想长度
+    nodeRepulsion: 8000,    // 节点斥力
+    gravity: 0.08           // 重力
+};
+
+var NODE_COLORS = {
+    center:     '#ff4757',  // 中心词（赤红，醒目，彩虹第一色）
+    derivation: '#ff7f50',  // 派生词（橙色，彩虹第二色）
+    synonym:    '#1e90ff',  // 同义词（蓝色，彩虹第六色）
+    antonym:    '#ff6348',  // 反义词（红橙，彩虹第一二色之间）
+    etymology:  '#2ed573',  // 词源关系（绿色，彩虹第四色）
+    hypernym:   '#ffa502',  // 上位词（橙黄，彩虹第二三色之间）
+    hyponym:    '#a55eea',  // 下位词（紫色，彩虹第七色）
+    inflection: '#ff6b81',  // 屈折变化（粉红，赤色系）
+    part:       '#00d2d3',  // 部分词（青色，彩虹第五色）
+    morph:      '#54a0ff',  // 形态音位（浅蓝，蓝色系）
+    related:    '#feca57',  // 相关词（黄色，彩虹第三色）
+    root:       '#48dbfb',  // 词根（天蓝，青蓝色系）
+    prefix:     '#1dd1a1',  // 前缀（青绿，绿青色系）
+    suffix:     '#c56cf0',  // 后缀（浅紫，紫色系）
+    morpheme:   '#55efc4',  // 词素（淡绿，绿色系）
+    affix:      '#ff9ff3',  // 词缀（粉紫，紫红色系）
+    default:    '#a55eea'   // 默认（紫色，彩虹第七色）
+};
+
+var EDGE_COLORS = {
+    derivation: '#e67e22',
+    synonym:    '#2980b9',
+    antonym:    '#e74c3c',
+    etymology:  '#27ae60',
+    hypernym:   '#f39c12',
+    hyponym:    '#8e44ad',
+    inflection: '#e84393',
+    part:       '#00cec9',
+    morph:      '#0984e3',
+    related:    '#fdcb6e',
+    root:       '#0abde3',
+    prefix:     '#00b894',
+    suffix:     '#a29bfe',
+    morpheme:   '#00b894',
+    affix:      '#fd79a8',
+    default:    '#6c5ce7'
+};
+
+        var REVIEW_INTERVALS = [1, 2, 4, 7, 15, 30];
+
+        var STAGE_CONFIG = {
+            junior:  { name: '初中',     wordsPerDay: 20, totalWords: 1600 },
+            senior:  { name: '高中',     wordsPerDay: 30, totalWords: 3500 },
+            college: { name: '大学四级', wordsPerDay: 40, totalWords: 4500 },
+            cet6:    { name: '大学六级', wordsPerDay: 50, totalWords: 6000 },
+            ielts:   { name: '雅思托福', wordsPerDay: 60, totalWords: 8000 }
+        };

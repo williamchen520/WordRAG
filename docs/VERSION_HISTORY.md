@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.6
+> 最新版本：V11.7
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,8 +10,9 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6
-  │        │         │         │         │          │         │         │         │         │         │         │
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7
+  │        │         │         │         │          │         │         │         │         │         │         │         │
+  │        │         │         │         │          │         │         │         │         │         │         │         └─ 前端模块化拆分（app.js 3343→1468 行）
   │        │         │         │         │          │         │         │         │         │         │         └─ 构词法接入统一 prompt + 构词法面板
   │        │         │         │         │          │         │         │         │         │         └─ 严格只基于库内数据，禁止通用知识补位
   │        │         │         │         │          │         │         │         │         └─ AI 深度分析基于库内数据 + 图谱纯白
@@ -523,7 +524,7 @@ V11.4 总纲第 5 条写的是：
 
 ---
 
-### 🧬 V11.6 - 构词法接入统一严格性 prompt + 详情页构词法面板 ⭐⭐（最新版本）
+### 🧬 V11.6 - 构词法接入统一严格性 prompt + 详情页构词法面板 ⭐⭐
 
 **两件事：P0 堵住 `/api/analyze_morphology` 的编造；P1 把现成接口接到前端**
 
@@ -587,6 +588,84 @@ context = self.build_context(question, [word], [word_info] if word_info else [])
 
 ---
 
+### 🧬 V11.7 - 前端模块化拆分（P2）⭐⭐（最新版本）
+
+**把 3343 行的单体 `app.js` 重新拆成 9 个文件**
+
+#### 背景：模块化是怎么丢的
+
+Git 考证结果：
+
+| 提交 | `vue/js/` 状态 |
+|---|---|
+| `34936a4` V10.50.20 | **9 个文件**（含 constants/utils/ai-module/speech-module/graph-module/morphology-module/vocab-module-v2），`app.js` 1732 行，**引用**全部 5 个模块工厂 |
+| `260b18d` V10.104.22「完整项目结构（英文目录）」 | **只剩 2 个**（api.js + app.js）——重构时只搬了这俩，丢了 7 个 |
+| V11.0 ~ V11.6 | 模块代码被逐个**内联**回 `app.js`，长到 3343 行 |
+
+#### 关键判断：旧文件不能直接拿来用
+
+从 `34936a4` 取回的 7 个文件是 **V10.50.20** 的产物，缺失 V11.1~V11.6 的全部功能
+（Ollama 后端、数据源筛选侧栏、关系折叠、双语释义、构词法面板…）。
+因此**只把它们当结构模板**，实际搬迁的是 `app.js` 里的**现有**代码。
+
+#### 拆分策略（避免 TDZ 与声明顺序问题）
+
+- **只搬函数定义**，所有 `var` 声明留在 `app.js` —— 不重排声明顺序，杜绝 TDZ 错误
+- **模块统一在 `setup()` 末尾、`return` 之前创建**：
+  - `app.js` → 模块：运行时才调用，届时别名已赋值 ✓
+  - 模块 → `app.js`：创建时 `app.js` 的 var 已全部就位 ✓
+- **ref / computed**：按引用解构（对象共享，安全）
+- **普通可变变量**（`cy`、`nodeDepthMap`、`draggingNode` 等）：一律走 `ctx.xxx` 前缀，
+  保证读写都同步（解构会导致模块内重新赋值对外不可见）
+- 跨模块依赖：按 vocab → speech → ai → morphology → graph 顺序创建，后建的模块可复用先建模块的方法
+
+#### 产物
+
+| 文件 | 行数 | 内容 |
+|---|---|---|
+| `constants.js` | 67 | GRAPH_CONFIG / NODE_COLORS / EDGE_COLORS / REVIEW_INTERVALS / STAGE_CONFIG |
+| `utils.js` | 75 | 10 个纯函数（日期、提取、颜色）—— 文件级全局，零依赖 |
+| `api.js` | 102 | 接口封装（V11.6 新增 `analyzeMorphology`） |
+| `vocab-module-v2.js` | 161 | 单词本 + 艾宾浩斯复习（12 个方法） |
+| `speech-module.js` | 60 | 语音输入（3 个方法） |
+| `ai-module.js` | 330 | AI 问答 + 音效（11 个方法） |
+| `morphology-module.js` | 51 | 构词法分析（2 个方法） |
+| `graph-module.js` | 1013 | 知识图谱（36 个方法） |
+| `app.js` | **1468** | 主入口：响应式数据 + 计算属性 + 关系筛选 + 双语翻译 + 模块整合 |
+
+`index.html` 引入顺序：constants → utils → api → 5 个模块 → app.js（主入口最后）
+
+#### 过程中修掉的坑
+
+1. **脚本误把已变全局的工具函数加上 `ctx.` 前缀** —— `extractWord` / `getNodeColor` /
+   `REVIEW_INTERVALS` 等已搬进 utils/constants，不能走 ctx。已加白名单排除。
+2. **`return` 未展开模块** —— 模板会丢失全部方法。已补 `...vocabModule` 等 5 个展开。
+3. **app.js 剩余代码仍按原名调用已搬走的函数**（如 `handleSearch` 调 `renderGraph`）
+   —— 已自动生成 5 个别名指向模块方法。
+4. **`ai-module.js` 局部变量 `ctx` 遮蔽工厂参数** —— 音频代码里 `var ctx = initAudioContext()`
+   是 AudioContext 别名，`createWhiteNoise(ctx, duration)` 的参数也叫 `ctx`。
+   重命名时一度把参数误改成 `audioCtx` 而函数体仍用 `ctx`，造成未定义引用；
+   已统一改为参数与函数体都用 `audioCtx`，消除遮蔽且行为不变。
+
+#### 验证方式
+
+- `node --check` 逐个校验 9 个 JS 文件语法（node 取自系统内 Adobe 自带 v22.17.1）
+- **node 测试台真实执行**各模块工厂（Proxy ctx），确认返回方法数：vocab 12 / speech 3 /
+  ai 11 / morphology 2 / graph 36，与预期一致
+- 纯工具函数实测：`getTodayStr()`、`extractWord({target:"happy"})`、`getNodeColor("synonym")` 等
+- 端到端 44 项：文件可访问、引入顺序、app.js 拆分结果、各模块内容、
+  V11.6 功能未丢失（构词法面板 / 双语折叠 / 关系筛选）、后端接口正常
+
+#### 兼容性
+- 对外行为完全不变，纯内部重构
+- 所有模块以 `window.createXxxModule` 暴露，加载期只定义不执行
+
+#### 已知限制
+- 无浏览器环境，未能做真实点击级 UI 冒烟测试（图谱渲染、语音输入等依赖浏览器 API）
+- 建议人工在浏览器里过一遍：搜索单词 → 图谱渲染 → AI 问答 → 构词法分析 → 单词本
+
+---
+
 ## 🏗️ 核心架构
 
 ### 数据层
@@ -600,7 +679,7 @@ context = self.build_context(question, [word], [word_info] if word_info else [])
 - **4步查询**：元数据 → 关系分类槽（按数据源分组）→ 扁平关系 → 单词网络
 
 ### API层
-- **Flask后端**：web_api.py（V11.6）
+- **Flask后端**：web_api.py（V11.7）
 - **主要接口**：
   - GET /api/search?q=xxx（模糊搜索）
   - GET /api/word/<word>（完整信息，含 relations_by_source / relations_flat）
@@ -645,6 +724,7 @@ context = self.build_context(question, [word], [word_info] if word_info else [])
 | **V11.4** | **AI 深度分析基于数据库内容 + 图谱背景去点阵** | ⭐⭐ 回答可追溯 + 纯白图谱 |
 | **V11.5** | **AI 回答严格性加强（禁止通用知识补位、禁止推测）** | ⭐⭐ 库里没有就说没有 |
 | **V11.6** | **构词法接入统一严格性 prompt + 详情页构词法面板** | ⭐⭐ 补上编造漏洞 + 接上闲置接口 |
+| **V11.7** | **前端模块化拆分（P2）** | ⭐⭐ app.js 3343→1468 行，拆成 9 个文件 |
 
 ---
 
@@ -708,14 +788,14 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 
 ## 📅 版本统计
 
-- **总版本数**：70个（包括小版本）
-- **大版本迭代**：V10.1 → V11.6
-- **核心功能版本**：约22个
+- **总版本数**：71个（包括小版本）
+- **大版本迭代**：V10.1 → V11.7
+- **核心功能版本**：约23个
 - **开发周期**：约2天（2026-09-09 ~ 2026-09-11）
 - **代码行数**：后端约3200行，前端约2700行
 
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-15（V11.6 - 构词法接入统一严格性 prompt + 详情页构词法分析面板）*
-*项目版本：V11.6*
+*最近更新：2026-10-15（V11.7 - 前端模块化拆分，app.js 从 3343 行拆成 9 个文件）*
+*项目版本：V11.7*
