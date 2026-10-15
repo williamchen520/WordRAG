@@ -1,0 +1,117 @@
+# AGENTS.md —— 给所有 AI 编码助手的通用契约
+
+本文件是**仓库级规则**，任何 AI 助手（WorkBuddy / CodeBuddy / Cursor / Copilot）在本仓库工作时都必须遵守。
+它的存在只有一个目的：**让每个新会话用最小的上下文开始干活**，避免为了理解代码把整个仓库读一遍。
+
+---
+
+## 0. 三十秒了解这个项目
+
+词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
+AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
+
+```
+frontend/vue_latest/   当前前端（V11.x，CDN Vue + Cytoscape.js）
+frontend/static_old/   旧前端（V10.x 原生 JS，仅作参考，勿改）
+web_service/           Flask 后端（web_api.py 主入口）
+docs/VERSION_HISTORY.md  版本历史 —— 最重要的上下文来源
+docs/HANDOFF.md          交接板 —— 开工前必读
+```
+
+---
+
+## 1. 硬约束（违反即回滚）
+
+| # | 约束 |
+|---|---|
+| 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
+| 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
+| 3 | **改版本号要同步四处**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`web_service/web_api.py` 的 `API_VERSION`（约第 50 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`。 |
+| 4 | **不要往 `app.js` 里继续堆功能**。它已经 6 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`，并在 `index.html` 追加 `<script>`。 |
+| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → speech → ai → morphology → graph → vocab-sync → quiz → report → app.js。**顺序错了会 ReferenceError 白屏。** |
+| 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
+
+---
+
+## 2. 开工三步（必做）
+
+```powershell
+git pull                      # 1 先同步，避免和另一边的改动打架
+```
+
+1. 读 `docs/HANDOFF.md` —— 看「当前状态」「锁」「待办队列」，**领一张任务卡**。
+2. 读 `docs/VERSION_HISTORY.md` 里**与你任务相关的那几个版本段落**（在文件末尾，V11.9 起）。
+   **不要为了理解项目去通读代码。** 版本历史就是给你准备的上下文地图。
+
+> 为什么强调这个：曾经有一次会话为了找一个丢失的功能，把整个仓库读进了上下文，
+> 累计 25 万 token，最后模型开始输出裸的 `<tool_call>` 标记而不是真正调用工具，
+> 任务卡死且**不报任何错**。根因就是上下文过大。
+
+---
+
+## 3. 收工三步（必做）
+
+1. **跑验证**（见第 5 节），把结果写进 `docs/HANDOFF.md` 的交接日志。
+2. **更新 `docs/HANDOFF.md`**：移动任务卡、更新 HEAD、释放锁。
+3. **提交并推送**：
+
+```powershell
+git add -A
+git commit -m "..."     # 中文，说明改了什么、验了什么、没验什么
+git push origin feature/morphology-databases
+```
+
+---
+
+## 4. 上下文控制规则（防卡死）
+
+- 一次任务**最多改 5 个文件**；超过就拆成两次。
+- 一次会话只做**一件事**。做完开新会话。
+- **模型要固定，不要用 Auto。**
+- 一旦看到输出里出现**裸的 `<tool_call>`、`<arg_value>` 这类标记而没有真实动作**：
+  **立刻 Stop → Undo → 开新会话**。等待不会恢复，因为系统认为那一轮已"成功结束"，
+  不会触发任何报错路径。
+- 动手前先 `git commit` 一次，保证随时可回滚。
+
+---
+
+## 5. 验证（没有浏览器也能验）
+
+```powershell
+# Python 用项目自带虚拟环境（已装 flask），不要用全局 python
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归
+& f:/etymology-rag/venv_rag/Scripts/python.exe -c "import ast,io;ast.parse(io.open('web_service/vocab_sync.py',encoding='utf-8').read())"
+
+# 前端语法（node 需要盘符路径，不能用 /f/...）
+node --check f:/etymology-rag/frontend/vue_latest/js/app.js
+node --check f:/etymology-rag/frontend/vue_latest/js/vocab-module-v2.js
+
+# 起服务（浏览器验证用，属于 VS Code / CodeBuddy 的活）
+cd f:/etymology-rag/web_service
+& f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db <path>/vocabulary.db --port 5000
+# 然后打开 http://localhost:5000
+```
+
+---
+
+## 6. 已知坑（踩过的，别再踩）
+
+| 坑 | 说明 |
+|---|---|
+| `vocabWords` 是**对象不是数组** | 以单词为键（`ref({})`）。`/api/vocab/sync` 的 `words` 必须传对象，传数组会 500（后端走 `words.items()`）。 |
+| `--user-db` 只在 `__main__` 解析 | 用 `import web_api` 做测试时不会生效，必须显式 `vocab_sync.set_db_path(tmp)`。 |
+| 写文档时**别写大写的 `PBKDF2` / `HMAC-SHA256`** | 字面量会被管道改写成乱码（如 `PBKDF2`），且工具回显同样被改写，容易误判文件损坏。用小写 `hashlib.pbkdf2_hmac`。代码里一直是好的。 |
+| 新函数写了没进模块的 `return {}` | 等于死代码，模板拿不到。V11.8 就踩过（`getForgettingCurve` / `getWordProgressList`）。 |
+| 引用了没定义的函数 | CodeBuddy 中断留下的半成品曾导致 `toggleVocabBook is not defined`，setup 阶段 ReferenceError，**整站白屏**。新增引用务必确认函数体存在。 |
+
+---
+
+## 7. 三方分工
+
+| 谁 | 擅长 | 典型任务 |
+|---|---|---|
+| **WorkBuddy（对话侧）** | 跨文件分析、文档、路线图、一次性生成完整新模块、跑脚本批量回归 | 挖 V10 丢失的功能、写版本历史、新建 report-module |
+| **VS Code + CodeBuddy** | 浏览器实机验证、UI 细节微调、逐文件 Keep/Undo、终端跑服务看实时日志 | 曲线/测验/报告真渲染验证、间距颜色调整 |
+| **你（人）** | 决策、验收 | 选路线、点确认 |
+
+**协作介质是仓库文件，不是聊天记录。** 详见 `docs/HANDOFF.md`。
