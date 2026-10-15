@@ -9,11 +9,13 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
+**约 4.0 万行，模块化单体**（不要因为规模考虑微服务）。
 
 ```
 frontend/vue_latest/   当前前端（V11.x，CDN Vue + Cytoscape.js）
 frontend/static_old/   旧前端（V10.x 原生 JS，仅作参考，勿改）
-web_service/           Flask 后端（web_api.py 主入口）
+web_service/           Flask 后端（web_api.py 主入口；app.py 是旧入口，勿用）
+docs/ARCHITECTURE.md     显式架构 —— 模块边界 / 数据流 / 禁止事项
 docs/VERSION_HISTORY.md  版本历史 —— 最重要的上下文来源
 docs/HANDOFF.md          交接板 —— 开工前必读
 ```
@@ -40,7 +42,9 @@ git pull                      # 1 先同步，避免和另一边的改动打架
 ```
 
 1. 读 `docs/HANDOFF.md` —— 看「当前状态」「锁」「待办队列」，**领一张任务卡**，在锁表登记。
-2. 读 `docs/VERSION_HISTORY.md` 里**与你任务相关的那几个版本段落**（在文件末尾，V11.9 起）。
+2. 读 `docs/ARCHITECTURE.md` —— 模块边界、数据流、禁止事项。
+   **要新增模块 / 蓝图 / 数据流之前必读**；纯改 UI 可跳过。
+3. 读 `docs/VERSION_HISTORY.md` 里**与你任务相关的那几个版本段落**（在文件末尾，V11.9 起）。
    **不要为了理解项目去通读代码。** 版本历史就是给你准备的上下文地图。
 3. **开工即写、中途也写**：领到卡立刻在「交接日志」追加一行 `<时间> · <谁> · 开始 Tn`；
    **每完成一项验收再追加一行**。
