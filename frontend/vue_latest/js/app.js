@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.13';
+var APP_VERSION = 'V11.14';
 
 // ==================== 图谱配置常量 ====================
 
@@ -240,6 +240,8 @@ createApp({
         var newDeckName = ref('');          // 导入时新建词表的名字
         var newDeckPlanDays = ref(30);      // 计划天数
         var createNewDeck = ref(true);      // 导入时是否新建词表
+        // V11.14：学习报告
+        var reportTab = ref('overview');   // overview / hard / forecast
         // V11.13：主动回忆测验
         var quizActive = ref(false);
         var quizMode = ref('choice');       // choice / spell
@@ -1322,6 +1324,8 @@ createApp({
             quizResults: quizResults,
             quizFinished: quizFinished,
             quizStartedAt: quizStartedAt,
+            // V11.14：学习报告
+            reportTab: reportTab,
             wordInfo: wordInfo,
         };
 
@@ -1339,6 +1343,8 @@ createApp({
         for (var k in syncModule) { ctx[k] = syncModule[k]; }
         var quizModule = window.createQuizModule(ctx);
         for (var k in quizModule) { ctx[k] = quizModule[k]; }
+        var reportModule = window.createReportModule(ctx);
+        for (var k in reportModule) { ctx[k] = reportModule[k]; }
 
         // app.js 剩余代码仍按原名调用的函数 -> 别名指向模块方法
         var checkAIStatus = ctx.checkAIStatus;
@@ -1519,6 +1525,7 @@ createApp({
         ...graphModule,
         ...syncModule,
         ...quizModule,
+        ...reportModule,
             // 版本号
             appVersion: APP_VERSION,
 
@@ -1716,6 +1723,8 @@ createApp({
             quizResults: quizResults,
             quizFinished: quizFinished,
             quizStartedAt: quizStartedAt,
+            // V11.14：学习报告
+            reportTab: reportTab,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

@@ -851,6 +851,118 @@
                                 >
                                     🎯 测验
                                 </div>
+                                <div
+                                    @click="vocabActiveTab = 'report'"
+                                    :class="['vocab-subtab', { active: vocabActiveTab === 'report' }]"
+                                >
+                                    📊 报告
+                                </div>
+                            </div>
+
+                            <!-- V11.14：学习报告 -->
+                            <div v-if="vocabActiveTab === 'report'" class="report-panel">
+                                <div class="report-scope">统计范围：{{ getStudyReport().scope }}</div>
+
+                                <!-- 总览 -->
+                                <div class="report-overview">
+                                    <div class="ro-item">
+                                        <span class="ro-num">{{ getStudyReport().overview.total }}</span>
+                                        <span class="ro-label">总词数</span>
+                                    </div>
+                                    <div class="ro-item ok">
+                                        <span class="ro-num">{{ getStudyReport().overview.mastered }}</span>
+                                        <span class="ro-label">已掌握</span>
+                                    </div>
+                                    <div class="ro-item">
+                                        <span class="ro-num">{{ getStudyReport().overview.learning }}</span>
+                                        <span class="ro-label">学习中</span>
+                                    </div>
+                                    <div class="ro-item warn">
+                                        <span class="ro-num">{{ getStudyReport().overview.due }}</span>
+                                        <span class="ro-label">今日待复习</span>
+                                    </div>
+                                    <div class="ro-item">
+                                        <span class="ro-num">{{ getStudyReport().overview.streak }}</span>
+                                        <span class="ro-label">连续天数</span>
+                                    </div>
+                                </div>
+
+                                <!-- 近 7 天趋势 -->
+                                <div class="report-section">
+                                    <div class="rs-title">📈 近 7 天复习量</div>
+                                    <div class="trend-chart">
+                                        <div v-for="d in getStudyReport().trend" :key="'td-' + d.date" class="trend-col">
+                                            <div class="tc-bar-wrap">
+                                                <div
+                                                    class="tc-bar"
+                                                    :style="{ height: (getStudyReport().maxReviews > 0 ? (d.reviews / getStudyReport().maxReviews * 100) : 0) + '%' }"
+                                                    :title="d.reviews + ' 次复习，正确率 ' + d.accuracy + '%'"
+                                                ></div>
+                                            </div>
+                                            <div class="tc-label">{{ d.label }}</div>
+                                            <div class="tc-count">{{ d.reviews }}</div>
+                                        </div>
+                                    </div>
+                                    <div v-if="getStudyReport().trend.every(d => d.reviews === 0)" class="empty-tip small">
+                                        最近 7 天还没有复习记录，去测验或复习一下就有数据了
+                                    </div>
+                                </div>
+
+                                <!-- 记忆强度分布 -->
+                                <div class="report-section">
+                                    <div class="rs-title">🧠 记忆强度分布</div>
+                                    <div class="dist-list">
+                                        <div v-for="b in getStudyReport().distribution" :key="'db-' + b.key" class="dist-row">
+                                            <span class="dist-label">{{ b.label }}</span>
+                                            <div class="dist-bar">
+                                                <div class="dist-fill" :class="b.key" :style="{ width: b.percent + '%' }"></div>
+                                            </div>
+                                            <span class="dist-count">{{ b.count }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 难词 TOP10 -->
+                                <div class="report-section">
+                                    <div class="rs-title">🔥 难词 TOP10（ef 越低越难，点单词可查详情）</div>
+                                    <div v-if="getStudyReport().hardWords.length === 0" class="empty-tip small">
+                                        还没有难词 —— 要么你还没开始复习，要么你记性太好了
+                                    </div>
+                                    <div v-else class="hard-list">
+                                        <div
+                                            v-for="h in getStudyReport().hardWords"
+                                            :key="'hw-' + h.word"
+                                            class="hard-item"
+                                            @click="quickSearch(h.word)"
+                                        >
+                                            <span class="hi-word">{{ h.word }}</span>
+                                            <span v-if="h.meaning" class="hi-meaning">{{ h.meaning }}</span>
+                                            <span class="hi-badge wrong" v-if="h.wrongCount > 0">错 {{ h.wrongCount }} 次</span>
+                                            <span class="hi-badge">ef {{ h.ef }}</span>
+                                            <span class="hi-badge">间隔 {{ h.interval }} 天</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 词表进度预测 -->
+                                <div v-if="getStudyReport().forecast.length > 0" class="report-section">
+                                    <div class="rs-title">🎯 词表进度预测</div>
+                                    <div class="forecast-list">
+                                        <div v-for="f in getStudyReport().forecast" :key="'fc-' + f.id" class="forecast-item">
+                                            <div class="fi-head">
+                                                <span class="fi-name">{{ f.name }}</span>
+                                                <span :class="['fi-status', f.behind ? 'behind' : 'ok']">
+                                                    {{ f.behind ? '落后计划 ' + (-f.aheadDays) + ' 天' : '进度正常' }}
+                                                </span>
+                                            </div>
+                                            <div class="fi-body">
+                                                剩 {{ f.remain }} 词未掌握，按每天 {{ f.perDay }} 词需 {{ f.needDays }} 天，
+                                                预计 <b>{{ f.projected }}</b> 完成
+                                                <span v-if="f.targetDate">（计划目标 {{ f.targetDate }}）</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- V11.13：主动回忆测验 -->
@@ -1350,6 +1462,7 @@
     <script src="js/graph-module.js"></script>
     <script src="js/vocab-sync.js"></script>
     <script src="js/quiz-module.js"></script>
+    <script src="js/report-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>
