@@ -264,7 +264,8 @@ createApp({
         // 清空单词本
 
         // 初始化时加载单词本
-        loadVocab();
+        // V11.7：loadVocab 已搬进 vocab-module-v2.js，必须等下面「模块化整合」段
+        // 创建完模块才能调用，因此该调用已下移到模块创建之后（见文件末尾）。
 
         // ==================== 工具函数 ====================
 
@@ -1288,6 +1289,10 @@ createApp({
         var renderGraph = ctx.renderGraph;
         var resetMorphologyAnalysis = ctx.resetMorphologyAnalysis;
 
+        // ⚠️ 任何在 setup 执行期间就要跑的模块初始化，都必须放在这里（模块创建之后）。
+        // 放在上面会因为别名还没赋值而报 "xxx is not a function"。
+        loadVocab();   // 单词本初始化（原 L267，V11.7 下移至此）
+
         return {
         // V11.7：展开各模块方法
         ...vocabModule,
@@ -1297,6 +1302,11 @@ createApp({
         ...graphModule,
             // 版本号
             appVersion: APP_VERSION,
+
+            // 常量（V11.7：已移至 constants.js 作文件级全局，
+            // 但模板需要它们出现在 setup return 里，故此处重新暴露）
+            STAGE_CONFIG: STAGE_CONFIG,
+            REVIEW_INTERVALS: REVIEW_INTERVALS,
 
             // 响应式数据
             searchWord: searchWord,

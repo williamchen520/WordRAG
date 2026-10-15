@@ -656,6 +656,38 @@ Git 考证结果：
 - 端到端 44 项：文件可访问、引入顺序、app.js 拆分结果、各模块内容、
   V11.6 功能未丢失（构词法面板 / 双语折叠 / 关系筛选）、后端接口正常
 
+#### 拆分后修复：首次加载 `loadVocab is not a function`
+
+浏览器实测暴露两个漏网问题（都是**语法检查查不出、只在运行时崩**的类型）：
+
+**1. `loadVocab is not a function`**
+
+根因不是"没暴露"——`vocab-module-v2.js` 正确返回了 `loadVocab`。
+问题是**调用时机**：`loadVocab()` 是 setup **执行期间**的初始化调用（原 L267，
+"初始化时加载单词本"），而别名 `var loadVocab = ctx.loadVocab;` 要等模块创建后才赋值。
+`var` 提升让调用发生时 `loadVocab === undefined` → TypeError。
+
+之前"别名策略"的隐含假设是**所有调用都发生在运行时**（setup 之后），
+初始化调用不满足该假设。修法：把 `loadVocab();` 下移到模块创建之后，并加警示注释。
+
+**2. `STAGE_CONFIG` 模板取不到**
+
+模板 `v-for="(config, key) in STAGE_CONFIG"`（学习阶段下拉框）用到的常量，
+被移到 `constants.js` 后从 return 里删掉了。Vue 模板只能访问 setup return 与内置全局，
+访问不到自定义文件级全局。修法：在 return 里重新暴露 `STAGE_CONFIG` / `REVIEW_INTERVALS`。
+
+**补充的验证手段（这次才补上的关键一环）**
+
+上一版只做了"语法检查 + 工厂实例化"，**没有真正跑过 setup()**，所以这类
+"调用早于定义"的问题全部漏掉。本次新增 node 测试台：用桩捕获 `Vue.createApp(options)`，
+再手动调用 `options.setup()`，从而真实执行整条 setup 路径。
+
+- 修复后：`setup()` 执行成功，暴露 182 个名字，`appVersion = V11.7`
+- **反向验证**：故意把 `loadVocab()` 挪回模块创建之前，测试台精确报出
+  `loadVocab is not a function at app.js:271`（与浏览器报错一致）——证明该测试确实有效，
+  不是空跑。还原后复验通过。
+- 全量 diff：V11.6 原始 return 的 159 个条目 vs V11.7 可用的 182 个 → **零缺失**
+
 #### 兼容性
 - 对外行为完全不变，纯内部重构
 - 所有模块以 `window.createXxxModule` 暴露，加载期只定义不执行
