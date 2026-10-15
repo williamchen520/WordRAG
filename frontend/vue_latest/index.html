@@ -203,7 +203,7 @@
                                 </span>
                             </div>
 
-                            <!-- 释义 -->
+                            <!-- 释义（V11.3：默认双语，英文 + 中文并排） -->
                             <div class="section">
                                 <h3>📖 释义</h3>
                                 <div v-if="definitionsList.length > 0">
@@ -214,9 +214,12 @@
                                     >
                                         <span class="def-num">{{ index + 1 }}.</span>
                                         <span v-if="def.pos" class="def-pos">{{ def.pos }}</span>
-                                        <span class="def-text">{{ def.text }}</span>
-                                        <div v-if="showBilingual && getDefTranslation(index)" class="def-translation">
-                                            📝 {{ getDefTranslation(index) }}
+                                        <div class="def-body">
+                                            <span class="def-text">{{ def.text }}</span>
+                                            <span
+                                                v-if="showBilingual"
+                                                :class="['def-translation', { pending: !getDefTranslation(index) }]"
+                                            >{{ getDefTranslation(index) || '翻译中…' }}</span>
                                         </div>
                                     </div>
                                     <div v-if="showBilingual && isDetailTranslating" class="translation-loading">
@@ -229,21 +232,33 @@
                                 <div v-else class="empty-tip">暂无释义数据</div>
                             </div>
 
-                            <!-- 例句 -->
+                            <!-- 例句（V11.3：默认折叠，只显示前 2 条） -->
                             <div v-if="examplesList.length > 0" class="section">
-                                <h3>💬 例句</h3>
+                                <div class="section-head-row">
+                                    <h3>💬 例句 <span class="section-count">（共 {{ examplesList.length }} 条）</span></h3>
+                                    <button
+                                        v-if="hiddenExamplesCount > 0"
+                                        @click="toggleExamples"
+                                        class="ex-toggle-btn"
+                                    >{{ examplesExpanded ? '收起例句 ▲' : '展开全部例句 ▼' }}</button>
+                                </div>
                                 <div
-                                    v-for="(ex, index) in examplesList.slice(0, 3)"
+                                    v-for="(ex, index) in visibleExamples"
                                     :key="index"
                                     class="example-item"
                                 >
                                     <p class="example-text">{{ ex }}</p>
-                                    <p v-if="showBilingual && getExampleTranslation(index)" class="example-translation">
-                                        📝 {{ getExampleTranslation(index) }}
-                                    </p>
+                                    <p
+                                        v-if="showBilingual"
+                                        :class="['example-translation', { pending: !getExampleTranslation(index) }]"
+                                    >{{ getExampleTranslation(index) || '翻译中…' }}</p>
                                 </div>
-                                <div v-if="examplesList.length > 3" class="more-tip">
-                                    还有 {{ examplesList.length - 3 }} 条例句...
+                                <div
+                                    v-if="!examplesExpanded && hiddenExamplesCount > 0"
+                                    @click="toggleExamples"
+                                    class="more-tip clickable"
+                                >
+                                    还有 {{ hiddenExamplesCount }} 条例句...点击展开
                                 </div>
                             </div>
 

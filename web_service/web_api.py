@@ -47,7 +47,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.2'
+API_VERSION = 'V11.3'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -315,7 +315,11 @@ def api_translate():
         })
 
     # 优先使用AI大模型翻译
-    if AI_HELPER is not None and AI_HELPER.api_key:
+    # V11.3 修复：V11.1 切到本地 Ollama 后不再需要 api_key，但这里仍用
+    # `AI_HELPER.api_key` 作守卫，导致条件恒为 False、AI 翻译从未生效，
+    # 一直静默退回下面那个只有几十个单词的迷你词典（句子原样返回英文）。
+    # 与 /api/ask 保持一致，改为只判断 AI_HELPER 是否可用。
+    if AI_HELPER is not None:
         try:
             translation = AI_HELPER.translate(text, source_lang=source_lang, target_lang=target_lang)
             # 如果翻译结果不是错误提示，就返回AI翻译结果

@@ -1163,7 +1163,15 @@ class AIHelper:
         try:
             # 设计翻译prompt，让AI只返回翻译结果
             if source_lang == "en" and target_lang == "zh":
-                prompt = f"请把下面的英文翻译成中文，只返回翻译结果，不要解释，不要加引号，不要加任何其他内容：\n\n{text}"
+                # V11.3：词典释义常是语法说明（如 "third-person singular ... of eat"），
+                # 明确要求完整翻译整句，否则小模型容易只回一个词（"eat"）。
+                prompt = (
+                    "请把下面的英文翻译成中文，只返回翻译结果，不要解释，不要加引号，不要加任何其他内容。\n"
+                    "注意：如果原文是词典释义或语法说明（例如 \"third-person singular simple present "
+                    "indicative of eat\"），请把整个说明完整翻译成中文"
+                    "（如「eat 的第三人称单数现在时陈述语气」），不要只返回其中一个单词。\n\n"
+                    f"{text}"
+                )
             elif source_lang == "zh" and target_lang == "en":
                 prompt = f"请把下面的中文翻译成英文，只返回翻译结果，不要解释，不要加引号，不要加任何其他内容：\n\n{text}"
             else:

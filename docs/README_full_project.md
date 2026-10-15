@@ -2,7 +2,7 @@
 
 > 一个基于知识图谱的英语词汇学习与探索系统，整合多源词典数据，通过交互式可视化网络，帮助用户把零散的词汇知识连成块，实现高效、深度、有趣的英语学习。
 
-[![Version](https://img.shields.io/badge/version-V11.2-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-V11.3-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.8+-green.svg)]()
 [![Flask](https://img.shields.io/badge/flask-2.0+-lightgrey.svg)]()
 [![SQLite](https://img.shields.io/badge/database-SQLite-blue.svg)]()
@@ -427,7 +427,7 @@ etymology-rag/
 
 ## 📜 版本历史
 
-本项目从 V10.1 开始迭代，目前最新版本为 **V11.2**，共经历了66个版本，7个开发阶段。
+本项目从 V10.1 开始迭代，目前最新版本为 **V11.3**，共经历了67个版本，7个开发阶段。
 
 ### 7个开发阶段
 
@@ -442,6 +442,7 @@ etymology-rag/
 | 🧬 多源联合检索架构 | **V11.0** | 五个数据源独立存储、UniMorph/MorphoLex 接入、源/分类槽/标签过滤 |
 | 🔌 关系过滤侧栏 + 本地 AI | **V11.1** | 左侧过滤栏固定显示五个数据源 + 分类槽组合过滤；AI 从通义千问切到本地 Ollama qwen2.5 |
 | 📑 AI 引用 + 构词法 + 分类槽折叠 | **V11.2** | AI 回答加 [n] 引用与引用来源段、morphology 字段；关系词按大类折叠（默认视图） |
+| 🌐 释义双语 + 例句折叠 | **V11.3** | 释义默认英文+中文并排（零点击双语）；例句默认只显示 2 条，可展开全部 |
 
 ### 16个核心功能里程碑
 

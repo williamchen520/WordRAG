@@ -33,8 +33,8 @@ var computed = Vue.computed;
 var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
-// 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
-var APP_VERSION = 'V11.2';
+// 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2、V11.3 ...）
+var APP_VERSION = 'V11.3';
 
 // ==================== 图谱配置常量 ====================
 var GRAPH_CONFIG = {
@@ -1015,6 +1015,26 @@ createApp({
             return result;
         });
 
+        // ==================== V11.3 例句默认折叠 ====================
+        // 例句是否展开（默认 false → 只显示前 EXAMPLES_PREVIEW_COUNT 条）
+        var examplesExpanded = ref(false);
+
+        // V11.3：默认折叠时预览的例句条数
+        var EXAMPLES_PREVIEW_COUNT = 2;
+
+        // 当前应显示的例句（折叠时只取前 2 条）
+        var visibleExamples = computed(function() {
+            var list = examplesList.value;
+            if (examplesExpanded.value) return list;
+            return list.slice(0, EXAMPLES_PREVIEW_COUNT);
+        });
+
+        // 折叠时被隐藏的例句条数（用于「还有 N 条例句...」）
+        var hiddenExamplesCount = computed(function() {
+            var n = examplesList.value.length - EXAMPLES_PREVIEW_COUNT;
+            return n > 0 ? n : 0;
+        });
+
         // 音标显示
         var phoneticDisplay = computed(function() {
             var pron = getMergedField('pronunciation');
@@ -1455,6 +1475,9 @@ createApp({
             WordAPI.getWordInfo(word)
                 .then(function(data) {
                     wordInfo.value = data;
+                    // V11.3：换词后重置双语缓存与例句折叠，并自动翻译（默认双语，无需点按钮）
+                    resetDetailTranslation();
+                    translateDetailContent();
                     // 换词后清空关系筛选（筛选条件跟着上一个词走没有意义）
                     clearRelationFilters();
                     // 添加到搜索历史
@@ -2932,12 +2955,17 @@ createApp({
             }, 100);
         });
 
-        // ==================== 单词详情双语翻译 ====================
-        var showBilingual = ref(false);
+        // ==================== 单词详情双语翻译（V11.3：默认开启，无需点按钮） ====================
+        var showBilingual = ref(true);          // V11.3 默认双语
         var isDetailTranslating = ref(false);
         var translatedDefs = ref({});
         var translatedExamples = ref({});
         var translatedEtymology = ref('');
+
+        // V11.3：释义翻译条数上限（与释义区显示的 5 条保持一致）
+        var DEF_TRANSLATE_LIMIT = 5;
+        // V11.3：展开例句后最多翻译多少条（避免一次打太多 /api/translate）
+        var EX_TRANSLATE_LIMIT = 20;
 
         function toggleBilingual() {
             showBilingual.value = !showBilingual.value;
@@ -2946,61 +2974,102 @@ createApp({
             }
         }
 
+        // V11.3：切换单词时清空上一个词的翻译缓存，并把例句折叠状态复位
+        function resetDetailTranslation() {
+            translatedDefs.value = {};
+            translatedExamples.value = {};
+            translatedEtymology.value = '';
+            examplesExpanded.value = false;
+        }
+
+        // 翻译「当前可见」的例句：折叠时只翻前 2 条，展开后翻到上限
+        function translateVisibleExamples() {
+            var list = examplesList.value;
+            var limit = examplesExpanded.value ? Math.min(EX_TRANSLATE_LIMIT, list.length)
+                                               : Math.min(EXAMPLES_PREVIEW_COUNT, list.length);
+            var promises = [];
+            for (var j = 0; j < limit; j++) {
+                (function(index) {
+                    var ex = list[index];
+                    var exKey = 'ex_' + index;
+                    if (!translatedExamples.value[exKey]) {
+                        promises.push(
+                            WordAPI.translate(ex)
+                                .then(function(result) {
+                                    translatedExamples.value[exKey] = result;
+                                })
+                                .catch(function() {
+                                    translatedExamples.value[exKey] = '翻译失败';
+                                })
+                        );
+                    }
+                })(j);
+            }
+            return promises;
+        }
+
         function translateDetailContent() {
-            isDetailTranslating.value = true;
             var allPromises = [];
 
-            // 翻译释义（前5条）
-            for (var i = 0; i < Math.min(5, definitionsList.value.length); i++) {
+            // 翻译释义（前 5 条，与释义区显示条数一致）
+            for (var i = 0; i < Math.min(DEF_TRANSLATE_LIMIT, definitionsList.value.length); i++) {
                 (function(index) {
                     var def = definitionsList.value[index];
                     var key = 'def_' + index;
                     if (!translatedDefs.value[key]) {
-                        var promise = WordAPI.translate(def.text)
-                            .then(function(result) {
-                                translatedDefs.value[key] = result;
-                            })
-                            .catch(function() {
-                                translatedDefs.value[key] = '翻译失败';
-                            });
-                        allPromises.push(promise);
+                        allPromises.push(
+                            WordAPI.translate(def.text)
+                                .then(function(result) {
+                                    translatedDefs.value[key] = result;
+                                })
+                                .catch(function() {
+                                    translatedDefs.value[key] = '翻译失败';
+                                })
+                        );
                     }
                 })(i);
             }
 
-            // 翻译例句（前3条）
-            for (var j = 0; j < Math.min(3, examplesList.value.length); j++) {
-                (function(index) {
-                    var ex = examplesList.value[index];
-                    var exKey = 'ex_' + index;
-                    if (!translatedExamples.value[exKey]) {
-                        var promise = WordAPI.translate(ex)
-                            .then(function(result) {
-                                translatedExamples.value[exKey] = result;
-                            })
-                            .catch(function() {
-                                translatedExamples.value[exKey] = '翻译失败';
-                            });
-                        allPromises.push(promise);
-                    }
-                })(j);
-            }
+            // 翻译例句（按需：折叠时只翻可见的 2 条）
+            allPromises = allPromises.concat(translateVisibleExamples());
 
             // 翻译词源
             if (etymologyText.value && !translatedEtymology.value) {
-                var etymologyPromise = WordAPI.translate(etymologyText.value)
-                    .then(function(result) {
-                        translatedEtymology.value = result;
-                    })
-                    .catch(function() {
-                        translatedEtymology.value = '翻译失败';
-                    });
-                allPromises.push(etymologyPromise);
+                allPromises.push(
+                    WordAPI.translate(etymologyText.value)
+                        .then(function(result) {
+                            translatedEtymology.value = result;
+                        })
+                        .catch(function() {
+                            translatedEtymology.value = '翻译失败';
+                        })
+                );
             }
 
+            if (!allPromises.length) return;
+
+            isDetailTranslating.value = true;
             Promise.all(allPromises).then(function() {
                 isDetailTranslating.value = false;
+            }).catch(function() {
+                isDetailTranslating.value = false;
             });
+        }
+
+        // V11.3：展开/收起例句（展开时才补翻剩余例句）
+        function toggleExamples() {
+            examplesExpanded.value = !examplesExpanded.value;
+            if (examplesExpanded.value) {
+                var promises = translateVisibleExamples();
+                if (promises.length) {
+                    isDetailTranslating.value = true;
+                    Promise.all(promises).then(function() {
+                        isDetailTranslating.value = false;
+                    }).catch(function() {
+                        isDetailTranslating.value = false;
+                    });
+                }
+            }
         }
 
         function getDefTranslation(index) {
@@ -3164,7 +3233,7 @@ createApp({
                     });
             },
 
-            // 单词详情双语翻译
+            // 单词详情双语翻译（V11.3：默认双语 + 例句折叠）
             showBilingual: showBilingual,
             isDetailTranslating: isDetailTranslating,
             translatedDefs: translatedDefs,
@@ -3174,6 +3243,10 @@ createApp({
             translateDetailContent: translateDetailContent,
             getDefTranslation: getDefTranslation,
             getExampleTranslation: getExampleTranslation,
+            examplesExpanded: examplesExpanded,
+            visibleExamples: visibleExamples,
+            hiddenExamplesCount: hiddenExamplesCount,
+            toggleExamples: toggleExamples,
 
             // 单词本+艾宾浩斯复习
             vocabWords: vocabWords,
