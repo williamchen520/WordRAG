@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.5
+> 最新版本：V11.6
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,8 +10,9 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5
-  │        │         │         │         │          │         │         │         │         │         │
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6
+  │        │         │         │         │          │         │         │         │         │         │         │
+  │        │         │         │         │          │         │         │         │         │         │         └─ 构词法接入统一 prompt + 构词法面板
   │        │         │         │         │          │         │         │         │         │         └─ 严格只基于库内数据，禁止通用知识补位
   │        │         │         │         │          │         │         │         │         └─ AI 深度分析基于库内数据 + 图谱纯白
   │        │         │         │         │          │         │         │         └─ 释义双语 + 例句折叠
@@ -468,7 +469,7 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 
 ---
 
-### 🧬 V11.5 - AI 回答严格性加强版 ⭐⭐（最新版本）
+### 🧬 V11.5 - AI 回答严格性加强版 ⭐⭐
 
 **核心变更：彻底堵死「用通用知识补位」的口子，数据库没有就直说没有**
 
@@ -522,6 +523,70 @@ V11.4 总纲第 5 条写的是：
 
 ---
 
+### 🧬 V11.6 - 构词法接入统一严格性 prompt + 详情页构词法面板 ⭐⭐（最新版本）
+
+**两件事：P0 堵住 `/api/analyze_morphology` 的编造；P1 把现成接口接到前端**
+
+#### P0：`analyze_morphology()` 接入 V11.5 严格性总纲
+
+**问题**：查功能时发现 `/api/analyze_morphology` 一直在公开编造 ——
+实测 `unhappiness` 返回"happy 来自古英语 `heofodcwide`""可追溯到拉丁语 `felix`"
+"同分类槽单词 `unhappyly`"。根因是 `_build_morphology_prompt()` 自己拼了一套
+**完全独立**的 prompt（构词法专家人设 + 约束1~6 + Few Shot 示例），
+**从未包含** V11.5 的 `DEEP_ANALYSIS_RULE_V115`。
+
+**改法**：删掉那套独立 prompt（约 238 行，含教模型"据推测可能来自拉丁语 possum"的 Few Shot），
+改为**直接复用 `build_context`** —— 也就是 `/api/ask` 用的那一个：
+
+```python
+question = f"请分析 {word} 的构词法，基于数据库数据分析它的构词结构、词根词缀与词素切分。"
+context = self.build_context(question, [word], [word_info] if word_info else [])
+# 再把构词法特有的「分类槽 / 同分类槽单词」插到【请回答】之前
+```
+
+（问题里必须含"构词法"以命中 `detect_question_type` 的 morphology 分支）
+
+从而自动获得：严格性总纲、构词法系统提示、完整单词数据（释义/例句/关系/**词素切分**/词源/数据来源）、
+【数据边界】/【关系边界】、【重要提醒】、【请回答】。
+
+**实测**（`unhappiness`，47s）：
+- `heofodcwide` / `felix` / `unhappyly` 等编造内容**全部消失**
+- 词素切分 `un + happy + ness` 正确来自 morpholex
+- 结构分析（前缀 un- / 词根 happy / 后缀 -ness）有数据库依据
+
+**残留问题（未解决）**：该词的词源文本数据库里其实有一句
+`From unhappy + -ness or un- + happiness.`，因为 5 类数据齐全，【数据边界】**不会触发**，
+模型就在这句话之上自行展开"happy 来自古英语 hap""-ness 源自古英语 nys"等细节。
+属于模型能力问题（同 V11.5 已知限制），V11.6 未做进一步约束。
+
+#### P1：详情页新增「🔬 构词法分析」面板
+
+后端 `/api/analyze_morphology` 一直存在，但前端**从未调用**（V11.6 之前 13 个路由里有 4 个前端没接）。
+现在补上面板：
+
+- **位置**：词源之后、关系词之前
+- **`api.js`**：新增 `analyzeMorphology(word)` → `POST /api/analyze_morphology`
+- **`app.js`**：新增 `morphologyLoading / morphologyAnalysis / morphologySlots /
+  morphologyError / morphologyTime` 状态 + `loadMorphologyAnalysis()` +
+  `resetMorphologyAnalysis()`；并在 `resetDetailTranslation()` 里调用后者，
+  保证换词时清空上一次结果
+- **`index.html`**：面板含「开始分析 / 重新分析」按钮、加载 spinner、分类槽标签、
+  分析正文，以及底部提示"🔒 本分析严格基于数据库检索到的词素切分、派生关系与分类槽数据"
+- **`style.css`**：新增 `.morph-btn / .morph-loading / .morph-spinner / .morph-error /
+  .morph-slots / .morph-slot-tag / .morph-analysis / .morph-note / .morph-idle`
+- **默认不自动请求**：AI 分析要几十秒，改成用户点按钮才触发，避免每次搜索都卡住
+
+#### 兼容性
+- `_build_morphology_prompt` 签名不变，`analyze_morphology()` 返回结构不变
+- 前端面板是新增 DOM，不影响既有面板
+- 构词法分析默认不自动发起请求，不增加搜索时的后端负载
+
+#### 明确推迟
+- **P2 前端重新拆分 `app.js`**（3290 行单体）按用户要求**推迟**，不在 V11.6 做。
+  要恢复模块化可从 `git show 34936a4:02_应用阶段代码/前后端集成工作区/vue/js/constants.js` 取回旧模块。
+
+---
+
 ## 🏗️ 核心架构
 
 ### 数据层
@@ -535,7 +600,7 @@ V11.4 总纲第 5 条写的是：
 - **4步查询**：元数据 → 关系分类槽（按数据源分组）→ 扁平关系 → 单词网络
 
 ### API层
-- **Flask后端**：web_api.py（V11.5）
+- **Flask后端**：web_api.py（V11.6）
 - **主要接口**：
   - GET /api/search?q=xxx（模糊搜索）
   - GET /api/word/<word>（完整信息，含 relations_by_source / relations_flat）
@@ -579,6 +644,7 @@ V11.4 总纲第 5 条写的是：
 | **V11.3** | **释义默认双语（英文+中文并排）+ 例句默认折叠** | ⭐⭐ 双语零点击 + 例句按需展开 |
 | **V11.4** | **AI 深度分析基于数据库内容 + 图谱背景去点阵** | ⭐⭐ 回答可追溯 + 纯白图谱 |
 | **V11.5** | **AI 回答严格性加强（禁止通用知识补位、禁止推测）** | ⭐⭐ 库里没有就说没有 |
+| **V11.6** | **构词法接入统一严格性 prompt + 详情页构词法面板** | ⭐⭐ 补上编造漏洞 + 接上闲置接口 |
 
 ---
 
@@ -642,14 +708,14 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 
 ## 📅 版本统计
 
-- **总版本数**：69个（包括小版本）
-- **大版本迭代**：V10.1 → V11.5
-- **核心功能版本**：约21个
+- **总版本数**：70个（包括小版本）
+- **大版本迭代**：V10.1 → V11.6
+- **核心功能版本**：约22个
 - **开发周期**：约2天（2026-09-09 ~ 2026-09-11）
 - **代码行数**：后端约3200行，前端约2700行
 
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-15（V11.5 - AI 回答严格性加强，禁止通用知识补位）*
-*项目版本：V11.5*
+*最近更新：2026-10-15（V11.6 - 构词法接入统一严格性 prompt + 详情页构词法分析面板）*
+*项目版本：V11.6*

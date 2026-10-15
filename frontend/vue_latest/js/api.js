@@ -76,5 +76,26 @@ var WordAPI = {
             .then(function(data) {
                 return data.translation || data.result || data.text || '';
             });
+    },
+
+    /**
+     * 构词法分析（V11.6 新增）
+     * 与 AI 问答（/api/ask）区分开：这是专门的构词法分析接口，
+     * 结果严格基于数据库（词素切分 / 派生关系 / 分类槽），数据库没有就直说没有。
+     * @param {string} word - 单词
+     * @returns {Promise<Object>} { word, slots, word_info, same_slot_words, analysis, model, query_time }
+     */
+    analyzeMorphology: function(word) {
+        return fetch(API_BASE + '/api/analyze_morphology', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ word: word })
+        })
+            .then(function(response) {
+                if (!response.ok) {
+                    throw new Error('构词法分析失败: ' + response.status);
+                }
+                return response.json();
+            });
     }
 };

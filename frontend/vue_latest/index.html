@@ -271,6 +271,48 @@
                                 </p>
                             </div>
 
+                            <!-- 构词法分析（V11.6：专用面板，与 AI 问答区分） -->
+                            <div class="section">
+                                <div class="section-head-row">
+                                    <h3>🔬 构词法分析</h3>
+                                    <button
+                                        class="morph-btn"
+                                        :disabled="morphologyLoading"
+                                        @click="loadMorphologyAnalysis"
+                                    >{{ morphologyLoading ? '分析中…' : (morphologyAnalysis ? '重新分析' : '开始分析') }}</button>
+                                </div>
+
+                                <div v-if="morphologyLoading" class="morph-loading">
+                                    <span class="morph-spinner"></span>
+                                    正在基于数据库分析构词结构，请稍候…
+                                </div>
+
+                                <div v-else-if="morphologyError" class="morph-error">
+                                    ⚠️ {{ morphologyError }}
+                                </div>
+
+                                <div v-else-if="morphologyAnalysis" class="morph-body">
+                                    <div v-if="morphologySlots.length" class="morph-slots">
+                                        <span class="rf-label">分类槽</span>
+                                        <span
+                                            v-for="(s, i) in morphologySlots"
+                                            :key="'morph-slot-' + i"
+                                            class="morph-slot-tag"
+                                        >{{ s.sub_rule }} · {{ s.variant }}</span>
+                                    </div>
+                                    <div class="morph-analysis">{{ morphologyAnalysis }}</div>
+                                    <p class="morph-note">
+                                        🔒 本分析严格基于数据库检索到的词素切分、派生关系与分类槽数据
+                                        <span v-if="morphologyTime">（耗时 {{ morphologyTime }}s）</span>
+                                    </p>
+                                </div>
+
+                                <div v-else class="morph-idle">
+                                    点击「开始分析」，基于数据库中的词素切分、派生关系与分类槽数据
+                                    分析该词的构词结构（与 AI 问答区分，这里只做构词法分析）。
+                                </div>
+                            </div>
+
                             <!-- 关系词（可展开） -->
                             <div v-if="relationsCount > 0" class="section">
                                 <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span></h3>

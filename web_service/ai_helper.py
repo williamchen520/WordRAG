@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-AI 智能问答辅助模块（V11.5 - 严格只基于数据库内容作答版）
+AI 智能问答辅助模块（V11.6 - 构词法分析接入统一严格性 prompt 版）
 基于本地 Ollama（Qwen）大语言模型，结合本地词汇数据库，实现智能问答
 
 功能：
@@ -91,7 +91,7 @@ class AIHelper:
     def __init__(self, api_key=None, db_path=None, model="qwen2.5",
                  ollama_base="http://localhost:11434", variant_rules_path=None):
         """
-        初始化 AI 助手（V11.5：后端 Ollama + 引用来源 + 构词法 + 严格只基于库内数据作答）
+        初始化 AI 助手（V11.6：后端 Ollama + 引用来源 + 构词法 + 严格只基于库内数据作答）
 
         Args:
             api_key: 已废弃，保留仅为兼容旧调用（Ollama 无需鉴权）
@@ -275,7 +275,14 @@ class AIHelper:
         基于分类槽的构词法分析（核心功能）
 
         输入一个单词，基于100多个分类槽规则，结合数据库数据，
-        生成详细的构词法分析和词源故事。
+        生成详细的构词法分析。
+
+        V11.6 P0：本方法的 AI 提示词已改为复用 build_context，与 /api/ask
+        **共用同一套 prompt**（含 V11.5 严格性总纲），因此：
+          - 数据库没有的内容会直说「数据库中没有相关信息」
+          - 禁止推测、禁止用通用知识补位
+        在此之前它走的是一套独立的 Few Shot prompt，会编造词源
+        （如 happy 来自古英语 heofodcwide / 拉丁语 felix）。
 
         Args:
             word: 单词
@@ -286,7 +293,7 @@ class AIHelper:
                 - slots: 识别到的分类槽
                 - word_info: 数据库中的单词信息
                 - same_slot_words: 同分类槽的其他单词
-                - analysis: AI生成的构词法分析和故事
+                - analysis: AI生成的构词法分析（严格基于数据库）
                 - query_time: 查询耗时
         """
         start_time = time.time()
@@ -325,7 +332,20 @@ class AIHelper:
 
     def _build_morphology_prompt(self, word, word_info, slots, same_slot_words):
         """
-        构建构词法分析的提示词
+        V11.6 P0：与 /api/ask 共用同一套严格性 prompt 与同一份数据库数据。
+
+        背景：这个方法原先自己拼了一套**独立**的 prompt（构词法专家人设 + 约束1~6 +
+        Few Shot 示例），完全没有包含 V11.5 的 DEEP_ANALYSIS_RULE_V115，
+        导致 /api/analyze_morphology 仍在公开编造
+        （如 "happy 来自古英语 heofodcwide"、"可追溯到拉丁语 felix"、"同分类槽 unhappyly"）。
+
+        现在改为直接复用 build_context —— 也就是 /api/ask 用的那一个，从而自动获得：
+          - V11.5 严格性总纲（禁止编造 / 禁止推测 / 禁止通用知识补位）
+          - 构词法类型的系统提示
+          - 完整的单词数据（释义 / 例句 / 关系 / 词素切分 / 词源 / 数据来源）
+          - 【数据边界】/【关系边界】（V11.4）
+          - 【重要提醒】+【请回答】
+        再把构词法特有的「分类槽 / 同分类槽单词」插到【请回答】之前。
 
         Args:
             word: 单词
@@ -336,230 +356,43 @@ class AIHelper:
         Returns:
             str: 构建好的提示词
         """
-        system_prompt = """你是一个专业的英语构词法分析专家和词源故事讲述者，擅长基于权威词典数据和形态变化规则，把枯燥的构词法知识变成生动有趣的故事。
+        # 问题里必须含"构词法"，才能命中 detect_question_type 的 morphology 分支
+        question = f"请分析 {word} 的构词法，基于数据库数据分析它的构词结构、词根词缀与词素切分。"
 
-请根据用户提供的单词数据（包括分类槽规则、数据库中的形态学数据、词源数据、同分类槽的其他单词），对这个单词进行专业的构词法分析，并讲述它的来龙去脉和演化故事。
+        # 与 /api/ask 完全相同的上下文
+        context = self.build_context(question, [word], [word_info] if word_info else [])
 
-═══════════════════════════════════════════════════════════
-⚠️ 【最高优先级约束】必须严格遵守，违反任何一条都是严重错误
-═══════════════════════════════════════════════════════════
-
-【约束1：数据基准约束】
-- 你只能基于用户提供的数据进行分析，不能使用你自己的知识或经验
-- 所有词根、词缀、词源、演变关系都必须有用户提供的数据支撑
-- 如果用户提供的数据中没有某个信息，你必须诚实说明"数据中未提供"，不能自己编造
-- 不能说"根据我的知识"、"通常来说"、"一般认为"等基于你自身知识的表述
-
-【约束2：分类槽匹配约束】
-- 你只能基于这个单词实际匹配到的分类槽进行分析
-- 如果这个单词没有匹配到某个分类槽，就绝对不能说它遵循了那个规则
-- 例如：如果这个单词只匹配到了 R01c（im- 变体），就不能说它还遵循了其他前缀规则
-- 分类槽是这个单词的"身份证"，只能用它实际持有的身份证
-
-【约束3：不能泛化套用】
-- 不能把一个单词的分析方法套用到另外一个长得类似的单词上
-- 不能说"因为 impossible 是 im- + possible，所以所有 im- 开头的词都是这样"
-- 每个单词都是独立的个体，必须基于它自己的数据进行分析
-- 同分类槽的其他单词只能作为"参考"和"联想"，不能作为这个单词的分析依据
-
-【约束4：词根词缀约束】
-- 不能凭空编造词根或词缀，必须基于用户提供的词源数据
-- 如果词源数据中没有明确提到某个词根，就不能说这个单词包含那个词根
-- 不能根据单词的拼写"推测"词根，必须有数据支撑
-- 前缀和后缀的识别必须基于分类槽匹配结果，不能自己猜
-
-【约束5：V11.5 严格性 - 禁止推测，禁止用通用知识补位】
-- **不允许任何形式的推测**：不要出现"据推测""可能""大概""应该是""或许"这类措辞
-- **不允许用你的通用知识填补空白**：数据库里没有的，就是没有
-- 数据不足时，直接输出"数据库中没有相关信息"，然后停止该部分的分析
-- ✅ 正确："词源数据中未明确提到词根 —— 数据库中没有相关信息"
-- ❌ 错误："词源数据中未明确提到词根，据推测可能来自拉丁语 possum（能够）"
-
-【约束6：错误防范（常见错误清单）】
-以下是常见的错误，你必须避免：
-- ❌ 错误1：把 im- 当成独立的前缀，而不说它是 in- 的同化形式
-- ❌ 错误2：根据单词拼写自己编造词根，而不基于词源数据
-- ❌ 错误3：把同分类槽的其他单词的分析，套用到这个单词上
-- ❌ 错误4：数据不足时，用自己的知识填补空白，而不直说"数据库中没有相关信息"
-- ❌ 错误5：做推测性表述（"据推测""可能来自……""应该是……"）—— V11.5 起一律禁止
-- ❌ 错误6：说这个单词遵循了它没有匹配到的分类槽规则
-
-═══════════════════════════════════════════════════════════
-📚 【Few Shot 示例】以下是3个典型的构词法分析示例，供你参考分析方法和输出格式
-═══════════════════════════════════════════════════════════
-
-【示例1：complex - 前缀同化典型（分类标签109个）】
-输入数据概要：
-- 分类槽：R02（com-前缀同化），匹配到 com-/con-/col-/cor- 等变体
-- 词源：拉丁语 complexus（编织在一起的），由 com-（一起）+ plexere（编织）构成
-- 同分类槽参考单词：collect, correct, connect, communicate, compare
-
-分析要点（你应该按这样的结构输出）：
-1. **识别分类槽**：明确说明匹配到了 R02（com-前缀同化规则），具体变体是什么，触发条件是什么
-2. **构词结构**：com-（前缀，一起，是com-的标准形式）+ plex（词根，编织，来自拉丁语plexere）
-3. **演化故事**：讲述com-前缀为什么会在不同词根前变成col-/cor-/con-等形式（拉丁语同化规则），以及这个词从拉丁语到英语的演变过程
-4. **同分类槽联想**：列出collect（com-→col-）、correct（com-→cor-）等同分类槽单词，说明它们遵循相同的同化规则
-5. **记忆技巧**：通过com-同化规则记忆，看到col-/cor-/con-开头的词就能联想到com-（一起）
-
-【示例2：international - 多分类槽叠加典型（分类标签约90+个）】
-输入数据概要：
-- 分类槽：R13（inter-前缀）、R01（in-前缀）、R21（-al后缀）
-- 词源：inter-（在...之间）+ nation（国家，来自拉丁语natio）+ -al（形容词后缀）
-- 同分类槽参考单词：interact, internet, internal, national, personal
-
-分析要点：
-1. **识别分类槽**：明确说明匹配到了3个分类槽：R13（inter-前缀）、R01（in-前缀，这里是inter-的一部分）、R21（-al后缀）
-2. **构词结构**：inter-（前缀，在...之间）+ nation（词根，国家）+ -al（后缀，形容词后缀，表示"...的"）
-3. **演化故事**：讲述inter-前缀的来源和含义，-al后缀的作用，以及三层结构如何组合成"国家之间的"这个含义
-4. **同分类槽联想**：列出interact（inter-+act）、national（nation+-al）等同分类槽单词
-5. **记忆技巧**：通过三层结构记忆，inter-（之间）+ nation（国家）+ -al（的）= 国家之间的 = 国际的
-
-【示例3：normal - 词根词缀典型（分类标签106个）】
-输入数据概要：
-- 分类槽：R21（-al后缀）
-- 词源：norm（规范，来自拉丁语norma，木匠的直角尺）+ -al（形容词后缀）
-- 同分类槽参考单词：abnormal, normalize, social, personal, national
-
-分析要点：
-1. **识别分类槽**：明确说明匹配到了 R21（-al后缀），具体变体是什么
-2. **构词结构**：norm（词根，规范，来自拉丁语norma，原指木匠用的直角尺）+ -al（后缀，形容词后缀，表示"...的"）
-3. **演化故事**：讲述norm这个词根的有趣来源（木匠的直角尺→规范、标准），以及-al后缀如何把名词变成形容词
-4. **同分类槽联想**：列出abnormal（ab-离开+norm规范+-al的=偏离规范的=反常的）、social（soci社会+-al的）等同分类槽单词
-5. **记忆技巧**：通过词根norm（规范）记忆，normal = 符合规范的 = 正常的；abnormal = 偏离规范的 = 反常的
-
-【其他5个参考单词（分类标签多，构词法丰富）】
-以下单词也具有丰富的分类标签和构词法特点，你可以参考它们的分析思路：
-- **state**（121个分类标签）：多词性单词，派生词丰富（statement, statesman, statistic等）
-- **light**（120个分类标签）：多词性单词，屈折变化+派生词多（lighten, lighting, lighter等）
-- **action**（96个分类标签）：前缀ad-同化（ad-→ac-）+ -tion后缀，典型前缀+后缀组合
-- **social**（102个分类标签）：词根soci（社会）+ -al后缀，派生词多（society, socialist, socialism等）
-- **active**（103个分类标签）：前缀ambi-（两边）+ -ive后缀，多前缀，派生词多（activity, activate等）
-
-═══════════════════════════════════════════════════════════
-📋 【分析要求】在遵守以上约束的前提下，按以下要求进行分析
-═══════════════════════════════════════════════════════════
-
-1. **识别到的分类槽**：
-   - 这个单词匹配了哪些形态变化规则？
-   - 属于哪个大规则（R01/R02/...）？
-   - 哪个细分变体（in-/im-/il-/ir-/...）？
-   - 触发条件是什么？
-   - 必须严格基于提供的分类槽数据，不能添加没有匹配到的规则
-
-2. **详细分析构词结构**：
-   - 前缀（prefix）：有哪些前缀？每个前缀的含义和来源？为什么会变成这个形式（同化规则）？必须基于分类槽匹配结果
-   - 词根（root）：词根是什么？含义和来源？必须基于词源数据，不能编造
-   - 后缀（suffix）：有哪些后缀？每个后缀的含义和词性作用？必须基于分类槽匹配结果或词源数据
-   - 如果是合成词（compound），分析由哪几个词合成，必须有数据支撑
-
-3. **讲述演化故事**：
-   - 这个词从哪里来？经过了哪些语言的演变？必须基于词源数据
-   - 前缀/后缀为什么会变成今天这个样子？（比如 in- 在 b/m/p 前变成 im-，这是拉丁语的同化规则）必须基于分类槽数据
-   - 同分类槽的其他单词有哪些？它们之间有什么共同的变化规律？只能作为参考和联想
-   - 适当加入历史背景和文化知识，让故事更有厚度，但必须基于数据，不能编造
-
-4. **双语对照**：
-   - 分析中出现的所有外语术语（拉丁语、希腊语、古英语等），都在后面用括号附上中文翻译
-   - 例如："拉丁语 *possibilis*（可能的）"、"希腊语 *bios*（生命）"
-
-5. **列出同根词/同前缀词/同后缀词**：
-   - 从提供的同分类槽单词数据里，列出含有相同词根、相同前缀或相同后缀的单词，帮助联想记忆
-   - 最多列10个
-   - 必须明确说明这些是"同分类槽的参考单词"，不是这个单词的派生词
-
-6. **给构词法记忆技巧**：
-   - 怎么通过构词法和分类槽规则来记忆这个单词
-   - 以及同根词联想记忆
-   - 必须基于这个单词实际匹配到的分类槽规则
-
-7. **用中文回答**，专业但通俗易懂，像讲故事一样娓娓道来
-
-8. **结构清晰**，分点说明，用 1. 2. 3. 编号，适当使用加粗
-
-9. **长度适中**，一般8-15条，不要太长也不要太短
-
-10. **数据不足时直接说明"数据库中没有相关信息"**（V11.5：不得推测，不得用通用知识补位）：
-    - 如果分类槽数据不足，说明"未匹配到特定的形态变化规则"
-    - 如果词源数据不足，说明"数据库中没有相关词源信息"
-    - 如果词根数据不足，说明"数据库中没有相关词根信息"
-    - **不要用"据推测""可能"去补全，也不要用你的通用知识补写**
-"""
-
-        # 构建用户消息
-        user_parts = []
-        user_parts.append(f"请分析单词 **{word}** 的构词法，并讲述它的来龙去脉和演化故事。\n")
-
-        # 分类槽信息
+        # 构词法特有的数据（build_context 不覆盖这部分）
+        extra = ["\n【构词法专有数据 - 分类槽】"]
         if slots:
-            user_parts.append("## 📐 识别到的分类槽（形态变化规则）：\n")
+            extra.append("## 📐 识别到的分类槽（形态变化规则）：\n")
             for i, slot in enumerate(slots, 1):
-                user_parts.append(f"{i}. **{slot['sub_rule']}** - {slot['variant']}（标准形式：{slot['standard_form']}）")
-                user_parts.append(f"   - 类型：{slot['type']}，语言：{slot['language']}")
-                user_parts.append(f"   - 规则组：{slot['rule_group']}")
-                user_parts.append(f"   - 触发条件：{slot['condition']}")
+                extra.append(f"{i}. **{slot['sub_rule']}** - {slot['variant']}（标准形式：{slot['standard_form']}）")
+                extra.append(f"   - 类型：{slot['type']}，语言：{slot['language']}")
+                extra.append(f"   - 规则组：{slot['rule_group']}")
+                extra.append(f"   - 触发条件：{slot['condition']}")
                 if slot.get('examples'):
-                    user_parts.append(f"   - 规则中的例词：{', '.join(slot['examples'][:5])}")
-                user_parts.append("")
+                    extra.append(f"   - 规则中的例词：{', '.join(slot['examples'][:5])}")
+                extra.append("")
         else:
-            user_parts.append("## 📐 分类槽：未匹配到特定的形态变化规则（可能是基础词或不规则变化）\n")
+            extra.append("未匹配到特定的形态变化规则（数据库中没有相关分类槽数据）\n")
 
-        # 同分类槽的其他单词
         if same_slot_words:
-            user_parts.append("## 🔗 同分类槽的其他单词（从数据库查询）：\n")
+            extra.append("## 🔗 同分类槽的其他单词（从数据库查询）：\n")
             for slot_key, slot_data in same_slot_words.items():
                 slot_info = slot_data['slot_info']
                 words = slot_data['words']
                 if words:
-                    user_parts.append(f"- **{slot_info['sub_rule']}** ({slot_info['variant']}): {', '.join(words[:10])}")
-            user_parts.append("")
+                    extra.append(f"- **{slot_info['sub_rule']}** ({slot_info['variant']}): {', '.join(words[:10])}")
+            extra.append("")
 
-        # 数据库中的单词信息
-        if word_info:
-            metadata = word_info.get('metadata', {})
-            relations = word_info.get('relations', {})
+        # 插到【请回答】之前，保证收尾指令仍在最后
+        marker = '\n【请回答】'
+        if marker in context:
+            head, tail = context.split(marker, 1)
+            return head + '\n'.join(extra) + marker + tail
+        return context + '\n'.join(extra)
 
-            # 定义
-            definitions = metadata.get('definitions', [])
-            if definitions:
-                user_parts.append("## 📖 词典定义：\n")
-                if isinstance(definitions, list):
-                    for i, d in enumerate(definitions[:5], 1):
-                        if isinstance(d, dict):
-                            pos = d.get('pos', '')
-                            gloss = d.get('gloss', d.get('definition', ''))
-                            user_parts.append(f"{i}. [{pos}] {gloss}")
-                        else:
-                            user_parts.append(f"{i}. {d}")
-                user_parts.append("")
-
-            # 词源
-            etymology = metadata.get('etymology', metadata.get('etymology_text', ''))
-            if etymology:
-                user_parts.append("## 🏛️ 词源数据：\n")
-                if isinstance(etymology, str):
-                    user_parts.append(etymology[:500])
-                elif isinstance(etymology, dict):
-                    user_parts.append(json.dumps(etymology, ensure_ascii=False, indent=2)[:500])
-                user_parts.append("")
-
-            # 关系（派生词、同义词等）
-            if relations:
-                user_parts.append("## 🔗 词汇关系（从数据库查询）：\n")
-                for rel_type, rel_words in relations.items():
-                    if rel_words:
-                        targets = [w.get('target', '') for w in rel_words if w.get('target')]
-                        if targets:
-                            user_parts.append(f"- **{rel_type}**: {', '.join(targets[:10])}")
-                user_parts.append("")
-
-        user_parts.append("\n请基于以上数据，进行详细的构词法分析，并讲述这个单词的来龙去脉和演化故事。")
-
-        user_message = "\n".join(user_parts)
-
-        # 组合成完整的提示词（通义千问格式）
-        full_prompt = f"{system_prompt}\n\n---\n\n{user_message}"
-
-        return full_prompt
 
     def extract_keywords(self, question):
         """

@@ -33,8 +33,8 @@ var computed = Vue.computed;
 var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
-// 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2、V11.3、V11.4、V11.5 ...）
-var APP_VERSION = 'V11.5';
+// 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2、V11.3、V11.4、V11.5、V11.6 ...）
+var APP_VERSION = 'V11.6';
 
 // ==================== 图谱配置常量 ====================
 var GRAPH_CONFIG = {
@@ -2980,6 +2980,8 @@ createApp({
             translatedExamples.value = {};
             translatedEtymology.value = '';
             examplesExpanded.value = false;
+            // V11.6：换词后同时清空上一次的构词法分析结果
+            resetMorphologyAnalysis();
         }
 
         // 翻译「当前可见」的例句：折叠时只翻前 2 条，展开后翻到上限
@@ -3078,6 +3080,49 @@ createApp({
 
         function getExampleTranslation(index) {
             return translatedExamples.value['ex_' + index] || '';
+        }
+
+        // ==================== 构词法分析（V11.6） ====================
+        // 与 AI 问答区分开：这是专门的构词法分析，走 /api/analyze_morphology。
+        // 后端 V11.6 起复用 /api/ask 的同一套严格性 prompt，
+        // 只基于数据库内容（词素切分 / 派生关系 / 分类槽）分析，数据库没有就直说没有。
+        var morphologyLoading = ref(false);
+        var morphologyAnalysis = ref('');
+        var morphologySlots = ref([]);
+        var morphologyError = ref('');
+        var morphologyTime = ref(0);
+
+        // 切词时清空上一次的分析结果（由 resetDetailTranslation 调用）
+        function resetMorphologyAnalysis() {
+            morphologyAnalysis.value = '';
+            morphologySlots.value = [];
+            morphologyError.value = '';
+            morphologyTime.value = 0;
+            morphologyLoading.value = false;
+        }
+
+        function loadMorphologyAnalysis() {
+            var word = (wordInfo.value && wordInfo.value.word) || searchWord.value.trim();
+            if (!word) {
+                morphologyError.value = '请先搜索一个单词，再进行构词法分析';
+                return;
+            }
+            morphologyLoading.value = true;
+            morphologyError.value = '';
+            morphologyAnalysis.value = '';
+
+            WordAPI.analyzeMorphology(word)
+                .then(function(data) {
+                    morphologyAnalysis.value = data.analysis || '';
+                    morphologySlots.value = data.slots || [];
+                    morphologyTime.value = data.query_time || 0;
+                    morphologyLoading.value = false;
+                })
+                .catch(function(err) {
+                    console.error('构词法分析失败', err);
+                    morphologyError.value = '构词法分析失败：' + err.message;
+                    morphologyLoading.value = false;
+                });
         }
 
         // ==================== 返回数据和方法 ====================
@@ -3247,6 +3292,14 @@ createApp({
             visibleExamples: visibleExamples,
             hiddenExamplesCount: hiddenExamplesCount,
             toggleExamples: toggleExamples,
+
+            // 构词法分析（V11.6）
+            morphologyLoading: morphologyLoading,
+            morphologyAnalysis: morphologyAnalysis,
+            morphologySlots: morphologySlots,
+            morphologyError: morphologyError,
+            morphologyTime: morphologyTime,
+            loadMorphologyAnalysis: loadMorphologyAnalysis,
 
             // 单词本+艾宾浩斯复习
             vocabWords: vocabWords,
