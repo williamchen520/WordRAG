@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.12';
+var APP_VERSION = 'V11.13';
 
 // ==================== 图谱配置常量 ====================
 
@@ -240,6 +240,18 @@ createApp({
         var newDeckName = ref('');          // 导入时新建词表的名字
         var newDeckPlanDays = ref(30);      // 计划天数
         var createNewDeck = ref(true);      // 导入时是否新建词表
+        // V11.13：主动回忆测验
+        var quizActive = ref(false);
+        var quizMode = ref('choice');       // choice / spell
+        var quizQuestions = ref([]);
+        var quizIndex = ref(0);
+        var quizInput = ref('');
+        var quizPicked = ref(-1);
+        var quizAnswered = ref(false);
+        var quizLastCorrect = ref(false);
+        var quizResults = ref([]);
+        var quizFinished = ref(false);
+        var quizStartedAt = ref(0);
         // V11.11：后端持久化（云同步）
         var syncUser = ref('');
         var syncPass = ref('');
@@ -1298,6 +1310,18 @@ createApp({
             syncMessage: syncMessage,
             syncLastAt: syncLastAt,
             syncPanelOpen: syncPanelOpen,
+            // V11.13：测验
+            quizActive: quizActive,
+            quizMode: quizMode,
+            quizQuestions: quizQuestions,
+            quizIndex: quizIndex,
+            quizInput: quizInput,
+            quizPicked: quizPicked,
+            quizAnswered: quizAnswered,
+            quizLastCorrect: quizLastCorrect,
+            quizResults: quizResults,
+            quizFinished: quizFinished,
+            quizStartedAt: quizStartedAt,
             wordInfo: wordInfo,
         };
 
@@ -1313,6 +1337,8 @@ createApp({
         for (var k in graphModule) { ctx[k] = graphModule[k]; }
         var syncModule = window.createVocabSyncModule(ctx);
         for (var k in syncModule) { ctx[k] = syncModule[k]; }
+        var quizModule = window.createQuizModule(ctx);
+        for (var k in quizModule) { ctx[k] = quizModule[k]; }
 
         // app.js 剩余代码仍按原名调用的函数 -> 别名指向模块方法
         var checkAIStatus = ctx.checkAIStatus;
@@ -1492,6 +1518,7 @@ createApp({
         ...morphologyModule,
         ...graphModule,
         ...syncModule,
+        ...quizModule,
             // 版本号
             appVersion: APP_VERSION,
 
@@ -1677,6 +1704,18 @@ createApp({
             syncMessage: syncMessage,
             syncLastAt: syncLastAt,
             syncPanelOpen: syncPanelOpen,
+            // V11.13：测验
+            quizActive: quizActive,
+            quizMode: quizMode,
+            quizQuestions: quizQuestions,
+            quizIndex: quizIndex,
+            quizInput: quizInput,
+            quizPicked: quizPicked,
+            quizAnswered: quizAnswered,
+            quizLastCorrect: quizLastCorrect,
+            quizResults: quizResults,
+            quizFinished: quizFinished,
+            quizStartedAt: quizStartedAt,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

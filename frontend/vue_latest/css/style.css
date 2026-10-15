@@ -3121,3 +3121,190 @@ input, textarea, select {
     margin-left: 4px;
     white-space: nowrap;
 }
+
+/* ==================== V11.13：主动回忆测验 ==================== */
+.quiz-panel { margin-top: 12px; }
+
+.quiz-entry-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: #333;
+    margin-bottom: 6px;
+}
+
+.quiz-entry-desc {
+    font-size: 12px;
+    color: #666;
+    line-height: 1.7;
+    margin-bottom: 12px;
+}
+
+.quiz-mode-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.quiz-mode-card {
+    padding: 14px 10px;
+    text-align: center;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    background: #fff;
+    cursor: pointer;
+    transition: border-color .15s ease, background .15s ease;
+}
+
+.quiz-mode-card:hover { border-color: #4c8bf5; background: #f5f9ff; }
+
+.qm-icon { font-size: 22px; }
+.qm-name { font-size: 13px; font-weight: 500; color: #333; margin-top: 4px; }
+.qm-desc { font-size: 11px; color: #888; margin-top: 2px; }
+
+.quiz-scope-tip {
+    margin-top: 10px;
+    font-size: 11px;
+    color: #888;
+}
+
+.quiz-play { padding: 4px 0; }
+
+.quiz-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.qp-text { font-size: 12px; color: #888; white-space: nowrap; }
+
+.qp-bar {
+    flex: 1;
+    height: 5px;
+    background: #f1f3f5;
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.qp-fill {
+    height: 100%;
+    background: #4c8bf5;
+    border-radius: 3px;
+    transition: width .3s ease;
+}
+
+.q-word { font-size: 26px; font-weight: 500; color: #222; text-align: center; }
+.q-phonetic { font-size: 12px; color: #888; text-align: center; margin-top: 2px; }
+.q-meaning { font-size: 18px; color: #222; text-align: center; margin-bottom: 12px; }
+
+.q-options { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+
+.q-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 13px;
+    color: #333;
+}
+
+.q-option:hover { border-color: #b5d4f4; }
+.q-option.picked { border-color: #4c8bf5; background: #f5f9ff; }
+.q-option.right { border-color: #10b981; background: #e1f5ee; }
+.q-option.wrong { border-color: #e24b4a; background: #fcebeb; }
+
+.qo-index {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    line-height: 20px;
+    text-align: center;
+    border-radius: 50%;
+    background: #f1f3f5;
+    color: #666;
+    font-size: 11px;
+}
+
+.qo-text { flex: 1; }
+
+.q-input {
+    width: 100%;
+    padding: 9px 12px;
+    font-size: 14px;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    box-sizing: border-box;
+}
+
+.q-answer { margin-top: 8px; font-size: 12px; color: #0f6e56; text-align: center; }
+
+.quiz-feedback {
+    margin-top: 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    text-align: center;
+}
+
+.quiz-feedback.right { background: #e1f5ee; color: #0f6e56; }
+.quiz-feedback.wrong { background: #fcebeb; color: #a32d2d; }
+
+.quiz-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.quiz-btn {
+    flex: 1;
+    padding: 8px 14px;
+    font-size: 13px;
+    color: #555;
+    background: #f1f3f5;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.quiz-btn:hover { background: #e9ecef; }
+
+.quiz-btn.primary {
+    color: #fff;
+    background: #4c8bf5;
+    border-color: #4c8bf5;
+}
+
+.quiz-btn.primary:hover { background: #3a7ae0; }
+
+.quiz-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.quiz-result { text-align: center; padding: 6px 0; }
+.quiz-result-title { font-size: 15px; font-weight: 500; color: #333; }
+
+.quiz-result-score { margin: 10px 0 4px; }
+.score-num { font-size: 30px; font-weight: 500; color: #10b981; }
+.score-total { font-size: 15px; color: #888; }
+.score-pct { font-size: 13px; color: #0f6e56; margin-left: 8px; }
+.quiz-result-time { font-size: 12px; color: #888; }
+
+.quiz-wrong { margin-top: 14px; text-align: left; }
+.quiz-wrong-title { font-size: 12px; color: #a32d2d; margin-bottom: 6px; }
+
+.quiz-wrong-list { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.quiz-wrong-item {
+    font-size: 12px;
+    padding: 3px 8px;
+    background: #fcebeb;
+    color: #a32d2d;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.quiz-perfect { margin-top: 14px; font-size: 13px; color: #0f6e56; }
+
+.quiz-result-actions { display: flex; gap: 8px; margin-top: 14px; }

@@ -845,6 +845,140 @@
                                 >
                                     📈 学习曲线
                                 </div>
+                                <div
+                                    @click="vocabActiveTab = 'quiz'"
+                                    :class="['vocab-subtab', { active: vocabActiveTab === 'quiz' }]"
+                                >
+                                    🎯 测验
+                                </div>
+                            </div>
+
+                            <!-- V11.13：主动回忆测验 -->
+                            <div v-if="vocabActiveTab === 'quiz'" class="quiz-panel">
+                                <!-- 未开始：选题型 -->
+                                <div v-if="!quizActive" class="quiz-entry">
+                                    <div class="quiz-entry-title">🎯 主动回忆测验</div>
+                                    <div class="quiz-entry-desc">
+                                        看到释义，先自己想，再对答案 —— 主动检索的记忆效果远强于反复翻看。
+                                        答题结果会直接反馈给间隔算法：答对拉长间隔，答错明天重来。
+                                    </div>
+                                    <div class="quiz-mode-cards">
+                                        <div class="quiz-mode-card" @click="startQuiz('choice')">
+                                            <div class="qm-icon">🔤</div>
+                                            <div class="qm-name">英 → 中</div>
+                                            <div class="qm-desc">看单词选释义（4 选 1）</div>
+                                        </div>
+                                        <div class="quiz-mode-card" @click="startQuiz('spell')">
+                                            <div class="qm-icon">⌨️</div>
+                                            <div class="qm-name">中 → 英</div>
+                                            <div class="qm-desc">看释义拼写单词</div>
+                                        </div>
+                                    </div>
+                                    <div v-if="activeDeckId" class="quiz-scope-tip">
+                                        测验范围：当前词表（{{ getDeckList().filter(d => d.id === activeDeckId)[0].name }}）
+                                    </div>
+                                    <div v-else class="quiz-scope-tip">测验范围：全部单词</div>
+                                </div>
+
+                                <!-- 已结束：成绩单 -->
+                                <div v-else-if="quizFinished" class="quiz-result">
+                                    <div class="quiz-result-title">🎉 测验完成</div>
+                                    <div class="quiz-result-score">
+                                        <span class="score-num">{{ getQuizStats().correct }}</span>
+                                        <span class="score-total">/ {{ getQuizStats().total }}</span>
+                                        <span class="score-pct">正确率 {{ getQuizStats().accuracy }}%</span>
+                                    </div>
+                                    <div class="quiz-result-time">用时 {{ getQuizStats().seconds }} 秒</div>
+                                    <div v-if="getQuizStats().wrong.length > 0" class="quiz-wrong">
+                                        <div class="quiz-wrong-title">❌ 需要加强（已重置为明天复习）</div>
+                                        <div class="quiz-wrong-list">
+                                            <span
+                                                v-for="w in getQuizStats().wrong"
+                                                :key="'wrong-' + w"
+                                                class="quiz-wrong-item"
+                                                @click="quickSearch(w)"
+                                            >{{ w }}</span>
+                                        </div>
+                                    </div>
+                                    <div v-else class="quiz-perfect">全对！这些词已经牢牢记住了 💪</div>
+                                    <div class="quiz-result-actions">
+                                        <button @click="startQuiz(quizMode)" class="quiz-btn primary">再来一组</button>
+                                        <button @click="quitQuiz()" class="quiz-btn">返回单词本</button>
+                                    </div>
+                                </div>
+
+                                <!-- 答题中 -->
+                                <div v-else-if="currentQuestion()" class="quiz-play">
+                                    <div class="quiz-progress">
+                                        <span class="qp-text">{{ quizIndex + 1 }} / {{ quizQuestions.length }}</span>
+                                        <div class="qp-bar">
+                                            <div class="qp-fill" :style="{ width: ((quizIndex + 1) / quizQuestions.length * 100) + '%' }"></div>
+                                        </div>
+                                    </div>
+
+                                    <!-- 选择题 -->
+                                    <div v-if="currentQuestion().mode === 'choice'" class="quiz-question">
+                                        <div class="q-word">{{ currentQuestion().word }}</div>
+                                        <div v-if="currentQuestion().phonetic" class="q-phonetic">{{ currentQuestion().phonetic }}</div>
+                                        <div class="q-options">
+                                            <div
+                                                v-for="(opt, i) in currentQuestion().options"
+                                                :key="'opt-' + i"
+                                                :class="['q-option', {
+                                                    picked: quizPicked === i,
+                                                    right: quizAnswered && opt === currentQuestion().answer,
+                                                    wrong: quizAnswered && quizPicked === i && opt !== currentQuestion().answer
+                                                }]"
+                                                @click="if (!quizAnswered) { quizPicked = i; }"
+                                            >
+                                                <span class="qo-index">{{ 'ABCD'.charAt(i) }}</span>
+                                                <span class="qo-text">{{ opt }}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- 拼写题 -->
+                                    <div v-else class="quiz-question">
+                                        <div class="q-meaning">{{ currentQuestion().meaning }}</div>
+                                        <input
+                                            v-model="quizInput"
+                                            class="q-input"
+                                            placeholder="拼出这个单词"
+                                            :disabled="quizAnswered"
+                                            @keyup.enter="if (!quizAnswered && quizInput) { submitAnswer(quizInput); }"
+                                        >
+                                        <div v-if="quizAnswered" class="q-answer">
+                                            正确答案：<b>{{ currentQuestion().word }}</b>
+                                        </div>
+                                    </div>
+
+                                    <!-- 反馈与操作 -->
+                                    <div v-if="quizAnswered" :class="['quiz-feedback', quizLastCorrect ? 'right' : 'wrong']">
+                                        {{ quizLastCorrect ? '✅ 答对了，间隔已拉长' : '❌ 答错了，明天再来一次' }}
+                                    </div>
+                                    <div class="quiz-actions">
+                                        <button
+                                            v-if="!quizAnswered"
+                                            :disabled="currentQuestion().mode === 'choice' ? quizPicked < 0 : !quizInput"
+                                            @click="submitAnswer(currentQuestion().mode === 'choice' ? currentQuestion().options[quizPicked] : quizInput)"
+                                            class="quiz-btn primary"
+                                        >
+                                            确认作答
+                                        </button>
+                                        <button v-else @click="nextQuestion()" class="quiz-btn primary">
+                                            {{ quizIndex + 1 < quizQuestions.length ? '下一题' : '看结果' }}
+                                        </button>
+                                        <button @click="quitQuiz()" class="quiz-btn">退出测验</button>
+                                    </div>
+                                </div>
+
+                                <!-- 无词可测 -->
+                                <div v-else class="empty-tip">
+                                    当前没有可测验的单词 —— 先去导入词表或添加单词吧。
+                                    <div class="quiz-result-actions">
+                                        <button @click="quitQuiz()" class="quiz-btn">返回单词本</button>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- 学习曲线（V11.8） -->
@@ -1215,6 +1349,7 @@
     <script src="js/morphology-module.js"></script>
     <script src="js/graph-module.js"></script>
     <script src="js/vocab-sync.js"></script>
+    <script src="js/quiz-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>
