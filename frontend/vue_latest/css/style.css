@@ -2298,3 +2298,122 @@ input, textarea, select {
     color: #fff;
     border-color: #d9534f;
 }
+
+/* ==================== V11.2 按大类折叠视图 ==================== */
+.relation-category-view {
+    margin-top: 4px;
+}
+
+.rcat-block {
+    margin-bottom: 6px;
+    border: 1px solid #e6e8ed;
+    border-radius: 8px;
+    background: #fff;
+    overflow: hidden;
+}
+
+.rcat-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+    background: #fafbfd;
+    user-select: none;
+    transition: background 0.15s ease;
+}
+
+.rcat-header:hover {
+    background: #f0f2f6;
+}
+
+.rcat-header.expanded {
+    background: #eef2f7;
+    border-bottom: 1px solid #e6e8ed;
+}
+
+.rcat-arrow {
+    font-size: 10px;
+    color: #888;
+    width: 12px;
+    text-align: center;
+}
+
+.rcat-name {
+    flex: 1;
+    font-weight: 600;
+    font-size: 14px;
+    color: #333;
+}
+
+.rcat-count {
+    background: #667eea;
+    color: #fff;
+    border-radius: 10px;
+    padding: 1px 8px;
+    font-size: 11px;
+    line-height: 18px;
+}
+
+.rcat-subs {
+    padding: 4px 0;
+}
+
+.rsub-block {
+    margin: 0 8px 6px;
+    border: 1px solid #f0f1f4;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.rsub-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    cursor: pointer;
+    background: #f7f8fa;
+    user-select: none;
+    font-size: 13px;
+    transition: background 0.15s ease;
+}
+
+.rsub-header:hover {
+    background: #eef0f3;
+}
+
+.rsub-header.expanded {
+    background: #e8edf2;
+}
+
+.rsub-arrow {
+    font-size: 9px;
+    color: #888;
+    width: 10px;
+    text-align: center;
+}
+
+.rsub-name {
+    flex: 1;
+    color: #444;
+}
+
+.rsub-count {
+    background: #eceef2;
+    color: #666;
+    border-radius: 8px;
+    padding: 0 6px;
+    font-size: 10px;
+    line-height: 16px;
+}
+
+.rsub-words {
+    padding: 6px 10px 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.rsub-words .relation-word {
+    font-size: 12px;
+}

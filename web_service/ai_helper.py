@@ -33,7 +33,7 @@ class AIHelper:
     def __init__(self, api_key=None, db_path=None, model="qwen2.5",
                  ollama_base="http://localhost:11434", variant_rules_path=None):
         """
-        初始化 AI 助手（V11.1：后端从通义千问切换到本地 Ollama）
+        初始化 AI 助手（V11.2：后端 Ollama + 引用来源 + 构词法分析）
 
         Args:
             api_key: 已废弃，保留仅为兼容旧调用（Ollama 无需鉴权）
@@ -571,13 +571,17 @@ class AIHelper:
 
     def query_word_info(self, word):
         """
-        查询单个单词的详细信息（定义、例句、关系、词源）
+        查询单个单词的详细信息（V11.0 schema：多源联合存储）
 
-        Args:
-            word: 单词
+        words 表：每个 source 一行（word, source, pos_list, definitions, examples,
+                                  etymology_text, etymology_detail, morphemes, ...）
+        relations 表：单行存跨源关系 (word, target, relation_type, sources=JSON[], refs=JSON[])
 
         Returns:
             dict: 单词信息
+                - metadata: 合并后的多源元数据（含 morphemes_by_source /
+                          etymology_detail_by_source；兼容旧字段 etymology/pos/phonetics）
+                - relations: {rel_type: [{target, source, slot, ref}, ...]}
         """
         conn = self.get_db_connection()
         if not conn:
@@ -586,22 +590,89 @@ class AIHelper:
         try:
             cursor = conn.cursor()
 
-            # 查询元数据
-            cursor.execute('SELECT * FROM words WHERE word = ? LIMIT 1', (word,))
-            metadata_row = cursor.fetchone()
+            # V11.0 schema: words 表每个 source 一行，合并多源 metadata
+            cursor.execute('SELECT * FROM words WHERE word = ?', (word,))
+            rows = cursor.fetchall()
 
-            metadata = {}
-            if metadata_row:
-                metadata = dict(metadata_row)
-                # 解析 JSON 字段
-                for field in ['definitions', 'examples', 'etymology', 'phonetics', 'pos']:
-                    if field in metadata and metadata[field]:
-                        try:
-                            metadata[field] = json.loads(metadata[field])
-                        except (json.JSONDecodeError, TypeError):
-                            pass
+            metadata = {
+                'word': word,
+                'sources': [],
+                'pos_list': [],
+                'definitions': [],
+                'examples': [],
+                'etymology_text': '',
+                'phonetics': [],
+                'morphemes_by_source': {},       # {source: [{form, type}, ...]}
+                'etymology_detail_by_source': {},  # {source: {nmorph, prs_signature, ...}}
+            }
+            for row in rows:
+                r = dict(row)
+                src = r.get('source') or ''
+                if src and src not in metadata['sources']:
+                    metadata['sources'].append(src)
 
-            # 查询关系（扁平关系，按类型分组）
+                # pos_list
+                try:
+                    pos_raw = r.get('pos_list')
+                    pos = json.loads(pos_raw) if pos_raw else []
+                    for p in pos:
+                        if p and p not in metadata['pos_list']:
+                            metadata['pos_list'].append(p)
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+                # definitions
+                try:
+                    defs_raw = r.get('definitions')
+                    defs = json.loads(defs_raw) if defs_raw else []
+                    for d in defs:
+                        if d and d not in metadata['definitions']:
+                            metadata['definitions'].append(d)
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+                # examples
+                try:
+                    exs_raw = r.get('examples')
+                    exs = json.loads(exs_raw) if exs_raw else []
+                    for e in exs:
+                        if e and e not in metadata['examples']:
+                            metadata['examples'].append(e)
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+                # phonetics（V11.0 schema 列名 pronunciation）
+                pron = (r.get('pronunciation') or '').strip()
+                if pron and pron not in metadata['phonetics']:
+                    metadata['phonetics'].append(pron)
+
+                # etymology_text（取第一个非空）
+                if r.get('etymology_text') and not metadata['etymology_text']:
+                    metadata['etymology_text'] = r['etymology_text']
+
+                # morphemes（按 source 分组）
+                try:
+                    morphs_raw = r.get('morphemes')
+                    morphs = json.loads(morphs_raw) if morphs_raw else []
+                    if morphs and src:
+                        metadata['morphemes_by_source'][src] = morphs
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+                # etymology_detail（按 source 分组，含 morpholex 的 nmorph/prs_signature）
+                try:
+                    ed_raw = r.get('etymology_detail')
+                    ed = json.loads(ed_raw) if ed_raw else {}
+                    if ed and src:
+                        metadata['etymology_detail_by_source'][src] = ed
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+            # 兼容旧字段名（build_context 仍读 pos / phonetics / etymology）
+            metadata['pos'] = metadata['pos_list']
+            metadata['etymology'] = metadata['etymology_text']
+
+            # V11.0 schema: relations 表用 sources/refs JSON 数组
             cursor.execute('SELECT * FROM relations WHERE word = ?', (word,))
             relation_rows = cursor.fetchall()
 
@@ -609,12 +680,30 @@ class AIHelper:
             for row in relation_rows:
                 rel = dict(row)
                 rel_type = rel.get('relation_type', 'unknown')
-                relations_by_type[rel_type].append({
-                    'target': rel.get('target_word', ''),
-                    'source': rel.get('source', ''),
-                    'category': rel.get('category', ''),
-                    'sub_category': rel.get('sub_category', ''),
-                })
+                target = rel.get('target', '')
+                # sources 是 JSON 数组
+                try:
+                    sources_raw = rel.get('sources')
+                    sources_list = json.loads(sources_raw) if sources_raw else []
+                except (json.JSONDecodeError, TypeError):
+                    sources_list = []
+                # refs 是按 sources 顺序对应的 ref 列表
+                try:
+                    refs_raw = rel.get('refs')
+                    refs_list = json.loads(refs_raw) if refs_raw else []
+                except (json.JSONDecodeError, TypeError):
+                    refs_list = []
+
+                if not sources_list:
+                    sources_list = ['未知']
+                for i, src in enumerate(sources_list):
+                    ref = refs_list[i] if i < len(refs_list) else {}
+                    relations_by_type[rel_type].append({
+                        'target': target,
+                        'source': src,
+                        'slot': f"{src} / {rel_type}",   # V11.0 关系表无大/子类，用源+类型
+                        'ref': ref,
+                    })
 
             conn.close()
 
@@ -624,7 +713,10 @@ class AIHelper:
                 'relations': dict(relations_by_type),
             }
         except Exception as e:
-            conn.close()
+            try:
+                conn.close()
+            except Exception:
+                pass
             return {'word': word, 'error': str(e)}
 
     def build_context(self, question, keywords, word_infos):
@@ -1117,13 +1209,17 @@ class AIHelper:
 
     def ask(self, question):
         """
-        智能问答主函数
+        智能问答主函数（V11.2：增加引用来源 + 构词法分析）
 
         Args:
             question: 用户问题
 
         Returns:
             dict: 回答结果
+                - answer:  回答文本（末尾自动追加「引用来源」段）
+                - citations: 引用列表 [{index, source, slot, word, target, relation_type}, ...]
+                - morphology: 构词法摘要 {items: [{word, prefix, root, suffix, morphemes, ...}]}
+                - keywords / question_type / words_queried / query_time / model
         """
         start_time = time.time()
 
@@ -1140,22 +1236,272 @@ class AIHelper:
             if info:
                 word_infos.append(info)
 
-        # 4. 构建上下文
-        context = self.build_context(question, keywords, word_infos)
+        # 4. V11.2 引用来源：从 word_infos 中提炼各源-分类槽-词条三元组
+        citations = self._build_citations(word_infos)
 
-        # 5. 调用 AI API
+        # 5. V11.2 构词法摘要：morpholex 词素切分 + variant_rules 前后缀识别
+        morphology = self._build_morphology_summary(word_infos)
+
+        # 6. 构建上下文（原始），再注入 V11.2 引用规则 + 可引用数据 + 构词法数据
+        context = self.build_context(question, keywords, word_infos)
+        context = self._inject_citations(context, citations, morphology)
+
+        # 7. 调用 LLM
         answer = self.call_qwen_api(context)
 
-        # 6. 返回结果
+        # 8. 自动追加「引用来源」段（若 LLM 已在答案中写则不重复）
+        answer = self._append_references_section(answer, citations)
+
+        # 9. 返回结果
         return {
             'question': question,
             'answer': answer,
+            'citations': citations,
+            'morphology': morphology,
             'keywords': keywords,
             'question_type': q_type,
             'words_queried': [info.get('word') for info in word_infos if info],
             'query_time': round(time.time() - start_time, 2),
             'model': self.model,
         }
+
+    # ------------------------------------------------------------------ V11.2
+
+    def _build_citations(self, word_infos):
+        """
+        V11.2：从查询到的单词中提炼可引用条目（去重 + 限流）
+
+        Returns:
+            list[dict]: [{index, source, slot, word, target, relation_type}, ...]
+                每个关系类型最多 5 条，总数上限 20
+        """
+        if not word_infos:
+            return []
+        seen = set()
+        out = []
+        cap_per_type = 5
+        cap_total = 20
+        for info in word_infos:
+            if not info or 'error' in info:
+                continue
+            word = info.get('word', '')
+            relations = info.get('relations', {}) or {}
+            for rel_type, rel_list in relations.items():
+                count = 0
+                for r in (rel_list or []):
+                    if count >= cap_per_type:
+                        break
+                    target = (r or {}).get('target', '')
+                    src = (r or {}).get('source', '')
+                    slot = (r or {}).get('slot', '') or f"{src} / {rel_type}"
+                    key = (src, slot, word, target, rel_type)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    count += 1
+                    out.append({
+                        'index': len(out) + 1,
+                        'source': src,
+                        'slot': slot,
+                        'word': word,
+                        'target': target,
+                        'relation_type': rel_type,
+                    })
+                    if len(out) >= cap_total:
+                        return out
+        return out
+
+    # V11.2 常见英文前后缀兜底（仅当 variant_rules 为空时使用）
+    _COMMON_EN_SUFFIXES = [
+        ('ization', 7), ('ation', 5), ('iveness', 7), ('fulness', 7), ('ousness', 7),
+        ('ities', 5), ('ments', 5), ('ness', 4), ('able', 4), ('ible', 4), ('tion', 4),
+        ('sion', 4), ('ment', 4), ('ing', 3), ('ity', 3), ('ous', 3), ('ive', 3),
+        ('ful', 3), ('less', 4), ('ly', 2), ('er', 2), ('or', 2), ('ed', 2),
+        ('es', 2), ('al', 2), ('ic', 2), ('s', 1),
+    ]
+    _COMMON_EN_PREFIXES = [
+        ('over', 4), ('under', 5), ('mis', 3), ('non', 3), ('dis', 3),
+        ('pre', 3), ('re', 2), ('un', 2), ('in', 2), ('im', 2), ('ir', 2), ('de', 2),
+    ]
+
+    def _build_morphology_summary(self, word_infos):
+        """
+        V11.2：对查询到的每个单词做构词法分析摘要
+
+        数据来源：
+        - words.morphemes_by_source['morpholex']：[{form, type}, ...]
+        - words.etymology_detail_by_source['morpholex']：{nmorph, prs_signature, segmentation, ...}
+        - variant_rules（self.identify_morphology_slots）识别前缀/后缀
+        - 兜底：常见英文前后缀启发式（仅当 variant_rules 不可用时）
+        """
+        if not word_infos:
+            return None
+        items = []
+        for info in word_infos:
+            if not info or 'error' in info:
+                continue
+            word = info.get('word', '')
+            if not word:
+                continue
+            metadata = info.get('metadata', {}) or {}
+
+            # 1) MorphoLex 词素切分（从合并的 metadata 中按 source 取）
+            morphemes = []
+            nmorph = None
+            prs_signature = None
+            mb_src = metadata.get('morphemes_by_source') or {}
+            for src, mlist in mb_src.items():
+                if src == 'morpholex' and mlist:
+                    morphemes = [m.get('form', '') for m in mlist if m.get('form')]
+                    break
+            ed_src = metadata.get('etymology_detail_by_source') or {}
+            if 'morpholex' in ed_src and isinstance(ed_src['morpholex'], dict):
+                ed = ed_src['morpholex']
+                nmorph = ed.get('nmorph')
+                prs_signature = ed.get('prs_signature')
+
+            # 2) variant_rules 识别前缀/后缀
+            slots = self.identify_morphology_slots(word) or []
+            prefix_slots = [s for s in slots if s.get('type') == 'prefix']
+            suffix_slots = [s for s in slots if s.get('type') == 'suffix']
+
+            # 3) 拼出 prefix_root_suffix（按 variant 长度从长到短匹配）
+            root = word
+            prefix = None
+            suffix = None
+            prefix_meta = None
+            suffix_meta = None
+
+            if prefix_slots:
+                for s in sorted(prefix_slots, key=lambda x: -len((x.get('variant') or '').rstrip('-'))):
+                    v = (s.get('variant') or '').rstrip('-')
+                    if v and root.lower().startswith(v):
+                        prefix = v
+                        prefix_meta = s
+                        root = root[len(v):]
+                        break
+            if suffix_slots:
+                for s in sorted(suffix_slots, key=lambda x: -len((x.get('variant') or '').lstrip('-'))):
+                    v = (s.get('variant') or '').lstrip('-')
+                    if v and root.lower().endswith(v):
+                        suffix = v
+                        suffix_meta = s
+                        root = root[:-len(v)] if len(v) <= len(root) else root
+                        break
+
+            # 4) 兜底：常见英文前后缀（只在 variant_rules 完全没匹配时启用）
+            used_fallback = False
+            if not prefix_slots and not suffix_slots and len(word) >= 3:
+                wl = word.lower()
+                for p, plen in self._COMMON_EN_PREFIXES:
+                    if wl.startswith(p) and len(word) - plen >= 2:
+                        prefix = p
+                        prefix_meta = {'type': 'prefix', 'variant': p, 'source': 'common_english_heuristic'}
+                        root = word[plen:]
+                        used_fallback = True
+                        break
+                for s, slen in self._COMMON_EN_SUFFIXES:
+                    if s == 's' and word.endswith('s') and len(word) - 1 < 2:
+                        continue
+                    if wl.endswith(s) and len(root) - slen >= 2:
+                        suffix = s
+                        suffix_meta = {'type': 'suffix', 'variant': s, 'source': 'common_english_heuristic'}
+                        root = root[:-slen] if slen <= len(root) else root
+                        used_fallback = True
+                        break
+
+            if morphemes or prefix or suffix or prefix_slots or suffix_slots or nmorph or prs_signature:
+                items.append({
+                    'word': word,
+                    'root': root if root.lower() != word.lower() else None,
+                    'prefix': prefix,
+                    'suffix': suffix,
+                    'morphemes': morphemes,
+                    'nmorph': nmorph,
+                    'prs_signature': prs_signature,
+                    'prefix_slot': prefix_meta,
+                    'suffix_slot': suffix_meta,
+                    'matched_slots_count': len(slots),
+                    'used_heuristic_fallback': used_fallback,
+                })
+        return {'items': items} if items else None
+
+    def _inject_citations(self, context, citations, morphology):
+        """
+        V11.2：在 build_context 输出中注入引用规则 + 可引用数据 + 构词法数据
+
+        - 引用规则放在上下文最前面（强指令）
+        - 可引用数据 + 构词法数据放在「【请回答】」标记之前
+        """
+        citation_rule = (
+            "\n【V11.2 引用规则 - 必读】\n"
+            "1. **正文必须用 [n] 引用**：在正文中**每一个**具体数据库事实后，**必须紧跟**方括号编号（如「eats 是 eat 的第三人称单数现在式 [2]」）。\n"
+            "   编号 n 严格对应下面「可引用数据」中的 [n]。引用示例：\n"
+            "   - 错：'eats 是 eat 的第三人称单数现在式。'（缺引用）\n"
+            "   - 对：'eats 是 eat 的第三人称单数现在式 [2]。'\n"
+            "2. **末尾统一列引用来源**：回答末尾**只能有一处**「## 引用来源」章节，按编号列出每条引用对应的数据源/分类槽/词条。\n"
+            "   **不要**在正文里另写一份「引用来源」或类似小标题。\n"
+            "3. **构词法分析**：如「构词法数据」中有数据，必须在回答中包含「构词法分析」小节，说明前缀-词根-后缀结构与词素切分。\n"
+            "4. **优先级**：数据库数据 > 你的通用知识。如果数据库有数据，必须用数据库数据回答。\n"
+        )
+
+        ref_lines = ["\n【可引用数据】（用于 [n] 引用）"]
+        if citations:
+            for c in citations:
+                ref_lines.append(
+                    f"- [{c['index']}] **{c['source']}** · {c['slot']} · `{c['word']} → {c['target']}`"
+                )
+        else:
+            ref_lines.append("（无可引用的数据库关系）")
+
+        morph_lines = ["\n【构词法数据】"]
+        if morphology and morphology.get('items'):
+            for it in morphology['items']:
+                parts = []
+                if it.get('prefix'):
+                    parts.append(f"prefix=`{it['prefix']}`")
+                if it.get('root'):
+                    parts.append(f"root=`{it['root']}`")
+                if it.get('suffix'):
+                    parts.append(f"suffix=`{it['suffix']}`")
+                if not parts:
+                    parts.append("（未识别出前后缀）")
+                line = f"- `{it['word']}`: " + " + ".join(parts)
+                if it.get('morphemes'):
+                    line += f" | morphemes=`{','.join(it['morphemes'])}`"
+                if it.get('nmorph') is not None:
+                    line += f" | nmorph={it['nmorph']}"
+                if it.get('prs_signature'):
+                    line += f" | prs_signature={it['prs_signature']}"
+                morph_lines.append(line)
+        else:
+            morph_lines.append("（无构词法数据）")
+
+        appendix = '\n'.join(ref_lines) + '\n' + '\n'.join(morph_lines) + '\n'
+        marker = '\n【请回答】'
+        if marker in context:
+            head, tail = context.split(marker, 1)
+            return citation_rule + head + appendix + marker + tail
+        return citation_rule + context + appendix
+
+    def _append_references_section(self, answer, citations):
+        """
+        V11.2：在 answer 末尾自动追加「引用来源」段
+
+        若 LLM 已在答案中写过 引用来源 / 引用 / References 任意一种标题，则不重复追加。
+        """
+        if not citations or not answer:
+            return answer
+        if ('## 引用来源' in answer
+                or '## 引用' in answer
+                or '## References' in answer):
+            return answer
+        lines = ['\n\n## 引用来源\n']
+        for c in citations:
+            lines.append(
+                f"- [{c['index']}] **{c['source']}** · {c['slot']} · `{c['word']} → {c['target']}`"
+            )
+        return answer.rstrip() + '\n' + '\n'.join(lines)
 
 
 # ============================================================================

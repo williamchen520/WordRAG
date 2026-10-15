@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
-var APP_VERSION = 'V11.1';
+var APP_VERSION = 'V11.2';
 
 // ==================== 图谱配置常量 ====================
 var GRAPH_CONFIG = {
@@ -147,7 +147,7 @@ createApp({
         var sourceFilter = ref([]);           // 选中的数据源（空 = 全部）
         var slotFilter = ref([]);             // 选中的分类槽
         var tagFilter = ref([]);              // 选中的标签
-        var relationsViewMode = ref('type');  // type：按关系类型 | source：按数据源分组
+        var relationsViewMode = ref('category');  // V11.2 默认按大类折叠 | type：按关系类型 | source：按数据源分组
         var showRelationTagFilter = ref(false);  // 筛选面板是否展开（与图谱的多选筛选面板区分）
 
         // ==================== 图谱相关响应式数据 ====================
@@ -1256,6 +1256,48 @@ createApp({
             return out;
         });
 
+        // V11.2 按大类折叠视图：category(大类) -> sub(子类) -> items[]
+        // 默认只显示大类，点击展开看子类和细节
+        var relationsByCategory = computed(function() {
+            var items = filteredRelationItems.value;
+            var tree = {};
+            for (var i = 0; i < items.length; i++) {
+                var it = items[i];
+                // slot 形如 "source / 大类 / 子类 / detail"，逐段拆分兜底
+                var parts = (it.slot || '').split(' / ');
+                var cat = parts[1] || '未分类';
+                var sub = parts[2] || '未细分';
+                if (!tree[cat]) tree[cat] = { _count: 0, _sub: {} };
+                if (!tree[cat]._sub[sub]) tree[cat]._sub[sub] = { _count: 0, _items: [] };
+                var arr = tree[cat]._sub[sub]._items;
+                var exists = false;
+                for (var j = 0; j < arr.length; j++) {
+                    if (arr[j].target === it.target) { exists = true; break; }
+                }
+                if (!exists) {
+                    arr.push(it);
+                    tree[cat]._sub[sub]._count++;
+                    tree[cat]._count++;
+                }
+            }
+            return tree;
+        });
+
+        // V11.2：按大类/子类展开状态（默认全部折叠）
+        var expandedCategories = ref({});
+
+        // V11.2：切换大类折叠
+        var toggleCategory = function(cat) {
+            var cur = expandedCategories.value;
+            cur[cat] = !cur[cat];
+        };
+
+        // V11.2：切换子类折叠（key 形如 "cat::sub"）
+        var toggleSubCategory = function(cat, sub) {
+            var key = cat + '::' + sub;
+            expandedCategories.value[key] = !expandedCategories.value[key];
+        };
+
         // 关系词总数
         var relationsCount = computed(function() {
             var total = 0;
@@ -1349,10 +1391,21 @@ createApp({
             showRelationTagFilter.value = !showRelationTagFilter.value;
         };
 
-        // 切换关系视图（按类型 / 按数据源）
+        // 切换关系视图（按大类 / 按类型 / 按数据源）
         var toggleRelationViewMode = function() {
-            relationsViewMode.value = (relationsViewMode.value === 'type') ? 'source' : 'type';
+            var cur = relationsViewMode.value;
+            relationsViewMode.value = (cur === 'category') ? 'type'
+                                    : (cur === 'type') ? 'source' : 'category';
         };
+
+        // 当前视图模式的按钮标签
+        var viewModeLabel = computed(function() {
+            var m = relationsViewMode.value;
+            if (m === 'category') return '📂 按大类';
+            if (m === 'type') return '🗂 按类型';
+            if (m === 'source') return '📚 按数据源';
+            return m;
+        });
 
         // 通用：在筛选数组里增删一项
         var toggleFilterValue = function(filterRef, value) {
@@ -3030,6 +3083,11 @@ createApp({
             relationItems: relationItems,
             filteredRelationItems: filteredRelationItems,
             relationsBySourceView: relationsBySourceView,
+            relationsByCategory: relationsByCategory,
+            expandedCategories: expandedCategories,
+            toggleCategory: toggleCategory,
+            toggleSubCategory: toggleSubCategory,
+            viewModeLabel: viewModeLabel,
             sourceOptions: sourceOptions,
             slotOptions: slotOptions,
             sidebarSlotOptions: sidebarSlotOptions,

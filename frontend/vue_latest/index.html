@@ -269,7 +269,7 @@
                                             <span class="rf-arrow">{{ showRelationTagFilter ? '▲' : '▼' }}</span>
                                         </button>
                                         <button class="rf-btn" @click="toggleRelationViewMode">
-                                            {{ relationsViewMode === 'type' ? '🗂 按类型' : '📚 按数据源' }}
+                                            {{ viewModeLabel }}
                                         </button>
                                         <button
                                             v-if="activeRelationFilterCount > 0"
@@ -310,8 +310,54 @@
                                     </div>
                                 </div>
 
-                                <!-- 视图一：按关系类型 -->
-                                <template v-if="relationsViewMode === 'type'">
+                                <!-- 视图一：按大类折叠（V11.2 默认） -->
+                                <div v-if="relationsViewMode === 'category'" class="relation-category-view">
+                                    <div v-for="(catData, cat) in relationsByCategory" :key="'rcat-' + cat" class="rcat-block">
+                                        <div
+                                            @click="toggleCategory(cat)"
+                                            :class="['rcat-header', { expanded: expandedCategories[cat] }]"
+                                        >
+                                            <span class="rcat-arrow">{{ expandedCategories[cat] ? '▼' : '▶' }}</span>
+                                            <span class="rcat-name">{{ cat }}</span>
+                                            <span class="rcat-count">{{ catData._count }}</span>
+                                        </div>
+                                        <div v-show="expandedCategories[cat]" class="rcat-subs">
+                                            <div
+                                                v-for="(subData, sub) in catData._sub"
+                                                :key="'rsub-' + cat + '-' + sub"
+                                                class="rsub-block"
+                                            >
+                                                <div
+                                                    v-if="Object.keys(catData._sub).length > 1"
+                                                    @click="toggleSubCategory(cat, sub)"
+                                                    :class="['rsub-header', { expanded: expandedCategories[cat + '::' + sub] }]"
+                                                >
+                                                    <span class="rsub-arrow">{{ expandedCategories[cat + '::' + sub] ? '▼' : '▶' }}</span>
+                                                    <span class="rsub-name">{{ sub }}</span>
+                                                    <span class="rsub-count">{{ subData._count }}</span>
+                                                </div>
+                                                <div
+                                                    v-show="Object.keys(catData._sub).length === 1 || expandedCategories[cat + '::' + sub]"
+                                                    class="rsub-words"
+                                                >
+                                                    <span
+                                                        v-for="(it, i) in subData._items.slice(0, 30)"
+                                                        :key="'rcword-' + cat + '-' + sub + '-' + i"
+                                                        @click="quickSearch(it.target)"
+                                                        class="relation-word"
+                                                        :title="'来源：' + it.source + ' | ' + it.slot"
+                                                    >
+                                                        {{ it.target }}
+                                                        <span class="rw-source">{{ it.source }}</span>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 视图二：按关系类型 -->
+                                <template v-else-if="relationsViewMode === 'type'">
                                     <div class="relation-types">
                                         <div
                                             v-for="(count, type) in relationsByType"

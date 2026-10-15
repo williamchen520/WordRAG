@@ -47,7 +47,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.1'
+API_VERSION = 'V11.2'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1024,7 +1024,7 @@ def api_calculate_layout():
 
 @app.route('/api/ask', methods=['POST'])
 def api_ask():
-    """AI 智能问答（V11.1：基于本地 Ollama + 本地词汇数据库）"""
+    """AI 智能问答（V11.2：基于本地 Ollama + 引用来源 + 构词法分析）"""
     if AI_HELPER is None:
         return jsonify({
             'error': 'AI 功能未启用（ai_helper 未能导入）。请确认已安装 requests，且 Ollama 服务可用'
@@ -1253,7 +1253,7 @@ def main():
             variant_rules_path=variant_rules_path
         )
         app.logger.info("=" * 60)
-        app.logger.info("🤖 AI 智能问答功能已启用（V11.1 - 本地 Ollama）")
+        app.logger.info("🤖 AI 智能问答功能已启用（V11.2 - 引用来源 + 构词法）")
         app.logger.info(f"  后端: Ollama ({args.ollama_url})")
         app.logger.info(f"  模型: {args.ai_model}")
         app.logger.info("  接口: POST /api/ask")

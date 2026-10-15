@@ -1,6 +1,6 @@
 # 词源智能 RAG 项目 - 完整项目包
 
-**版本：V11.1**
+**版本：V11.2**
 **打包日期：2026-10-15**
 **项目状态：测试通过，稳定运行**
 
@@ -26,7 +26,7 @@
 ## 📁 项目目录结构
 
 ```
-词源智能RAG_完整项目包_V11.1/
+词源智能RAG_完整项目包_V11.2/
 ├── README.md                          ← 本文件（项目总说明）
 ├── 数据处理脚本/                       ← 从原始数据到统一数据库的完整处理流程
 │   ├── extract_wiktionary_english.py  ← 提取Wiktionary英语数据
@@ -233,15 +233,16 @@ python3 web_api.py \
 | V10.101 - V10.104 | 思维导图布局、跨层级边、关系图例、框选多选、构词法分析倒查规则设计 |
 | **V11.0** | **多源联合检索架构（五源：kaikki / wordnet / etymology_db / unimorph / morpholex）+ 源/分类槽/标签过滤** |
 | **V11.1** | **关系过滤侧栏（始终显示五源 + 分类槽组合过滤）+ 本地 Ollama qwen2.5 替代通义千问** |
+| **V11.2** | **AI 引用来源 + 构词法分析 + 关系词按大类折叠（默认视图）** |
 
 ### 当前最新版本
 
-**V11.1**（前端 + 后端统一版本号）
+**V11.2**（前端 + 后端统一版本号）
 
-- 架构：在 V11.0 多源联合检索基础上新增左侧关系过滤侧栏
-- 前端：固定显示 `kaikki / wordnet / etymology_db / unimorph / morpholex` 五个数据源（多选），加分类槽多选面板，源与槽之间 AND 组合
-- 后端：AI 问答从通义千问 DashScope API 切换到本地 Ollama（默认 `qwen2.5`，`http://localhost:11434`），不再需要 API Key
-- 启动要求：本地 `ollama serve` + `ollama pull qwen2.5`（首次）
+- AI 回答：每个数据点用 `[n]` 形式引用，文末自动补「引用来源」段，响应体新增 `citations[]` 列表
+- AI 构词法：响应体新增 `morphology{}`，融合 morpholex 词素切分 + variant_rules 前后缀识别
+- 前端：关系词默认按大类折叠（📂 按大类），可切换为按类型（🗂）或按数据源（📚）
+- 兼容：旧的 AI 字段（answer/keywords/...）全部保留，前端不读 citations/morphology 也不报错
 
 ---
 

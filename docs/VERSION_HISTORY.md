@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.1
+> 最新版本：V11.2
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,8 +10,9 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1
-  │        │         │         │         │          │         │
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2
+  │        │         │         │         │          │         │         │
+  │        │         │         │         │          │         │         └─ AI 引用 + 构词法 + 大类折叠
   │        │         │         │         │          │         └─ 关系过滤侧栏 + 本地 Ollama
   │        │         │         │         │          └─ 多源联合检索架构（五源 + 标签过滤）
   │        │         │         │         └─ 关系词展开/收起
@@ -297,7 +298,7 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 
 ---
 
-### 🧬 V11.1 - 关系过滤侧栏 + 本地 Ollama 接入版 ⭐⭐⭐（最新版本）
+### 🧬 V11.1 - 关系过滤侧栏 + 本地 Ollama 接入版 ⭐⭐⭐
 
 **核心变更：让用户更直接地控制「看哪个源的哪种关系」+ 让 AI 完全本地化**
 
@@ -322,6 +323,51 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 
 ---
 
+### 🧬 V11.2 - AI 引用 + 构词法 + 分类槽折叠版 ⭐⭐（最新版本）
+
+**核心变更：让 AI 回答可追溯 + 让长关系列表可折叠**
+
+#### 1. AI 回答：引用来源（citations）
+- `ai_helper.ask()` 新增 `_build_citations()`：从查询到的 `word_infos` 中按 `(源, 分类槽, 单词, 目标词, 关系类型)` 去重提炼，每类最多 5 条、总上限 20 条，编号 `[1]..[n]`
+- `_inject_citations()` 在上下文开头注入 V11.2 引用规则，**强制要求 LLM 用 `[n]` 形式引用数据库数据**，并在文末写出 `## 引用来源` 章节
+- `_append_references_section()`：若 LLM 没写引用来源段（兜底），后端用确定性数据补上
+- 响应体新增 `citations: [{index, source, slot, word, target, relation_type}, ...]`，供前端结构化渲染
+
+#### 2. AI 回答：构词法分析（morphology）
+- 新增 `_build_morphology_summary()`：从 `words.morphemes_by_source['morpholex']` 取词素切分，从 `etymology_detail_by_source['morpholex']` 取 nmorph / prs_signature；用 `variant_rules` 识别前缀-后缀；剥离后剩余为 root
+- 响应体新增 `morphology: {items: [{word, prefix, root, suffix, morphemes, nmorph, prs_signature, prefix_slot, suffix_slot, matched_slots_count, used_heuristic_fallback}]}`
+- 上下文注入「构词法数据」段，要求 LLM 在回答中包含「构词法分析」小节（前缀-词根-后缀 + 词素切分）
+- **兜底**：`data/variant_rules/variant_rules.json` 文件不存在（V11.0 遗留），`identify_morphology_slots()` 恒返回 0 条。
+  因此加了一组常见英文前后缀启发式（`_COMMON_EN_PREFIXES` / `_COMMON_EN_SUFFIXES`），
+  仅当 variant_rules 完全没匹配时启用，结果标记 `used_heuristic_fallback: true`。
+  例：`eats` → `root=eat, suffix=s`；`happy` → `morphemes=[happy], nmorph=1, prs=0,1,0`。
+
+#### 3. 前端：关系词按大类折叠（默认视图）
+- 关系词新增「按大类」视图，**作为 V11.2 默认视图**：把 `slot` 的二级/三级层级聚合成 `大类 → 子类 → 关系词` 的树状结构
+- 默认只显示大类；点击大类展开看子类（子类也可点击展开），最终显示关系词
+- 视图切换按钮现支持三态循环：📂 按大类（默认）→ 🗂 按类型 → 📚 按数据源
+- 单子类的大类直接显示关系词（中间层自动隐藏）
+- 新增计算属性：`relationsByCategory`、`expandedCategories`、`viewModeLabel`；新增方法 `toggleCategory(cat)` / `toggleSubCategory(cat, sub)`
+
+#### 4. 顺带修复：V11.0 遗留的 schema 不匹配（bug）
+- `query_word_info()` 仍在用 V10 列名（`target_word` / `source` / `category` / `sub_category`），
+  而 V11.0 的 `relations` 表是 `target` + `sources`(JSON 数组) + `refs`(JSON 数组)、无 category 列；
+  `words` 表也从单源单行变成每源一行（`source` / `pos_list` / `morphemes` / `etymology_text`）。
+  结果是 AI 拿到的关系全是空 source/空 target，词素数据也读不到。
+- 改为：遍历所有源行合并 metadata（`morphemes_by_source` / `etymology_detail_by_source`）、
+  解析 `sources`/`refs` JSON 数组并把每个源拆成独立关系条目、`slot` 用 `源 / relation_type` 兜底、
+  兼容旧字段名 `pos` / `etymology` / `phonetics`（映射到 `pos_list` / `etymology_text` / `pronunciation`）
+- 修复后 `eats` 的 citations 从「4 条空 source」变成「6 条带 wordnet/unimorph/morpholex」
+
+#### 5. 兼容性
+- 旧的 `citations: []` 字段名沿用，但内容从 0 项升到 1-20 项；旧前端不读该字段，无破坏
+- 旧的 `morphology: null` 兜底（无 morpholex/variant_rules 数据时），不报错
+- 视图切换对历史词/已展开状态无影响（仅是显示方式改变）
+- 已知限制：`## 引用来源` 段由后端兜底保证必然存在；但正文内联 `[n]` 标记依赖 qwen2.5 遵循指令，
+  实测构词法类问题会用（如 `[2]` `[4]` `[5]` `[6]`），定义类问题有时不用
+
+---
+
 ## 🏗️ 核心架构
 
 ### 数据层
@@ -335,7 +381,7 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 - **4步查询**：元数据 → 关系分类槽（按数据源分组）→ 扁平关系 → 单词网络
 
 ### API层
-- **Flask后端**：web_api.py（V11.1）
+- **Flask后端**：web_api.py（V11.2）
 - **主要接口**：
   - GET /api/search?q=xxx（模糊搜索）
   - GET /api/word/<word>（完整信息，含 relations_by_source / relations_flat）
@@ -375,6 +421,7 @@ V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 �
 | V10.41.0 | 关系词展开/收起 | ⭐ 体验优化 |
 | **V11.0** | **多源联合检索架构（五源 + 源/分类槽/标签过滤）** | ⭐⭐⭐ 架构升级 |
 | **V11.1** | **关系过滤侧栏 + 本地 Ollama（qwen2.5）** | ⭐⭐ 体验提升 + 隐私本地化 |
+| **V11.2** | **AI 引用 + 构词法分析 + 分类槽折叠** | ⭐⭐ 可追溯性 + 长列表折叠 |
 
 ---
 
@@ -438,14 +485,14 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 
 ## 📅 版本统计
 
-- **总版本数**：65个（包括小版本）
-- **大版本迭代**：V10.1 → V11.1
-- **核心功能版本**：约17个
+- **总版本数**：66个（包括小版本）
+- **大版本迭代**：V10.1 → V11.2
+- **核心功能版本**：约18个
 - **开发周期**：约2天（2026-09-09 ~ 2026-09-11）
-- **代码行数**：后端约3000行，前端约2500行
+- **代码行数**：后端约3200行，前端约2700行
 
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-15（V11.1 - 关系过滤侧栏 + 本地 Ollama）*
-*项目版本：V11.0*
+*最近更新：2026-10-15（V11.2 - AI 引用 + 构词法 + 分类槽折叠）*
+*项目版本：V11.2*
