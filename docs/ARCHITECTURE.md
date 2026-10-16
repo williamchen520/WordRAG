@@ -214,6 +214,13 @@ V11.19 之前失败时会 `dict.get(text, text)` 把英文原样返回、HTTP �
 **铁律 2：不编数字。** 不做「预计需要 X 分钟」这类估算 —— 秒数/速度没有真实依据。
 页面上每个数都要能在两处以上对上。
 
+**铁律 3：「范围一变就同步」必须挂在 ref 上，不能只包一层函数。**
+`planFormDailyNew` 是 `activeDeckId` 的派生视图，所以切表后必须重新同步；
+同步挂在 `watch(activeDeckId, …, { flush:'sync' })`（app.js）——
+这是**唯一**入口。不能只给 `setActiveDeck()` 包一层：模板里的
+`<select v-model="activeDeckId">` 直接改 ref、根本不经过它（V11.23 就是这么写坏词表的：
+下拉框切表 → 输入框留着旧范围的 30 → 保存把新词表写成每天 30 个、目标日落到过去）。
+
 **恒等式（`tests/verify_frontend_headless.js` 第 15 节逐条钉住）**：
 
 ```

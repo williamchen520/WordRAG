@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.22';
+var APP_VERSION = 'V11.23';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1472,13 +1472,20 @@ createApp({
         for (var k in familyModule) { ctx[k] = familyModule[k]; }
         var resetWordFamily = ctx.resetWordFamily;
 
-        // V11.22：切换词表时顺手同步「每日计划」的输入框。
-        // 不做的话，切到另一个词表后输入框里还留着上一个词表的数字，
-        // 一点保存就把新数字写进了另一张表 —— 静默写错表，比报错还难发现。
-        var switchActiveDeck = function(deckId) {
-            ctx.setActiveDeck(deckId);
+        // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
+        // （V11.22 的需求，V11.23 才做对 —— 上一版只包了 setActiveDeck，盖不住下拉框）。
+        // 不做的话，输入框里会留着上一个范围的数字，一点保存就把这个数字写进了另一张表
+        // —— 静默写错表，比报错还难发现。
+        //
+        // ⚠️ 用 watcher，而不是「包一层 setActiveDeck」：
+        // 模板里的 <select v-model="activeDeckId"> 是直接改这个 ref 的，根本不经过
+        // setActiveDeck()，只包包装层盖不住。这一点是 V11.22 交付后自查时实测出来的：
+        // 用下拉框切表 → 点保存 → 词表被写成「每天 30 个、目标日 2026-10-12」（一个已过去的日期）。
+        // 挂在 ref 上才是唯一入口：下拉框 / 词表卡片 / 导入建表 / 程序内改动全覆盖。
+        // flush: 'sync' 是为了不出现「输入框显示 30、推算文字按 2 算」的那一帧。
+        watch(activeDeckId, function() {
             ctx.syncPlanForm();
-        };
+        }, { flush: 'sync' });
 
         // app.js 剩余代码仍按原名调用的函数 -> 别名指向模块方法
         var checkAIStatus = ctx.checkAIStatus;
@@ -1640,7 +1647,7 @@ createApp({
             createNewDeck.value = true;
             showImportPanel.value = false;
             if (deckId) {
-                switchActiveDeck(deckId);
+                ctx.setActiveDeck(deckId);   // 触发上面的 watcher，计划输入框自动跟上
                 var quota = ctx.getDailyQuota();
                 alert('成功导入 ' + n + ' 个单词到词表「' + deckName + '」\n' +
                       '计划 ' + (ctx.vocabDecks.value[deckId] ? ctx.vocabDecks.value[deckId].planDays : 30) +
@@ -1665,10 +1672,6 @@ createApp({
         ...familyModule,
             // 版本号
             appVersion: APP_VERSION,
-
-            // V11.22：覆盖 vocabModule 的 setActiveDeck（展开在前，这里的显式键生效），
-            // 让模板切表时同时刷新每日计划的输入框。
-            setActiveDeck: switchActiveDeck,
 
             // 常量（V11.7：已移至 constants.js 作文件级全局，
             // 但模板需要它们出现在 setup return 里，故此处重新暴露）

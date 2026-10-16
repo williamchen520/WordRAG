@@ -70,13 +70,51 @@ global.URL = URL; global.Blob = function () {}; global.FileReader = function () 
 global.TextDecoder = TextDecoder; global.TextEncoder = TextEncoder;
 
 // Vue 桩：捕获 createApp options 以便手动跑 setup；computed 用惰性 getter 更接近真实行为
+//
+// ⚠️ watch 必须真的去调回调。这里原来写的是 `watch: () => noop` ——
+//    于是**所有靠 watch 驱动的行为在无头环境里完全是瞎的**，而测试照样全绿。
+//    V11.22 交付后自查时踩到：用下拉框切词表要同步「每日计划」输入框，修法是挂 watcher，
+//    第一版 15.9 断言因此在桩里永远绿（假绿），查了半天才发现是桩的问题。
+//    近似之处：只认「整个 .value 被换掉」这一层，不做深层 proxy 追踪（deep: true 也只看这一层）。
 let captured = null;
 const mounted = [];
+const refState = new WeakMap();          // ref 对象 -> { v, subs }，用 WeakMap 避免改动 ref 自身的形状
+const makeRef = (v) => {
+    const st = { v: v, subs: [] };
+    const r = {};
+    Object.defineProperty(r, 'value', {
+        get() { return st.v; },
+        set(nv) {
+            const old = st.v;
+            st.v = nv;
+            if (old === nv) return;
+            for (const w of st.subs.slice()) {
+                if (w.sync) w.cb(nv, old);
+                else Vue.nextTick(() => w.cb(nv, old));
+            }
+        },
+        enumerable: true,
+        configurable: true
+    });
+    refState.set(r, st);
+    return r;
+};
+const makeWatch = (src, cb, opts) => {
+    const w = { sync: !!(opts && opts.flush === 'sync'), cb: cb };
+    const list = Array.isArray(src) ? src : [src];
+    list.forEach((s) => { const st = refState.get(s); if (st) st.subs.push(w); });
+    return () => list.forEach((s) => {
+        const st = refState.get(s);
+        if (!st) return;
+        const i = st.subs.indexOf(w);
+        if (i >= 0) st.subs.splice(i, 1);
+    });
+};
 global.Vue = {
-    ref: (v) => ({ value: v }),
+    ref: makeRef,
     reactive: (o) => o,
     computed: (fn) => ({ get value() { try { return fn(); } catch (e) { return null; } } }),
-    watch: () => noop,
+    watch: makeWatch,
     nextTick: (f) => (f && f()),
     onMounted: (fn) => mounted.push(fn),
     createApp: (opts) => { captured = opts; return { mount: () => ({}), use: noop, component: noop, config: {} }; }
@@ -1326,6 +1364,52 @@ function checkDailyPlan() {
             say('  FAIL 掌握率 100% 却没有掌握率提示'); ok = false;
         }
     } catch (e) { say('  FAIL 15.8 抛错: ' + e.message); ok = false; }
+
+    // ---- 15.9 ★切表路径：直接改 activeDeckId 也必须同步输入框 ----
+    // 模板里的 <select v-model="activeDeckId"> 就是直接改这个 ref，不经过 setActiveDeck()。
+    // 只包一层 setActiveDeck 会漏掉这条路：输入框留着上一个范围的数字，
+    // 一点保存就把这个数字写进了另一张表（V11.22 交付后自查时实测到，见 VERSION_HISTORY）。
+    // 这里**故意不走 setActiveDeck**，模拟下拉框那条路。
+    try {
+        seedPlan();
+        ex.vocabDecks.value.d2 = { id: 'd2', name: '第二张表', source: 'manual', total: 4,
+                                  createdAt: day(-3), planDays: 4, wordsPerDay: 5, targetDate: day(1) };
+        ex.planFormDailyNew.value = 9;              // 用户在 d1 上敲了一半的数字（草稿）
+        ex.activeDeckId.value = 'd2';               // ← 等价于下拉框切换，绕过 setActiveDeck
+        say('  下拉框切到 d2: 输入框=' + ex.planFormDailyNew.value +
+            '（d2 的实际每日量=5，草稿 9 必须被换掉）');
+        if (ex.planFormDailyNew.value !== 5) {
+            say('  FAIL 直接改 activeDeckId 后输入框没跟上（下拉框切表这条路会写错表）');
+            ok = false;
+        }
+
+        // 顺着再点一次保存：必须写 d2 的真实值，且不能把 d1 的草稿 9 带过去
+        ex.saveStudyPlan();
+        say('  切表后保存: d2.wordsPerDay=' + ex.vocabDecks.value.d2.wordsPerDay +
+            ' d1.wordsPerDay=' + ex.vocabDecks.value.d1.wordsPerDay +
+            ' 输入框=' + ex.planFormDailyNew.value);
+        if (ex.vocabDecks.value.d2.wordsPerDay !== 5) {
+            say('  FAIL 下拉框切表后一保存就把输入框里的旧数字写进了新表'); ok = false;
+        }
+        if (ex.vocabDecks.value.d1.wordsPerDay !== 2) {
+            say('  FAIL 不该动到原来那张表'); ok = false;
+        }
+
+        // 反向：切回 d1，输入框要变回 2
+        ex.activeDeckId.value = 'd1';
+        if (ex.planFormDailyNew.value !== 2) {
+            say('  FAIL 切回 d1 后输入框应回到 2，实际 ' + ex.planFormDailyNew.value); ok = false;
+        }
+
+        // 切到「全部单词」：应取全局档位，而不是某张表的
+        ex.vocabSettings.value.wordsPerDay = 12;
+        ex.activeDeckId.value = '';
+        say('  切到「全部单词」: 输入框=' + ex.planFormDailyNew.value + '（全局档位=12）');
+        if (ex.planFormDailyNew.value !== 12) {
+            say('  FAIL 切到「全部单词」后输入框应取全局档位 12，实际 ' + ex.planFormDailyNew.value);
+            ok = false;
+        }
+    } catch (e) { say('  FAIL 15.9 抛错: ' + e.message); ok = false; }
 }
 
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
