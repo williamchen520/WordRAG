@@ -377,9 +377,18 @@ Anki 导出的「Notes in Plain Text」 ─┐
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
-| `data/unified_db/vocabulary.db`（4GB） | 主数据，139 万词 | 只有 `data_processing/` 构建流程 | 可重建 |
+| `data/unified_db/vocabulary.db`（约 4.2GB） | 主数据：**238 万词条 / 141 万不同词形**（464 万关系 / 485 万分类槽） | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
 | `data/word_family.db`（52MB） | 词干反查派生索引 + 语料词频 | `word_family.py --build`（词频表可 `--freq-only` 单独重建） | 可随时重建 |
+
+⚠️ 主库规模的**复现口径**（2026-10-16 V11.26 实测，别凭记忆写）：
+```python
+sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
+# words=2,380,743（词条）  count(distinct word)=1,412,855（不同词形）
+# relations=4,639,059      relation_categories=4,855,128
+```
+> 本表原写「主数据，139 万词」是**过时数字**（既不是词条数也不是不同词形数）——
+> 写 README 时查库才发现与 `VERSION_HISTORY.md` 的「238 万」冲突。**两处数字冲突时，查库定真值。**
 
 ⚠️ `words.morphemes` 这一列**名不副实**：存的是屈折变位表（forms），不是词素切分。
 真正有用的同根关系在 `relations` 表的 `etymology_relation` 类型里，
