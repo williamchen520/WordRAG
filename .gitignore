@@ -32,3 +32,5 @@ venv_rag/
 tests/_exposed.json
 data/
 logs/
+# 生成物（证据页 / 导出样例等）—— 随时可重跑生成，不进版本库
+outputs/

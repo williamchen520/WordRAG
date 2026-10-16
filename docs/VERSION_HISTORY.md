@@ -1160,6 +1160,8 @@ port	/pɔːrt/ n. 港口，港口城市
 | `frontend/vue_latest/css/style.css` | `.storage-notice` / `.storage-notice-close` |
 | `tests/verify_frontend_headless.js` | 新增**第 18 节**（18.1～18.11）；`need` 名单 +2（`storageNotice` / `dismissStorageNotice`），另把**云同步面板的 15 个名字**也点名（它们靠 `...spread` 进 return，光读 app.js 看不出缺没缺） |
 | `tests/_falsify_v1126.py` | **新增**：假绿检验脚本（把每处修复逐个改坏、确认断言变红、再按 md5 还原），本轮 6 项 |
+| `tools/_build_v1126_evidence.py` | **新增**：把上面几套验证的**真实 stdout** 收成一个 HTML 证据页（不手写、不修图），随时可重跑刷新 |
+| `.gitignore` | 加 `outputs/` —— 生成的证据页 / 导出样例不进版本库，随时可重跑 |
 
 **验证**：无头 harness **18 节 exit 0**，暴露名字 321 → **323**，关键接口 85 → **102** 项全暴露。
 **假绿检验 6 次全命中**（`python tests/_falsify_v1126.py`）：
@@ -1765,14 +1767,15 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 - **大版本迭代**：V10.1 → V11.26
 - **代码行数**（2026-10-16 V11.26 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
   **含 `tests/` 与 `tools/`，不含 `archive/`、`data/`、`logs/`、`venv_rag/`**）：
-  后端 `.py` 16,080 行（web_service 4,055 + data_processing 7,282 + morpheme_processing 1,954
-  + tests 2,262 + tools 527）、
+  后端 `.py` 16,207 行（web_service 4,055 + data_processing 7,282 + morpheme_processing 1,954
+  + tests 2,262 + tools 654）、
   前端 `.js` 7,084 行（`frontend/` 递归，**16 个文件** = 15 个模块 + `app.js`）、
   `css` 4,116 行、`html` 1,899 行，
-  合计 **29,179 行**（清理归档前为 39,970 行）
+  合计 **29,306 行**（清理归档前为 39,970 行）
 
-  > ⚠️ **本版后端 `.py` 变了（15,915 → 16,080），但服务端代码一行未动** ——
-  > 增量全在 `tests/`（2,097 → 2,262，+165 = 新增的 `tests/_falsify_v1126.py`）。
+  > ⚠️ **本版后端 `.py` 变了（15,915 → 16,207），但服务端代码一行未动** ——
+  > 增量 292 行全在两个新脚本上：`tests/_falsify_v1126.py`（165 行，`tests/` 2,097 → 2,262）
+  > 与 `tools/_build_v1126_evidence.py`（127 行，`tools/` 527 → 654）。
   > `web_service` / `data_processing` / `morpheme_processing` / `tools` 四个数字与 V11.22 起完全一致，
   > 所以 `API_VERSION` 仍停在 V11.19。
   > ⚠️ **上一版写的「唯一版本号 82 个 / 带独立章节 62 个」不可复核**：

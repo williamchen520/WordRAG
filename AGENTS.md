@@ -116,6 +116,10 @@ python tests/_falsify_v1126.py
 #   输出每项的 HIT / MISS 与还原后的 md5 是否一致（当前 6 项）；有 MISS 或还原不一致则退出码 1
 #   ⚠️ 脚本按行匹配源码，必须先归一换行 —— 工作副本里 app.js 是 CRLF、其余 JS 是 LF
 
+# 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
+& f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
+#   产出 outputs/v11.26-验证证据/验证证据.html（outputs/ 已在 .gitignore 里）
+
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，49 项（秒级；含端到端排序断言，需索引已建）

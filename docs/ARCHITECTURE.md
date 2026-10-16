@@ -13,8 +13,8 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **2.92 万行**（frontend 13.1k / data_processing 7.3k / web_service 4.1k /
-  morpheme_processing 2.0k / tests 2.2k / tools 0.5k）
+- **规模**：约 **2.93 万行**（frontend 13.1k / data_processing 7.3k / web_service 4.1k /
+  morpheme_processing 2.0k / tests 2.2k / tools 0.7k）
   （2026-10-16 V11.26 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`）
@@ -23,7 +23,8 @@
   V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
   V11.18 给词族加了语料词频表与排序规则；V11.19 补了翻译接口契约测试
   `test_translate_contract.py` 与复现脚本 `repro_translate_flow.py`；
-  V11.26 起后端行数（16,080）的增量 165 行全来自 `tests/_falsify_v1126.py`，**服务端四个目录自 V11.22 起一行未动**）
+  V11.26 起后端行数（16,207）的增量 292 行全来自两个新脚本
+  （`tests/_falsify_v1126.py` 165 行 + `tools/_build_v1126_evidence.py` 127 行），**服务端四个目录自 V11.22 起一行未动**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
