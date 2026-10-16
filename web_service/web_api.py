@@ -1295,6 +1295,9 @@ def main():
         # 自动查找形态变化规则文件
         variant_rules_path = None
         possible_paths = [
+            # 正确位置（V11.15 起补上）：rules/ 目录 —— 之前漏了这条，
+            # 导致构词法分析一直拿不到 78 条形态规则（启动日志显示"分类槽规则: 未找到"）
+            os.path.join(_PROJECT_ROOT, 'rules', 'morpheme_variant_rules.json'),
             os.path.join(os.path.dirname(os.path.abspath(__file__)), 'morpheme_variant_rules.json'),
             os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'morpheme_variant_rules.json'),
             'morpheme/morpheme_variant_rules.json',
