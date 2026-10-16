@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.20
+> 最新版本：V11.21
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,7 +10,7 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21
   │        │         │         │         │          │         │         │         │         │         │         │         │
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 前端模块化拆分（app.js 3343→1468 行）
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 艾宾浩斯学习曲线可视化
@@ -996,6 +996,65 @@ AI 构词法分析一直在"没有规则"的状态下工作。已把 `rules/` �
 
 ---
 
+### 🤖 V11.21 - AI 学习建议 / 记忆提示 / 错词分析（T4 盘点 ⑤）
+
+**起因**：T4 盘点里 ⑤ 是「成本低 + 价值明确」的第二项，也是学习闭环缺的最后一环。
+此前报告能列出难词 TOP10、测验能列出错题，但**没人回答"所以呢"** ——
+学 → 测 → 诊断 → 建议 只差最后一步。后端 `/api/ask` 从 V11.2 就在，缺的纯是前端接线。
+
+**改了什么**
+
+| 文件 | 改动 |
+|---|---|
+| `frontend/vue_latest/js/ai-advice-module.js` | **新增**（约 300 行）：`createAIAdviceModule`，含取数、prompt 组装、两次请求、三个入口 |
+| `frontend/vue_latest/js/app.js` | 新增 11 个 ref（`adviceOpen/adviceKind/adviceLoading/adviceText/adviceError/adviceScope/advicePrompt/tipWord/tipLoading/tipText/tipError`），接进 ctx 与 setup return；模块在 `reportModule` 之后创建；`APP_VERSION → V11.21` |
+| `frontend/vue_latest/index.html` | 加 `<script src="js/ai-advice-module.js">`（排在 report 之后、family 之前）；报告页新增「🤖 AI 诊断与建议」区；三个单词列表各加「💡 记忆」按钮 + 行内提示框 |
+| `frontend/vue_latest/css/style.css` | `.advice-*` / `.tip-*` / `.action-btn.ai-btn`，并给 `.vocab-word-item` 补 `flex-wrap: wrap`（提示框占满整行） |
+| `tests/verify_frontend_headless.js` | 加载新模块 + 工厂 + 暴露名检查；新增**第 14 节**（14.1–14.11） |
+
+**三个能力**
+
+1. **学习建议**（旧 `showStudyAdvice` / `generateStudyAdvice`）：把 V11.14 报告的全套数字
+   （概况 / 近 7 天 / 记忆强度分布 / 难词明细 / 词表进度）整理成「四段式」提问：
+   现状评估 → 存在的问题 → 个性化建议 → 下一阶段目标。
+2. **错词分析**（旧 `showWrongAnalysis` / `analyzeWrongWords`）：难词（ef 升序 + 答错次数降序）
+   + **最近一次测验错题**（`quizResults`）作为分析对象，要求 AI 从词根词缀 / 拼写相似 /
+   语义相近 / 词长 / 多音节几个角度找规律，**每条结论必须引用出现过的具体单词**。
+3. **记忆提示**（旧 `getAIMemoryTip`）：单个词 2–3 条记忆法（词根词缀 / 联想 / 形近对比）。
+
+**几个刻意的决定（都不是随手写的）**
+
+1. **旧实现不能照抄 —— 它挑难词用的是不存在的字段。** 旧版三处都写 `w.difficulty === 'hard'`，
+   而 V11 的数据结构里**根本没有 `difficulty`**（`grep -rn difficulty frontend/vue_latest/ web_service/vocab_sync.py` 结果为 0）。
+   照搬的结果是**永远报「0 个难词 / 0% 难词占比」**——而且它不会报错、不会白屏，
+   只会安静地给出一份基于错误数据的建议。新版全部取自 `getStudyReport()`（ef / interval / 答错次数）
+   与 `quizResults`。这是"没被测试覆盖的错误 + 无人核对的数字 = 静默错误"的又一例。
+2. **失败必须是失败，空数据不许问 AI。** 五种情况一律**不渲染内容**：
+   AI 未启用、单词本为空、没有难词也没有错题、后端非 2xx、网络异常。
+   前三种在**发请求之前**就拦下（AI 对着空数据只会编），后两种把原因原样透出来
+   （HTTP 状态 + 后端 `error` 文本）。**任何失败路径下 `adviceText` 都必须为空** ——
+   这一条是 V11.19 那次教训的直接延续，升级成了通用规则：**失败绝不允许伪装成成功。**
+3. **把发给 AI 的数据摊开给用户看**：`advicePrompt` 存在，模板里是一个
+   「查看发给 AI 的原始数据」的 `<details>`。建议如果不对，用户能立刻看出是数据问题还是模型问题。
+4. **防连点**：`adviceLoading` / `tipLoading` 期间重复点击直接返回 `false`，不重复请求 ——
+   AI 接口本来就慢，连点会让同一段 prompt 打两三遍。
+5. **模块创建顺序有讲究**：它依赖 `reportModule.getStudyReport` 与 `aiModule.aiEnabled`，
+   所以 `app.js` 里排在 `reportModule` 之后，`index.html` 的 `<script>` 同理（脚本顺序即依赖顺序）。
+
+**回归与假绿检验**
+
+- 无头 harness **14 节 exit 0**，暴露 **295** 个名字（原 274，新增 21 个）
+- 其余全绿：翻译契约 14/14、词族 49/49、同步 16/16、编码安全 6/6、启动冒烟通过、14 个 JS `node --check` 全过、HTML 标签平衡
+- **假绿检验做了五次**（每次都是「先把守卫撤掉，确认测试真的失败」）：
+  1. 难词口径照抄旧版（`hardWords: []`）→ 14.1 FAIL（难词 0 ≠ 2）
+  2. 失败时也写入一段占位内容 → 14.3 FAIL（"失败伪装成了成功"）
+  3. 删掉「AI 未启用」前置拦截 → 14.6 FAIL（空发了 1 个请求）
+  4. 删掉「单词本为空」拦截 → 14.7 FAIL（AI 会对着空数据编建议）
+  5. 删掉记忆提示防连点 → 14.9 FAIL（请求数 2、`tipWord` 被第二次点击抢走）
+  五次撤掉后均还原，`diff` 确认与还原点逐字一致（md5 `29cf9397…`）
+
+---
+
 ### 📤 V11.20 - 图谱导出 PNG / JSON（T4 盘点 ①：旧版有、换架构时整块丢失）
 
 **起因**：`docs/V10_LOST_FUNCTIONS.md`（T4 盘点）把 126 个丢失函数拆成「103 已覆盖 / 23 真缺失」，
@@ -1230,6 +1289,7 @@ logs/app_20261016.log
 | **V11.18** | **词族排序修复 + 语料词频 + 黏着词根退路** | ⭐⭐⭐ 常用词优先（Brown 语料词频）；`spect` 这类词根可查 |
 | **V11.19** | **修「英文翻译不出中文」**（AI 超时后静默把英文原文当译文返回） | ⭐⭐⭐ 失败不再冒充成功；`keep_alive` 消除冷启动 50s 卡顿 |
 | **V11.20** | **图谱导出 PNG / JSON**（T4 盘点 ①：旧版有、换架构时整块丢失） | ⭐⭐ 画完图谱能存下来、能分享；空图不产出空文件 |
+| **V11.21** | **AI 学习建议 / 记忆提示 / 错词分析**（T4 盘点 ⑤） | ⭐⭐⭐ 「学→测→诊断→建议」闭环补齐；旧版靠不存在的 `difficulty` 字段挑难词，新版全部取自真实报告数据 |
 
 ---
 
@@ -1295,7 +1355,7 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 
 - **版本数量**：本文档出现过的唯一版本号 **82 个**，其中带独立章节的 **62 个**
   （2026-10-16 实测：`grep -oE "V1[01]\.[0-9]+(\.[0-9]+)?" | sort -u | wc -l`）
-- **大版本迭代**：V10.1 → V11.19
+- **大版本迭代**：V10.1 → V11.21
 - **代码行数**（2026-10-16 V11.17 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
   **含 `tests/` 与 `tools/`，不含 `archive/`、`data/`、`logs/`、`venv_rag/`**）：
   后端 `.py` 15,273 行（web_service + data_processing + morpheme_processing + tests + tools）、
@@ -1308,5 +1368,5 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-16（V11.20 - 图谱导出 PNG/JSON：T4 盘点 ①，画完图谱终于能存下来、能分享）*
-*项目版本：V11.20*
+*最近更新：2026-10-16（V11.21 - AI 学习建议 / 记忆提示 / 错词分析：T4 盘点 ⑤，「学→测→诊断→建议」闭环补齐）*
+*项目版本：V11.21*

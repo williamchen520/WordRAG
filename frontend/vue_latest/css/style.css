@@ -3779,3 +3779,140 @@ input, textarea, select {
     color: #c62828;
     border-color: #e57373;
 }
+
+
+/* ==================== V11.21 AI 学习建议 / 记忆提示 / 错词分析（T4 ⑤） ==================== */
+.advice-section { margin-top: 18px; }
+
+.advice-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.advice-btn {
+    padding: 7px 14px;
+    border: 1px solid #d9dde3;
+    background: #fff;
+    border-radius: 8px;
+    font-size: 13px;
+    color: #444;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+.advice-btn:hover:not(:disabled) { border-color: #667eea; color: #4c5bd4; }
+.advice-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.advice-btn.primary {
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: #fff;
+    border-color: transparent;
+}
+.advice-btn.primary:hover:not(:disabled) { opacity: 0.9; color: #fff; }
+
+.advice-hint { margin-top: 8px; font-size: 12px; color: #8a8f98; line-height: 1.6; }
+
+.advice-card {
+    margin-top: 12px;
+    border: 1px solid #e3e7ee;
+    border-radius: 10px;
+    background: #fbfcfe;
+    overflow: hidden;
+}
+
+.advice-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    background: #f2f5fa;
+    border-bottom: 1px solid #e3e7ee;
+}
+.advice-kind { font-size: 13px; font-weight: 600; color: #333; }
+.advice-scope { font-size: 11px; color: #6b7280; background: #e8ecf3; border-radius: 8px; padding: 1px 7px; }
+.advice-head-actions { margin-left: auto; display: flex; gap: 6px; }
+
+.advice-mini {
+    padding: 3px 9px;
+    border: 1px solid #d9dde3;
+    background: #fff;
+    border-radius: 6px;
+    font-size: 11px;
+    color: #555;
+    cursor: pointer;
+}
+.advice-mini:hover:not(:disabled) { border-color: #667eea; color: #4c5bd4; }
+.advice-mini:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.advice-loading { padding: 18px 12px; font-size: 13px; color: #6b7280; text-align: center; }
+
+.advice-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #a32d2d;
+    background: #fdf2f2;
+}
+.advice-error button { margin-left: auto; flex: none; }
+
+.advice-body {
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 1.8;
+    color: #333;
+    max-height: 460px;
+    overflow-y: auto;
+}
+.advice-body h4 { margin: 14px 0 6px; font-size: 14px; color: #2b4a7d; }
+.advice-body h4:first-child { margin-top: 0; }
+.advice-body ul { margin: 6px 0; padding-left: 20px; }
+.advice-body li { margin: 3px 0; }
+
+.advice-detail { border-top: 1px dashed #e3e7ee; padding: 6px 12px 10px; }
+.advice-detail summary { font-size: 11px; color: #8a8f98; cursor: pointer; }
+.advice-detail pre {
+    margin-top: 6px;
+    max-height: 220px;
+    overflow: auto;
+    font-size: 11px;
+    line-height: 1.6;
+    color: #4b5563;
+    background: #f4f6f9;
+    border-radius: 6px;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* 记忆提示：接在单词条目下方，占满整行 */
+.vocab-word-item { flex-wrap: wrap; }
+
+.action-btn.ai-btn { background: #eef1fb; color: #4c5bd4; }
+.action-btn.ai-btn:hover { background: #e2e7f8; }
+
+.tip-box {
+    flex: 0 0 100%;
+    margin-top: 8px;
+    padding: 9px 11px;
+    background: #f7f8fc;
+    border: 1px solid #e3e7ee;
+    border-radius: 8px;
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: #333;
+}
+.tip-box h4 { margin: 0 0 6px; font-size: 13px; color: #2b4a7d; }
+.tip-box ul { margin: 4px 0; padding-left: 18px; }
+.tip-loading { color: #6b7280; }
+.tip-error { color: #a32d2d; }
+.tip-close {
+    display: block;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border: 1px solid #d9dde3;
+    background: #fff;
+    border-radius: 6px;
+    font-size: 11px;
+    color: #666;
+    cursor: pointer;
+}
+.tip-close:hover { border-color: #667eea; color: #4c5bd4; }

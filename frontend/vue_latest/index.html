@@ -1097,6 +1097,50 @@
                                         </div>
                                     </div>
                                 </div>
+
+                                <!-- V11.21：AI 诊断与建议（T4 盘点 ⑤）-->
+                                <div class="report-section advice-section">
+                                    <div class="rs-title">🤖 AI 诊断与建议</div>
+                                    <div class="advice-btns">
+                                        <button class="advice-btn primary" @click="openStudyAdvice()" :disabled="adviceLoading">
+                                            🎯 学习建议
+                                        </button>
+                                        <button class="advice-btn" @click="openWrongAnalysis()" :disabled="adviceLoading">
+                                            🔍 错词分析
+                                        </button>
+                                    </div>
+                                    <div class="advice-hint">
+                                        把上面的统计数字整理成问题交给 AI，让它回答"下一步该干什么"。
+                                        AI 未启用、单词本为空、或没有错词时会直接说明原因 —— 不会给一张空卡片。
+                                    </div>
+
+                                    <div v-if="adviceOpen" class="advice-card">
+                                        <div class="advice-head">
+                                            <span class="advice-kind">
+                                                {{ adviceKind === 'wrong' ? '🔍 AI 错词分析' : '🎯 AI 学习建议' }}
+                                            </span>
+                                            <span v-if="adviceScope" class="advice-scope">范围：{{ adviceScope }}</span>
+                                            <span class="advice-head-actions">
+                                                <button class="advice-mini" @click="rerunAdvice()" :disabled="adviceLoading">🔄 重新生成</button>
+                                                <button class="advice-mini" @click="closeAdvice()">✕ 收起</button>
+                                            </span>
+                                        </div>
+
+                                        <div v-if="adviceLoading" class="advice-loading">
+                                            🤔 AI 正在分析你的学习数据……
+                                        </div>
+                                        <div v-else-if="adviceError" class="advice-error">
+                                            <span>⚠️ {{ adviceError }}</span>
+                                            <button v-if="adviceScope" class="advice-mini" @click="rerunAdvice()">重试</button>
+                                        </div>
+                                        <div v-else class="advice-body" v-html="formatAIAnswer(adviceText)"></div>
+
+                                        <details v-if="advicePrompt" class="advice-detail">
+                                            <summary>查看发给 AI 的原始数据</summary>
+                                            <pre>{{ advicePrompt }}</pre>
+                                        </details>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- V11.13：主动回忆测验 -->
@@ -1341,9 +1385,18 @@
                                         <button @click="markWordReviewed(word.word, 'good')" class="action-btn good-btn" title="记得">
                                             😊 记得
                                         </button>
+                                        <button @click="askMemoryTip(word.word)" class="action-btn ai-btn" title="AI 记忆提示">
+                                            💡 记忆
+                                        </button>
                                         <button @click="removeFromVocabBook(word.word)" class="action-btn remove-btn" title="删除">
                                             ❌
                                         </button>
+                                    </div>
+                                    <div v-if="tipWord === word.word" class="tip-box">
+                                        <div v-if="tipLoading" class="tip-loading">🤔 AI 正在想 "{{ word.word }}" 的记忆方法……</div>
+                                        <div v-else-if="tipError" class="tip-error">⚠️ {{ tipError }}</div>
+                                        <div v-else class="tip-body" v-html="formatAIAnswer(tipText)"></div>
+                                        <button class="tip-close" @click="closeMemoryTip()">收起</button>
                                     </div>
                                 </div>
                             </div>
@@ -1375,6 +1428,15 @@
                                         <button @click="markWordReviewed(word.word, 'forgot')" class="action-btn forgot-btn" title="忘记">
                                             😵 忘记 明天
                                         </button>
+                                        <button @click="askMemoryTip(word.word)" class="action-btn ai-btn" title="AI 记忆提示">
+                                            💡 记忆
+                                        </button>
+                                    </div>
+                                    <div v-if="tipWord === word.word" class="tip-box">
+                                        <div v-if="tipLoading" class="tip-loading">🤔 AI 正在想 "{{ word.word }}" 的记忆方法……</div>
+                                        <div v-else-if="tipError" class="tip-error">⚠️ {{ tipError }}</div>
+                                        <div v-else class="tip-body" v-html="formatAIAnswer(tipText)"></div>
+                                        <button class="tip-close" @click="closeMemoryTip()">收起</button>
                                     </div>
                                 </div>
                             </div>
@@ -1400,9 +1462,18 @@
                                         </span>
                                     </div>
                                     <div class="word-actions">
+                                        <button @click="askMemoryTip(word.word)" class="action-btn ai-btn" title="AI 记忆提示">
+                                            💡 记忆
+                                        </button>
                                         <button @click="removeFromVocabBook(word.word)" class="action-btn remove-btn" title="删除">
                                             ❌
                                         </button>
+                                    </div>
+                                    <div v-if="tipWord === word.word" class="tip-box">
+                                        <div v-if="tipLoading" class="tip-loading">🤔 AI 正在想 "{{ word.word }}" 的记忆方法……</div>
+                                        <div v-else-if="tipError" class="tip-error">⚠️ {{ tipError }}</div>
+                                        <div v-else class="tip-body" v-html="formatAIAnswer(tipText)"></div>
+                                        <button class="tip-close" @click="closeMemoryTip()">收起</button>
                                     </div>
                                 </div>
                             </div>
@@ -1609,6 +1680,9 @@
     <script src="js/vocab-sync.js"></script>
     <script src="js/quiz-module.js"></script>
     <script src="js/report-module.js"></script>
+    <!-- V11.21：AI 建议模块依赖 report-module（getStudyReport）与 ai-module（aiEnabled），
+         故排在其后；app.js 里也是同样顺序创建 -->
+    <script src="js/ai-advice-module.js"></script>
     <script src="js/family-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>

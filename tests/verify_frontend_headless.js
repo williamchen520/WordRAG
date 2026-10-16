@@ -84,7 +84,7 @@ global.Vue = {
 
 const FILES = ['constants.js', 'utils.js', 'api.js', 'vocab-module-v2.js', 'speech-module.js',
     'ai-module.js', 'morphology-module.js', 'graph-module.js', 'vocab-sync.js',
-    'quiz-module.js', 'report-module.js', 'family-module.js', 'app.js'];
+    'quiz-module.js', 'report-module.js', 'ai-advice-module.js', 'family-module.js', 'app.js'];
 
 let ok = true;
 const say = (...a) => console.log(...a);
@@ -101,7 +101,8 @@ for (const f of FILES) {
 
 say('\n=== 2) 工厂函数（按 index.html 顺序）===');
 const FACTORIES = ['createVocabModule', 'createSpeechModule', 'createAIModule',
-    'createMorphologyModule', 'createGraphModule', 'createQuizModule', 'createReportModule'];
+    'createMorphologyModule', 'createGraphModule', 'createQuizModule', 'createReportModule',
+    'createAIAdviceModule'];
 for (const n of FACTORIES) {
     const has = typeof global[n] === 'function';
     if (!has) ok = false;
@@ -141,7 +142,12 @@ if (!captured || typeof captured.setup !== 'function') {
             // V11.19 双语翻译失败态 + 重试（模板里绑了 click，漏一个整站白屏）
             'isTranslationFailed', 'retryFailedTranslations',
             // V11.20 图谱导出（模板里绑了 click / v-if，漏一个整站白屏）
-            'exportGraphPNG', 'exportGraphJSON', 'graphExportMsg', 'graphExportErr'];
+            'exportGraphPNG', 'exportGraphJSON', 'graphExportMsg', 'graphExportErr',
+            // V11.21 AI 建议 / 记忆提示 / 错词分析（同样绑了 click / v-if / v-html）
+            'openStudyAdvice', 'openWrongAnalysis', 'rerunAdvice', 'closeAdvice',
+            'askMemoryTip', 'closeMemoryTip', 'formatAIAnswer',
+            'adviceOpen', 'adviceKind', 'adviceLoading', 'adviceText', 'adviceError',
+            'adviceScope', 'advicePrompt', 'tipWord', 'tipLoading', 'tipText', 'tipError'];
         const miss = need.filter(k => ex[k] === undefined);
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
@@ -751,7 +757,255 @@ function checkGraphExport() {
     }
 }
 
-checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(() => {
+// ==================== V11.21：AI 学习建议 / 记忆提示 / 错词分析 ====================
+// T4 盘点 ⑤：后端 /api/ask 一直可用，缺的是前端接线。
+// 这一节的核心不是"能拿到 AI 的回答"（那是后端的事），而是**前端喂给 AI 的数据对不对**，
+// 以及**失败时有没有伪装成成功**：
+//   14.1 组装出的 prompt 必须带上真实的统计数字（不是空模板、不是假的 difficulty 字段）
+//   14.2 正常：一次请求、内容渲染、透明展示所发数据
+//   14.3/14.4/14.5 后端 500 / 网络异常 / 没有 answer —— 必须进 error，且 adviceText 必为空
+//   14.6 AI 未启用、14.7 单词本为空、14.8 没有错词 —— 前置拦下，**一个请求都不许发**
+//   14.9 记忆提示：prompt 带词、防连点不重发
+//   14.10 错词分析走的是另一套 prompt
+//   14.11 收起要清干净
+function checkAIAdvice() {
+    say('\n=== 14) AI 学习建议 / 记忆提示 / 错词分析（V11.21）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const calls = [];
+    let sentBody = null;
+    let askMode = 'ok';
+    const jsonResp = (status, body) => Promise.resolve({
+        ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body)
+    });
+    global.fetch = (url, opts) => {
+        const u = String(url); calls.push(u);
+        if (u.indexOf('/api/ask') < 0) return jsonResp(404, {});
+        try { sentBody = JSON.parse(opts.body); } catch (e) { sentBody = null; }
+        if (askMode === 'http500') return jsonResp(500, { error: 'AI 问答失败: 模型加载超时' });
+        if (askMode === 'noanswer') return jsonResp(200, { keywords: ['alpha'], query_time: 0.9 });
+        if (askMode === 'reject') return Promise.reject(new Error('network down'));
+        return jsonResp(200, { answer: '## 一、学习现状评估\n每天 2 词的节奏偏慢。', query_time: 1.1, model: 'qwen2.5' });
+    };
+    const tick = () => new Promise(r => setTimeout(r, 10));
+
+    const today = new Date();
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const yst = new Date(today.getTime() - 86400000);
+    const fwd = new Date(today.getTime() + 30 * 86400000);
+    const seedAdvice = () => {
+        ex.activeDeckId.value = '';
+        ex.vocabDecks.value = { d1: { id: 'd1', name: '测试词表', total: 4, planDays: 30,
+            wordsPerDay: 2, createdAt: iso(yst), targetDate: iso(fwd) } };
+        ex.vocabWords.value = {
+            alpha: { word: 'alpha', meaning: '第一个', addedDate: iso(yst), reviewCount: 3, mastered: false,
+                     nextReviewDate: iso(yst), lastReviewDate: iso(today), ef: 1.6, interval: 3, repetition: 2,
+                     deckId: 'd1', history: [{ date: iso(today), quality: 'forgot' }, { date: iso(today), quality: 'good' }] },
+            beta:  { word: 'beta', meaning: '第二个', addedDate: iso(yst), reviewCount: 2, mastered: false,
+                     nextReviewDate: iso(today), lastReviewDate: iso(today), ef: 2.1, interval: 6, repetition: 2,
+                     deckId: 'd1', history: [{ date: iso(today), quality: 'hard' }] },
+            gamma: { word: 'gamma', meaning: '第三个', addedDate: iso(yst), reviewCount: 8, mastered: true,
+                     nextReviewDate: iso(today), lastReviewDate: iso(today), ef: 2.6, interval: 60, repetition: 6,
+                     history: [{ date: iso(today), quality: 'good' }] },
+            delta: { word: 'delta', meaning: '第四个', addedDate: iso(today), reviewCount: 0, mastered: false,
+                     nextReviewDate: iso(today), lastReviewDate: null, ef: 2.5, interval: 0, repetition: 0,
+                     deckId: 'd1', history: [] }
+        };
+        ex.quizResults.value = [
+            { word: 'alpha', correct: false, mode: 'choice' },
+            { word: 'beta', correct: true, mode: 'choice' },
+            { word: 'epsilon', correct: false, mode: 'spell' }
+        ];
+        ex.aiEnabled.value = true;
+    };
+    const clear = () => { ex.closeAdvice(); ex.closeMemoryTip(); calls.length = 0; sentBody = null; };
+
+    // ---- 14.1 prompt 组装：数字必须是真的，且不产生任何请求 ----
+    try {
+        seedAdvice();
+        askMode = 'ok';
+        clear();
+        const snap = ex.collectAdviceSnapshot();
+        say('  取数: 总词=' + snap.total + ' 已掌握=' + snap.mastered + ' 难词=' + snap.hardTotal +
+            ' 错题=' + JSON.stringify(snap.quizWrong) + ' 范围=' + JSON.stringify(snap.scope));
+        if (snap.total !== 4) { say('  FAIL 总词数不对'); ok = false; }
+        if (snap.hardTotal !== 2) { say('  FAIL 难词数应为 2（alpha/beta，gamma 已掌握、delta 未学）'); ok = false; }
+        if (snap.hardWords.length && snap.hardWords[0].word !== 'alpha') { say('  FAIL 难词应按答错次数优先排序'); ok = false; }
+        if (snap.quizWrong.join(',') !== 'alpha,epsilon') { say('  FAIL 测验错题提取不对'); ok = false; }
+
+        const sp = ex.buildStudyPrompt(snap);
+        const wp = ex.buildWrongPrompt(snap);
+        const mp = ex.buildMemoryTipPrompt('alpha');
+        say('  学习建议 prompt 长度=' + sp.length + '；错词分析=' + wp.length + '；记忆提示=' + mp.length);
+        if (sp.indexOf('总词数：4') < 0) { say('  FAIL 学习建议 prompt 缺总词数'); ok = false; }
+        if (sp.indexOf('- alpha') < 0 || sp.indexOf('答错 1 次') < 0) { say('  FAIL 学习建议 prompt 没带上难词明细'); ok = false; }
+        if (sp.indexOf('【记忆强度分布】') < 0 || sp.indexOf('## 四、下一阶段目标') < 0) { say('  FAIL 学习建议 prompt 结构缺失'); ok = false; }
+        if (sp.indexOf('测试词表') < 0) { say('  FAIL 学习建议 prompt 没带上词表进度'); ok = false; }
+        if (wp.indexOf('epsilon') < 0 || wp.indexOf('## 一、错词规律分析') < 0) { say('  FAIL 错词分析 prompt 没带上错题或结构'); ok = false; }
+        if (mp.indexOf('"alpha"') < 0) { say('  FAIL 记忆提示 prompt 没带上单词'); ok = false; }
+        if (calls.length) { say('  FAIL 只组装 prompt 不该发请求，实际 ' + calls.length); ok = false; }
+    } catch (e) { say('  FAIL 14.1 抛错: ' + e.message); ok = false; }
+
+    return Promise.resolve().then(async () => {
+        // ---- 14.2 正常：一次请求、内容到位、透明展示所发数据 ----
+        try {
+            seedAdvice(); askMode = 'ok'; clear();
+            const r = await ex.openStudyAdvice();
+            await tick();
+            const ans = ex.adviceText.value;
+            say('  学习建议: 返回=' + r + ' 请求数=' + calls.length + ' 内容=' + JSON.stringify(ans.slice(0, 24)) +
+                ' loading=' + ex.adviceLoading.value + ' kind=' + ex.adviceKind.value);
+            if (r !== true) { say('  FAIL 正常流程应返回 true'); ok = false; }
+            if (calls.length !== 1) { say('  FAIL 应只发 1 次请求，实际 ' + calls.length); ok = false; }
+            if (!ans) { say('  FAIL 没拿到建议内容'); ok = false; }
+            if (ex.adviceError.value) { say('  FAIL 成功时不该有错误提示'); ok = false; }
+            if (ex.adviceLoading.value) { say('  FAIL loading 没复位'); ok = false; }
+            if (!sentBody || sentBody.question.indexOf('总词数：4') < 0) { say('  FAIL 发出去的 question 不是组装好的 prompt'); ok = false; }
+            if (ex.advicePrompt.value !== sentBody.question) { say('  FAIL advicePrompt 与实际请求不一致（透明性失效）'); ok = false; }
+            if (ex.adviceScope.value !== '全部单词') { say('  FAIL 统计范围没记下来'); ok = false; }
+            if (ex.formatAIAnswer(ans).indexOf('<h4>') < 0) {
+                say('  FAIL AI 回答没有被格式化成 HTML'); ok = false;
+            }
+        } catch (e) { say('  FAIL 14.2 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.3 后端 500：必须进 error，且不得留下任何"内容" ----
+        try {
+            seedAdvice(); askMode = 'http500'; clear();
+            const r = await ex.openStudyAdvice();
+            await tick();
+            say('  后端500: 返回=' + r + ' 提示=' + JSON.stringify(ex.adviceError.value) +
+                ' 内容=' + JSON.stringify(ex.adviceText.value));
+            if (r !== false) { say('  FAIL 后端失败时应返回 false'); ok = false; }
+            if (!/HTTP 500/.test(ex.adviceError.value)) { say('  FAIL 没报出 HTTP 状态'); ok = false; }
+            if (ex.adviceError.value.indexOf('模型加载超时') < 0) { say('  FAIL 后端给的错误原因没透出来'); ok = false; }
+            if (ex.adviceText.value) { say('  FAIL 失败却留了内容 —— 失败伪装成了成功'); ok = false; }
+            if (ex.adviceLoading.value) { say('  FAIL loading 没复位'); ok = false; }
+        } catch (e) { say('  FAIL 14.3 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.4 网络异常 ----
+        try {
+            seedAdvice(); askMode = 'reject'; clear();
+            const r = await ex.openStudyAdvice();
+            await tick();
+            say('  断网: 返回=' + r + ' 提示=' + JSON.stringify(ex.adviceError.value));
+            if (r !== false) { say('  FAIL 网络异常应返回 false'); ok = false; }
+            if (ex.adviceError.value.indexOf('请求失败') < 0) { say('  FAIL 没报出请求失败'); ok = false; }
+            if (ex.adviceText.value) { say('  FAIL 失败却留了内容'); ok = false; }
+        } catch (e) { say('  FAIL 14.4 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.5 后端 200 但没有 answer ----
+        try {
+            seedAdvice(); askMode = 'noanswer'; clear();
+            const r = await ex.openStudyAdvice();
+            await tick();
+            say('  无answer: 返回=' + r + ' 提示=' + JSON.stringify(ex.adviceError.value));
+            if (r !== false) { say('  FAIL 没有 answer 应返回 false'); ok = false; }
+            if (ex.adviceError.value.indexOf('未收到有效回答') < 0) { say('  FAIL 提示不对'); ok = false; }
+            if (ex.adviceText.value) { say('  FAIL 没有 answer 却渲染了内容'); ok = false; }
+        } catch (e) { say('  FAIL 14.5 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.6 AI 未启用：前置拦下，一个请求都不许发 ----
+        try {
+            seedAdvice(); askMode = 'ok'; clear();
+            ex.aiEnabled.value = false;
+            const r = await ex.openStudyAdvice();
+            await tick();
+            say('  AI未启用: 返回=' + r + ' 请求数=' + calls.length + ' 提示=' + JSON.stringify(ex.adviceError.value));
+            if (r !== false) { say('  FAIL 应返回 false'); ok = false; }
+            if (calls.length) { say('  FAIL AI 未启用却发了请求'); ok = false; }
+            if (ex.adviceError.value.indexOf('未启用') < 0) { say('  FAIL 没说明 AI 未启用'); ok = false; }
+            ex.aiEnabled.value = true;
+        } catch (e) { say('  FAIL 14.6 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.7 单词本为空 ----
+        try {
+            seedAdvice(); clear();
+            ex.vocabWords.value = {};
+            ex.vocabDecks.value = {};
+            const r = await ex.openStudyAdvice();
+            await tick();
+            say('  空单词本: 返回=' + r + ' 请求数=' + calls.length + ' 提示=' + JSON.stringify(ex.adviceError.value));
+            if (r !== false) { say('  FAIL 应返回 false'); ok = false; }
+            if (calls.length) { say('  FAIL 空数据却发了请求（会让 AI 编故事）'); ok = false; }
+            if (ex.adviceError.value.indexOf('空的') < 0) { say('  FAIL 没说明单词本是空的'); ok = false; }
+            if (ex.adviceScope.value !== '全部单词') { say('  FAIL 空数据时也应说明统计范围'); ok = false; }
+        } catch (e) { say('  FAIL 14.7 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.8 错词分析：没有难词也没有错题 ----
+        try {
+            seedAdvice(); clear();
+            ex.vocabWords.value = {
+                delta: { word: 'delta', meaning: '第四个', addedDate: iso(today), reviewCount: 0, mastered: false,
+                         nextReviewDate: iso(today), lastReviewDate: null, ef: 2.5, interval: 0, repetition: 0, history: [] }
+            };
+            ex.vocabDecks.value = {};
+            ex.quizResults.value = [];
+            const r = await ex.openWrongAnalysis();
+            await tick();
+            say('  无错词: 返回=' + r + ' 请求数=' + calls.length + ' 提示=' + JSON.stringify(ex.adviceError.value));
+            if (r !== false) { say('  FAIL 应返回 false'); ok = false; }
+            if (calls.length) { say('  FAIL 没有错词却发了请求'); ok = false; }
+            if (ex.adviceError.value.indexOf('没有难词') < 0) { say('  FAIL 提示没点明"没有难词"'); ok = false; }
+        } catch (e) { say('  FAIL 14.8 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.9 记忆提示：带词、防连点 ----
+        try {
+            seedAdvice(); askMode = 'ok'; clear();
+            const p = ex.askMemoryTip('alpha');
+            const second = ex.askMemoryTip('beta');       // 立刻再点一次：必须被挡下
+            await p; await tick();
+            say('  记忆提示: 首请求=' + JSON.stringify(sentBody && sentBody.question.slice(0, 28)) +
+                ' 请求数=' + calls.length + ' 连点返回=' + second +
+                ' 词=' + JSON.stringify(ex.tipWord.value) + ' 内容=' + JSON.stringify(ex.tipText.value.slice(0, 12)));
+            if (second !== false) { say('  FAIL 加载中重复点击应被挡下'); ok = false; }
+            if (calls.length !== 1) { say('  FAIL 应只发 1 次请求，实际 ' + calls.length); ok = false; }
+            if (!sentBody || sentBody.question.indexOf('"alpha"') < 0) { say('  FAIL 记忆提示的 question 没带上单词'); ok = false; }
+            if (ex.tipWord.value !== 'alpha') { say('  FAIL tipWord 不对（应锁定第一次点的词）'); ok = false; }
+            if (!ex.tipText.value) { say('  FAIL 没拿到记忆提示内容'); ok = false; }
+            if (ex.tipError.value) { say('  FAIL 成功时不该有错误'); ok = false; }
+            if (ex.tipLoading.value) { say('  FAIL tipLoading 没复位'); ok = false; }
+        } catch (e) { say('  FAIL 14.9 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.10 记忆提示失败：不得伪装 ----
+        try {
+            seedAdvice(); askMode = 'http500'; clear();
+            const r = await ex.askMemoryTip('alpha');
+            await tick();
+            say('  提示失败: 返回=' + r + ' 错误=' + JSON.stringify(ex.tipError.value) +
+                ' 内容=' + JSON.stringify(ex.tipText.value));
+            if (r !== false) { say('  FAIL 应返回 false'); ok = false; }
+            if (!/HTTP 500/.test(ex.tipError.value)) { say('  FAIL 没报出 HTTP 状态'); ok = false; }
+            if (ex.tipText.value) { say('  FAIL 失败却渲染了内容'); ok = false; }
+        } catch (e) { say('  FAIL 14.10 抛错: ' + e.message); ok = false; }
+
+        // ---- 14.11 错词分析走另一套 prompt；收起要清干净 ----
+        try {
+            seedAdvice(); askMode = 'ok'; clear();
+            const r = await ex.openWrongAnalysis();
+            await tick();
+            say('  错词分析: 返回=' + r + ' kind=' + ex.adviceKind.value +
+                ' 请求数=' + calls.length + ' 提示语含错词规律=' +
+                (sentBody && sentBody.question.indexOf('## 一、错词规律分析') >= 0));
+            if (r !== true || ex.adviceKind.value !== 'wrong') { say('  FAIL 错词分析状态不对'); ok = false; }
+            if (!sentBody || sentBody.question.indexOf('## 一、错词规律分析') < 0) { say('  FAIL 发的不是错词分析 prompt'); ok = false; }
+
+            ex.closeAdvice();
+            say('  收起后: open=' + ex.adviceOpen.value + ' 内容=' + JSON.stringify(ex.adviceText.value) +
+                ' 提示=' + JSON.stringify(ex.advicePrompt.value) + ' 错误=' + JSON.stringify(ex.adviceError.value));
+            if (ex.adviceOpen.value) { say('  FAIL 收起后 adviceOpen 仍为 true'); ok = false; }
+            if (ex.adviceText.value || ex.adviceError.value || ex.advicePrompt.value) {
+                say('  FAIL 收起后没清干净（下次打开会看到上一次的内容）'); ok = false;
+            }
+            ex.askMemoryTip('alpha');
+            await tick();
+            ex.closeMemoryTip();
+            if (ex.tipWord.value || ex.tipText.value || ex.tipError.value) { say('  FAIL 记忆提示没清干净'); ok = false; }
+        } catch (e) { say('  FAIL 14.11 抛错: ' + e.message); ok = false; }
+    });
+}
+
+checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice).then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
 }).catch(e => {

@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.20';
+var APP_VERSION = 'V11.21';
 
 // ==================== 图谱配置常量 ====================
 
@@ -244,6 +244,19 @@ createApp({
         var createNewDeck = ref(true);      // 导入时是否新建词表
         // V11.14：学习报告
         var reportTab = ref('overview');   // overview / hard / forecast
+
+        // V11.21：AI 学习建议 / 记忆提示 / 错词分析（T4 盘点 ⑤）
+        var adviceOpen = ref(false);       // 建议卡片是否展开
+        var adviceKind = ref('');          // 'study' 学习建议 | 'wrong' 错词分析
+        var adviceLoading = ref(false);
+        var adviceText = ref('');          // AI 返回的原始 markdown（模板再转 HTML）
+        var adviceError = ref('');         // 失败原因（失败时 adviceText 必为空）
+        var adviceScope = ref('');         // 本次统计范围，展示给用户
+        var advicePrompt = ref('');        // 实际发给 AI 的数据，可展开自查
+        var tipWord = ref('');             // 记忆提示当前针对的词（'' = 收起）
+        var tipLoading = ref(false);
+        var tipText = ref('');
+        var tipError = ref('');
 
         // V11.17：词族学习路径（family-module.js）
         var familyWord = ref('');             // 已查到词族的那个词
@@ -1390,6 +1403,18 @@ createApp({
             quizStartedAt: quizStartedAt,
             // V11.14：学习报告
             reportTab: reportTab,
+            // V11.21：AI 学习建议 / 记忆提示 / 错词分析
+            adviceOpen: adviceOpen,
+            adviceKind: adviceKind,
+            adviceLoading: adviceLoading,
+            adviceText: adviceText,
+            adviceError: adviceError,
+            adviceScope: adviceScope,
+            advicePrompt: advicePrompt,
+            tipWord: tipWord,
+            tipLoading: tipLoading,
+            tipText: tipText,
+            tipError: tipError,
             // V11.17：词族学习路径
             familyWord: familyWord,
             familyRoots: familyRoots,
@@ -1422,6 +1447,10 @@ createApp({
         for (var k in quizModule) { ctx[k] = quizModule[k]; }
         var reportModule = window.createReportModule(ctx);
         for (var k in reportModule) { ctx[k] = reportModule[k]; }
+        // V11.21：AI 建议模块依赖 reportModule 的 getStudyReport、aiModule 的 aiEnabled，
+        // 必须排在这两者之后创建（同词族模块的约束）。
+        var aiAdviceModule = window.createAIAdviceModule(ctx);
+        for (var k in aiAdviceModule) { ctx[k] = aiAdviceModule[k]; }
         // V11.17：词族模块必须最后创建 —— 它要用 vocabModule 的 addToVocabBook /
         // isInVocabBook 和 aiModule 的 switchTab，这些此刻已合并进 ctx。
         var familyModule = window.createFamilyModule(ctx);
@@ -1608,6 +1637,7 @@ createApp({
         ...syncModule,
         ...quizModule,
         ...reportModule,
+        ...aiAdviceModule,
         ...familyModule,
             // 版本号
             appVersion: APP_VERSION,
@@ -1815,6 +1845,18 @@ createApp({
             quizStartedAt: quizStartedAt,
             // V11.14：学习报告
             reportTab: reportTab,
+            // V11.21：AI 学习建议 / 记忆提示 / 错词分析
+            adviceOpen: adviceOpen,
+            adviceKind: adviceKind,
+            adviceLoading: adviceLoading,
+            adviceText: adviceText,
+            adviceError: adviceError,
+            adviceScope: adviceScope,
+            advicePrompt: advicePrompt,
+            tipWord: tipWord,
+            tipLoading: tipLoading,
+            tipText: tipText,
+            tipError: tipError,
             // V11.17：词族学习路径
             familyWord: familyWord,
             familyRoots: familyRoots,

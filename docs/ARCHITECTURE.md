@@ -66,11 +66,12 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 266 个名字）。
+  展开进 return，暴露给模板（当前 295 个名字）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → speech → ai → morphology →
-  graph → vocab-sync → quiz → report → **family** → app
-  （`family-module.js` 必须排最后：它要用 `vocab-module-v2` 的 `addToVocabBook` /
+  graph → vocab-sync → quiz → report → **ai-advice** → **family** → app
+  （`ai-advice-module.js` 要用 `report-module` 的 `getStudyReport` 和 `ai-module` 的 `aiEnabled`；
+  `family-module.js` 必须排最后：它要用 `vocab-module-v2` 的 `addToVocabBook` /
   `isInVocabBook` 和 `ai-module` 的 `switchTab`——这些是**模块创建时**就从 `ctx` 上取的）
 - **不用 ES Module**。全局挂载是刻意的，因为无构建。
 
@@ -84,7 +85,7 @@
 
 ---
 
-## 3. 三条数据流（谁调用谁、数据怎么走）
+## 3. 五条数据流（谁调用谁、数据怎么走）
 
 ### 流 1：查词（只读）
 
@@ -162,6 +163,38 @@ V11.19 之前失败时会 `dict.get(text, text)` 把英文原样返回、HTTP �
 **前端的降级规则（V11.19 定）**：拿到 503 时**不显示原文**，改显示
 「翻译失败，点击重试」（`.failed` 红字样式），点一下调 `retryFailedTranslations()`
 **只补翻失败的那些**，成功的条目和已加载的词条数据都不重查。
+
+### 流 5：AI 建议（只读，外部依赖 Ollama）
+
+```
+报告页「🤖 AI 诊断与建议」→ ai-advice-module.js
+   ├─ 取数：getStudyReport()（V11.14 报告）+ quizResults（V11.13 测验错题）
+   ├─ 组装：buildStudyPrompt() / buildWrongPrompt() / buildMemoryTipPrompt()
+   └─ POST /api/ask → ai_helper.ask() → Ollama
+三个单词列表的「💡 记忆」→ askMemoryTip(word) → POST /api/ask（同一通路）
+```
+
+**数据来源铁律**：难词一律取自 `getStudyReport().hardWords`（ef 升序 + 答错次数降序），
+错题取自 `quizResults`。**不要用 `w.difficulty`** —— 那是 V10 的字段，V11 数据结构里不存在
+（旧版正是靠它挑难词，照抄会永远显示「0 个难词」）。
+
+**失败规则（V11.21 定，`tests/verify_frontend_headless.js` 第 14 节钉住）**：
+
+| 情况 | 是否发请求 | `adviceText` | `adviceError` |
+|---|---|---|---|
+| 正常 | 是 | AI 回答 | `''` |
+| AI 未启用 | **否** | `''` | 说明未启用 |
+| 单词本为空 | **否** | `''` | 说明先导入单词 |
+| 没有难词也没有错题 | **否** | `''` | 说明先复习/测验 |
+| 后端非 2xx | 是 | **`''`** | HTTP 状态 + 后端 `error` |
+| 网络异常 | 是 | **`''`** | 「请求失败：…」 |
+
+**铁律：任何失败路径下 `adviceText` 必须为空。** 这是流 4「失败不得伪装成成功」
+同一条规则在前端的延伸 —— 不要用「（请稍后重试）」这类占位内容去填内容区。
+空数据**在发请求之前**就拦下，因为 AI 对着空数据只会编。
+
+`advicePrompt` 会把实际发给 AI 的 prompt 留在界面上（可展开），
+建议不对时能分清是数据问题还是模型问题。
 
 ---
 
