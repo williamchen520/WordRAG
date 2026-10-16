@@ -50,15 +50,38 @@ from flask_cors import CORS
 
 # 导入 AI 助手
 try:
-    from ai_helper import AIHelper
+    # TRANSLATE_TIMEOUT / TRANSLATE_KEEP_ALIVE 一并取出来，供本模块（含测试）自查
+    from ai_helper import AIHelper, TRANSLATE_TIMEOUT, TRANSLATE_KEEP_ALIVE
 except ImportError:
     AIHelper = None
+    TRANSLATE_TIMEOUT = None
+    TRANSLATE_KEEP_ALIVE = None
 
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.18'
+API_VERSION = 'V11.19'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
+
+# ============================================================================
+# 迷你翻译词典（V11.19：只在「真的收录」时才作为兜底译文）
+# 早期版本把它当成 AI 失败的通用兜底，词典没命中就返回英文原文，
+# 前端会把英文渲染进中文栏 —— 见 api_translate 的说明。
+# 现在只做「命中才用」，并额外加了 happy 词族的几个词形，避免常用词漏网。
+# ============================================================================
+_MINI_TRANSLATIONS = {
+    'happy': '快乐的', 'sad': '悲伤的', 'go': '去', 'dog': '狗',
+    'tree': '树', 'impossible': '不可能的', 'father': '父亲',
+    'mother': '母亲', 'biology': '生物学', 'phone': '电话',
+    'famous': '著名的', 'fable': '寓言', 'confess': '承认',
+    'profession': '职业', 'prophet': '先知', 'glad': '高兴的',
+    'joyful': '欢乐的', 'cheerful': '开朗的', 'blissful': '幸福的',
+    'unhappy': '不快乐的', 'depressed': '沮丧的', 'dejected': '垂头丧气的',
+    'emotional': '情绪化的', 'pleasure': '快乐', 'lucky': '幸运的',
+    'blessed': '受祝福的', 'happier': '更快乐的', 'happiest': '最快乐的',
+    'happiness': '幸福', 'happily': '快乐地', 'mishappy': '不幸的',
+    'overhappy': '过于快乐的', 'semihappy': '半快乐的', 'nonhappy': '不快乐的',
+}
 
 # ============================================================================
 # 前端静态目录
@@ -346,8 +369,21 @@ def api_word_full_network(word):
 
 @app.route('/api/translate', methods=['POST'])
 def api_translate():
-    """翻译（英文→中文），优先使用AI大模型翻译，简单词典兜底"""
-    data = request.get_json()
+    """翻译（英文→中文），优先使用AI大模型翻译，迷你词典只做「真命中」兜底
+
+    V11.19 修复用户报的「英文翻译不出中文」：
+        旧实现在 AI 翻译失败时（最常见的是 Ollama 冷启动超时）会静默退回一个
+        只有 33 个词条的迷你词典，词典没命中就把**英文原文当翻译返回**，
+        HTTP 状态码仍是 200、source 还标成 'local_dictionary'。
+        前端 api.js 直接取 data.translation 渲染到中文栏 ——
+        用户看到英文出现在「中文翻译」的位置，现象就是「英文翻译不出中文」。
+        真实日志证据：logs/app_20261016.log 里两条 62192ms / 60075ms 的
+        POST /api/translate，状态 200，紧跟 "AI翻译失败，使用词典兜底" 警告。
+        现在：迷你词典只在**真的命中**时才兜底（那是真中文，不是撒谎）；
+        没命中就如实返回失败（503 + success=false），前端据此显示「翻译失败」，
+        绝不把英文原文伪装成译文。
+    """
+    data = request.get_json(silent=True) or {}
     text = data.get('text', '')
     source_lang = data.get('source_lang', 'en')
     target_lang = data.get('target_lang', 'zh')
@@ -356,7 +392,8 @@ def api_translate():
         return jsonify({
             'original': text,
             'translation': text,
-            'source': 'empty'
+            'source': 'empty',
+            'success': True
         })
 
     # 优先使用AI大模型翻译
@@ -364,6 +401,7 @@ def api_translate():
     # `AI_HELPER.api_key` 作守卫，导致条件恒为 False、AI 翻译从未生效，
     # 一直静默退回下面那个只有几十个单词的迷你词典（句子原样返回英文）。
     # 与 /api/ask 保持一致，改为只判断 AI_HELPER 是否可用。
+    ai_error = None
     if AI_HELPER is not None:
         try:
             translation = AI_HELPER.translate(text, source_lang=source_lang, target_lang=target_lang)
@@ -373,35 +411,37 @@ def api_translate():
                     'original': text,
                     'translation': translation,
                     'source': 'ai_qwen',
-                    'model': AI_HELPER.model
+                    'model': AI_HELPER.model,
+                    'success': True
                 })
-            # 如果是错误提示，记录日志，继续用词典兜底
-            app.logger.warning(f'AI翻译失败，使用词典兜底: {translation}')
+            # 如果是错误提示，记录日志，继续尝试迷你词典兜底
+            ai_error = translation or 'AI 返回了空翻译'
+            app.logger.warning(f'AI翻译失败（不再用原文冒充译文）: {ai_error}')
         except Exception as e:
-            app.logger.error(f'AI翻译异常，使用词典兜底: {str(e)}')
+            ai_error = f'{type(e).__name__}: {str(e)}'
+            app.logger.error(f'AI翻译异常（不再用原文冒充译文）: {ai_error}')
+    else:
+        ai_error = 'AI 助手未启用（Ollama / ai_helper 不可用）'
 
-    # 简单翻译词典兜底（AI不可用时使用）
-    translations = {
-        'happy': '快乐的', 'sad': '悲伤的', 'go': '去', 'dog': '狗',
-        'tree': '树', 'impossible': '不可能的', 'father': '父亲',
-        'mother': '母亲', 'biology': '生物学', 'phone': '电话',
-        'famous': '著名的', 'fable': '寓言', 'confess': '承认',
-        'profession': '职业', 'prophet': '先知', 'glad': '高兴的',
-        'joyful': '欢乐的', 'cheerful': '开朗的', 'blissful': '幸福的',
-        'unhappy': '不快乐的', 'depressed': '沮丧的', 'dejected': '垂头丧气的',
-        'emotional': '情绪化的', 'pleasure': '快乐', 'lucky': '幸运的',
-        'blessed': '受祝福的', 'happier': '更快乐的', 'happiest': '最快乐的',
-        'happiness': '幸福', 'happily': '快乐地', 'mishappy': '不幸的',
-        'overhappy': '过于快乐的', 'semihappy': '半快乐的', 'nonhappy': '不快乐的',
-    }
+    # 迷你词典兜底：只在**真的收录**这个词时返回（这是真译文）
+    hit = _MINI_TRANSLATIONS.get(text.strip().lower())
+    if hit:
+        return jsonify({
+            'original': text,
+            'translation': hit,
+            'source': 'local_dictionary',
+            'success': True
+        })
 
-    result = translations.get(text.lower(), text)
-
+    # 没命中：如实报失败，绝不把英文原文塞进 translation 字段
+    app.logger.warning(f'翻译失败且迷你词典无此词条: {text[:60]!r}')
     return jsonify({
         'original': text,
-        'translation': result,
-        'source': 'local_dictionary'
-    })
+        'translation': '',
+        'source': 'unavailable',
+        'success': False,
+        'error': ai_error or '翻译服务暂不可用',
+    }), 503
 
 
 # ============================================================================

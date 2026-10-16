@@ -132,7 +132,9 @@ if (!captured || typeof captured.setup !== 'function') {
             'addPickedFamily', 'openFamilyWord', 'checkFamilyIndex', 'familyWord',
             'familyRoots', 'familyMembers', 'familyLoading', 'familyError',
             'familyIndexReady', 'familyIndexHint', 'familyIndexStats', 'familyPicked',
-            'familyPickedCount', 'familyAddMsg', 'familyLimit'];
+            'familyPickedCount', 'familyAddMsg', 'familyLimit',
+            // V11.19 双语翻译失败态 + 重试（模板里绑了 click，漏一个整站白屏）
+            'isTranslationFailed', 'retryFailedTranslations'];
         const miss = need.filter(k => ex[k] === undefined);
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
@@ -519,10 +521,137 @@ async function checkWordFamily() {
     } catch (e) { say('  FAIL 11.6 抛错: ' + e.message); ok = false; }
 }
 
-checkWordFamily().then(() => {
+// ==================== V11.19：双语翻译失败态 + 重试 ====================
+// 用户报的现象：「英文翻译不出中文」。根因在后端（AI 失败时把英文原文当译文
+// 返回、HTTP 还是 200），前端这边要保证两件事：
+//   1. 后端返回失败（503）时，中文栏里**绝不能出现英文原文**，必须明确标失败
+//   2. 标了失败之后，点一下要能只重试失败的那些条目，不用整页重查
+async function checkTranslationFailure() {
+    say('\n=== 12) 双语翻译失败态与重试（V11.19）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const calls = [];
+    const jsonResp = (status, body) => Promise.resolve({
+        ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body)
+    });
+
+    const DEF = 'Having a feeling arising from a consciousness of well-being.';
+    const EXA = 'Music makes me feel happy.';
+    const ETY = 'Etymology tree\nProto-Germanic *hampą';
+
+    // 造一个词条，让释义/例句/词源三处都有内容可翻
+    const seedWord = () => {
+        ex.wordInfo.value = {
+            word: 'happy',
+            metadata: { merged: {
+                definitions: [{ pos: 'adj', text: DEF }],
+                examples: [EXA],
+                etymology_text: ETY
+            } }
+        };
+    };
+
+    const tick = () => new Promise(r => setTimeout(r, 10));
+    let translateMode = 'ok';     // ok | fail
+    global.fetch = (url) => {
+        const u = String(url);
+        calls.push(u);
+        if (u.indexOf('/api/translate') < 0) return jsonResp(404, {});
+        if (translateMode === 'fail') {
+            // 后端 V11.19 的失败形态：503 + translation 为空
+            return jsonResp(503, { original: '', translation: '', source: 'unavailable', success: false });
+        }
+        return jsonResp(200, { translation: '【中文】', source: 'ai_qwen', success: true });
+    };
+
+    // ---- 12.1 正常：三处都翻出中文 ----
+    try {
+        seedWord();
+        translateMode = 'ok';
+        calls.length = 0;
+        ex.resetDetailTranslation();
+        await ex.translateDetailContent();
+        await tick();
+        const d = ex.getDefTranslation(0);
+        const e = ex.getExampleTranslation(0);
+        const t = ex.translatedEtymology.value;
+        say('  正常: def=' + JSON.stringify(d) + ' ex=' + JSON.stringify(e) + ' ety=' + JSON.stringify(t) +
+            ' 请求数=' + calls.length);
+        if (d !== '【中文】') { say('  FAIL 释义未翻出中文'); ok = false; }
+        if (e !== '【中文】') { say('  FAIL 例句未翻出中文'); ok = false; }
+        if (t !== '【中文】') { say('  FAIL 词源未翻出中文'); ok = false; }
+        if (ex.isTranslationFailed(d)) { say('  FAIL 成功时不该判为失败'); ok = false; }
+    } catch (e) { say('  FAIL 12.1 抛错: ' + e.message); ok = false; }
+
+    // ---- 12.2 后端失败：中文栏不得出现英文原文，必须标失败 ----
+    try {
+        seedWord();
+        translateMode = 'fail';
+        calls.length = 0;
+        ex.resetDetailTranslation();
+        await ex.translateDetailContent();
+        await tick();
+        const d = ex.getDefTranslation(0);
+        const e = ex.getExampleTranslation(0);
+        const t = ex.translatedEtymology.value;
+        say('  失败: def=' + JSON.stringify(d) + ' ex=' + JSON.stringify(e) + ' ety=' + JSON.stringify(t));
+        if (d === DEF || e === EXA || t === ETY) {
+            say('  FAIL 英文原文被当成译文渲染进中文栏（这就是用户报的现象）'); ok = false;
+        }
+        if (!ex.isTranslationFailed(d)) { say('  FAIL 释义未标失败态'); ok = false; }
+        if (!ex.isTranslationFailed(e)) { say('  FAIL 例句未标失败态'); ok = false; }
+        if (!ex.isTranslationFailed(t)) { say('  FAIL 词源未标失败态'); ok = false; }
+    } catch (e) { say('  FAIL 12.2 抛错: ' + e.message); ok = false; }
+
+    // ---- 12.3 点一下重试：只补翻失败的那些，成功后退回中文 ----
+    try {
+        const before = calls.length;
+        translateMode = 'ok';
+        ex.retryFailedTranslations();
+        await tick();
+        await tick();
+        const d = ex.getDefTranslation(0);
+        say('  重试: 新增请求数=' + (calls.length - before) + ' def=' + JSON.stringify(d) +
+            ' 还判失败=' + ex.isTranslationFailed(d));
+        if (calls.length - before !== 3) {
+            say('  FAIL 重试应重发 3 个请求（1释义+1例句+1词源），实际 ' + (calls.length - before)); ok = false;
+        }
+        if (d !== '【中文】') { say('  FAIL 重试后仍未拿到中文'); ok = false; }
+        if (ex.isTranslationFailed(d)) { say('  FAIL 重试成功后仍标失败'); ok = false; }
+    } catch (e) { say('  FAIL 12.3 抛错: ' + e.message); ok = false; }
+
+    // ---- 12.4 没有失败条目时点重试：不应产生任何请求（防误触） ----
+    try {
+        const before = calls.length;
+        ex.retryFailedTranslations();
+        await tick();
+        await tick();
+        say('  无失败时点重试: 新增请求数=' + (calls.length - before));
+        if (calls.length !== before) { say('  FAIL 没有失败条目却发了请求'); ok = false; }
+    } catch (e) { say('  FAIL 12.4 抛错: ' + e.message); ok = false; }
+
+    // ---- 12.5 换词必须清掉上一次的失败标记 ----
+    try {
+        translateMode = 'fail';
+        seedWord();
+        ex.resetDetailTranslation();
+        await ex.translateDetailContent();
+        await tick();
+        const failedBefore = ex.isTranslationFailed(ex.getDefTranslation(0));
+        ex.resetDetailTranslation();
+        const afterReset = ex.getDefTranslation(0);
+        say('  换词: 之前失败=' + failedBefore + ' reset 后 def=' + JSON.stringify(afterReset));
+        if (!failedBefore) { say('  FAIL 前置条件不成立'); ok = false; }
+        if (afterReset !== '') { say('  FAIL 换词后旧译文没清掉'); ok = false; }
+        if (ex.isTranslationFailed(afterReset)) { say('  FAIL 换词后仍残留失败标记'); ok = false; }
+    } catch (e) { say('  FAIL 12.5 抛错: ' + e.message); ok = false; }
+}
+
+checkWordFamily().then(checkTranslationFailure).then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
 }).catch(e => {
-    say('\n  FAIL 词族验证段本身抛错: ' + e.message);
+    say('\n  FAIL 验证段本身抛错: ' + e.message);
     process.exit(1);
 });

@@ -231,6 +231,32 @@ body {
     font-style: italic;
 }
 
+/* V11.19：翻译失败态 —— 明确告诉用户「没翻出来」，点一下可重试。
+   背景：后端失败时旧实现会把英文原文当译文返回，英文被渲染进中文栏，
+   用户看到的现象就是「英文翻译不出中文」。现在失败要看得见。 */
+.def-translation.failed,
+.example-translation.failed,
+.etymology-translation.failed {
+    background: #fdecea;
+    color: #c62828;
+    font-style: normal;
+    cursor: pointer;
+    user-select: none;
+}
+
+/* 只有这两类本来就有 border-left，改色才看得见；.def-translation 是内联标签无边框 */
+.example-translation.failed,
+.etymology-translation.failed {
+    border-left-color: #e57373;
+}
+
+.def-translation.failed:hover,
+.example-translation.failed:hover,
+.etymology-translation.failed:hover {
+    background: #f9d7d3;
+    text-decoration: underline;
+}
+
 .example-translation {
     margin-top: 4px;
     padding: 6px 10px;

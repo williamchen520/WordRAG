@@ -18,7 +18,8 @@
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
   V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
-  V11.18 给词族加了语料词频表与排序规则）
+  V11.18 给词族加了语料词频表与排序规则；V11.19 补了翻译接口契约测试
+  `test_translate_contract.py` 与复现脚本 `repro_translate_flow.py`）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -130,6 +131,37 @@ family-module.js → GET /api/word-family/status        ← 先问索引建没�
 词频来自 `data/sources/brown.zip`（Brown 语料），**只统计小写形式**，
 这顺带补上了主库 `pos_list` 漏标专有名词的缺口（`newport` 标的是 `noun` 而非 `name`）。
 语料缺失（换机器后 `data/` 不在版本库里）时排序退化为「义项数优先」，仍远好于旧行为。
+
+### 流 4：翻译（只读，外部依赖 Ollama）
+
+```
+详情页双语面板 → api.js WordAPI.translate() → POST /api/translate
+                                          → ai_helper.translate() → Ollama /api/chat
+                                          → 迷你词典 _MINI_TRANSLATIONS（只做「真命中」兜底）
+```
+
+**接口契约（V11.19 定，`tests/test_translate_contract.py` 钉住）**：
+
+| 情况 | 状态码 | `translation` | `source` | `success` |
+|---|---|---|---|---|
+| AI 翻译成功 | 200 | 中文译文 | `ai_qwen` | `true` |
+| AI 失败 + 迷你词典**命中** | 200 | 词典里的中文 | `local_dictionary` | `true` |
+| AI 失败 + 词典**未命中** | **503** | **`''`** | `unavailable` | `false` |
+| 空输入 | 200 | 原样 | `empty` | `true` |
+
+**铁律：`translation` 字段里只能出现译文，绝不能出现原文。**
+V11.19 之前失败时会 `dict.get(text, text)` 把英文原样返回、HTTP 还标 200，
+前端就把英文渲染进了中文栏 —— 用户看到的现象是「英文翻译不出中文」（详见 VERSION_HISTORY V11.19）。
+
+**为什么超时值是 180s 而不是 60s**：本机 Ollama 空闲 5 分钟卸载模型，
+冷启动重新加载 7B 权重实测 **45~55s**，旧值 `timeout=60` 只留 5s 余量，
+**空闲后第一次翻译几乎必然超时**。每次请求带 `keep_alive='30m'` 让模型常驻，
+把冷启动的 50s 压回 1~5s。两个值可用 `ETYMOLOGY_TRANSLATE_TIMEOUT` /
+`ETYMOLOGY_TRANSLATE_KEEP_ALIVE` 覆盖，慢机器不必改代码。
+
+**前端的降级规则（V11.19 定）**：拿到 503 时**不显示原文**，改显示
+「翻译失败，点击重试」（`.failed` 红字样式），点一下调 `retryFailedTranslations()`
+**只补翻失败的那些**，成功的条目和已加载的词条数据都不重查。
 
 ---
 

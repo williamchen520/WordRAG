@@ -95,8 +95,9 @@ git push origin feature/morphology-databases
 # 前端无头运行时验证 —— 最重要的一条，能抓整站白屏类问题
 node tests/verify_frontend_headless.js
 #   VM 里加载全部 13 个模块 + DOM 桩，真实执行 setup()，
-#   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK / 词族
-#   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态）
+#   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK / 词族 / 翻译失败态
+#   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态；
+#     翻译第 12 节钉的是「失败时英文原文绝不能进中文栏」+ 一键重试只补失败的）
 #   退出码 0 = 通过；1 = 有问题
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
@@ -104,6 +105,7 @@ node tests/verify_frontend_headless.js
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，49 项（秒级；含端到端排序断言，需索引已建）
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_console_safety.py    # V11.16 输出编码回归，6 项
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py  # V11.16 真启动一次服务再校验，约 10 秒
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_translate_contract.py  # V11.19 翻译接口契约，14 项（秒级，不连 Ollama）
 
 # V11.15 词族：首次使用必须建索引（约 65 秒，只需一次）
 & f:/etymology-rag/venv_rag/Scripts/python.exe web_service/word_family.py --build
@@ -156,6 +158,9 @@ V11.16 起 `web_api.py` / `ai_helper.py` / `word_family.py` 会自己做这个�
 | 服务端口上常有**旧进程** | 2026-10-16 在 5000 端口先后发现过 V11.13、V11.15 的僵尸进程。起服务前先 `curl http://localhost:5000/api/stats` 看 `version` 是不是当前版本。 |
 | **测试全绿 ≠ 结果能用** | V11.17 的词族功能：11 节无头回归全绿、28 项测试全过，但返回的 `port` 词族前几名是 `aport / porta / porty`（冷僻词），真正该学的 `transport` 掉到第 122 名。**机验只能验"跑不跑得通"，验不了"结果好不好用"** —— 交付前一定要自己先看一眼真实输出，别只看退出码。 |
 | **列表类接口要盯排序** | 排序是"可用"与"不可用"的分水岭。同分时若拿词长当次序，冷僻短词必定挤掉常用长词。要给排序一个**真实的质量信号**（本项目用 Brown 语料词频），并且**先过滤再截断** —— 反过来会让被过滤掉的条目白占名额（V11.18 前 `limit=20` 只返回 17 条）。 |
+| **失败绝不能伪装成成功** | V11.19：`/api/translate` 在 AI 失败时退回迷你词典，词典没命中就 `dict.get(text, text)` —— **把英文原文当译文返回**，HTTP 还是 `200`、`source` 还标成 `local_dictionary`。前端照单渲染，用户看到"英文出现在中文栏"，报的现象是"英文翻译不出中文"。**兜底只在"真的降级出可用结果"时才算合规；降级不出结果就要报错，而不是把输入吐回去。** 现在失败返回 `503 + success:false`。 |
+| **接口的 timeout 要跟着"最慢的合法路径"走** | 本机 Ollama 空闲 5 分钟就卸载模型，冷启动重新加载要 **45~55s**，而 `requests.post(timeout=60)` 只留了 5s 余量 —— 空闲后第一次翻译几乎必然超时。凡是会触发"冷启动/首次构建"的调用，超时值要按**含冷启动的实测耗时**算，并配 `keep_alive` 让模型别被换出（V11.19 起默认 180s + `'30m'`，可用 `ETYMOLOGY_TRANSLATE_TIMEOUT` 覆盖）。 |
+| **CDN 依赖是个隐患** | `index.html` 从 `unpkg.com` 引 Vue 和 Cytoscape。**断网 / CDN 被墙时整站白屏**，而所有无头测试都发现不了（它们根本不加载 CDN）。排查"页面全白"时先确认这两个 `<script>` 是否 200。 |
 
 ---
 

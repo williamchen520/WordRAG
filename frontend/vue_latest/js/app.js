@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.18';
+var APP_VERSION = 'V11.19';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1052,6 +1052,42 @@ createApp({
         // V11.3：展开例句后最多翻译多少条（避免一次打太多 /api/translate）
         var EX_TRANSLATE_LIMIT = 20;
 
+        // V11.19：翻译失败要「说出来」，并且点一下能只重试失败的那些。
+        // 背景：后端翻译失败（Ollama 冷启动超时）时，旧实现会把英文原文当
+        // 译文返回、HTTP 还是 200，于是英文被渲染进中文栏 —— 用户看到的现象
+        // 就是「英文翻译不出中文」。后端 V11.19 改成失败返回 503，
+        // 这里把失败显式标出来（红字 + 可点重试），不再让英文冒充中文。
+        var TRANSLATION_FAIL_TEXT = '翻译失败，点击重试';
+
+        function isTranslationFailed(text) {
+            return text === TRANSLATION_FAIL_TEXT;
+        }
+
+        // 点一下失败的译文：清掉失败标记，再补翻；成功的条目不受影响
+        function retryFailedTranslations() {
+            var changed = false;
+            var i;
+            var dk = Object.keys(translatedDefs.value);
+            for (i = 0; i < dk.length; i++) {
+                if (isTranslationFailed(translatedDefs.value[dk[i]])) {
+                    delete translatedDefs.value[dk[i]];
+                    changed = true;
+                }
+            }
+            var ek = Object.keys(translatedExamples.value);
+            for (i = 0; i < ek.length; i++) {
+                if (isTranslationFailed(translatedExamples.value[ek[i]])) {
+                    delete translatedExamples.value[ek[i]];
+                    changed = true;
+                }
+            }
+            if (isTranslationFailed(translatedEtymology.value)) {
+                translatedEtymology.value = '';
+                changed = true;
+            }
+            if (changed) translateDetailContent();
+        }
+
         function toggleBilingual() {
             showBilingual.value = !showBilingual.value;
             if (showBilingual.value) {
@@ -1088,7 +1124,8 @@ createApp({
                                     translatedExamples.value[exKey] = result;
                                 })
                                 .catch(function() {
-                                    translatedExamples.value[exKey] = '翻译失败';
+                                    // V11.19：明确标成失败（可点击重试），不要留白
+                                    translatedExamples.value[exKey] = TRANSLATION_FAIL_TEXT;
                                 })
                         );
                     }
@@ -1112,7 +1149,8 @@ createApp({
                                     translatedDefs.value[key] = result;
                                 })
                                 .catch(function() {
-                                    translatedDefs.value[key] = '翻译失败';
+                                    // V11.19：明确标成失败（可点击重试），不要留白
+                                    translatedDefs.value[key] = TRANSLATION_FAIL_TEXT;
                                 })
                         );
                     }
@@ -1130,15 +1168,18 @@ createApp({
                             translatedEtymology.value = result;
                         })
                         .catch(function() {
-                            translatedEtymology.value = '翻译失败';
+                            // V11.19：明确标成失败（可点击重试）
+                            translatedEtymology.value = TRANSLATION_FAIL_TEXT;
                         })
                 );
             }
 
-            if (!allPromises.length) return;
+            if (!allPromises.length) return Promise.resolve();
 
             isDetailTranslating.value = true;
-            Promise.all(allPromises).then(function() {
+            // V11.19：返回 Promise —— 调用方（含无头测试）可以 await 到翻译真正落地，
+            // 而不是只能靠猜时间。每条内层 promise 自己 catch 过，这里不会 reject。
+            return Promise.all(allPromises).then(function() {
                 isDetailTranslating.value = false;
             }).catch(function() {
                 isDetailTranslating.value = false;
@@ -1310,6 +1351,9 @@ createApp({
             translatedDefs: translatedDefs,
             translatedEtymology: translatedEtymology,
             translatedExamples: translatedExamples,
+            // V11.19：翻译失败态判定 + 一键重试（模板与模块共用同一实现）
+            isTranslationFailed: isTranslationFailed,
+            retryFailedTranslations: retryFailedTranslations,
             viewModeLabel: viewModeLabel,
             visibleExamples: visibleExamples,
             vocabActiveTab: vocabActiveTab,
@@ -1714,8 +1758,13 @@ createApp({
             translatedEtymology: translatedEtymology,
             toggleBilingual: toggleBilingual,
             translateDetailContent: translateDetailContent,
+            // V11.19：换词清空（含清掉上一次的失败标记）也暴露出来，与 ctx 保持一致
+            resetDetailTranslation: resetDetailTranslation,
             getDefTranslation: getDefTranslation,
             getExampleTranslation: getExampleTranslation,
+            // V11.19：失败态判定 + 一键重试失败的译文
+            isTranslationFailed: isTranslationFailed,
+            retryFailedTranslations: retryFailedTranslations,
             examplesExpanded: examplesExpanded,
             visibleExamples: visibleExamples,
             hiddenExamplesCount: hiddenExamplesCount,

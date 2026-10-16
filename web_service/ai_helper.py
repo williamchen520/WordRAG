@@ -35,6 +35,32 @@ try:
 except ImportError:
     requests = None
 
+import os as _os
+
+# ---------------------------------------------------------------------------
+# 翻译（/api/translate）的两项硬配置 —— V11.19 修「英文翻译不出中文」
+#
+# 背景：本机 Ollama 的模型默认空闲 5 分钟就被换出显存。下一次翻译要重新加载
+# 7B 模型，实测 **冷启动 45~55 秒**（logs/app_20261016.log 里真实用户请求
+# 耗时 62192ms / 60075ms）。而原来这里 `timeout=60`，于是冷启动那次必然超时，
+# 接口静默退回迷你词典并把英文原样当翻译返回 —— 用户看到的就是
+# 「英文翻译不出中文」。
+#
+# TRANSLATE_TIMEOUT：单次翻译的超时上限。必须 > 冷启动加载时间 + 生成长文本。
+#   实测最坏 ≈ 55s(加载) + 20s(长词源生成) ≈ 75s，给到 180s 留 2 倍余量。
+# TRANSLATE_KEEP_ALIVE：每次请求都告诉 Ollama「用完别卸载」，
+#   翻译完 30 分钟内再翻就不用重新加载，把 50s 压回 1~5s。
+#
+# 机器特别慢时可以用环境变量放宽，不必改代码：
+#   set ETYMOLOGY_TRANSLATE_TIMEOUT=300
+#   set ETYMOLOGY_TRANSLATE_KEEP_ALIVE=2h
+# ---------------------------------------------------------------------------
+try:
+    TRANSLATE_TIMEOUT = int(_os.environ.get('ETYMOLOGY_TRANSLATE_TIMEOUT') or 180)
+except ValueError:
+    TRANSLATE_TIMEOUT = 180
+TRANSLATE_KEEP_ALIVE = _os.environ.get('ETYMOLOGY_TRANSLATE_KEEP_ALIVE') or '30m'
+
 
 # ============================================================
 # V11.5 严格性总纲（取代 V11.4 的 DEEP_ANALYSIS_RULE_V114）
@@ -1173,6 +1199,8 @@ class AIHelper:
                     {'role': 'user', 'content': prompt}
                 ],
                 'stream': False,
+                # V11.19：翻译完别把模型从显存卸载（默认 5 分钟就卸，下次要重新加载 50s）
+                'keep_alive': TRANSLATE_KEEP_ALIVE,
                 'options': {
                     'temperature': 0.3,  # 翻译用低温度，更准确
                     'top_p': 0.8,
@@ -1183,7 +1211,9 @@ class AIHelper:
             response = requests.post(
                 self.api_url,
                 json=data,
-                timeout=60
+                # V11.19：60s 不够冷启动（实测加载模型 45~55s），冷启动那条必然超时，
+                # 超时后接口会把英文原样当翻译返回 -> 用户看到「翻译不出中文」
+                timeout=TRANSLATE_TIMEOUT
             )
 
             if response.status_code == 200:
@@ -1200,7 +1230,9 @@ class AIHelper:
         except requests.exceptions.ConnectionError:
             return f"⚠️ 无法连接 Ollama 服务（{self.ollama_base}）。请先启动 Ollama：`ollama serve`"
         except requests.exceptions.Timeout:
-            return "⚠️ 翻译超时，请稍后重试。"
+            # V11.19：把超时秒数带出来，方便判断是「模型冷启动」还是「服务卡死」
+            return (f"⚠️ 翻译超时（超过 {TRANSLATE_TIMEOUT}s，模型 {self.model}）。"
+                    f"首次翻译需要把模型加载进显存，稍等片刻后重试即可。")
         except Exception as e:
             return f"⚠️ 翻译出错：{type(e).__name__}: {str(e)}"
 
