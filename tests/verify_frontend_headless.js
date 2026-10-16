@@ -54,14 +54,22 @@ global.localStorage = {
     setItem(k, v) { this._d[k] = String(v); },
     removeItem(k) { delete this._d[k]; }
 };
-const cyStub = () => ({
-    add: noop, remove: noop, layout: () => ({ run: noop, stop: noop }),
-    nodes: () => ({ length: 0, forEach: noop, map: () => [], filter: () => [] }),
-    edges: () => ({ length: 0, forEach: noop, filter: () => [] }),
-    getElementById: () => ({ length: 0, data: noop }),
-    on: noop, off: noop, zoom: noop, fit: noop, center: noop, destroy: noop,
-    batch: () => ({ end: noop }), elements: () => ({ length: 0, forEach: noop })
-});
+// V11.31：记下**真正**传给 cytoscape() 的样式表，交给第 20 节做合法性校验。
+// 动机：本回归用的是 cytoscape 桩，**从不解析样式表**。于是 `node:hover` 这种非法选择器
+//       被 cytoscape 静默降级成 `node`、命中全部元素，把「边默认淡化」整个设计盖掉，
+//       而 19 节全绿一点都照不出来（见 AGENTS §6）。这类错必须单独钉一遍。
+let cyStyleCaptured = null;
+const cyStub = (opts) => {
+    if (opts && opts.style) cyStyleCaptured = opts.style;
+    return {
+        add: noop, remove: noop, layout: () => ({ run: noop, stop: noop }),
+        nodes: () => ({ length: 0, forEach: noop, map: () => [], filter: () => [] }),
+        edges: () => ({ length: 0, forEach: noop, filter: () => [] }),
+        getElementById: () => ({ length: 0, data: noop }),
+        on: noop, off: noop, zoom: noop, fit: noop, center: noop, destroy: noop,
+        batch: () => ({ end: noop }), elements: () => ({ length: 0, forEach: noop })
+    };
+};
 global.cytoscape = cyStub;
 global.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
 global.navigator = { userAgent: 'node', language: 'zh-CN', onLine: true };
@@ -892,7 +900,7 @@ function checkGraphExport() {
         const fakeNodes = [n({ id: 'happy', label: 'happy', type: 'center', depth: 0 }),
                            n({ id: 'unhappy', label: 'unhappy', type: 'derived', depth: 1 })];
         const fakeEdges = [n({ source: 'happy', target: 'unhappy', relation: 'antonym' })];
-        global.cytoscape = () => Object.assign(cyStub(), {
+        global.cytoscape = (opts) => Object.assign(cyStub(opts), {
             nodes: () => fakeNodes,          // 数组自带 length 与 forEach
             edges: () => fakeEdges,
             png: () => 'data:image/png;base64,STUB'
@@ -2467,9 +2475,159 @@ async function checkCloze() {
     }
 }
 
+// ==================== V11.31：图谱样式表合法性守卫 ====================
+// 为什么要单开这一节 —— 它是一个「机验照不出的坑」的实例：
+//   cytoscape 对**非法属性名**只在真正解析时打一条 console 警告；对**非法选择器**更糟，
+//   **静默降级**：`node:hover` 被砍成 `node`、命中**全部**元素，把排在它前面的规则全盖掉。
+//   两类都不抛异常，而本回归用的是 cytoscape 桩、**从不解析样式表** —— 19 节全绿也看不见。
+//   事实：`graph-module.js` 就带着 `node:hover` / `edge:hover` 与无效的 `tooltip`、`cursor`
+//   属性跑了几个版本，「边默认淡化」和「点节点→其他边淡化」两个设计从未生效过。
+// 白名单**不许手抄**：
+//   curl -sL -o /tmp/cy.js https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js
+//   python tests/extract_cy_style_whitelist.py /tmp/cy.js
+const CY_LIB_VERSION = '3.28.1';
+const CY_STYLE_PROPS = [
+    'label', 'text-rotation', 'text-margin-x', 'text-margin-y', 'source-label',
+    'source-text-rotation', 'source-text-margin-x', 'source-text-margin-y',
+    'source-text-offset', 'target-label', 'target-text-rotation',
+    'target-text-margin-x', 'target-text-margin-y', 'target-text-offset',
+    'font-family', 'font-style', 'font-weight', 'font-size', 'text-transform',
+    'text-wrap', 'text-overflow-wrap', 'text-max-width', 'text-outline-width',
+    'line-height', 'text-valign', 'text-halign', 'color', 'text-outline-color',
+    'text-outline-opacity', 'text-background-color', 'text-background-opacity',
+    'text-background-padding', 'text-border-opacity', 'text-border-color',
+    'text-border-width', 'text-border-style', 'text-background-shape',
+    'text-justification', 'events', 'text-events', 'display', 'visibility', 'opacity',
+    'text-opacity', 'min-zoomed-font-size', 'z-compound-depth', 'z-index-compare',
+    'z-index', 'overlay-padding', 'overlay-color', 'overlay-opacity', 'overlay-shape',
+    'underlay-padding', 'underlay-color', 'underlay-opacity', 'underlay-shape',
+    'transition-property', 'transition-duration', 'transition-delay',
+    'transition-timing-function', 'height', 'width', 'shape', 'shape-polygon-points',
+    'background-color', 'background-fill', 'background-opacity', 'background-blacken',
+    'background-gradient-stop-colors', 'background-gradient-stop-positions',
+    'background-gradient-direction', 'padding', 'padding-relative-to',
+    'bounds-expansion', 'border-color', 'border-opacity', 'border-width',
+    'border-style', 'outline-color', 'outline-opacity', 'outline-width',
+    'outline-style', 'outline-offset', 'background-image',
+    'background-image-crossorigin', 'background-image-opacity',
+    'background-image-containment', 'background-image-smoothing',
+    'background-position-x', 'background-position-y', 'background-width-relative-to',
+    'background-height-relative-to', 'background-repeat', 'background-fit',
+    'background-clip', 'background-width', 'background-height', 'background-offset-x',
+    'background-offset-y', 'position', 'compound-sizing-wrt-labels', 'min-width',
+    'min-width-bias-left', 'min-width-bias-right', 'min-height', 'min-height-bias-top',
+    'min-height-bias-bottom', 'line-style', 'line-color', 'line-fill', 'line-cap',
+    'line-opacity', 'line-dash-pattern', 'line-dash-offset',
+    'line-gradient-stop-colors', 'line-gradient-stop-positions', 'curve-style',
+    'haystack-radius', 'source-endpoint', 'target-endpoint', 'control-point-step-size',
+    'control-point-distances', 'control-point-weights', 'segment-distances',
+    'segment-weights', 'taxi-turn', 'taxi-turn-min-distance', 'taxi-direction',
+    'edge-distances', 'arrow-scale', 'loop-direction', 'loop-sweep',
+    'source-distance-from-node', 'target-distance-from-node', 'ghost',
+    'ghost-offset-x', 'ghost-offset-y', 'ghost-opacity', 'selection-box-color',
+    'selection-box-opacity', 'selection-box-border-color',
+    'selection-box-border-width', 'active-bg-color', 'active-bg-opacity',
+    'active-bg-size', 'outside-texture-bg-color', 'outside-texture-bg-opacity',
+    'pie-size', 'arrow-shape', 'arrow-color', 'arrow-fill', 'arrow-width'
+];
+
+// 箭头属性是 cytoscape 用 arrowPrefixes × arrow-* 循环拼出来的名字，
+// 静态正则抓不到 `target-arrow-color` 这种，所以单独补一列。
+const CY_STYLE_ARROWS = [
+    'source-arrow-shape', 'source-arrow-color', 'source-arrow-fill',
+    'source-arrow-width', 'mid-source-arrow-shape', 'mid-source-arrow-color',
+    'mid-source-arrow-fill', 'mid-source-arrow-width', 'target-arrow-shape',
+    'target-arrow-color', 'target-arrow-fill', 'target-arrow-width',
+    'mid-target-arrow-shape', 'mid-target-arrow-color', 'mid-target-arrow-fill',
+    'mid-target-arrow-width'
+];
+
+const CY_STYLE_ALIASES = [
+    'content', 'control-point-distance', 'control-point-weight', 'edge-text-rotation',
+    'padding-left', 'padding-right', 'padding-top', 'padding-bottom'
+];
+
+const CY_PSEUDO_CLASSES = [
+    ':active', ':animated', ':backgrounding', ':child', ':childless', ':compound',
+    ':free', ':grabbable', ':grabbed', ':hidden', ':inactive', ':inside', ':locked',
+    ':loop', ':nonbackgrounding', ':nonorphan', ':orphan', ':parent', ':removed',
+    ':selectable', ':selected', ':simple', ':transparent', ':unanimated',
+    ':ungrabbable', ':unlocked', ':unselectable', ':unselected', ':visible'
+];
+const CY_ALLOWED_PROPS = CY_STYLE_PROPS.concat(CY_STYLE_ARROWS, CY_STYLE_ALIASES);
+
+// 把一套规则过一遍，返回两类问题（拿样例跑一遍即可自测这条守卫还有没有牙）
+const cyStyleProblems = (ss) => {
+    const badProp = [], badPseudo = [], broken = [];
+    ss.forEach((r, i) => {
+        const tag = '#' + i + ' `' + r.selector + '`';
+        if (!r || typeof r.selector !== 'string' || !r.selector.trim() || !r.style) {
+            broken.push(tag + ' → 选择器为空或缺 style');
+            return;
+        }
+        Object.keys(r.style).forEach((k) => {
+            if (CY_ALLOWED_PROPS.indexOf(k) < 0) badProp.push(tag + ' → `' + k + '`');
+        });
+        (String(r.selector).match(/:[a-z][a-z-]*/g) || []).forEach((p) => {
+            if (CY_PSEUDO_CLASSES.indexOf(p) < 0) badPseudo.push(tag + ' → `' + p + '`');
+        });
+    });
+    return { badProp: badProp, badPseudo: badPseudo, broken: broken };
+};
+
+function checkCyStyleSheet() {
+    say('\n=== 20) 图谱样式表合法性（V11.31：属性名 + 伪类白名单）===');
+
+    // 20.1 CDN 版本核对：版本一升白名单就可能过期 —— 必须报错提醒重新提取，
+    //      不能拿着旧名单继续放行（「假装还在校验」比不校验更糟）。
+    const m = HTML.match(/cytoscape@([0-9]+\.[0-9]+\.[0-9]+)/);
+    const ver = m ? m[1] : null;
+    if (ver !== CY_LIB_VERSION) {
+        say('  FAIL 白名单是按 cytoscape@' + CY_LIB_VERSION + ' 提取的，index.html 现在钉的是 '
+            + (ver || '（解析不到）')
+            + ' —— 跑 tests/extract_cy_style_whitelist.py 重新提取并更新本节常量');
+        ok = false;
+    } else {
+        say('  OK   index.html 钉的 cytoscape@' + ver + ' 与白名单提取版本一致');
+    }
+
+    // 20.2 必须真的抓到东西 —— 抓不到说明这条守卫在空转
+    if (!cyStyleCaptured || !cyStyleCaptured.length) {
+        say('  FAIL 没抓到样式表（initGraph 没跑？还是 cytoscape() 的入参改了写法）—— 抓不到等于没校验');
+        ok = false;
+        return;
+    }
+    say('  OK   抓到真实传给 cytoscape() 的样式表：' + cyStyleCaptured.length + ' 条规则');
+
+    // 20.3 逐条校验
+    const p = cyStyleProblems(cyStyleCaptured);
+    p.broken.forEach((s) => { say('  FAIL 规则形态不对 ' + s); ok = false; });
+    p.badProp.forEach((s) => {
+        say('  FAIL 非法样式属性（cytoscape 不认，会被丢弃或告警） ' + s); ok = false;
+    });
+    p.badPseudo.forEach((s) => {
+        say('  FAIL 非法伪类选择器（cytoscape 会**静默降级**成类型选择器） ' + s); ok = false;
+    });
+    if (!p.badProp.length && !p.badPseudo.length && !p.broken.length) {
+        say('  OK   ' + cyStyleCaptured.length + ' 条规则的属性名与选择器全部合法');
+    }
+
+    // 20.4 反向约束：守卫得真有牙 —— 拿一段已知含错的例子过一遍，必须报出来。
+    //      （否则把白名单改成通配符，这一节照样全绿。）
+    const sample = [{ selector: 'node:hover', style: { tooltip: () => '', width: 3 } }];
+    const q = cyStyleProblems(sample);
+    if (q.badProp.length !== 1 || q.badProp[0].indexOf('tooltip') < 0) {
+        say('  FAIL 样例里的非法属性 tooltip 没被拦下（守卫失灵）'); ok = false;
+    }
+    if (q.badPseudo.length !== 1 || q.badPseudo[0].indexOf(':hover') < 0) {
+        say('  FAIL 样例里的非法伪类 :hover 没被拦下（守卫失灵）'); ok = false;
+    }
+    if (ok) { say('  OK   反向约束：非法属性 / 伪类样例都被拦下'); }
+}
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
+    .then(checkCyStyleSheet)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

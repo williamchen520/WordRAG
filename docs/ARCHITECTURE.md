@@ -13,9 +13,9 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.19 万行**（frontend 14.1k / data_processing 7.3k / web_service 4.3k /
-  morpheme_processing 2.0k / tests 3.5k / tools 0.7k）
-  （2026-10-16 V11.30 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.22 万行**（frontend 14.3k / data_processing 7.3k / web_service 4.3k /
+  morpheme_processing 2.0k / tests 3.7k / tools 0.7k）
+  （2026-10-17 V11.31 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
   —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
@@ -35,7 +35,12 @@
   `API_VERSION` 从 V11.28 递增到 V11.30；
   **V11.29 是纯验证层加固**（`tests/measure_ctx_surface.py` + `tests/check_ctx_contract.py`，
   tests 2,769 → 3,074），前端只改了 `ai-module.js` 的一个同名局部变量 ——
-  **界面行为零变化，`API_VERSION` 保持 V11.28**）
+  **界面行为零变化，`API_VERSION` 保持 V11.28**；
+  **V11.31 是纯前端修复**（`graph-module.js` + `css/style.css`，frontend 14.1k → 14.3k）——
+  非法选择器 `:hover` 被 cytoscape **静默降级**成类型选择器，把「边默认淡化」与
+  「点节点 → 其他边淡化」两个设计从 V11.7 起废掉；新增 `tests/_falsify_v1131.py` 与
+  `tests/extract_cy_style_whitelist.py`（tests 3.5k → 3.7k），并给无头回归加**第 20 节**
+  （样式表属性名 + 伪类白名单守卫）；**后端未动，`API_VERSION` 仍 V11.30**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。

@@ -1310,6 +1310,27 @@ body {
     background-image: none;
 }
 
+/* 图谱悬停提示（V11.31）
+   cytoscape 没有 tooltip 样式属性，所以这是一个由 graph-module.js 自己挂的 div：
+   left/top 由 JS 按鼠标的 renderedPosition 写，这里只管样子。
+   display 默认 none，交给 JS 开合。 */
+.cy-tooltip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: none;
+    padding: 6px 10px;
+    max-width: 260px;
+    background: rgba(17, 24, 39, 0.92);
+    color: #f9fafb;
+    font-size: 12px;
+    line-height: 1.6;
+    border-radius: 6px;
+    white-space: pre-line;   /* 提示文案里的 \n 要真的换行 */
+    pointer-events: none;    /* 别挡住节点，否则鼠标一进去就触发 mouseout、提示闪 */
+    z-index: 30;
+}
+
 /* 图谱空状态 */
 .graph-empty {
     position: absolute;

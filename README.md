@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.30**　|　**更新日期：2026-10-16**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.31**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -84,12 +84,13 @@ cd web_service
 ### 1.6 无浏览器也能验（回归命令）
 
 ```bash
-node tests/verify_frontend_headless.js          # 前端无头运行时验证（19 节，能抓整站白屏）
+node tests/verify_frontend_headless.js          # 前端无头运行时验证（20 节，能抓整站白屏）
 node tests/measure_cloze_coverage.js            # 例句挖空的「例句可用率」测量（可复现，见第 6.5 节）
 python tests/_falsify_v1126.py                  # 假绿检验 V11.26 的 6 项：改坏 → 断言必须红 → md5 还原
 python tests/_falsify_v1127.py                  # 假绿检验 V11.27 的 8 项（例句挖空），复用 v1126 的驱动
 python tests/_falsify_v1128.py                  # 假绿检验 V11.28 的 7 项（词根/词缀判定）
 python tests/_falsify_v1130.py                  # 假绿检验 V11.30 的 7 项（拉丁前缀归一，含 2 项反向约束）
+python tests/_falsify_v1131.py                  # 假绿检验 V11.31 的 6 项（图谱样式表守卫，含 3 项反向约束）
 ./venv_rag/Scripts/python.exe tests/measure_family_quality.py      # 词族质量测量：写死 40 个词，前后对照
 ./venv_rag/Scripts/python.exe tests/check_ctx_contract.py           # ctx 契约：模块↔模块依赖漂移 + 悬空读必须为空
 ./venv_rag/Scripts/python.exe tests/measure_ctx_surface.py          # ctx 表面测量（--freeze 重建契约快照）
@@ -337,6 +338,8 @@ python data_processing/build_unified_db.py \
 - **每日学习计划**：今天该学什么、学多少、还剩多少，口径与列表同源（V11.22）
 - **词族学习路径**：学会一个词根，一次带走一整族（V11.15 后端 / V11.17 前端 / V11.18 排序 /
   **V11.28 词根·词缀判定** / **V11.30 前缀归一补缺口**）
+- **知识图谱**：悬停提示（单词 / 类型 / 深度、关系类型）+ 光标反馈 + **边聚焦真的生效** ——
+  「边默认淡化」与「点节点 → 其他边淡化」自 V11.7 起被一个非法选择器废掉了（**V11.31 修**，见第 6.8 节）
 - **AI 学习建议 / 记忆提示 / 错词分析**：补上「学→测→诊断→建议」闭环（V11.21）
 - **单一数据源**：「⭐ 收藏」已并入单词本，一个概念不再有两套存储（V11.24）
 
@@ -418,7 +421,40 @@ python data_processing/build_unified_db.py \
   `happiness` / `portable` 的行为一字未变；**第一遍的边集合实测差集为空**（基础索引没被动过）；
   反向约束钉住 `expect` 不许接上 `pect`(13)、`per` / `trans` 这类前缀形体不许当词根。
 
-### 6.8 其他
+### 6.8 图谱悬停与边样式：CSS 的直觉在 cytoscape 上不成立（V11.31）
+
+- **问题（T2）**：交接板上一直记着「图谱的两条告警」。真实浏览器里加载**同一份样式表**实测是
+  **5 条样式类告警**（再算上 cytoscape 对自定义 `wheelSensitivity` 的提示，完整建图一次是 **6 条**）：
+  `tooltip` ×2（node / edge 各一 —— 它**不是** cytoscape 的样式属性，3.28.1 整个 bundle 里出现 **0** 次）、
+  `cursor: pointer` ×1（同样不是）、`node:hover` / `edge:hover` 各 1 条（cytoscape **没有 `:hover` 伪类**）。
+- ⚠️ **真正严重的不是告警，是「静默降级」**：cytoscape 遇到非法选择器**不是忽略它**，
+  而是把它**砍成只剩类型部分** —— `node:hover` 等同 `node`、`edge:hover` 等同 `edge`，
+  于是这两块**命中所有节点 / 所有边**。判据（可复现，不用浏览器）：
+  `cy.$('#a').is('node:hover') === true` —— `is()` 与样式引擎调用的是**同一个** `selector.matches()`。
+- **后果**：`edge:hover{width:3, opacity:1}` 排在 `edge{1.2,0.35}` / `.highlighted` / `.dimmed-edge`
+  **之后**，把它们全盖掉。真实浏览器实测（`ele.style()` 读计算值）：
+
+  - 默认：width **3** / opacity **1** → 修好后 **1.2 / 0.35**
+  - `.highlighted`：**3 / 1** → 修好后 **2.5 / 1**
+  - `.dimmed-edge`：**3 / 1**（本该 0.1）→ 修好后 **1.2 / 0.1**
+
+  → 「边默认淡化，减少视觉干扰」与「点节点 → 其他边淡化」**从 V11.7 起从未生效**，导出 PNG 同样受影响。
+- **修法**：删掉 `tooltip` / `cursor` 两个假属性；`:hover` 规则换成 `node.hovering` / `edge.hovering`
+  并由 `mouseover` / `mouseout` 事件切 class；tooltip 用**无依赖的 HTML div** +
+  `renderedPosition` 定位（不引 `cytoscape-popper`，省两个 CDN）；光标改容器元素的 `style.cursor`。
+  顺手修掉一条同类潜伏：`ctx.cy.on('mouseleave', …)` —— cytoscape **没有 `mouseleave` 事件**
+  （bundle 里 0 次），那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。
+- **实测（真实浏览器，修复前后同一探针）**：样式类告警 **5 → 0** 条；三态回到设计值；
+  节点悬停 `border-width` 0 → **2**、`z-index` 10000（⚠️ 必须高于中心词的 9999 ——
+  cytoscape 同特异度时**后写的规则整体获胜**，写成 1000 会把中心词压到别的节点下面）；
+  悬停节点显示「单词 / 类型 / 深度」、悬停边显示「关系类型」。
+- **为什么要补一条机验守卫**：无头回归用的是 cytoscape **桩**，**从不解析样式表** ——
+  这毛病藏了几个版本，19 节全绿也照不出。于是新增**第 20 节**：把真实传给 `cytoscape()` 的
+  样式表逐条比对**属性名 + 伪类白名单**（白名单**不许手抄**，用
+  `tests/extract_cy_style_whitelist.py` 从同一版本的 bundle 里提取；CDN 版本一变就报错提醒重新提取）。
+  `tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明这条守卫真的有牙。
+
+### 6.9 其他
 
 - 语音输入（手动控制启停）、单词发音（浏览器原生 speechSynthesis）
 - 双语翻译（英→中）、意见反馈
@@ -464,6 +500,11 @@ archive/                    遗留快照，不参与链路，勿引用
     `if (ctx.switchTab)` 守卫调用）—— 跨模块调用要有单独契约，见 `tests/check_ctx_contract.py`（V11.29）。
 19. **字符串上「看起来像」不算证据，要让数据自己承认**：拉丁前缀归一的落点必须是
     「语料里已存在的 target 形态」+ 正字法对齐，否则会接出 `mun` 这种假词根（V11.30，见第 6.7 节）。
+20. **CSS 的直觉在 cytoscape 上不成立，而且错得不响**：cytoscape 没有 `:hover` 伪类、
+    也没有 `tooltip` / `cursor` 样式属性；更糟的是非法选择器**不是被忽略，而是被静默降级**
+    成类型选择器（`edge:hover` → `edge`、命中所有边），把前面的规则全盖掉。
+    现在由无头回归**第 20 节**钉住（属性名 + 伪类白名单，白名单由
+    `tests/extract_cy_style_whitelist.py` 提取，不许手抄）—— 见第 6.8 节（V11.31）。
 
 ---
 
@@ -513,27 +554,36 @@ archive/                    遗留快照，不参与链路，勿引用
 | **V11.26** | **本地存储形态加固**：外部数据先验形态；坏数据不静默（备份 + 横幅）、好数据不连坐 |
 | **V11.27** | **例句挖空填空**（第三种题型）+ Anki 挖空卡导出：先切句再筛、确定性择优、零题不算"答完了"、挖空卡不许被当词表导回 |
 | **V11.28** | **词根/词缀判定**（词族学习路径进阶）：词缀不许再冒充词根；`happiness` 不再给出 `business`；可疑词干 28% → 0%；**后端自 V11.19 起首次改动**（`API_VERSION` 递增） |
+| **V11.31** | **图谱悬停提示与边样式修好**（T2）：非法选择器 `:hover` 被 cytoscape **静默降级**成类型选择器、命中全部元素，把「边默认淡化」与「点节点 → 其他边淡化」两个设计 **从 V11.7 起废掉**；删掉 `tooltip` / `cursor` 两个假属性；tooltip 改 HTML div、hover 改事件切 class；顺手修掉「`mouseleave` 不是 cytoscape 事件」那条死代码；**新增无头回归第 20 节**（样式表属性名 + 伪类白名单守卫）+ 6 项假绿检验。纯前端，`API_VERSION` 仍 V11.30 |
 | **V11.30** | **词族前缀归一**：词源只给带前缀拉丁形态的词（`export` / `support`）接回已知词根；三条**量出来的**判据（语料承认的形态 + 正字法对齐 + 词根不许是前缀形体）；索引 88.8 万 → **89.3 万**对；**后端第二次递增**（`API_VERSION` → V11.30） |
 | **V11.29** | **验证层加固**（外部架构评审的可采取项）：加载顺序单一来源 + 孤儿检测；新增 ctx 契约检查（42 个模块↔模块依赖点冻结）；关键接口 124 → 128 项；`ai-module.js` 局部 `ctx` 改名；README 补「主库怎么来」。**界面行为零变化，`API_VERSION` 仍 V11.28** |
 
 > 完整版本历史（含 V10 早期逐版记录、每次事故的根因分析、代码行数统计）见 `docs/VERSION_HISTORY.md`。
 
-### 8.3 当前最新版本：V11.30
+### 8.3 当前最新版本：V11.31
 
-- **词族补缺口**：`export` / `support` 现在能归入 `port` 族（此前只有 `import` / `report` 能）
-- **不是加功能，是补一个缺了很久的正确性问题**：词源链里只给了带前缀的拉丁形态
-  （`exportare` / `supportō`），没有裸词根形态，所以 `stem_of()` 剥不出 `port`
-- **三条判据都是量出来的**：① 剥完的形态必须是**语料自己承认的 target**；
-  ② 词根必须**正好从被剥前缀的位置开始**；③ 词根不许本身是前缀形体（否则 `expert` 会接上 `per`）
-- **第一版的翻车记录（写进 README 当反面教材）**：纯字符串剥离 → 新增 43,619 对 / 9.20% 的词、
-  头号假词根 `mun`(+768) → 整体否掉，见第 6.7 节
-- **实测规模**：索引 88.8 万 → **89.3 万**对（新增 **5,145** 对 / 5,113 词 / 1,116 个词根）；
-  `port` 族 191 → **235**；V11.28 的词族质量仍是 **0/40**
-- **本轮是后端改动**（`web_service/word_family.py`），`API_VERSION` V11.28 → **V11.30**；
-  **前端零改动**（只随版本号同步 `APP_VERSION`）
-- 复现：`./venv_rag/Scripts/python.exe tests/measure_family_prefix_gap.py`、
-  `./venv_rag/Scripts/python.exe tests/test_word_family.py`（**101 项**）、
-  `./venv_rag/Scripts/python.exe tests/_falsify_v1130.py`（7 项假绿检验）
+- **修的是「错得不响」的样式问题（T2）**：图谱的 `node:hover` / `edge:hover` 是**非法选择器**，
+  cytoscape 遇到它会**静默降级**成 `node` / `edge`、命中**全部**元素 —— 于是
+  `edge:hover{width:3,opacity:1}` 把 `edge{1.2,0.35}` / `.highlighted` / `.dimmed-edge` 全盖掉，
+  「边默认淡化」和「点节点 → 其他边淡化」**从 V11.7 起从未生效**。
+  另外两处死配置（`tooltip` ×2、`cursor` ×1）本来就不是 cytoscape 的样式属性。
+- **实测（真实浏览器，同一探针前后对照）**：样式类告警 **5 → 0** 条；边三态回到设计值
+  （默认 1.2 / 0.35、高亮 2.5 / 1、淡化 1.2 / **0.1**）；节点悬停给出黑边并提到最上层；
+  悬停提示（节点：单词 / 类型 / 深度；边：关系类型）与光标反馈现在**真的有**了。
+- **顺手修掉一条同类潜伏**：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件
+  （bundle 里 0 次）—— 那段鱼眼复位从来没触发过，改用容器上的 DOM `mouseleave`。
+- **补上唯一的机器防线**：机验用的是 cytoscape 桩、**从不解析样式表**，这毛病藏了几个版本、
+  19 节全绿也照不出。所以新增**第 20 节**守卫（属性名 + 伪类白名单，白名单由
+  `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取；CDN 版本一变就报错提醒重新提取），
+  并用 `tests/_falsify_v1131.py` 的 **6 项**（含 3 项反向约束）证明它真的会红。
+- **本轮是纯前端改动**（`graph-module.js` + `css/style.css`），
+  **`API_VERSION` 仍 V11.30** —— 只有后端真改动才递增它。
+- 复现：`node tests/verify_frontend_headless.js`（第 **20** 节）、
+  `python tests/_falsify_v1131.py`（6 项）、
+  `python tests/extract_cy_style_whitelist.py /tmp/cy.js`（白名单不手抄）
+- ⚠️ **留着没动的一条**：`wheelSensitivity: 0.2` 会换来 cytoscape 一句提示
+  （自定义滚轮灵敏度会让缩放手感在不同设备上不一致）。这是我们**主动设的值**、不是 bug ——
+  想要控制台彻底干净就得把缩放手感改回默认，那属于 UX 取舍，不在本轮范围。
 
 
 ---
@@ -563,7 +613,8 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | 测试 | 内容 |
 |---|---|
-| `tests/verify_frontend_headless.js` | **前端无头运行时验证（19 节）**：VM 里加载全部 17 个 JS 文件（16 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **352 个名字 / 128 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29） |
+| `tests/verify_frontend_headless.js` | **前端无头运行时验证（20 节）**：VM 里加载全部 17 个 JS 文件（16 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **352 个名字 / 128 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性
+（属性名 + 伪类白名单 —— cytoscape 会把非法选择器**静默降级**，只有这一节能抓住） |
 | `tests/check_ctx_contract.py` | **ctx 契约检查（回归第 7 项，V11.29）**：把 42 个「模块↔模块」依赖点冻结成 `tests/ctx_peer_contract.json`，提供方改名/删导出、或依赖面悄悄扩大都要变红；并要求「悬空读」为空（防同名局部变量遮蔽）。分析与 `measure_ctx_surface.py` **共用同一份实现** |
 | `tests/measure_ctx_surface.py` | **ctx 表面测量（V11.29）**：量出耦合的真实形状 —— 读 app.js 核心 ref 的 **149 个点 / 13 个模块** vs 模块↔模块 **42 个点 / 8 个模块**；`--freeze` 重建契约快照 |
 | `tests/_falsify_v1126.py` | **假绿检验（V11.26 的 6 项）**：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原 |
@@ -573,6 +624,8 @@ archive/                    遗留快照，不参与链路，勿引用
 | `tests/measure_family_quality.py` | 词族质量测量：写死 40 个词，产出「可疑词干占比」，前后对照可复现（V11.28） |
 | `tests/measure_family_prefix_gap.py` | **前缀缺口测量（V11.30）**：`--mode strip`（已被否掉的宽口径）/ `--mode chain`（采用）两种口径的对照；打印每个前缀的样例用于逐前缀复核；算出「去重后预计真实新增」，与 `--build` 的实测增量对账 |
 | `tests/_falsify_v1130.py` | **假绿检验（V11.30 的 7 项）**：撤「语料承认」判据 / 撤正字法对齐 / **反向约束（撤「词根不许是前缀形体」守卫）** / 下限放到 0 / **反向约束（撤规模上限与词缀表）** / 不再并入索引词根 / 加回噪音前缀 |
+| `tests/_falsify_v1131.py` | **假绿检验（V11.31 的 6 项）**：`node.hovering` 改回 `node:hover` / 把 `tooltip` 属性放回去 / **反向约束（撤掉样式表捕获 —— 守卫不许空转还判绿）** / **反向约束（给属性白名单放水）** / **反向约束（给伪类白名单放水）** / CDN 版本与白名单不一致 |
+| `tests/extract_cy_style_whitelist.py` | **cytoscape 样式白名单提取（V11.31）**：从同一版本的 bundle 里正则提取属性名（152）+ 箭头属性（16，是循环拼出来的名字，静态抓不到）+ 别名（8）+ 伪类（29），供第 20 节使用 —— 白名单**不许手抄**，升级 CDN 时重跑它 |
 | `tests/test_translate_contract.py` | 翻译接口契约（14 项）：失败绝不能把英文原文当译文返回 |
 | `tests/test_word_family.py` | 词族回归（**101 项**）：排序 + **词根/词缀判定** + **拉丁前缀归一** + 端到端断言 + 反向约束 |
 | `tests/test_vocab_sync.py` | 单词本同步后端回归（16 项） |
@@ -583,7 +636,7 @@ archive/                    遗留快照，不参与链路，勿引用
 V11.17 / V11.22 都出现过「把被测代码改坏了、测试却还是绿的」。
 所以每处修复都要先证明**断言真的会红**。
 （V11.27 起这项检验脚本化：`tests/_falsify_v1126.py` 6 项 + `_falsify_v1127.py` 8 项
-+ `_falsify_v1128.py` 7 项，每项都是「改坏 → 断言必须红 → 按 md5 逐字还原」。
++ `_falsify_v1128.py` 7 项 + `_falsify_v1130.py` 7 项 + `_falsify_v1131.py` 6 项，每项都是「改坏 → 断言必须红 → 按 md5 逐字还原」。
 V11.28 的反向约束项值得单看：**把真词根 `sum` 误当词缀**，那条「不许进词缀表」的断言必须变红 ——
 否则「不许误伤真词根」这句话就只是句口号。
 V11.29 又补了一条更基础的教训：**断言写对了还不够，得先确认它覆盖了你想覆盖的那条路径** ——

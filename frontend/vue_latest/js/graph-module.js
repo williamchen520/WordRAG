@@ -23,14 +23,42 @@ window.createGraphModule = function(ctx) {
     var selectedRelationTypes = ctx.selectedRelationTypes;
     var wordInfo = ctx.wordInfo;
 
+    // V11.31：图谱悬停提示的 DOM 元素。
+    // 放在模块级而不是 initGraph 里 —— 建图可能重入（换词、重建），这个 div 只该存在一个。
+    // 样式在 css/style.css 的 `.cy-tooltip`（position:absolute + pointer-events:none）。
+    var tooltipEl = null;
+
+    // 悬停提示的文案。节点与边各一条 —— 原来是两份写死在样式表里的 `'tooltip'` 属性
+    // （cytoscape 不认，从没生效）；V11.31 起只有这一份实现，由悬停事件调用。
+    var buildHoverTip = function(ele) {
+        if (ele.isNode && ele.isNode()) {
+            var type = ele.data('type') || 'default';
+            var depth = ele.data('depth') || 0;
+            return '单词: ' + ele.data('label') + '\n类型: ' + ctx.relationTypeName(type)
+                + '\n深度: 第' + depth + '层';
+        }
+        var rel = ele.data('relation') || 'default';
+        return '关系类型: ' + ctx.relationTypeName(rel);
+    };
+
         var initGraph = function() {
             if (typeof cytoscape === 'undefined') {
                 console.error('Cytoscape.js 未加载');
                 return;
             }
 
+            // 容器元素：cytoscape 的渲染画布挂在这里；悬停提示的 div 也挂在同一层
+            // （.graph-container 是 position:relative，所以 div 的 left/top 直接可用）
+            var containerEl = document.getElementById('cy-graph');
+            if (!containerEl) {
+                // 少了容器就别往下走：cytoscape 会退化成 headless 实例，后面的事件/提示全落空，
+                // 而界面上看起来只是「图谱空白」—— 那是把失败伪装成成功。
+                console.error('找不到图谱容器 #cy-graph');
+                return;
+            }
+
             ctx.cy = cytoscape({
-                container: document.getElementById('cy-graph'),
+                container: containerEl,
                 pixelRatio: 'auto',  // 自动适配设备像素比，高分屏更清晰
                 elements: [],
                 style: [
@@ -58,14 +86,11 @@ window.createGraphModule = function(ctx) {
                             'text-outline-color': '#ffffff',
                             'padding': '3px',
                             'transition-property': 'background-color, border-color, width, height',
-                            'transition-duration': '0.3s',
-                            // 悬停提示（tooltip）
-                            'tooltip': function(ele) {
-                                var type = ele.data('type') || 'default';
-                                var depth = ele.data('depth') || 0;
-                                var typeName = ctx.relationTypeName(type);
-                                return '单词: ' + ele.data('label') + '\n类型: ' + typeName + '\n深度: 第' + depth + '层';
-                            }
+                            'transition-duration': '0.3s'
+                            // V11.31：这里原本还有一个 'tooltip' 属性 —— 它**不是** cytoscape 的样式属性
+                            // （3.28.1 的整个 bundle 里 `tooltip` 出现 0 次），只会换来一条控制台告警，
+                            // 而且从来没生效过。悬停提示已改为 initGraph 里的事件 + HTML div 实现
+                            // （见 `buildHoverTip`，节点与边共用那一份）。
                         }
                     },
                     // 中心词特殊样式（更大、更亮、更突出）
@@ -130,11 +155,8 @@ window.createGraphModule = function(ctx) {
                             },
                             'target-arrow-shape': 'triangle',
                             'curve-style': 'bezier',
-                            'opacity': 0.35,
-                            'tooltip': function(ele) {
-                                var rel = ele.data('relation') || 'default';
-                                return '关系类型: ' + ctx.relationTypeName(rel);
-                            }
+                            'opacity': 0.35
+                            // V11.31：同上，'tooltip' 已删（关系类型的提示走 initGraph 的悬停实现）
                         }
                     },
                     // 边聚焦模式：选中节点的相邻边高亮
@@ -153,20 +175,34 @@ window.createGraphModule = function(ctx) {
                             'opacity': 0.1
                         }
                     },
-                    // 悬停样式
+                    // 悬停样式（V11.31 重写）
+                    // ⚠️ 原写法是 `node:hover` / `edge:hover` —— cytoscape **没有 `:hover` 伪类**，
+                    //    而且它遇到非法选择器**不是忽略、是静默降级**：`:hover` 被砍掉，选择器退化成
+                    //    `node` / `edge`、命中**全部**元素。于是排在 `edge{1.2,0.35}`、`.highlighted`、
+                    //    `.dimmed-edge` 之后的 `edge:hover{width:3,opacity:1}` 把它们**全盖掉** ——
+                    //    「边默认淡化」和「点节点→其他边淡化」这两个设计**从 V11.7 起从未生效**。
+                    //    现在改成事件切 class（见 initGraph 里的 mouseover / mouseout），
+                    //    规则只对加了 `.hovering` 的那一个元素生效。
                     {
-                        selector: 'node:hover',
+                        selector: 'node.hovering',
                         style: {
-                            'border-width': 0,
-                            'border-color': 'transparent',
-                            'cursor': 'pointer'
+                            // 用文字色（#000）加一圈细边：在所有浅色节点上都看得见，
+                            // 不引入新配色。⚠️ 别再写成函数取「节点自己的颜色」—— 测出来的
+                            // border-color 会落成 transparent（和底层的 border-color 撞上），
+                            // 白忙一场还看不出来。
+                            'border-width': 2,
+                            'border-color': '#000000',
+                            // ⚠️ 必须比中心词的 9999 还高：cytoscape 同特异度时**后写的规则整体获胜**，
+                            // 写 1000 会把中心词从 9999 压到 1000（悬停时反而沉到别的节点下面）。
+                            'z-index': 10000
                         }
                     },
                     {
-                        selector: 'edge:hover',
+                        selector: 'edge.hovering',
                         style: {
                             'width': 3,
-                            'opacity': 1
+                            'opacity': 1,
+                            'z-index': 600
                         }
                     },
                     // 隐藏状态（关系类型筛选时用）
@@ -304,8 +340,87 @@ window.createGraphModule = function(ctx) {
                 updateFisheye();
             });
 
-            // 鼠标离开图谱时，关闭鱼眼效果的临时状态
-            ctx.cy.on('mouseleave', function() {
+            // ==================== 悬停：class + 光标 + 提示（V11.31）====================
+            // 三件旧事一次说清（都是「CSS 直觉在 cytoscape 上不成立」那一类）：
+            //  ① 样式表里的 `node:hover` / `edge:hover` 是**无效选择器**（cytoscape 没有 :hover），
+            //     而且会被**静默降级**成 `node` / `edge` —— 见样式表里那段注释。现在改成切 class。
+            //  ② `cursor` **不是** cytoscape 的样式属性，只能改容器元素的 style。
+            //  ③ `tooltip` **不是** cytoscape 的样式属性，提示得自己挂一个 div（不引 cytoscape-popper）。
+            if (!tooltipEl) {
+                tooltipEl = document.createElement('div');
+                tooltipEl.className = 'cy-tooltip';
+                containerEl.appendChild(tooltipEl);
+            }
+
+            // 模型坐标 → 渲染坐标（cytoscape 自己的 pan/zoom 换算）
+            var toRendered = function(p) {
+                var zoom = ctx.cy.zoom(), pan = ctx.cy.pan();
+                return { x: p.x * zoom + pan.x, y: p.y * zoom + pan.y };
+            };
+            // 提示该挂在哪儿。优先级：
+            //   ① 真实鼠标事件的 renderedPosition（core 的 mousemove 就是这么用的，见下）
+            //   ② 事件的模型坐标（cytoscape 内部会把 renderedPosition 换算成 position，反之亦然）
+            //   ③ 合成事件（测试里手动 emit 的）没有坐标 —— 退回元素自身：节点用
+            //      renderedPosition()，**边没有 position()，只有 midpoint()**。
+            //      ⚠️ 少了「边」这一条，悬停边时这里是 null → 提示根本不更新（第一版就踩了）。
+            var hoverPoint = function(evt, ele) {
+                if (evt && evt.renderedPosition) return evt.renderedPosition;
+                if (evt && evt.position) return toRendered(evt.position);
+                if (ele.isNode && ele.isNode() && ele.renderedPosition) return ele.renderedPosition();
+                if (ele.isEdge && ele.isEdge() && ele.midpoint) return toRendered(ele.midpoint());
+                return null;
+            };
+            var showHoverTip = function(evt, ele) {
+                // 文案先写：定位只是次要信息，拿不到坐标也**不许**连带把内容吞掉
+                // （失败不许伪装成成功 —— 什么都不显示比位置不准更糟）。
+                tooltipEl.textContent = buildHoverTip(ele);
+                tooltipEl.style.display = 'block';
+                var pos = hoverPoint(evt, ele);
+                if (pos) {
+                    tooltipEl.style.left = (pos.x + 12) + 'px';
+                    tooltipEl.style.top = (pos.y + 12) + 'px';
+                }
+            };
+            var hideHoverTip = function() {
+                tooltipEl.style.display = 'none';
+            };
+            var onHoverIn = function(evt) {
+                var ele = evt.target;
+                if (!ele) return;
+                ele.addClass('hovering');
+                containerEl.style.cursor = 'pointer';
+                showHoverTip(evt, ele);
+            };
+            var onHoverOut = function(evt) {
+                var ele = evt.target;
+                if (ele) ele.removeClass('hovering');
+                containerEl.style.cursor = '';
+                hideHoverTip();
+            };
+            ctx.cy.on('mouseover', 'node', onHoverIn);
+            ctx.cy.on('mouseover', 'edge', onHoverIn);
+            ctx.cy.on('mouseout', 'node', onHoverOut);
+            ctx.cy.on('mouseout', 'edge', onHoverOut);
+
+            // 提示跟着鼠标走（只在正在显示时更新，省掉无谓的 DOM 写）
+            ctx.cy.on('mousemove', function(evt) {
+                var pos = (evt && evt.renderedPosition) || (evt && evt.position && toRendered(evt.position));
+                if (tooltipEl.style.display === 'block' && pos) {
+                    tooltipEl.style.left = (evt.renderedPosition.x + 12) + 'px';
+                    tooltipEl.style.top = (evt.renderedPosition.y + 12) + 'px';
+                }
+            });
+            // 拖节点 / 平移 / 缩放时别让提示僵在原地
+            ctx.cy.on('dragstart', 'node', hideHoverTip);
+            ctx.cy.on('pan zoom', hideHoverTip);
+
+            // 鼠标离开整张图：收起提示，并关掉鱼眼效果的临时状态。
+            // ⚠️ 原写法是 `ctx.cy.on('mouseleave', …)` —— cytoscape **没有 mouseleave 事件**
+            //    （3.28.1 bundle 里 `mouseleave` 出现 0 次），那段鱼眼复位**从来没触发过**。
+            //    改成容器上的 DOM mouseleave：标准事件，语义正是「离开这个元素（不含子元素）」。
+            containerEl.addEventListener('mouseleave', function() {
+                hideHoverTip();
+                containerEl.style.cursor = '';
                 if (fisheyeEnabled.value) {
                     ctx.fisheyeMousePos = null;
                     // 恢复所有节点大小
