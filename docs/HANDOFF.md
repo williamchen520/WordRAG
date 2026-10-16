@@ -486,8 +486,8 @@
      `tests/verify_frontend_headless.js`（不依赖浏览器）；视觉部分再交给有浏览器的会话。
   3. HANDOFF.md 的改动**本轮一并提交** —— 文档悬在工作区未提交本身就是隐患
      （2026-10-16 已发生过一次 Undo 误删工作产物）。
-- 改动已 commit 到 `feature/morphology-databases`（HEAD 以 `git log -1` 为准；
-  按既定习惯：**本地先 commit，确认后再 push**）。
+- 改动已 commit **并 push** 到 `feature/morphology-databases`（`11d67c7..013c287`，
+  本地与远端已核对完全同步；HEAD 以 `git log -1` 为准）。
 
 ---
 
