@@ -20,6 +20,15 @@ const path = require('path');
 
 const D = path.join(__dirname, '..', 'frontend', 'vue_latest', 'js');
 const noop = () => {};
+
+// 「今天」一律按**本地时区**算，与前端 utils.js 的 getTodayStr() 同口径。
+// ⚠️ 千万别用 toISOString() —— 它给的是 UTC：在东八区的 00:00–08:00 之间会比本地日期
+//    早一天，注入的日期全成「昨天」，第 15 节（每日计划）整段误红
+//    （2026-10-17 00:02 实测踩到，见 AGENTS §6）。
+const isoLocal = (d) => {
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+};
 const el = () => ({
     style: {}, appendChild: noop, removeChild: noop, setAttribute: noop,
     removeEventListener: noop, addEventListener: noop, remove: noop,
@@ -254,7 +263,7 @@ if (!captured || typeof captured.setup !== 'function') {
 
         // ---- 注入合成数据，验证各功能真实产出 ----
         const today = new Date();
-        const iso = (d) => d.toISOString().slice(0, 10);
+        const iso = (d) => isoLocal(d);
         const yst = new Date(today.getTime() - 86400000);
         // 测验答题会调用 markWordReviewed 把词推进未来，污染后续用例。
         // 所以把造数据抽成 seed()，需要干净状态的地方重新调用一次。
@@ -958,7 +967,7 @@ function checkAIAdvice() {
     const tick = () => new Promise(r => setTimeout(r, 10));
 
     const today = new Date();
-    const iso = (d) => d.toISOString().slice(0, 10);
+    const iso = (d) => isoLocal(d);
     const yst = new Date(today.getTime() - 86400000);
     const fwd = new Date(today.getTime() + 30 * 86400000);
     const seedAdvice = () => {
@@ -1187,7 +1196,7 @@ function checkDailyPlan() {
     if (!ex) { say('  跳过：setup 未成功'); return; }
 
     const base = new Date();
-    const iso = (d) => d.toISOString().slice(0, 10);
+    const iso = (d) => isoLocal(d);
     const day = (n) => iso(new Date(base.getTime() + n * 86400000));
     const today = iso(base);
 
@@ -1549,7 +1558,7 @@ function checkFavoritesMerge() {
     const ex = global.__EX;
     if (!ex) { say('  跳过：setup 未成功'); return; }
 
-    const iso = (d) => d.toISOString().slice(0, 10);
+    const iso = (d) => isoLocal(d);
     const today = iso(new Date());
     const LEGACY = 'vue_demo_vocab', BAK = 'vue_demo_vocab.migrated';
 
@@ -2291,7 +2300,7 @@ async function checkCloze() {
             });
         };
 
-        const todayStr = ex.getTodayStr ? ex.getTodayStr() : new Date().toISOString().slice(0, 10);
+        const todayStr = ex.getTodayStr ? ex.getTodayStr() : isoLocal(new Date());
         const mkWord = (word, meaning) => ({
             word: word, phonetic: '/' + word + '/', meaning: meaning,
             addedDate: todayStr, reviewCount: 0, nextReviewDate: todayStr,

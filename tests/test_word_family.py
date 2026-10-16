@@ -150,8 +150,10 @@ def main():
         hit = len(want & set(words[:10]))
         check('前 10 名里 >= 6 个是常用词', hit >= 6,
               '命中 %d 个：%s' % (hit, sorted(want & set(words[:10]))))
-        check('report 排在第一（语料词频最高）', words and words[0] == 'report',
-              words[:3])
+        # ⚠️ V11.30 起这里的第一名从 report 变成 support：前缀归一让 support（词频 177）
+        #    也归入了 port 族，压过 report（153）。这是**预期的正当变化**，不是回归。
+        check('support / report 占据前两名（都是 port 族的高频词）',
+              set(words[:2]) == {'support', 'report'}, words[:3])
 
         # 黏着词根退路：spect 不是独立词条，退一步拿它自己当词干
         ds = wf.get_family('spect', limit=10)
@@ -212,6 +214,70 @@ def main():
         check('portable 的词根只剩 port', dp['roots'] == ['port'], dp['roots'])
         check('portable 的同族词里没有 available / able',
               'available' not in pw and 'able' not in pw, pw[:6])
+
+    # --- 12 拉丁前缀归一（V11.30：词源只给带前缀拉丁形态的词，接回已知词根）---
+    print('\n12) 拉丁前缀归一')
+    F = {'exportare': 1, 'portare': 7, 'porto': 9, 'supporto': 3, 'supporten': 2}
+    check('exportare 剥 ex -> port（portare 是语料自己承认的形态）',
+          wf.prefix_variants('exportare', F) == [('ex', 'port')],
+          wf.prefix_variants('exportare', F))
+    check('supportō 剥 sup -> port（同化形也要认）',
+          wf.prefix_variants('supportō', F) == [('sup', 'port')],
+          wf.prefix_variants('supportō', F))
+    check('空 forms -> 恒空（这一层可整体关闭）',
+          wf.prefix_variants('exportare', {}) == [])
+    # ⚠️ 反向约束：剥完的形态必须**语料承认**，不许靠字符串猜
+    check('剥出的形态不在 forms 里 -> 不接',
+          wf.prefix_variants('exportare', {'exportare': 1}) == [])
+
+    S = {'port': 191, 'pect': 13, 'per': 699, 'ment': 1000, 'ness': 10848,
+         'spect': 30, 'cord': 58, 'trans': 900}
+    check('export 剥 ex 接上 port', wf.prefix_link_ok('port', 'export', 'ex', S))
+    check('support 剥 sup 接上 port', wf.prefix_link_ok('port', 'support', 'sup', S))
+    # ⚠️ 反向约束（这一层最容易翻车的地方）：剥出来的词根**不许本身是前缀形体**。
+    #    没有这条时 expert 会接上 per(699)，因为 per 在规模上"够格"。
+    check('per 是前缀形体 -> expert 不许接上 per',
+          not wf.prefix_link_ok('per', 'expert', 'ex', S))
+    check('trans 是前缀形体 -> 不许当词根',
+          not wf.prefix_link_ok('trans', 'transport', 'trans', S))
+    # 规模判据
+    check('pect(13) 太小 -> expect 不许接上 pect',
+          not wf.prefix_link_ok('pect', 'expect', 'ex', S))
+    check('ness(10848) 超规模上限 -> 不许当词根',
+          not wf.prefix_link_ok('ness', 'reness', 're', S))
+    check('ment 在词缀表里 -> 不许当词根',
+          not wf.prefix_link_ok('ment', 'rement', 're', S))
+    check('刚好到线（cord 58）能接', wf.prefix_link_ok('cord', 'accord', 'ac', S))
+    check('低于线（pect 13 < 20）不接',
+          not wf.prefix_link_ok('pect', 'pectest', 'pe', S))
+    # 正字法对齐：词根必须**正好从被剥前缀的位置开始**
+    check('adespota 不以 de 开头 -> 不许把 port 算进来',
+          not wf.prefix_link_ok('port', 'adespota', 'de', S))
+    check('词根在词里但要错位（antiexport 不以 ex 开头）-> 不许接',
+          not wf.prefix_link_ok('port', 'antiexport', 'ex', S))
+    check('前缀表只留复核过的那批（无 ad / com / im 这类噪音源）',
+          not ({'ad', 'com', 'im', 'ap', 'at'} & set(wf.PREFIX_STEMS)),
+          sorted(wf.PREFIX_STEMS))
+
+    # 端到端：T3 卡挂了很久的那条口子
+    if exists:
+        wf.set_main_db(os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db'))
+        dpx = wf.get_family('export', 30)
+        check("export 的词根含 port（修复前只有 export）", 'port' in dpx['roots'], dpx['roots'])
+        xw = [m['word'] for m in dpx['members']]
+        check('export 的同族词里出现 transport / report / import',
+              len({'transport', 'report', 'import'} & set(xw)) >= 2, xw[:8])
+        dpo = wf.get_family('port', 40)
+        po = [m['word'] for m in dpo['members']]
+        check('port 的同族词里出现 export 与 support',
+              'export' in po and 'support' in po, po[:8])
+        check('support 的词根含 port', 'port' in wf.get_family('support', 20)['roots'])
+        # 反向：不许因为这一层而误接
+        check('expect 不接 pect（规模太小）',
+              'pect' not in wf.get_family('expect', 20)['roots'],
+              wf.get_family('expect', 20)['roots'])
+        check('consist 接 sist（con+sistere，正确）',
+              'sist' in wf.get_family('consist', 20)['roots'])
 
         dr = wf.get_family('readable', 20)
         rw = [m['word'] for m in dr['members']]

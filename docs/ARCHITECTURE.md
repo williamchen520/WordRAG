@@ -13,9 +13,9 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.12 万行**（frontend 14.1k / data_processing 7.3k / web_service 4.2k /
-  morpheme_processing 2.0k / tests 3.1k / tools 0.7k）
-  （2026-10-16 V11.29 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.19 万行**（frontend 14.1k / data_processing 7.3k / web_service 4.3k /
+  morpheme_processing 2.0k / tests 3.5k / tools 0.7k）
+  （2026-10-16 V11.30 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
   —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
@@ -30,6 +30,9 @@
   **V11.28 是 V11.22 之后服务端第一次真改动**（`word_family.py` 加词根/词缀判定，
   web_service 4,055 → 4,154），新增 `tests/measure_family_quality.py` 与 `_falsify_v1128.py`，
   并据此把 `API_VERSION` 从 V11.19 递增到 V11.28；
+  **V11.30 是 `word_family.py` 的第二次真改动**（加拉丁前缀归一，web_service 4,154 → 4,328），
+  新增 `tests/measure_family_prefix_gap.py` 与 `_falsify_v1130.py`，
+  `API_VERSION` 从 V11.28 递增到 V11.30；
   **V11.29 是纯验证层加固**（`tests/measure_ctx_surface.py` + `tests/check_ctx_contract.py`，
   tests 2,769 → 3,074），前端只改了 `ai-module.js` 的一个同名局部变量 ——
   **界面行为零变化，`API_VERSION` 保持 V11.28**）
@@ -182,6 +185,33 @@ family-module.js → GET /api/word-family/status        ← 先问索引建没�
 并在界面明示「共享的是词缀、未必同源」；被判掉的词根连**规模与理由**一起放进
 `roots_ignored` 返回。静默少几个词根，用户只会以为功能坏了 —— 与静默污染同样不可接受。
 复现：`./venv_rag/Scripts/python.exe tests/measure_family_quality.py`（40 词前后对照，28% → 0%）。
+
+**词族的拉丁前缀归一（V11.30 定）**：上面那层治「词缀冒充词根」，这一层治**反过来**的病 ——
+词源链里**只给了带前缀的拉丁形态**的词，`stem_of()` 归不出词根：
+
+```
+export   →  target 只有 exportare（= ex + portare）    →  归出 export    ✗
+support  →  target 只有 supportō  （= sub + portare）  →  归出 support   ✗
+import   →  target 含 portō                            →  归出 port      ✓
+report   →  target 含 portāre                          →  归出 port      ✓
+```
+
+`build_index()` 因此加**第二遍扫描**：剥一个前缀，要求剩下的形态**本身是语料里已存在的 target**
+（`prefix_variants()`），再经 `prefix_link_ok()` 的六条准入判据，命中就往 `family_stems` 补一条边
+（形如 `(port, export)`）。`get_roots()` 再把这类派生词根并进来 ——
+**判据只有一份实现**（建索引时算好写进索引），查询侧只读、不重算。
+
+三条判据**都是量出来的**（`tests/measure_family_prefix_gap.py`：`--mode strip` / `--mode chain` 两口径对照）：
+1. **chain**：剥完的形态必须本身就是语料的某个 target（不猜前缀，而是问语料承不承认这个形态）；
+2. **正字法对齐**：词根必须**正好从被剥前缀的位置开始**（否则 `adespota` 会被 `de` 剥出 `spot`）；
+3. **词根不许本身是前缀形体**（`PREFIX_LIKE`）：否则 `expert` 会接上 `per`(699)。
+
+⚠️ **反面教材记在这里**：先做的宽口径版本（56 个前缀 + 只要求「词干是已有词根且字面在词里」）
+新增 **43,619 对 / 覆盖 36,689 词（9.20%）**，接上的头号「词根」是 `mun`(+768)（例词 `autoimmune` / `anticommunism`）
+—— **全是字母巧合**，整体否掉。**只在落点已经是合法词根（规模 ≥ `PREFIX_ROOT_MIN = 20`）时才接，
+永不发明新词根**。实测：88.8 万 → **89.3 万**对（新增 5,145 对 / 5,113 词 / 1,116 个词根）；
+**第一遍的边集合差集为空**（基础索引一字未动）；V11.28 的词族质量仍是 **0/40**。
+复现：`./venv_rag/Scripts/python.exe tests/measure_family_prefix_gap.py`
 
 ### 流 4：翻译（只读，外部依赖 Ollama）
 
@@ -466,7 +496,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 |---|---|---|---|
 | `data/unified_db/vocabulary.db`（约 4.2GB） | 主数据：**238 万词条 / 141 万不同词形**（464 万关系 / 485 万分类槽） | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
-| `data/word_family.db`（52MB） | 词干反查派生索引 + 语料词频 | `word_family.py --build`（词频表可 `--freq-only` 单独重建） | 可随时重建 |
+| `data/word_family.db`（52MB） | 词干反查派生索引（89.3 万对，含 V11.30 前缀归一）+ 语料词频 | `word_family.py --build`（两遍扫描，约 45 秒；词频表可 `--freq-only` 单独重建） | 可随时重建 |
 
 ⚠️ 主库规模的**复现口径**（2026-10-16 V11.27 实测，别凭记忆写）：
 ```python
@@ -504,7 +534,8 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 7. **改版本号要同步三处**：`app.js` 的 `APP_VERSION`、`README.md`、`docs/VERSION_HISTORY.md`，
    外加**本文档第 1 节的规模/版本描述**。
    ⚠️ `web_api.py` 的 `API_VERSION` **只有后端真的改了才递增** —— V11.20～V11.27 全是纯前端迭代，
-   它一直停在 V11.19；**V11.28 因 `word_family.py` 真改了而后端首次递增**（→ V11.28）。
+   它一直停在 V11.19；**V11.28 因 `word_family.py` 真改了而后端首次递增**（→ V11.28），
+   **V11.30 同一文件再加前缀归一时第二次递增**（→ V11.30）。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
@@ -518,6 +549,14 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    它钉住 42 个「模块↔模块」依赖点：提供方改名/删导出必须变红。
    （那 128 项「关键接口」只钉模板引用的名字，**盖不住跨模块调用**：`switchTab` 改名后
    整轮回归 exit 0、全绿，因为消费方写的是 `if (ctx.switchTab)` —— 静默失效。）
+
+11. **不许把「字符串上像」当证据：让数据自己承认。** 拉丁前缀归一（V11.30）的落点必须是
+   **语料里已存在的 target 形态**（`prefix_variants()`）+ **正字法对齐**（词根正好从被剥
+   前缀处开始），且**永不发明新词根**。宽口径的字符串剥离试过：新增 43,619 对 / 覆盖 36,689 词
+   （9.20%），头号「词根」是 `mun`(+768)（例词 `autoimmune` / `anticommunism`）—— 全是巧合，
+   整体否掉（见流 3）。
+   改动后必须验**两个方向**：该接上的接上了、**不该接的没接上**（`expect` 不许接 `pect`、
+   `per`/`trans` 这类前缀形体不许当词根）。
 
 ---
 

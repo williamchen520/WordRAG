@@ -130,6 +130,7 @@ node tests/verify_frontend_headless.js
 python tests/_falsify_v1126.py      # V11.26 的 6 项（本地存储形态）
 python tests/_falsify_v1127.py      # V11.27 的 8 项（例句挖空），复用 v1126 的驱动
 python tests/_falsify_v1128.py      # V11.28 的 7 项（词根/词缀判定），同样复用 v1126 的驱动
+python tests/_falsify_v1130.py      # V11.30 的 7 项（词族前缀归一），同样复用 v1126 的驱动
 #   输出每项的 HIT / MISS 与还原后的 md5 是否一致；有 MISS 或还原不一致则退出码 1
 #   ⚠️ 脚本按行匹配源码，必须先归一换行 —— 工作副本里 app.js 是 CRLF、其余 JS 是 LF
 #   ⚠️ 脚本会**临时改写工作副本**：动文件前先整体预检片段完整性，并装了 SIGTERM/SIGINT
@@ -147,13 +148,22 @@ node tests/measure_cloze_coverage.js
 #   典型输出：修前 11/40 = 28%，修后 0/40 = 0%
 #   ⚠️ 同样要项目 venv（读 data/word_family.db）
 
+# 词族前缀归一的「增益 / 噪声」测量（V11.30）：只读，先量再改
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_family_prefix_gap.py
+#   --mode chain（默认）＝**定案口径**：剥掉前缀后，剩下的形态必须**本身就是语料里出现过的 target**
+#   --mode strip ＝被否决的反例口径（纯字符串剥离），留着当对照
+#   宽表（56 前缀）实测：strip → 43,619 对 / 36,689 词（9.20%）；chain → 33,189 对 / 29,746 词（7.46%）
+#   写进代码的则是**裁剪后的 17 条前缀 + 正交对齐 + 词根非前缀 + 规模门槛**，落库净增 **5,145 对**
+#   ⚠️ 末段「去重后预计真实新增」读的是**当前库**：索引重建后再跑会变小（边已在库里）
+#   ⚠️ 同样要项目 venv（要读 data/word_family.db 与主库）
+
 # 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
 & f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
 #   产出 outputs/v11.26-验证证据/验证证据.html（outputs/ 已在 .gitignore 里）
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，79 项（秒级；含端到端排序断言 + 词根/词缀判定 + 反向约束，需索引已建）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，101 项（秒级；含端到端排序断言 + 词根/词缀判定 + 前缀归一 + 反向约束，需索引已建）
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_console_safety.py    # V11.16 输出编码回归，6 项
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py  # V11.16 真启动一次服务再校验，约 10 秒
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_translate_contract.py  # V11.19 翻译接口契约，14 项（秒级，不连 Ollama）
@@ -249,6 +259,10 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **同一份清单写两处，谁也不校验谁** | V11.29：`index.html` 里 17 个 `<script>` 的顺序是一份，无头回归 `FILES` 数组里手抄了同样 17 个——两处**没有任何断言比较**（那个文件的注释还写着"按 index.html 顺序"）。后果：顺序错在浏览器里是 **ReferenceError 白屏**，而回归**照自己那份手抄顺序跑、照样全绿**（它压根没看 index.html）。**做法：清单类的东西一律只留一份来源，测试去解析来源本身**（现改为从 `index.html` 解析，并查「`js/` 下有文件没被加载」的孤儿）。这是本项目铁律「同一件事只许一份实现」在**测试与配置**上的版本 —— 不只是别写两份算法，**别写两份清单**。 |
 | **断言写对了 ≠ 断言盖住了那条路径** | V11.29：无头那 124 项「关键接口」清单看着挺全，但它只钉**模板引用到的名字**（目的是防白屏），**完全不覆盖模块↔模块的调用**。实测：把 `switchTab`（`ai-module.js` 提供、`family-module.js` 以 `if (ctx.switchTab)` 守卫调用）改名 → **整轮回归 exit 0、352 名、124 项全绿**，一点不报错（点词族里的词只是不切标签页）。四个漏网名字：`switchTab` / `getDailyQuota` / `saveVocab` / `currentScopeName`。**做法：清单要按「谁依赖谁」生成（`tests/check_ctx_contract.py` 钉住 42 个模块↔模块依赖点），而不是靠人回忆哪些名字重要；`if (ctx.x)` 这种守卫写法会把"改名"变成静默失效，尤其危险。** |
 | **同名局部变量会让静态分析说谎** | V11.29：`ai-module.js` 的 `playAISound` 里写着 `var ctx = initAudioContext()` —— 与工厂参数 `ctx`（共享上下文）**同名**。同文件 L185 的注释还写着「V11.7 参数改名 `audioCtx`，避免遮蔽工厂参数 `ctx`」，**当年只修了一半**，漏了这个局部变量。后果：`ctx.currentTime` / `ctx.createGain` / `ctx.destination` 这 6 个 AudioContext 的 API 被静态分析当成「读了 ctx 的 6 个不存在的名字」，我写度量脚本时先被它骗了一轮。**做法：测量脚本一旦报出"悬空读"（读了没人提供），先怀疑同名局部变量**，并把它做成常驻断言（本版起 `check_ctx_contract.py` 要求悬空读为空）。 |
+| **字符串上「像」不算证据 —— 要数据自己承认** | V11.30：补词族缺口（`export` / `support` 找不到 `port` 族）时，第一版把词的前缀当**纯字符串**剥掉，只要「剩下的东西是库里一个已有的词干」就认。一量就废：**43,619 对 / 36,689 词（9.20%）**被牵走，凭空多出词根 `mun`（+768，如 `autoimmune` / `anticommunism`）、把 `counter*` 全吸走的 `unter`（+754）、`tomy`（+321）。加了三层护栏（只处理无族词 + 全字母 + 词根规模 ≥20）后仍然是 `adespota → spot`、`africa → ric`、`acadia → cad`。**根因：我在拿「字符串上像」当证据，而 `relations` 表里根本没有剥离出的那个父节点。** 改成硬判据后才干净 —— ① 剥的前缀必须是**数据承认的构词前缀**（17 条定表）；② **对齐**：词根必须**恰好**从被剥前缀的下一个字符开始（`word.startswith(p) and word[len(p):].startswith(stem)`）；③ **词根自身不许是前缀形式**（否则 `expert` 会被挂到 `per`）。**「像」是人的直觉；证据要让数据来投。** |
+| **一个游离的 `\r` 能让 git 放弃整文件的换行归一（diff 从 61 行变 2800 行）** | V11.30：写脚本往 CRLF 文件里插行时，有几行成了 `\r\r\n`（游离 CR + CRLF）。症状不是"多几个字符"，而是 **`git diff` 把整份 1,427 行的文件报成全改**（`1406 增 / 1357 删`），真正的改动只有 `61 / 12`。根因：本仓库 `core.autocrlf=true`，git 在转换前先 `gather_stats()` —— **文件里只要存在不成对的 CR，它就对整个文件放弃 CRLF→LF 归一**，于是工作副本里每一个 CR 都成了"内容差异"。**已用对照实验坐实**：在干净的工作副本里只注入 **1 个游离 CR**，`git diff --numstat` 立刻从 `61 / 12` 变成 `2871 / 1347`，还原后回到 `61 / 12`。**排查法：`git diff --numstat` 与 `git diff --ignore-cr-at-eol --numstat` 一比，数字差一大截就是行尾问题；再用 `b.count(b'\r') - b.count(b'\r\n')` 定位游离 CR。做法：脚本插行后按字节断言 `loneCR == 0`；别把"diff 很大"当成"改了很多"。**
+| **测试脚本的时间口径必须与被测代码一致（`toISOString()` 是 UTC，不是本地）** | V11.30：无头回归用 `new Date().toISOString().slice(0,10)` 造日期，而前端 `utils.js` 的 `getTodayStr()` 用的是**本地日期**。在 UTC+8 这两个值在 **00:00–08:00 之间差一天** —— 于是每天有 8 小时，注入的数据在应用眼里**全是「昨天」**，第 15 节（每日计划）**整段误红**（2026-10-17 00:02 实测：14 条断言 FAIL，白天跑却永远绿）。⚠️ **这不是产品 bug**（应用口径一致且正确），是**验证层自己的缺陷** —— 而它最阴的地方是**只在半夜现形**。做法：验证脚本里凡「今天」一律走同口径的本地助手（现为 `isoLocal()`），别用 `toISOString()`；**凌晨跑回归看到一片红，先怀疑时区，别先怀疑代码。** |
+| **同一份文件，两个工具数出两个行数（第三个实例）** | V11.30：`docs/HANDOFF.md` 一个口径数成 1427 行、另一个数成 1355 —— 差的不是凭空多出来的行，是这文件**以 CRLF 为主、却混了 72 行裸 LF**（被不同工具写过）。用 `split('\r\n')` 读它只得到 **1356 段**（而非 1428 段），那 72 行**被静默并进相邻段** —— 于是锚点 `## 6. 任务卡模板` 找不到，脚本报出来的却是「锚点不存在」这种**假信息**。**做法：行尾可能混的 md 一律 `split('\n')`（保留行内 `\r`），插入行按原样补回 `\r`；改完用 `wc -l` + `git diff --stat` 双向核。** 与 V11.27「匹配工具伪造结论」、V11.29「清单写两份」同源：**计数 / 匹配工具本身会给你假信息。** |
 
 ---
 

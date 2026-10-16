@@ -117,6 +117,47 @@ AFFIX_STEMS = frozenset({
 })
 
 
+# ---------------------------------------------------------------- 拉丁前缀归一（V11.30）
+
+# 为什么需要这一层：**词源链里只给了「带前缀的拉丁形态」的词，归不出词根**。
+#   import 的词源里有 portō        -> 归出 port ✓
+#   report 的词源里有 portāre      -> 归出 port ✓
+#   export 的词源里**只有 exportare** -> 归出 export ✗（port 丢了）
+#   support 的词源里**只有 supportō**  -> 归出 support ✗
+# 于是查 port 这一族时，export / support 这两个高频词永远不出现（T3 卡上挂了很久的一条口子）。
+#
+# ⚠️ **不能拿一张前缀表做字符串剥离**（铁律 #9）。实测教训：
+#   宽口径前缀表（56 个）+ 只要求「剥完的词干是已有词根且字面在词里」时，
+#   新增 6.3 万对、覆盖 11.8% 的词，接上的头号词根竟是 `jan` +2677（例词 `abandonedness`）
+#   —— 全是字母巧合。即使再加「只救没族的词 + 纯字母词 + 词根规模>=20」，
+#   仍有 `adespota→spot`、`africa→ric`、`acadia→cad` 这类误接。
+#
+# 三条**量出来的**判据（见 tests/measure_family_prefix_gap.py）：
+#   ① **chain**：剥掉前缀后剩下的形态，必须**本身就是语料的某个 target**
+#      （`exportare` 剥 `ex` → `portare`，而 `portare` 正是 `report` 的词源 target）。
+#      这不猜前缀，而是问「语料自己承不承认这个形态」。
+#   ② **对齐**：词根必须**正好从被剥前缀的位置开始**（`export` 剥 `ex` 后 `port` 就在开头）。
+#      只要求「字面在词里某处」时，`adespota` 会被 `de` 剥出 `spot`。
+#   ③ **不准接前缀形体**：剥出来的词根不许本身是前缀（否则 `expert` 会接上 `per`(699)）。
+#   前缀表只保留样例复核后干净的 17 个 —— 同化形（im-/com-/ac-/col-/cor-…）噪音明显，
+#   只留 `sup`（`support` 必需）。
+PREFIX_STEMS = ('trans', 'inter', 'dis', 'pre', 'per', 'pro', 'sub', 'sup',
+                'ex', 'de', 'in', 're', 'co', 'ec', 'ob', 'ab', 'ac')
+
+# 前缀形体全集（**含同化形**）：用来做判据 ③ 的反向守卫。
+# 这不是「停用词表」，而是一句事实：这些串本身是前缀，不能同时充当词根。
+PREFIX_LIKE = frozenset(PREFIX_STEMS) | frozenset((
+    'sup', 'sus', 'suc', 'suf', 'sug',
+    'im', 'il', 'ir',
+    'com', 'col', 'cor',
+    'ef', 'ag', 'af', 'ap', 'ar', 'as', 'at', 'al', 'an', 'em', 'en',
+    'sub', 'ob', 'oc', 'op', 'of', 'post', 'ante',
+    'intro', 'retro', 'contra', 'circum', 'circu', 'extra', 'ambi',
+))
+
+PREFIX_ROOT_MIN = 20   # 被接上的词根最小规模（`pect`(13) 太小、`port`(191) 够格）
+
+
 def _stem_sizes(stems):
     """批量取词干规模（该词干在 family_stems 里挂着多少个词）—— 判词缀/词根的唯一信号。"""
     out = {}
@@ -168,16 +209,69 @@ def normalize(target):
     return re.sub(r'[^a-z]', '', s)      # 顺带去掉 *terh₂- 里的下标数字
 
 
-def stem_of(target):
-    """归一到词干：portō / portāre / portātor / portābilis / portus -> port
-    过短（词缀）或剥完不成词的返回空串，由调用方丢弃。"""
-    s = normalize(target)
+def _stem_norm(s):
+    """已经过 normalize() 的串 -> 词干。过短（词缀）或剥完不成词的返回空串。"""
     if len(s) < _MIN_STEM:
         return ''
     for e in _ENDINGS:
         if len(s) - len(e) >= _MIN_KEEP and s.endswith(e):
             return s[:-len(e)]
     return s
+
+
+def stem_of(target):
+    """归一到词干：portō / portāre / portātor / portābilis / portus -> port
+    过短（词缀）或剥完不成词的返回空串，由调用方丢弃。"""
+    return _stem_norm(normalize(target))
+
+
+def _prefix_variants_norm(s, forms):
+    """判据①②的候选产出（s 必须是 normalize() 之后的串）。返回 [(prefix, stem), ...]。"""
+    out, seen = [], set()
+    for p in PREFIX_STEMS:
+        if len(s) <= len(p) or not s.startswith(p):
+            continue
+        r = s[len(p):]
+        if len(r) < _MIN_STEM or r not in forms:
+            continue
+        st = _stem_norm(r)
+        if st and st not in seen:
+            seen.add(st)
+            out.append((p, st))
+    return out
+
+
+def prefix_variants(target, forms):
+    """剥拉丁前缀后「落回语料自己承认的形态」的候选词根（纯函数，供单测）。
+
+    forms = {normalize(target): 出现次数}，由 build_index 第一遍扫描产出；
+    传入空 dict 就恒返回 []（= 关闭这一层）。
+    """
+    return _prefix_variants_norm(normalize(target), forms)
+
+
+def prefix_link_ok(stem, word, prefix, sizes):
+    """前缀归一连接的**准入判据**（纯函数，便于单测与反向约束）。
+
+    sizes = {stem: 规模}。六条缺一不可：
+      · 词根不许本身是前缀形体（PREFIX_LIKE）
+      · 必须是「能当词根用」的（规模 <= MAX_ROOT_FAMILY 且不在 AFFIX_STEMS）
+      · 规模 >= PREFIX_ROOT_MIN
+      · 字面出现在词里
+      · 正字法对齐：正好从被剥前缀的位置开始
+    """
+    if stem in PREFIX_LIKE:
+        return False
+    n = sizes.get(stem, 0)
+    if not (0 < n <= MAX_ROOT_FAMILY) or stem in AFFIX_STEMS:
+        return False
+    if n < PREFIX_ROOT_MIN:
+        return False
+    if stem not in word:
+        return False
+    if not (word.startswith(prefix) and word[len(prefix):].startswith(stem)):
+        return False
+    return True
 
 
 # ---------------------------------------------------------------- 库路径
@@ -222,6 +316,59 @@ def _family_conn():
 
 # ---------------------------------------------------------------- 建索引
 
+def _add_prefix_links(conn, forms, batch=50000, verbose=True):
+    """第二遍扫描：把「词源只给了带前缀的拉丁形态」的词接回已知词根。
+
+    产出形如 (port, export) 的边写进 family_stems，与第一遍的边同一个表 ——
+    这样 `get_roots()` / `get_family()` 两条通路**共用一份事实**，不需要各自再算一遍。
+
+    ⚠️ 这一层**永远不发明新词根**：`prefix_link_ok()` 要求落点必须已经是语料里
+    存在的合法词根（规模 >= PREFIX_ROOT_MIN），所以它只会「把词接到已有词根上」，
+    不会凭空造出 `jan` 这种假词根（这正是宽口径剥离首轮翻车的方式）。
+
+    返回新增的对数。
+    """
+    # 规模以**第一遍**的结果为准（确定性）：否则第二遍边加边变，判据会随扫描顺序漂移。
+    sizes = {r[0]: r[1] for r in
+             conn.execute('SELECT stem, COUNT(*) AS n FROM family_stems GROUP BY stem')}
+
+    src = _main_conn()
+    rows, written = [], 0
+    try:
+        cur = src.execute(
+            "SELECT word, target FROM relations WHERE relation_type = 'etymology_relation'")
+        while True:
+            chunk = cur.fetchmany(batch)
+            if not chunk:
+                break
+            for r in chunk:
+                w = (r['word'] or '').strip().lower()
+                if not w or ' ' in w or '-' in w or not w.isalpha():
+                    continue          # 第二遍额外要求纯字母：`'cept` / `/b/tard` 这类伪词条不算词
+                for p, st in _prefix_variants_norm(normalize(r['target']), forms):
+                    if not prefix_link_ok(st, w, p, sizes):
+                        continue
+                    rows.append((st, w))
+            if len(rows) >= batch:
+                before = conn.total_changes
+                conn.executemany(
+                    'INSERT OR IGNORE INTO family_stems (stem, word) VALUES (?, ?)', rows)
+                conn.commit()
+                written += conn.total_changes - before      # 只算真正插入的（被 IGNORE 的不算）
+                rows = []
+        if rows:
+            before = conn.total_changes
+            conn.executemany(
+                'INSERT OR IGNORE INTO family_stems (stem, word) VALUES (?, ?)', rows)
+            conn.commit()
+            written += conn.total_changes - before
+    finally:
+        src.close()
+    if verbose:
+        print('  前缀归一：新增 %d 对（词源只给带前缀形态的词接回已知词根）…' % written)
+    return written
+
+
 def build_index(batch=50000, verbose=True):
     """扫描 relations 里的 etymology_relation，建 (stem, word) 反查表。
 
@@ -247,6 +394,7 @@ def build_index(batch=50000, verbose=True):
         pass
 
     seen = set()
+    forms = {}          # normalize(target) -> 出现次数（第二遍判「真基形」用）
     rows = []
     written = 0
     src = _main_conn()
@@ -262,7 +410,10 @@ def build_index(batch=50000, verbose=True):
                 w = (r['word'] or '').strip().lower()
                 if not w or ' ' in w or '-' in w:
                     continue                      # 丢掉短语与带连字符的
-                s = stem_of(r['target'])
+                f = normalize(r['target'])
+                if len(f) >= _MIN_STEM:
+                    forms[f] = forms.get(f, 0) + 1
+                s = _stem_norm(f)
                 if not s:
                     continue
                 key = (s, w)
@@ -284,6 +435,14 @@ def build_index(batch=50000, verbose=True):
     finally:
         src.close()
 
+    # ---------------------------------------------------------- 第二遍：拉丁前缀归一（V11.30）
+    # 必须先建 UNIQUE 索引：第二遍产出的边可能与第一遍重合
+    # （report 本来就有一条 (port, report)，前缀归一会再算出一条同样的），靠 INSERT OR IGNORE 去重。
+    # 只在「前缀边」这里用它；第一遍的写入路径（含去重集合）一字未动。
+    conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_family_pair ON family_stems(stem, word)')
+    conn.commit()
+    n_extra = _add_prefix_links(conn, forms, batch, verbose)
+
     conn.execute('CREATE INDEX IF NOT EXISTS idx_family_stem ON family_stems(stem)')
     conn.execute('CREATE INDEX IF NOT EXISTS idx_family_word ON family_stems(word)')
     conn.commit()
@@ -297,7 +456,8 @@ def build_index(batch=50000, verbose=True):
     _READY = True
     dt = time.time() - t0
     if verbose:
-        print('建索引完成：%d 个词干 / %d 对关系，用时 %.1fs' % (n_stems, written, dt))
+        print('建索引完成：%d 个词干 / %d 对基础关系 + 前缀归一新增 %d 对 = %d 对，用时 %.1fs'
+              % (n_stems, written, n_extra, written + n_extra, dt))
     return n_stems, written, dt
 
 
@@ -512,6 +672,20 @@ def get_roots(word):
         if s and s not in seen:
             seen.add(s)
             out.append(s)
+
+    # 【拉丁前缀归一（V11.30）】把索引里属于这个词的额外词根并进来。
+    # 例如 export -> {export, port}：`port` 这条边是 build_index 第二遍算出来的。
+    # 这里**不重算前缀逻辑**，只读索引 —— 单一实现，避免两处判据漂移。
+    if is_ready():
+        fconn = _family_conn()
+        try:
+            for r in fconn.execute('SELECT stem FROM family_stems WHERE word = ?', (w,)):
+                s = r['stem']
+                if s and s not in seen:
+                    seen.add(s)
+                    out.append(s)
+        finally:
+            fconn.close()
     return out
 
 
