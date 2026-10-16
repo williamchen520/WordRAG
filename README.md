@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.28**　|　**更新日期：2026-10-16**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.29**　|　**更新日期：2026-10-16**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -16,7 +16,7 @@
 > AI 只负责组织语言，**不产生事实性内容**：数据库里没有的，就直说「数据库中没有相关信息」，
 > 禁止推测、禁止用通用知识补位（连标注「以下为 AI 通用知识」也不行）。
 
-规模：**约 3.1 万行**（前端 1.4 万 / 数据构建 0.7 万 / 服务层 0.4 万 / 词素 0.2 万 / 测试 0.3 万 / 工具 0.07 万）。
+规模：**约 3.1 万行**（前端 1.4 万 / 数据构建 0.73 万 / 服务层 0.42 万 / 词素 0.20 万 / 测试 0.31 万 / 工具 0.07 万）。
 形态：**模块化单体** —— 一个仓库、一个进程、一个前端（单人开发，不上微服务）。
 
 ---
@@ -57,6 +57,9 @@ ollama pull qwen2.5     # 首次拉取模型
 #   排序会自动退化为「义项数优先」（功能仍可用）。只补词频：--freq-only（约 5 秒）
 ```
 
+> ℹ️ 这里**只建词族索引**（小库，秒级）。**主库 `vocabulary.db`（4.2 GB）不在这里建**
+> —— 它由 `data_processing/` 的三段流水线产出，换机器时是第一道墙，见 **§5.3**。
+
 ### 1.4 启动 Web 服务
 
 ```bash
@@ -87,6 +90,8 @@ python tests/_falsify_v1126.py                  # 假绿检验 V11.26 的 6 项�
 python tests/_falsify_v1127.py                  # 假绿检验 V11.27 的 8 项（例句挖空），复用 v1126 的驱动
 python tests/_falsify_v1128.py                  # 假绿检验 V11.28 的 7 项（词根/词缀判定）
 ./venv_rag/Scripts/python.exe tests/measure_family_quality.py      # 词族质量测量：写死 40 个词，前后对照
+./venv_rag/Scripts/python.exe tests/check_ctx_contract.py           # ctx 契约：模块↔模块依赖漂移 + 悬空读必须为空
+./venv_rag/Scripts/python.exe tests/measure_ctx_surface.py          # ctx 表面测量（--freeze 重建契约快照）
 ./venv_rag/Scripts/python.exe tests/test_translate_contract.py     # 翻译接口契约，14 项
 ./venv_rag/Scripts/python.exe tests/test_word_family.py           # 词族回归，79 项
 ./venv_rag/Scripts/python.exe tests/test_vocab_sync.py            # 单词本同步，16 项
@@ -156,7 +161,7 @@ etymology-rag/
 | `vocab-module-v2.js` | 773 | **单词本核心**：词表（Deck）、词条增删、复习调度（SM-2）、词表文本解析入口 |
 | `anki-module.js` | 520 | **词表导入导出**（Anki `.txt` / CSV）+ **Anki 挖空卡导出** + 全仓**唯一**的词表解析器 `parseVocabText`（V11.25 / V11.27） |
 | `speech-module.js` | 110 | 语音输入 + 单词发音（浏览器原生 Web Speech API / speechSynthesis） |
-| `ai-module.js` | 320 | AI 问答、摩斯码音效、标签页切换 |
+| `ai-module.js` | 322 | AI 问答、摩斯码音效、标签页切换（V11.29 局部变量 `ctx` 改名 `actx`，不再与全局 ctx 同名） |
 | `morphology-module.js` | 51 | 详情页「🔬 构词法分析」面板 |
 | `graph-module.js` | 1,453 | 图谱：Cytoscape 初始化、思维导图布局、碰撞、交互、**导出 PNG / JSON** |
 | `vocab-sync.js` | 249 | 云同步：注册 / 登录 / 推送（防抖 1.5s）/ 拉取 |
@@ -173,8 +178,12 @@ etymology-rag/
 - 每个模块定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**，所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里展开进 `return`，
-  暴露给模板（当前 **352 个名字 / 124 项关键接口**）。
+  暴露给模板（当前 **352 个名字 / 128 项关键接口**）。
 - **响应式状态（ref）统一定义在 `app.js` 的 `setup()` 里**，再经 ctx 传给模块 —— 不要新建"模块自己建 ref"的路径。
+  ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **149 个点（13 个模块）**，
+  而「模块↔模块」只有 **42 个点（8 个模块）** —— 所以 ctx 更像**共享状态中心**，不是网状依赖。
+  谁依赖谁已冻结成 `tests/ctx_peer_contract.json`（跑 `tests/check_ctx_contract.py` 检查漂移，
+  数字可用 `tests/measure_ctx_surface.py` 复现）。
 
 ### 3.3 `<script>` 顺序 = 依赖顺序（**顺序错了会 ReferenceError 白屏**）
 
@@ -182,6 +191,10 @@ etymology-rag/
 constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
           → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family → app.js
 ```
+
+**`index.html` 是这份顺序的唯一来源** —— 无头回归不再手抄一份，而是直接解析 `index.html`
+（V11.29 改：原来两处各写一份、谁也不校验谁，顺序错时回归会照着自己那份跑而照样全绿）。
+回归同时检查 `js/` 下没有「没被 index.html 加载的孤儿文件」，以及最后一个是 `app.js`。
 
 末尾几个的顺序有实际约束：
 - `cloze` 要排在 `quiz` **之前**：quiz 的 `submitAnswer` / `startClozeQuiz` 会调 `ctx.clozeAnswerMatches` / `ctx.fetchClozeSentences`
@@ -256,6 +269,41 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 > 真正有用的同根关系在 `relations` 表的 `etymology_relation` 类型里，
 > 且指向的是拉丁语中间形态（portō / portāre），**必须做词干归一才能成族**
 > —— 这是踩过的大坑，详见 `word_family.py` 文件头注释。
+
+### 5.3 主库（`vocabulary.db`）怎么来 —— 换机器/换人时的第一道墙
+
+`data/` 不进版本库，所以新环境跑起来只有两个小库，**主库要自己建**。
+三段链条（脚本都在 `data_processing/`，原始语料都放 `data/sources/`）：
+
+```bash
+# ① 原始语料 → 中间 jsonl（可选源各自转换；kaikki 是主源，必做）
+#    kaikki → data/sources/etymology_db.jsonl
+python data_processing/build_etymology_db_from_kaikki.py
+python data_processing/convert_wordnet_to_jsonl.py      # → sources/wordnet/wordnet.jsonl
+python data_processing/convert_unimorph_to_jsonl.py     # → sources/unimorph/unimorph_relations.jsonl
+python data_processing/convert_morpholex_to_jsonl.py    # → sources/morpholex/morpholex_morphemes.jsonl
+
+# ② 中间 jsonl → 统一索引（约 5 GB；产出 forward/inverted/category/bitmap 4 个索引 + relations）
+python data_processing/build_unified_index_v2.py \
+  --kaikki data/sources/wiktionary/kaikki.org-dictionary-English.jsonl \
+  --wordnet data/sources/wordnet/wordnet.jsonl \
+  --etymology-db data/sources/etymology_db.jsonl \
+  --unimorph data/sources/unimorph/unimorph_relations.jsonl \
+  --morpholex data/sources/morpholex/morpholex_morphemes.jsonl \
+  --output-dir data/unified_index_v2
+
+# ③ 统一索引 → 主库（argparse 里只有这两个必填，其余源是可选补充）
+python data_processing/build_unified_db.py \
+  --index-dir data/unified_index_v2 --output data/unified_db/vocabulary.db
+```
+
+> ⚠️ **上面这条链条是按脚本的 `argparse` 与 docstring 核对的，本次未端到端复跑**
+> （本机 `data/` 是预建数据）。真正要重建时以脚本 `--help` 为准。
+>
+> ⚠️ **路径别照抄旧文档**：`docs/README_full_project.md` / `docs/VERSION_HISTORY.md` 里
+> 有 V10 期的构建命令，但那里的目录名是 `morpheme/`，**现在已改名 `data_processing/`**。
+> 另外 `data/sources/kaikki.org-dictionary-English.jsonl` 是个 **0 字节残留文件**，
+> 真正的 kaikki 全量在 `data/sources/wiktionary/` 下（3.3 GB）—— 照名字猜位置会踩这个坑。
 
 ---
 
@@ -381,6 +429,9 @@ archive/                    遗留快照，不参与链路，勿引用
 14. **写进代码/文档的统计必须能重跑**：先有脚本再写数字，写不了脚本就别写数字（V11.27）。
 15. **项目里已有的清单不等于能直接拿来用的清单**：用之前先量（V11.28，见第 6.6 节）。
 16. **降级不许静默**：结果变少时要把「少了什么、为什么」一并返回并显示出来（V11.28）。
+17. **同一份清单不许有两份实现**：`index.html` 的加载顺序是唯一来源，回归要解析它而不是手抄（V11.29）。
+18. **断言写对了 ≠ 断言盖住了那条路径**：`switchTab` 改名后回归照样全绿（消费方是
+    `if (ctx.switchTab)` 守卫调用）—— 跨模块调用要有单独契约，见 `tests/check_ctx_contract.py`（V11.29）。
 
 ---
 
@@ -430,22 +481,26 @@ archive/                    遗留快照，不参与链路，勿引用
 | **V11.26** | **本地存储形态加固**：外部数据先验形态；坏数据不静默（备份 + 横幅）、好数据不连坐 |
 | **V11.27** | **例句挖空填空**（第三种题型）+ Anki 挖空卡导出：先切句再筛、确定性择优、零题不算"答完了"、挖空卡不许被当词表导回 |
 | **V11.28** | **词根/词缀判定**（词族学习路径进阶）：词缀不许再冒充词根；`happiness` 不再给出 `business`；可疑词干 28% → 0%；**后端自 V11.19 起首次改动**（`API_VERSION` 递增） |
+| **V11.29** | **验证层加固**（外部架构评审的可采取项）：加载顺序单一来源 + 孤儿检测；新增 ctx 契约检查（42 个模块↔模块依赖点冻结）；关键接口 124 → 128 项；`ai-module.js` 局部 `ctx` 改名；README 补「主库怎么来」。**界面行为零变化，`API_VERSION` 仍 V11.28** |
 
 > 完整版本历史（含 V10 早期逐版记录、每次事故的根因分析、代码行数统计）见 `docs/VERSION_HISTORY.md`。
 
-### 8.3 当前最新版本：V11.28
+### 8.3 当前最新版本：V11.29
 
-- **词根 / 词缀判定**：修的是**真缺陷**（不是新功能）—— `stem_of()` 把派生词缀也当词根，
-  于是 `happiness` 的同族词成了 `business / darkness / weakness`，真正该学的 `happy` 被挤出前页
-- **实测规模**：40 个词样本里 **11 个（28%）** 词根混着可疑词干；修后 **0%**
-- **两条判据都是量出来的**：① 规模上限 `1400`（真词根最大 1,292，词缀最小 1,451，中间是空档）；
-  ② 词缀表 14 条只补「规模分不开」的 674–1394 段
-- **差点犯的错**：`rules/morpheme_variant_rules.json` 是**前缀**变体表，直接当停用表会毁掉
-  `sum / por / com / con` 这些真词根 —— 已加反向断言钉住
-- **降级不静默**：只剩词缀时返回 `family_kind='affix'`，界面明示「共享的是词缀、未必同源」，
-  `roots_ignored` 带出被排除的词根、规模与理由
-- **后端自 V11.19 起第一次改动**（`web_service/word_family.py`），`API_VERSION` 从 V11.19 → **V11.28**
-- 复现：`./venv_rag/Scripts/python.exe tests/measure_family_quality.py`（前后对照，见第 6.6 节）
+- **加载顺序不再有第二份**：无头回归改为**解析 `index.html`**（唯一来源），并检查
+  「`js/` 下有没有没被加载的孤儿文件」。原来两处各写一份、互不校验 ——
+  顺序错时浏览器白屏，**回归却照自己那份跑、照样全绿**
+- **新增 ctx 契约检查**：把 42 个「模块↔模块」依赖点冻结成快照，提供方改名/删导出必须变红。
+  起因是一次**实测**：把 `switchTab` 改名后整轮回归 exit 0、全绿（消费方是 `if (ctx.switchTab)`
+  守卫调用，静默失效）—— 原来的 124 项只钉「模板引用的名字」，盖不住跨模块调用
+- **量化了耦合的真实形状**：读 `app.js` 核心 ref **149 个点 / 13 个模块**，
+  模块↔模块**只有 42 个点 / 8 个模块** → `ctx` 是共享状态中心，不是网状依赖；
+  因此**不搬 ref、不上构建**，改成「写清单 + 契约检查」
+- **`ai-module.js` 局部 `ctx` → `actx`**：与全局 ctx 同名的局部变量（V11.7 只修了一半），
+  它让 6 个 AudioContext 的 API 被静态分析当成 ctx 依赖
+- **README 补 §5.3「主库怎么来」**：主库构建的三段链条与参数（换机器时的第一道墙）
+- 复现：`./venv_rag/Scripts/python.exe tests/check_ctx_contract.py`、
+  `./venv_rag/Scripts/python.exe tests/measure_ctx_surface.py`
 
 ---
 
@@ -474,7 +529,9 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | 测试 | 内容 |
 |---|---|
-| `tests/verify_frontend_headless.js` | **前端无头运行时验证（19 节）**：VM 里加载全部 17 个 JS 文件（16 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **352 个名字 / 124 项关键接口**） |
+| `tests/verify_frontend_headless.js` | **前端无头运行时验证（19 节）**：VM 里加载全部 17 个 JS 文件（16 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **352 个名字 / 128 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29） |
+| `tests/check_ctx_contract.py` | **ctx 契约检查（回归第 7 项，V11.29）**：把 42 个「模块↔模块」依赖点冻结成 `tests/ctx_peer_contract.json`，提供方改名/删导出、或依赖面悄悄扩大都要变红；并要求「悬空读」为空（防同名局部变量遮蔽）。分析与 `measure_ctx_surface.py` **共用同一份实现** |
+| `tests/measure_ctx_surface.py` | **ctx 表面测量（V11.29）**：量出耦合的真实形状 —— 读 app.js 核心 ref 的 **149 个点 / 13 个模块** vs 模块↔模块 **42 个点 / 8 个模块**；`--freeze` 重建契约快照 |
 | `tests/_falsify_v1126.py` | **假绿检验（V11.26 的 6 项）**：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原 |
 | `tests/_falsify_v1127.py` | **假绿检验（V11.27 的 8 项）**：缩写切句 / 整词边界 / 零题失败态 / Cloze 文件头 / 导入守卫 / 两层空导出 / 露骨内容过滤 |
 | `tests/_falsify_v1128.py` | **假绿检验（V11.28 的 7 项）**：撤判定 / 上限放到无穷 / 清空词缀表 / **反向约束（真词根 `sum` 误当词缀要变红）** / 撤 `roots_ignored` / 前端不接判定 / 换词不清状态 |
@@ -492,7 +549,10 @@ V11.17 / V11.22 都出现过「把被测代码改坏了、测试却还是绿的�
 （V11.27 起这项检验脚本化：`tests/_falsify_v1126.py` 6 项 + `_falsify_v1127.py` 8 项
 + `_falsify_v1128.py` 7 项，每项都是「改坏 → 断言必须红 → 按 md5 逐字还原」。
 V11.28 的反向约束项值得单看：**把真词根 `sum` 误当词缀**，那条「不许进词缀表」的断言必须变红 ——
-否则「不许误伤真词根」这句话就只是句口号。）
+否则「不许误伤真词根」这句话就只是句口号。
+V11.29 又补了一条更基础的教训：**断言写对了还不够，得先确认它覆盖了你想覆盖的那条路径** ——
+`switchTab` 被改名后整轮回归照样全绿（消费方是 `if (ctx.switchTab)` 守卫调用，静默失效），
+因为那 124 项契约只钉「模板引用的名字」。现在这 4 个跨模块名已进契约，并另加漂移检查。）
 
 **为什么要有无头验证**：机验能验「跑不跑得通」，**验不了「结果好不好用」**。
 V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，

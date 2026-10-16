@@ -13,9 +13,9 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.09 万行**（frontend 14.1k / data_processing 7.3k / web_service 4.2k /
-  morpheme_processing 2.0k / tests 2.8k / tools 0.7k）
-  （2026-10-16 V11.28 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.12 万行**（frontend 14.1k / data_processing 7.3k / web_service 4.2k /
+  morpheme_processing 2.0k / tests 3.1k / tools 0.7k）
+  （2026-10-16 V11.29 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
   —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
@@ -29,7 +29,10 @@
   （`_falsify_v1126.py` / `_falsify_v1127.py` / `measure_cloze_coverage.js` 等）；
   **V11.28 是 V11.22 之后服务端第一次真改动**（`word_family.py` 加词根/词缀判定，
   web_service 4,055 → 4,154），新增 `tests/measure_family_quality.py` 与 `_falsify_v1128.py`，
-  并据此把 `API_VERSION` 从 V11.19 递增到 V11.28）
+  并据此把 `API_VERSION` 从 V11.19 递增到 V11.28；
+  **V11.29 是纯验证层加固**（`tests/measure_ctx_surface.py` + `tests/check_ctx_contract.py`，
+  tests 2,769 → 3,074），前端只改了 `ai-module.js` 的一个同名局部变量 ——
+  **界面行为零变化，`API_VERSION` 保持 V11.28**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -77,7 +80,14 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 352 个名字 / 124 项关键接口）。
+  展开进 return，暴露给模板（当前 352 个名字 / 128 项关键接口）。
+- ⚠️ **耦合的真实形状（2026-10-16 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
+  **149 个点 / 13 个模块**，而模块↔模块只有 **42 个点 / 8 个模块**。也就是说 `ctx` 主要是
+  **共享状态中心**（ref 全声明在 app.js 是刻意的约定），不是网状依赖。
+  谁依赖谁已冻结成快照 `tests/ctx_peer_contract.json`，`tests/check_ctx_contract.py` 检查漂移；
+  数字可用 `tests/measure_ctx_surface.py` 复现（**这两个脚本共用同一份分析实现**）。
+  禁止事项：**不许出现与 `ctx` 同名的局部变量**（真实事故：`ai-module.js` 里
+  `var ctx = initAudioContext()`，让 6 个 AudioContext 的 API 被静态分析读成 ctx 依赖）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology →
   graph → vocab-sync → **cloze** → quiz → report → **plan** → **ai-advice** → **family** → app
@@ -88,6 +98,9 @@
   `ai-advice-module.js` 要用 `report-module` 的 `getStudyReport` 和 `ai-module` 的 `aiEnabled`；
   `family-module.js` 必须排最后：它要用 `vocab-module-v2` 的 `addToVocabBook` /
   `isInVocabBook` 和 `ai-module` 的 `switchTab`——这些是**模块创建时**就从 `ctx` 上取的）
+  ⚠️ **这份顺序的唯一来源是 `index.html` 本身**：无头回归不再手抄一份，而是解析它（V11.29）。
+  以前两处各写一份且互不校验 —— 顺序错时回归会照自己那份跑，**照样全绿**。
+  回归同时查「`js/` 下有文件没被 index.html 加载」与「最后一个是 app.js」。
 - **不用 ES Module**。全局挂载是刻意的，因为无构建。
 
 ### 后端模块契约
@@ -496,6 +509,15 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
    见流 9：违了不抛错，只会静默把用户的单词本换成空的、或者让他加的词刷新就没。
+9. **不要让同一份清单存在两份实现**。`index.html` 的 `<script>` 顺序是**唯一来源**，
+   无头回归必须**解析它**而不是手抄（V11.29 前的实况：两处各写一份、互不校验，
+   顺序错时回归照自己那份跑、**照样全绿**，而浏览器里是白屏）。
+10. **不要出现与共享上下文 `ctx` 同名的局部变量**（V11.29：`ai-module.js` 里
+   `var ctx = initAudioContext()` 让 6 个 AudioContext 的 API 被当成 ctx 依赖，
+   静态分析因此失真）。**改了任何跨模块导出名，必须跑 `tests/check_ctx_contract.py`** ——
+   它钉住 42 个「模块↔模块」依赖点：提供方改名/删导出必须变红。
+   （那 128 项「关键接口」只钉模板引用的名字，**盖不住跨模块调用**：`switchTab` 改名后
+   整轮回归 exit 0、全绿，因为消费方写的是 `if (ctx.switchTab)` —— 静默失效。）
 
 ---
 

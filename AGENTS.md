@@ -30,7 +30,7 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**，而 `APP_VERSION` 是 V11.29 —— 两者不同步是正常的。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
 | 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
@@ -112,7 +112,18 @@ node tests/verify_frontend_headless.js
 #     第 19 节钉例句挖空：切句（含缩写 St. 不许断）/ 11 条过滤逐条 / 整词边界 /
 #     **确定性择优** / 判卷容错 / 三分计数（出题 · skipped · failed）/
 #     空结果不许置 quizFinished / 两层空导出守卫 / 挖空卡不许被当词表导回）
+#   V11.29：加载顺序**不再手抄** —— 第 1 节直接解析 index.html（顺序的唯一来源），
+#     并检查「js/ 下有文件没被 index.html 加载」（孤儿）与「最后一个是 app.js」；
+#     第 3 节的关键接口清单 124 → 128 项（补 switchTab / getDailyQuota / saveVocab / currentScopeName）
 #   退出码 0 = 通过；1 = 有问题
+
+# ctx 契约（V11.29）：把 42 个「模块↔模块」依赖点冻结成快照，防提供方改名导致的**静默失效**
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_ctx_contract.py
+#   为什么需要它：无头那 128 项只钉「模板引用的名字」（防白屏），**盖不住跨模块调用** ——
+#   实测把 switchTab 改名后整轮回归 exit 0、全绿（消费方是 `if (ctx.switchTab)` 守卫调用，
+#   点词族里的词只是不切标签页，不报错不白屏）。本脚本 + 快照钉住 42 个点：
+#   提供方改名/删导出 → 红；依赖面悄悄扩大 → 红；出现「悬空读」→ 红（防同名局部变量遮蔽）
+#   重建快照（先人工复核依赖面）：measure_ctx_surface.py --freeze
 
 # 假绿检验（V11.26 起脚本化）：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原。
 #   为什么需要它：测试通过本身不构成证据 —— V11.17/V11.22 都出现过「改坏了测试还是绿的」。
@@ -235,6 +246,9 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **「先改坏再还原」的脚本被中断，会把仓库停在改坏状态 —— 而且后续测试照样全绿** | V11.27：`tests/_falsify_v112*.py` 逐个把源码改坏再还原。一次运行被超时 **SIGTERM** 杀掉，`try/finally` **不执行**（拦截不住信号），于是 `anki-module.js` 少了两行守卫（`if (isCloze) rows = [];` 与 `if (!rows.length) return '';`）。**要命的是：此后无头回归 19 节依然是绿的** —— 因为「拒绝挖空卡」还有第三处实现（`clozeRejectReason` 读 `meta.isCloze`）兜着，删掉的那两道没被任何断言单独钉住。最终是假绿检验自己报「找不到要改坏的片段」才暴露出来。**做法（已落进驱动器 `run_checks`）：① 动任何文件前先**完整预检**所有片段，缺一条就整体不跑；② 装 `SIGTERM`/`SIGINT`/`SIGBREAK` 处理器，收到信号先还原再退出；③ 事后核验 `git status` 有没有残留「假绿检验」标记（`grep -rn '假绿检验' frontend/vue_latest/js/` 必须为空）。** 更一般地：**任何会临时改写工作副本的脚本，都要同时防住「异常」和「被杀」两条退出路径。** |
 | **「测试全绿」可能绿得没有意义 —— 只证明「该红的会红」还不够，还要证明「不该红的不会红」** | V11.28：词族那 **49 项回归一直全绿**，可**没有一项检查过「词根本身对不对」** —— 实测 40 个词里 **11 个（28%）** 的词族是错的（`happiness` 给出 `business / darkness / weakness`）。测试没抓到，不是因为断言写错了，而是因为**根本没往那个方向看**。补测试时顺手加了**反向约束**（`sum`/`por`/`com`/`con`/`red` 这些前缀词干**恰恰是真词根**，不许进词缀表），并把它做成假绿检验项 D：把真词根误当词缀 → 那条断言必须变红。**做法：新增一条过滤/判定规则时，同时写两类断言 —— ①该被排除的确实被排除；②不该被排除的确实留下了。** |
 | **项目里已有的清单/规则表 ≠ 能直接拿来用的清单** | V11.28：`rules/morpheme_variant_rules.json`（15 前缀组 + 10 后缀组）就在仓库里，第一反应是直接当停用表用。**一量才知道不行** —— 它列的是**前缀**变体，而 `sum`(91) / `por`(103) / `com`(68) / `con`(86) 这些前缀词干**恰恰是合法的具体词根**（assume / pore / come / cone 各一族），一刀切会**毁掉真词族**。**做法：任何"现成的清单/词表/规则表"在进代码前，先量一遍它在真实数据上的表现**（规模、命中什么、误伤什么），再决定怎么用、用哪几条。 |
+| **同一份清单写两处，谁也不校验谁** | V11.29：`index.html` 里 17 个 `<script>` 的顺序是一份，无头回归 `FILES` 数组里手抄了同样 17 个——两处**没有任何断言比较**（那个文件的注释还写着"按 index.html 顺序"）。后果：顺序错在浏览器里是 **ReferenceError 白屏**，而回归**照自己那份手抄顺序跑、照样全绿**（它压根没看 index.html）。**做法：清单类的东西一律只留一份来源，测试去解析来源本身**（现改为从 `index.html` 解析，并查「`js/` 下有文件没被加载」的孤儿）。这是本项目铁律「同一件事只许一份实现」在**测试与配置**上的版本 —— 不只是别写两份算法，**别写两份清单**。 |
+| **断言写对了 ≠ 断言盖住了那条路径** | V11.29：无头那 124 项「关键接口」清单看着挺全，但它只钉**模板引用到的名字**（目的是防白屏），**完全不覆盖模块↔模块的调用**。实测：把 `switchTab`（`ai-module.js` 提供、`family-module.js` 以 `if (ctx.switchTab)` 守卫调用）改名 → **整轮回归 exit 0、352 名、124 项全绿**，一点不报错（点词族里的词只是不切标签页）。四个漏网名字：`switchTab` / `getDailyQuota` / `saveVocab` / `currentScopeName`。**做法：清单要按「谁依赖谁」生成（`tests/check_ctx_contract.py` 钉住 42 个模块↔模块依赖点），而不是靠人回忆哪些名字重要；`if (ctx.x)` 这种守卫写法会把"改名"变成静默失效，尤其危险。** |
+| **同名局部变量会让静态分析说谎** | V11.29：`ai-module.js` 的 `playAISound` 里写着 `var ctx = initAudioContext()` —— 与工厂参数 `ctx`（共享上下文）**同名**。同文件 L185 的注释还写着「V11.7 参数改名 `audioCtx`，避免遮蔽工厂参数 `ctx`」，**当年只修了一半**，漏了这个局部变量。后果：`ctx.currentTime` / `ctx.createGain` / `ctx.destination` 这 6 个 AudioContext 的 API 被静态分析当成「读了 ctx 的 6 个不存在的名字」，我写度量脚本时先被它骗了一轮。**做法：测量脚本一旦报出"悬空读"（读了没人提供），先怀疑同名局部变量**，并把它做成常驻断言（本版起 `check_ctx_contract.py` 要求悬空读为空）。 |
 
 ---
 

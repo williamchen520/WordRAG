@@ -183,6 +183,8 @@ window.createAIModule = function(ctx) {
             return ctx.audioContext;
         };
         // V11.7：参数改名 audioCtx，避免遮蔽工厂参数 ctx（调用方传入的是 AudioContext）
+        // V11.29：playAISound 里的局部 var ctx 同样改名 actx —— 与全局 ctx 同名会让
+        //        任何静态分析把 AudioContext 的 API 读成 ctx 依赖（实测 6 个「悬空读」）。
         var createWhiteNoise = function(audioCtx, duration) {
             var bufferSize = audioCtx.sampleRate * duration;
             var buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
@@ -194,34 +196,34 @@ window.createAIModule = function(ctx) {
         };
         var playAISound = function() {
             if (!soundEnabled.value) return;
-            var ctx = initAudioContext();
-            if (!ctx) return;
+            var actx = initAudioContext();
+            if (!actx) return;
 
-            var now = ctx.currentTime;
+            var now = actx.currentTime;
             var duration = 2.5;  // 总时长2.5秒
 
             // ========== 1. 电流声（滋滋滋） ==========
-            var noiseBuffer = createWhiteNoise(ctx, duration);
-            var noiseSource = ctx.createBufferSource();
+            var noiseBuffer = createWhiteNoise(actx, duration);
+            var noiseSource = actx.createBufferSource();
             noiseSource.buffer = noiseBuffer;
 
             // 带通滤波，让声音更像电流声
-            var noiseFilter = ctx.createBiquadFilter();
+            var noiseFilter = actx.createBiquadFilter();
             noiseFilter.type = 'bandpass';
             noiseFilter.frequency.value = 2500;  // 中心频率
             noiseFilter.Q.value = 3;  // 品质因数
 
             // 用LFO调制滤波器频率，产生"滋滋滋"的变化
-            var lfo = ctx.createOscillator();
+            var lfo = actx.createOscillator();
             lfo.type = 'sine';
             lfo.frequency.value = 12;  // 12Hz的调制频率
-            var lfoGain = ctx.createGain();
+            var lfoGain = actx.createGain();
             lfoGain.gain.value = 800;  // 调制深度
             lfo.connect(lfoGain);
             lfoGain.connect(noiseFilter.frequency);
 
             // 电流声音量
-            var noiseGain = ctx.createGain();
+            var noiseGain = actx.createGain();
             noiseGain.gain.setValueAtTime(0, now);
             noiseGain.gain.linearRampToValueAtTime(0.08, now + 0.1);  // 淡入
             noiseGain.gain.setValueAtTime(0.08, now + duration - 0.4);
@@ -229,18 +231,18 @@ window.createAIModule = function(ctx) {
 
             noiseSource.connect(noiseFilter);
             noiseFilter.connect(noiseGain);
-            noiseGain.connect(ctx.destination);
+            noiseGain.connect(actx.destination);
 
             // ========== 2. 摩斯码滴滴声 ==========
-            var morseGain = ctx.createGain();
+            var morseGain = actx.createGain();
             morseGain.gain.setValueAtTime(0, now);
             morseGain.gain.linearRampToValueAtTime(0.12, now + 0.05);
             morseGain.gain.setValueAtTime(0.12, now + duration - 0.3);
             morseGain.gain.linearRampToValueAtTime(0, now + duration);
-            morseGain.connect(ctx.destination);
+            morseGain.connect(actx.destination);
 
             // 随机生成摩斯码序列（滴=短音，嗒=长音）
-            var morseOsc = ctx.createOscillator();
+            var morseOsc = actx.createOscillator();
             morseOsc.type = 'square';  // 方波，更像电子声
             morseOsc.frequency.value = 950;  // 频率
             morseOsc.connect(morseGain);
@@ -269,15 +271,15 @@ window.createAIModule = function(ctx) {
             var pulseCount = 2 + Math.floor(Math.random() * 3);  // 2-4个脉冲
             for (var i = 0; i < pulseCount; i++) {
                 var pulseTime = 0.3 + Math.random() * (duration - 0.8);
-                var pulseOsc = ctx.createOscillator();
+                var pulseOsc = actx.createOscillator();
                 pulseOsc.type = 'sine';
                 pulseOsc.frequency.value = 1800 + Math.random() * 800;
-                var pulseGain = ctx.createGain();
+                var pulseGain = actx.createGain();
                 pulseGain.gain.setValueAtTime(0, now + pulseTime);
                 pulseGain.gain.linearRampToValueAtTime(0.06, now + pulseTime + 0.01);
                 pulseGain.gain.exponentialRampToValueAtTime(0.001, now + pulseTime + 0.15);
                 pulseOsc.connect(pulseGain);
-                pulseGain.connect(ctx.destination);
+                pulseGain.connect(actx.destination);
                 pulseOsc.start(now + pulseTime);
                 pulseOsc.stop(now + pulseTime + 0.2);
             }

@@ -120,17 +120,37 @@ global.Vue = {
     createApp: (opts) => { captured = opts; return { mount: () => ({}), use: noop, component: noop, config: {} }; }
 };
 
-const FILES = ['constants.js', 'utils.js', 'api.js', 'vocab-module-v2.js', 'anki-module.js',
-    'speech-module.js',
-    'ai-module.js', 'morphology-module.js', 'graph-module.js', 'vocab-sync.js',
-    'cloze-module.js',
-    'quiz-module.js', 'report-module.js', 'plan-module.js', 'ai-advice-module.js',
-    'family-module.js', 'app.js'];
+// V11.29：FILES 不再手抄一份 —— 直接从 index.html 解析（顺序 = 依赖顺序）。
+// 原来这里手抄了同样的 17 个文件、index.html 里再写一遍，两份谁都不校验谁：
+// 顺序错在浏览器里是 ReferenceError 白屏，而本回归**照样全绿**（它按自己那份手抄的顺序跑）。
+// 这是「同一件事只许一份实现」的直接违例 —— 所以现在 index.html 是唯一来源。
+const INDEX_HTML = path.join(__dirname, '..', 'frontend', 'vue_latest', 'index.html');
+const HTML = fs.readFileSync(INDEX_HTML, 'utf8');
+const FILES = (HTML.match(/<script\s+src="js\/[^"]+"><\/script>/g) || [])
+    .map((t) => t.replace(/^<script\s+src="js\//, '').replace(/"\s*><\/script>$/, ''));
 
 let ok = true;
 const say = (...a) => console.log(...a);
 
-say('=== 1) 加载 ' + FILES.length + ' 个模块 ===');
+say('=== 1) 加载 ' + FILES.length + ' 个模块（顺序取自 index.html） ===');
+if (!FILES.length) {
+    say('  FAIL 没能从 index.html 解析出任何 js/ 脚本（选择器或写法变了？）'); ok = false;
+} else if (FILES[FILES.length - 1] !== 'app.js') {
+    say('  FAIL 最后一个必须是 app.js（唯一调度者，它要在所有模块之后再执行），实际是 '
+        + FILES[FILES.length - 1]); ok = false;
+} else {
+    const onDisk = fs.readdirSync(D).filter((f) => f.endsWith('.js')).sort();
+    const missing = onDisk.filter((f) => FILES.indexOf(f) < 0);
+    const ghost = FILES.filter((f) => onDisk.indexOf(f) < 0);
+    if (missing.length) {
+        say('  FAIL js/ 下这些文件没被 index.html 加载（新模块会静默不生效）: ' + missing.join(', ')); ok = false;
+    } else if (ghost.length) {
+        say('  FAIL index.html 引用了不存在的文件: ' + ghost.join(', ')); ok = false;
+    } else {
+        say('  OK   顺序: ' + FILES.join(' → '));
+        say('  OK   js/ 下 ' + onDisk.length + ' 个 .js 与 index.html 完全对应（无孤儿、无幽灵）');
+    }
+}
 for (const f of FILES) {
     try {
         vm.runInThisContext(fs.readFileSync(path.join(D, f), 'utf8'), { filename: f });
@@ -217,8 +237,18 @@ if (!captured || typeof captured.setup !== 'function') {
             // （V11.26 加进来时先验了一遍，11 个名字当时都在；列出来是防以后被删。）
             'syncInit', 'syncRegister', 'syncLogin', 'syncLogout', 'syncPull', 'syncPush',
             'syncNow', 'scheduleSync', 'isLoggedIn', 'syncUser', 'syncPass', 'syncStatus',
-            'syncMessage', 'syncLastAt', 'syncPanelOpen'];
+            'syncMessage', 'syncLastAt', 'syncPanelOpen',
+            // V11.29 补齐：这 4 个名字**被别的模块跨模块读取**，却一直不在本清单里 ——
+            // 清单只钉「模板引用的名字」（防白屏），不钉「模块↔模块调用」。
+            // 已实测漏网的后果：把 switchTab 改名，整轮回归 exit 0 / 全绿，一点不报错
+            //（消费方是 `if (ctx.switchTab)` 守卫调用 → 静默失败）。契约自此覆盖跨模块调用。
+            // 与 tests/check_ctx_contract.py 的关系：那边管「谁依赖谁」（自动生成、防漂移），
+            // 这边管「这个名字运行期真的存在」（手写、防白屏），两者互补。
+            'switchTab', 'getDailyQuota', 'saveVocab',
+            'currentScopeName'];
         const miss = need.filter(k => ex[k] === undefined);
+        const dup = need.filter((k, i) => need.indexOf(k) !== i);
+        if (dup.length) { say('  !! 清单里有重复项（会虚报总数）: ' + dup.join(', ')); ok = false; }
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
 

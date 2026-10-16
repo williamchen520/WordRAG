@@ -1,0 +1,66 @@
+{
+  "generated_by": "tests/measure_ctx_surface.py --freeze",
+  "note": "模块↔模块依赖快照。给 tests/check_ctx_contract.py 做漂移检测：提供方改名/删除 → 必须变红；依赖面变化 → 需人工复核后重新 --freeze。",
+  "peer_deps": {
+    "ai-advice-module.js": {
+      "getStudyReport": "report-module.js"
+    },
+    "anki-module.js": {
+      "wordsInActiveDeck": "vocab-module-v2.js"
+    },
+    "app.js": {
+      "addToVocabBook": "vocab-module-v2.js",
+      "checkAIStatus": "ai-module.js",
+      "clozeRejectReason": "anki-module.js",
+      "createDeck": "vocab-module-v2.js",
+      "describeVocabFile": "anki-module.js",
+      "getDailyQuota": "vocab-module-v2.js",
+      "getForgettingCurve": "vocab-module-v2.js",
+      "getWordProgressList": "vocab-module-v2.js",
+      "importWordsFromText": "vocab-module-v2.js",
+      "initGraph": "graph-module.js",
+      "isInVocabBook": "vocab-module-v2.js",
+      "loadVocab": "vocab-module-v2.js",
+      "migrateLegacyFavorites": "vocab-module-v2.js",
+      "parseWordList": "vocab-module-v2.js",
+      "removeFromVocabBook": "vocab-module-v2.js",
+      "renderGraph": "graph-module.js",
+      "resetMorphologyAnalysis": "morphology-module.js",
+      "resetWordFamily": "family-module.js",
+      "scheduleSync": "vocab-sync.js",
+      "setActiveDeck": "vocab-module-v2.js",
+      "syncInit": "vocab-sync.js",
+      "syncPlanForm": "plan-module.js"
+    },
+    "cloze-module.js": {
+      "ankiFileName": "anki-module.js",
+      "buildAnkiClozeTsv": "anki-module.js",
+      "currentScopeName": "anki-module.js"
+    },
+    "family-module.js": {
+      "addToVocabBook": "vocab-module-v2.js",
+      "isInVocabBook": "vocab-module-v2.js",
+      "switchTab": "ai-module.js"
+    },
+    "plan-module.js": {
+      "countNewLearnedToday": "vocab-module-v2.js",
+      "countReviewedToday": "vocab-module-v2.js",
+      "getTodayNewWords": "vocab-module-v2.js",
+      "getTodayReviewWords": "vocab-module-v2.js",
+      "saveVocab": "vocab-module-v2.js"
+    },
+    "quiz-module.js": {
+      "clozeAnswerMatches": "cloze-module.js",
+      "clozeCoverageText": "cloze-module.js",
+      "clozeEmptyReason": "cloze-module.js",
+      "fetchClozeSentences": "cloze-module.js",
+      "markWordReviewed": "vocab-module-v2.js"
+    },
+    "vocab-module-v2.js": {
+      "clozeRejectReason": "anki-module.js",
+      "parseVocabText": "anki-module.js"
+    }
+  },
+  "hub_baseline": 149,
+  "dangling_must_be_empty": true
+}
