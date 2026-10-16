@@ -13,9 +13,9 @@
 | 分类 | 数量 | 含义 |
 |---|---|---|
 | **已被新实现覆盖** | **103** | 名字没了，能力还在（改名 / 重写 / 被响应式模板取代）。**不需要补，也不该照着旧代码补。** |
-| **真·能力缺失** | **23** | 前端确实没有对应能力。其中 **7 项建议补**（**①⑤均已完成**）、**9 项待你拍板**、**7 项建议不补**。 |
+| **真·能力缺失** | **23** | 前端确实没有对应能力。其中 **7 项建议补（①⑤④ 已全部完成）**、**9 项待你拍板**（② 6 项仍待定 / ④ 3 项已完成）、**7 项建议不补**。 |
 
-**最值得补的两件事**（成本低、价值明确）—— **两件都已完成**：
+**最值得补的三件事**（成本低、价值明确）—— **三件都已完成**：
 1. ✅ **图谱导出 PNG / JSON**（`exportPNG` / `exportJSON`）—— 画完图谱没法保存、没法分享。
    **已于 V11.20 完成**（工具栏「⬇ 图片」「⬇ 数据」）。
 2. ✅ **AI 学习建议 + AI 记忆提示 + AI 错词分析**（5 个函数）—— 后端 `/api/ask` 早就通了，
@@ -23,6 +23,13 @@
    （`frontend/vue_latest/js/ai-advice-module.js`）。
    ⚠️ 注意：旧实现靠 `w.difficulty === 'hard'` 挑难词，而 V11 数据结构里**没有 `difficulty` 字段**，
    照抄会永远显示「0 个难词」—— 新版全部改用 `getStudyReport()` + `quizResults`。
+3. ✅ **每日学习计划页**（`getStudyPlan` / `saveStudyPlan` / `renderDailyPlan`）——
+   词表有 `planDays` / `wordsPerDay` 却没人把它们变成"今天该学什么"。
+   **已于 V11.22 完成**（`frontend/vue_latest/js/plan-module.js`，用户拍板**并入单词本**，
+   作为子标签「📅 每日计划」）。
+   ⚠️ 注意：`renderDailyPlan` 是"渲染"函数，Vue 版**不照搬** —— 由响应式模板 + `getDailyPlan()` 取代；
+   这是本清单里「被响应式模板取代」那一类的又一例（**别去找一个叫 renderDailyPlan 的函数**）。
+   顺带修掉三处口径缺陷（每日配额退化成每批配额等），详见 `VERSION_HISTORY.md` V11.22 段。
 
 ---
 
@@ -189,7 +196,7 @@ EOF
 | `handleFileImport` / `readFile` | ✅ | `handleImportFile` / `readFileAsText` / `onImportFileChange` / `onImportDrop` |
 | `getCurrentDay` | ✅ | Deck 计划：`planDays` / `wordsPerDay` / `targetDate`（V11.10） |
 | `getTodayReviewWordsForPlan` | ✅ | `getTodayReviewWords` |
-| **`getStudyPlan` / `saveStudyPlan` / `renderDailyPlan`** | **❌ ④** | 无 —— 独立的「每日学习计划」页面 |
+| **`getStudyPlan` / `saveStudyPlan` / `renderDailyPlan`** | **✅ ④** | **V11.22 已完成** → `plan-module.js` 的 `getStudyPlan` / `saveStudyPlan` / `getDailyPlan`（`renderDailyPlan` 由响应式模板取代，未单独提供同名函数） |
 | **`showWrongAnalysis` / `analyzeWrongWords`** | **❌ ⑤** | 无 —— AI 错词分析 |
 
 ### 3.6 `report-advice.js` —— 5 项，**3 项已覆盖**
@@ -216,19 +223,19 @@ EOF
 
 ## 4. 真缺失的 23 项 —— 处置建议
 
-### 建议补（7 项）
+### 建议补（7 项 —— ①⑤④ 已全部完成）
 
 | # | 项目 | 旧函数 | 成本 | 为什么值得 |
 |---|---|---|---|---|
 | **①** | ✅ **已完成（V11.20）** **图谱导出 PNG / JSON** | `exportPNG` `exportJSON` | ~~低~~ | 画完图谱**没法保存/分享**，这在学术工具里是硬伤。已实现：工具栏「⬇ 图片」「⬇ 数据」+ 提示条；JSON 只导业务字段（不用 `cy.json()` 的内部结构）；空图/未初始化不产出空文件。见 `VERSION_HISTORY.md` V11.20 段 |
 | **⑤** | ✅ **已完成（V11.21）** **AI 学习建议 + 记忆提示 + 错词分析** | `showStudyAdvice` `generateStudyAdvice` `getAIMemoryTip` `showWrongAnalysis` `analyzeWrongWords` | ~~低–中~~ | 后端 `/api/ask` 早已可用，**未改任何后端代码**。已实现：报告页「🤖 AI 诊断与建议」（学习建议 / 错词分析）+ 三个单词列表的「💡 记忆」行内提示；AI 未启用 / 单词本为空 / 无错词 / 后端非 2xx / 断网一律不渲染内容，只说明原因。见 `VERSION_HISTORY.md` V11.21 段 |
+| **④** | ✅ **已完成（V11.22）** **每日学习计划页** | `getStudyPlan` `saveStudyPlan` `renderDailyPlan` | ~~低–中~~ | 用户 2026-10-16 12:26 拍板：**补，并入单词本**（子标签「📅 每日计划」，不独立成页）。已实现：计划设置（改每天新词数，反推计划天数/目标日）+ 今日任务清单（新词「✓ 学会了」/ 复习「😊😐😵」/ 逾期天数）+ 规则型提示（逾期/断更/落后/掌握率）。**不编数字、不调 AI**。见 `VERSION_HISTORY.md` V11.22 段 |
 
-### 待你拍板（9 项）
+### 待你拍板（9 项 —— ④ 3 项已于 V11.22 完成，表内只剩 ② 6 项）
 
 | # | 项目 | 旧函数 | 决策点 |
 |---|---|---|---|
 | **②** | **移动端 / 响应式** | `isMobile` `isTablet` `toggleSidebar` `closeSidebar` `getResponsiveGraphConfig` `initResponsive` | **取决于你是否要在手机/平板上用。** 归档版有独立 `responsive.css`（4 条媒体查询）+ 移动抽屉侧栏；现在只剩 1 条竖排媒体查询。**如果你只在桌面用，这 6 项可以不补**（我已把它记为"环境决定"，不是缺陷） |
-| **④** | **每日学习计划页** | `getStudyPlan` `saveStudyPlan` `renderDailyPlan` | 数据基础已齐（`getDailyQuota` / `getTodayNewWords` / `getTodayReviewWords` / Deck 的 `planDays`），**只差一个页面把它们组合成"今天该学哪 N 个词"**。要不要独立成页，还是并入现有单词本，需你定 |
 
 ### 建议不补（7 项）
 
@@ -267,7 +274,8 @@ EOF
 1. ~~**①图谱导出 PNG/JSON**~~ —— ✅ **已于 V11.20 完成**（图例见第 4 节）。
 2. ~~**⑤ AI 学习建议 + 记忆提示 + 错词分析**~~ —— ✅ **已于 V11.21 完成**。
 3. **②移动端** —— 需你用一句话决定「要不要手机用」，再决定做不做。**← 等你拍板**
-4. **④每日计划页** —— 需你先定「独立成页 vs 并入单词本」。**← 等你拍板**
+4. ~~**④每日计划页**~~ —— ✅ **已于 V11.22 完成**（用户拍板：**并入单词本**，子标签「📅 每日计划」）。
+   剩下 **②移动端响应式 6 项**（用户 12:26 未选它，视作「不在手机上用就不补」）—— 要补再从本节捡起。
 
 > 本清单**未改动任何业务代码**（T4 卡明确要求纯分析）。
 > 上面 4 条建议是否执行、以什么顺序执行，请你在 HANDOFF 的队列里指派。

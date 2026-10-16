@@ -3916,3 +3916,131 @@ input, textarea, select {
     cursor: pointer;
 }
 .tip-close:hover { border-color: #667eea; color: #4c5bd4; }
+
+
+/* ==================== V11.22 每日学习计划（T4 盘点 ④） ==================== */
+.plan-panel { padding: 4px 2px 8px; }
+
+.plan-scope { font-size: 12px; color: #6b7280; margin-bottom: 12px; }
+.plan-scope b { color: #333; }
+.plan-scope-hint { color: #9aa1ab; margin-left: 4px; }
+
+.plan-section {
+    margin-top: 16px;
+    border: 1px solid #e3e7ee;
+    border-radius: 10px;
+    background: #fbfcfe;
+    padding: 12px 14px;
+}
+.plan-sec-title { font-size: 14px; font-weight: 600; color: #2b4a7d; margin-bottom: 10px; }
+
+/* ---- 计划设置 ---- */
+.plan-form-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.plan-label { font-size: 13px; color: #444; }
+.plan-input {
+    width: 76px;
+    padding: 6px 8px;
+    border: 1px solid #d9dde3;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #333;
+    text-align: center;
+}
+.plan-input:focus { outline: none; border-color: #667eea; }
+.plan-unit { font-size: 13px; color: #555; }
+
+.plan-derived { font-size: 12.5px; line-height: 1.8; color: #4b5563; }
+.plan-derived b { color: #2b4a7d; }
+.plan-derived.muted { color: #8a8f98; }
+.plan-behind-text { color: #c0392b; }
+
+.plan-msg {
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    line-height: 1.7;
+}
+.plan-msg.ok { background: #eef7ee; color: #256b2f; border: 1px solid #cfe6d0; }
+.plan-msg.err { background: #fdf2f2; color: #a32d2d; border: 1px solid #f3d6d6; }
+
+/* ---- 今日任务 ---- */
+.plan-stats { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.plan-stat {
+    flex: 1 1 84px;
+    min-width: 84px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 9px 4px;
+    background: #fff;
+    border: 1px solid #e3e7ee;
+    border-radius: 8px;
+}
+.plan-stat.warn { border-color: #f0c9c9; background: #fdf6f6; }
+.plan-stat.warn .ps-num { color: #c0392b; }
+.ps-num { font-size: 17px; font-weight: 600; color: #2b4a7d; }
+.ps-label { font-size: 11px; color: #8a8f98; }
+
+.plan-list-title { font-size: 13px; font-weight: 600; color: #444; margin: 14px 0 8px; }
+
+.plan-word-list { display: flex; flex-direction: column; gap: 6px; }
+
+.plan-word-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    background: #fff;
+    border: 1px solid #e9edf3;
+    border-radius: 8px;
+    flex-wrap: wrap;
+}
+.plan-word { font-size: 13.5px; font-weight: 600; color: #2b4a7d; cursor: pointer; }
+.plan-word:hover { text-decoration: underline; }
+.plan-meaning { font-size: 12px; color: #6b7280; flex: 1 1 auto; min-width: 60px; }
+
+.plan-overdue-badge {
+    font-size: 11px;
+    color: #c0392b;
+    background: #fdf2f2;
+    border: 1px solid #f3d6d6;
+    border-radius: 8px;
+    padding: 1px 7px;
+}
+
+.plan-word-item .word-actions { margin-left: auto; display: flex; gap: 5px; }
+.plan-word-item .action-btn {
+    padding: 3px 9px;
+    font-size: 12px;
+    border: 1px solid #d9dde3;
+    background: #fff;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.plan-word-item .action-btn.good-btn:hover { border-color: #4caf50; }
+.plan-word-item .action-btn.hard-btn:hover { border-color: #f0ad4e; }
+.plan-word-item .action-btn.forgot-btn:hover { border-color: #e05a5a; }
+
+/* ---- 今日提示 ---- */
+.plan-tips { margin: 0; padding: 0; list-style: none; }
+.plan-tips li {
+    position: relative;
+    margin: 6px 0;
+    padding: 7px 10px 7px 26px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: #444;
+    background: #f4f6f9;
+}
+.plan-tips li::before { position: absolute; left: 9px; top: 7px; }
+.plan-tips li.tip-good { background: #eef7ee; color: #256b2f; }
+.plan-tips li.tip-good::before { content: '✅'; }
+.plan-tips li.tip-info { background: #eef3fb; color: #2b4a7d; }
+.plan-tips li.tip-info::before { content: 'ℹ️'; }
+.plan-tips li.tip-warn { background: #fdf6ef; color: #8a5a12; }
+.plan-tips li.tip-warn::before { content: '⚠️'; }
+
+.plan-footnote { margin-top: 10px; font-size: 11.5px; color: #8a8f98; line-height: 1.7; }

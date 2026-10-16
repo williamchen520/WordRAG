@@ -84,7 +84,8 @@ global.Vue = {
 
 const FILES = ['constants.js', 'utils.js', 'api.js', 'vocab-module-v2.js', 'speech-module.js',
     'ai-module.js', 'morphology-module.js', 'graph-module.js', 'vocab-sync.js',
-    'quiz-module.js', 'report-module.js', 'ai-advice-module.js', 'family-module.js', 'app.js'];
+    'quiz-module.js', 'report-module.js', 'plan-module.js', 'ai-advice-module.js',
+    'family-module.js', 'app.js'];
 
 let ok = true;
 const say = (...a) => console.log(...a);
@@ -102,7 +103,7 @@ for (const f of FILES) {
 say('\n=== 2) 工厂函数（按 index.html 顺序）===');
 const FACTORIES = ['createVocabModule', 'createSpeechModule', 'createAIModule',
     'createMorphologyModule', 'createGraphModule', 'createQuizModule', 'createReportModule',
-    'createAIAdviceModule'];
+    'createPlanModule', 'createAIAdviceModule'];
 for (const n of FACTORIES) {
     const has = typeof global[n] === 'function';
     if (!has) ok = false;
@@ -147,7 +148,12 @@ if (!captured || typeof captured.setup !== 'function') {
             'openStudyAdvice', 'openWrongAnalysis', 'rerunAdvice', 'closeAdvice',
             'askMemoryTip', 'closeMemoryTip', 'formatAIAnswer',
             'adviceOpen', 'adviceKind', 'adviceLoading', 'adviceText', 'adviceError',
-            'adviceScope', 'advicePrompt', 'tipWord', 'tipLoading', 'tipText', 'tipError'];
+            'adviceScope', 'advicePrompt', 'tipWord', 'tipLoading', 'tipText', 'tipError',
+            // V11.22 每日计划（模板里绑了 click / v-if / v-model，漏一个整站白屏）
+            'getStudyPlan', 'getDailyPlan', 'saveStudyPlan', 'applyTargetDailyNew',
+            'resetStudyPlan', 'syncPlanForm', 'planFormDailyNew', 'planMsg', 'planErr',
+            // V11.22 口径修正：两个今日计数器（计划页与「今日新词」共用）
+            'countNewLearnedToday', 'countReviewedToday'];
         const miss = need.filter(k => ex[k] === undefined);
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
@@ -1005,7 +1011,325 @@ function checkAIAdvice() {
     });
 }
 
-checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice).then(() => {
+// ---- 15) 每日学习计划（V11.22）----
+//   15.1 取数与两条恒等式：目标 = 已完成 + 待完成（新词/复习各一条）
+//   15.2 ★「今日新词」真的是**一天**的配额（V11.22 修的就是这里，假绿检验的靶子）
+//   15.3 保存计划：改每日量要反推计划天数与目标日
+//   15.4 保存校验：非法输入必须报错，且**一个字段都不许动**
+//   15.5 空数据：不编数字、也不编建议
+//   15.6 「全部单词」范围：只改全局档位，不许误写到词表上
+//   15.7 按目标日调整 / 恢复默认
+//   15.8 提示规则的边界：断更、逾期、学完、掌握率
+function checkDailyPlan() {
+    say('\n=== 15) 每日学习计划（V11.22）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const base = new Date();
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const day = (n) => iso(new Date(base.getTime() + n * 86400000));
+    const today = iso(base);
+
+    // 造一份**自洽**的数据：history 条数 == reviewCount。
+    // （不自洽时「今天是不是首次学习」会走保守分支，那是另一条断言该管的边界）
+    const seedPlan = () => {
+        ex.activeDeckId.value = 'd1';
+        ex.vocabDecks.value = {
+            d1: { id: 'd1', name: '计划词表', source: 'manual', total: 6, createdAt: day(-20),
+                  planDays: 10, wordsPerDay: 2, targetDate: day(-10) }
+        };
+        ex.vocabWords.value = {
+            // 今天新学 1 个
+            fresh1: { word: 'fresh1', meaning: '今日已学', addedDate: day(-1), reviewCount: 1, mastered: false,
+                      nextReviewDate: day(1), lastReviewDate: today, deckId: 'd1',
+                      ef: 2.5, interval: 1, repetition: 1, history: [{ date: today, quality: 'good' }] },
+            // 还没开始学的新词 ×2（配额 2，今天已学 1 -> 列表里只剩 1 个）
+            new1: { word: 'new1', meaning: '待学1', addedDate: day(-1), reviewCount: 0, mastered: false,
+                    nextReviewDate: day(1), lastReviewDate: null, deckId: 'd1',
+                    ef: 2.5, interval: 0, repetition: 0, history: [] },
+            new2: { word: 'new2', meaning: '待学2', addedDate: today, reviewCount: 0, mastered: false,
+                    nextReviewDate: day(1), lastReviewDate: null, deckId: 'd1',
+                    ef: 2.5, interval: 0, repetition: 0, history: [] },
+            // 逾期 5 天
+            late: { word: 'late', meaning: '逾期词', addedDate: day(-30), reviewCount: 3, mastered: false,
+                    nextReviewDate: day(-5), lastReviewDate: day(-8), deckId: 'd1',
+                    ef: 2.0, interval: 6, repetition: 2,
+                    history: [{ date: day(-30), quality: 'good' }, { date: day(-16), quality: 'hard' },
+                              { date: day(-8), quality: 'good' }] },
+            // 今天复习过的旧词（首学不是今天）
+            done: { word: 'done', meaning: '今日已复习', addedDate: day(-30), reviewCount: 2, mastered: false,
+                    nextReviewDate: day(6), lastReviewDate: today, deckId: 'd1',
+                    ef: 2.4, interval: 6, repetition: 2,
+                    history: [{ date: day(-10), quality: 'good' }, { date: today, quality: 'hard' }] },
+            // 今天到期、未逾期
+            due: { word: 'due', meaning: '今日待复习', addedDate: day(-20), reviewCount: 2, mastered: false,
+                   nextReviewDate: today, lastReviewDate: day(-6), deckId: 'd1',
+                   ef: 2.2, interval: 6, repetition: 2,
+                   history: [{ date: day(-20), quality: 'good' }, { date: day(-6), quality: 'hard' }] },
+            // 表外的词：任何一项统计都不该把它算进来
+            outside: { word: 'outside', meaning: '表外', addedDate: day(-1), reviewCount: 0, mastered: false,
+                       nextReviewDate: day(1), lastReviewDate: null, deckId: '',
+                       ef: 2.5, interval: 0, repetition: 0, history: [] }
+        };
+        ex.vocabSettings.value.streak = 1;
+        ex.vocabSettings.value.lastStudyDate = today;
+        ex.vocabSettings.value.totalReviews = 100;
+        ex.vocabSettings.value.wordsPerDay = 30;
+        ex.planMsg.value = '';
+        ex.planErr.value = '';
+    };
+    const wordsOf = (list) => list.map(w => w.word).join(',');
+
+    // ---- 15.1 取数与恒等式 ----
+    try {
+        seedPlan();
+        const p = ex.getDailyPlan();
+        say('  范围=' + p.scope + ' 总词=' + p.total + ' 已学=' + p.learned + ' 未开始=' + p.freshRemain +
+            '（表外的 outside 必须不在内）');
+        if (p.total !== 6) { say('  FAIL 总词数应为 6（表外词不该计入）'); ok = false; }
+        if (p.freshRemain !== 2) { say('  FAIL 未开始学的新词应为 2'); ok = false; }
+        if (wordsOf(p.today.newList).indexOf('outside') >= 0 ||
+            wordsOf(p.today.reviewList).indexOf('outside') >= 0) {
+            say('  FAIL 表外的词混进了计划清单'); ok = false;
+        }
+
+        say('  今日新词: 目标=' + p.today.newTarget + ' 已完成=' + p.today.newDone +
+            ' 待完成=' + p.today.newList.length + ' -> ' + wordsOf(p.today.newList));
+        if (p.today.newDone !== 1) { say('  FAIL 今日已学新词应为 1（fresh1）'); ok = false; }
+        if (p.today.newTarget !== 2) { say('  FAIL 今日新词目标应为 2（词表配额）'); ok = false; }
+        if (p.today.newList.length !== 1) { say('  FAIL 今日新词待完成应为 1（配额 2 - 已学 1）'); ok = false; }
+        if (p.today.newDone + p.today.newList.length !== p.today.newTarget) {
+            say('  FAIL 恒等式破了：新词 已完成 + 待完成 ≠ 目标'); ok = false;
+        }
+
+        say('  今日复习: 目标=' + p.today.reviewTarget + ' 已完成=' + p.today.reviewDone +
+            ' 待完成=' + p.today.reviewList.length + ' 逾期=' + p.today.overdueCount +
+            '（最久 ' + p.today.maxOverdueDays + ' 天）-> ' + wordsOf(p.today.reviewList));
+        if (p.today.reviewList.length !== 2) { say('  FAIL 今日待复习应为 2（late / due）'); ok = false; }
+        if (p.today.reviewDone !== 1) { say('  FAIL 今日已复习应为 1（done）'); ok = false; }
+        if (p.today.reviewDone + p.today.reviewList.length !== p.today.reviewTarget) {
+            say('  FAIL 恒等式破了：复习 已完成 + 待完成 ≠ 目标'); ok = false;
+        }
+        if (p.today.overdueCount !== 1 || p.today.maxOverdueDays !== 5) {
+            say('  FAIL 逾期统计应为 1 个 / 最久 5 天'); ok = false;
+        }
+        if (p.today.reviewList[0].word !== 'late') { say('  FAIL 逾期最久的词应排最前'); ok = false; }
+        if (p.today.load !== p.today.newList.length + p.today.reviewList.length) {
+            say('  FAIL 「还剩多少」与两个清单之和对不上'); ok = false;
+        }
+
+        say('  预测: 还需 ' + p.progress.estDays + ' 天（' + p.progress.estDate + '）目标日 ' +
+            p.plan.targetDate + ' 落后 ' + p.progress.behindDays + ' 天 建议每天 ' + p.progress.suggestDailyNew);
+        if (p.progress.estDays !== 1 || p.progress.estDate !== day(1)) { say('  FAIL 预计学完一遍的天数不对'); ok = false; }
+        if (p.progress.onTrack !== false || p.progress.behindDays !== 11) { say('  FAIL 应判为落后 11 天'); ok = false; }
+        if (p.progress.suggestDailyNew !== 2) { say('  FAIL 按目标日的建议每日量应为 2'); ok = false; }
+        if (!p.tips.some(t => t.level === 'warn' && t.text.indexOf('逾期') >= 0)) { say('  FAIL 缺逾期提示'); ok = false; }
+        if (!p.tips.some(t => t.level === 'warn' && t.text.indexOf('晚 11 天') >= 0)) { say('  FAIL 缺落后提示'); ok = false; }
+
+        const sp = ex.getStudyPlan();
+        if (sp.scope !== '计划词表' || sp.dailyNew !== 2 || sp.planDays !== 10) {
+            say('  FAIL getStudyPlan 的计划设置不对'); ok = false;
+        }
+    } catch (e) { say('  FAIL 15.1 抛错: ' + e.message); ok = false; }
+
+    // ---- 15.2 ★今日新词是「一天」的配额，不是「一批」的配额 ----
+    try {
+        seedPlan();
+        const before = ex.getTodayNewWords().length;
+        const statsBefore = ex.getVocabStats().newToday;
+        say('  学之前: 今日新词列表=' + before + ' 个，顶部「今日待学」=' + statsBefore);
+
+        // 再学 1 个（配额正好用满）
+        ex.markWordReviewed('new1', 'good');
+        const after = ex.getTodayNewWords().length;
+        const statsAfter = ex.getVocabStats().newToday;
+        say('  学满配额后: 今日新词列表=' + after + ' 个，顶部「今日待学」=' + statsAfter +
+            '，今日已学=' + ex.countNewLearnedToday());
+        if (ex.countNewLearnedToday() !== 2) { say('  FAIL 今日已学应为 2'); ok = false; }
+        if (after !== 0) {
+            say('  FAIL 学满「每天 ' + ex.getDailyQuota() + ' 个」后清单还留着 ' + after +
+                ' 个 —— 「每日配额」退化成了「每批配额」'); ok = false;
+        }
+        if (statsAfter !== 0) { say('  FAIL 顶部的「今日待学」没跟着清零，与列表口径不一致'); ok = false; }
+        if (statsBefore !== before) { say('  FAIL 顶部「今日待学」与「今日新词」列表长度不一致'); ok = false; }
+
+        // 学满之后恒等式还要成立：此时 freshRemain 只剩 1，而目标仍是 2。
+        // 若目标写成 min(配额, 未开始) 就会变成 1 —— 和「已完成 2」自相矛盾。
+        const p2 = ex.getDailyPlan();
+        say('  学满后恒等式: 已完成 ' + p2.today.newDone + ' + 待完成 ' + p2.today.newList.length +
+            ' = 目标 ' + p2.today.newTarget + '（未开始=' + p2.freshRemain + '）');
+        if (p2.today.newDone + p2.today.newList.length !== p2.today.newTarget) {
+            say('  FAIL 学满配额后恒等式破了：目标被「剩余未开始」带偏了'); ok = false;
+        }
+
+        // 边界：未开始的新词数**正好等于**今天已学数。
+        // 这是区分「目标 = min(配额, 未开始 + 已学)」与「目标 = min(配额, 未开始)」的唯一形状 ——
+        // 少了这个用例，把 +newDone 删掉（再靠「目标不得小于已完成」兜底）也能蒙混过关。
+        seedPlan();
+        delete ex.vocabWords.value.new2;      // 未开始 1 个、今日已学 1 个、配额 2
+        const p3 = ex.getDailyPlan();
+        say('  未开始=已学=1 的边界: 已完成 ' + p3.today.newDone + ' + 待完成 ' + p3.today.newList.length +
+            ' = 目标 ' + p3.today.newTarget + '（未开始=' + p3.freshRemain + '）');
+        if (p3.today.newTarget !== 2) {
+            say('  FAIL 目标应为配额 2（今天该学 2 个，不是 1 个）'); ok = false;
+        }
+        if (p3.today.newDone + p3.today.newList.length !== p3.today.newTarget) {
+            say('  FAIL 恒等式在「未开始 == 已学」的边界上破了'); ok = false;
+        }
+    } catch (e) { say('  FAIL 15.2 抛错: ' + e.message); ok = false; }
+
+    // ---- 15.3 保存计划 ----
+    try {
+        seedPlan();
+        const r = ex.saveStudyPlan({ dailyNew: 3 });
+        const deck = ex.vocabDecks.value.d1;
+        say('  保存每天 3 个: 返回=' + r + ' wordsPerDay=' + deck.wordsPerDay +
+            ' planDays=' + deck.planDays + ' 目标日=' + deck.targetDate +
+            ' 输入框=' + ex.planFormDailyNew.value);
+        if (r !== true) { say('  FAIL 保存应成功'); ok = false; }
+        if (deck.wordsPerDay !== 3) { say('  FAIL wordsPerDay 没写进去'); ok = false; }
+        if (deck.planDays !== 2) { say('  FAIL 计划天数应由 6 词 / 每天 3 个反推为 2 天'); ok = false; }
+        if (deck.targetDate !== day(-18)) { say('  FAIL 目标日应由创建日 + 计划天数重算'); ok = false; }
+        if (ex.planFormDailyNew.value !== 3) { say('  FAIL 输入框没同步成新值'); ok = false; }
+        if (!ex.planMsg.value || ex.planErr.value) { say('  FAIL 成功时应只有成功提示'); ok = false; }
+    } catch (e) { say('  FAIL 15.3 抛错: ' + e.message); ok = false; }
+
+    // ---- 15.4 保存校验：非法输入不许改动任何字段 ----
+    try {
+        seedPlan();
+        const before = ex.vocabDecks.value.d1.wordsPerDay;
+        const bad = ['0', '201', 'abc', '2.5', '-1', ''];
+        let allRejected = true, leaked = 0;
+        for (const v of bad) {
+            const r = ex.saveStudyPlan({ dailyNew: v });
+            if (r !== false || !ex.planErr.value || ex.planMsg.value) allRejected = false;
+            if (ex.vocabDecks.value.d1.wordsPerDay !== before) leaked++;
+        }
+        say('  非法输入 ' + JSON.stringify(bad) + ': 全部拒绝=' + allRejected + ' 被写坏的次数=' + leaked);
+        if (!allRejected) { say('  FAIL 非法输入没有被拒 / 报错 / 或误报了成功'); ok = false; }
+        if (leaked) { say('  FAIL 校验失败时仍然改动了计划'); ok = false; }
+    } catch (e) { say('  FAIL 15.4 抛错: ' + e.message); ok = false; }
+
+    // ---- 15.5 空数据不编数字 ----
+    try {
+        seedPlan();
+        ex.vocabWords.value = {};
+        ex.vocabDecks.value = {};
+        ex.activeDeckId.value = '';
+        const p = ex.getDailyPlan();
+        say('  空单词本: empty=' + p.empty + ' 总词=' + p.total + ' 建议条数=' + p.tips.length +
+            ' 还剩=' + p.today.load);
+        if (!p.empty) { say('  FAIL 应标记为空'); ok = false; }
+        if (p.tips.length !== 0) { say('  FAIL 没有数据就不该给建议（会编）'); ok = false; }
+        if (p.today.load !== 0 || p.today.newTarget !== 0 || p.today.reviewTarget !== 0) {
+            say('  FAIL 空数据下各项应为 0'); ok = false;
+        }
+    } catch (e) { say('  FAIL 15.5 抛错: ' + e.message); ok = false; }
+
+    // ---- 15.6 「全部单词」范围：别把全局设置误写进词表 ----
+    try {
+        seedPlan();
+        const deckBefore = ex.vocabDecks.value.d1.wordsPerDay;
+        ex.activeDeckId.value = '';
+        const sp = ex.getStudyPlan();
+        say('  全部单词范围: hasDeck=' + sp.hasDeck + ' 计划天数=' + sp.planDays +
+            ' 目标日=' + JSON.stringify(sp.targetDate));
+        if (sp.hasDeck) { say('  FAIL 未选词表时 hasDeck 应为 false'); ok = false; }
+        if (sp.planDays !== 0 || sp.targetDate !== '') { say('  FAIL 「全部单词」不该凭空有计划天数/目标日'); ok = false; }
+
+        const r = ex.saveStudyPlan({ dailyNew: 7 });
+        say('  保存每天 7 个: 返回=' + r + ' 全局档位=' + ex.vocabSettings.value.wordsPerDay +
+            ' 词表档位=' + ex.vocabDecks.value.d1.wordsPerDay + '（应保持 ' + deckBefore + ' 不变）');
+        if (r !== true) { say('  FAIL 保存应成功'); ok = false; }
+        if (ex.vocabSettings.value.wordsPerDay !== 7) { say('  FAIL 全局档位没写进去'); ok = false; }
+        if (ex.vocabDecks.value.d1.wordsPerDay !== deckBefore) {
+            say('  FAIL 全部单词范围下把值误写进了词表 —— 静默改错对象'); ok = false;
+        }
+    } catch (e) { say('  FAIL 15.6 抛错: ' + e.message); ok = false; }
+
+    // ---- 15.7 按目标日调整 / 恢复默认 ----
+    try {
+        seedPlan();
+        ex.vocabDecks.value.d1.wordsPerDay = 1;      // 故意落后：每天 1 个赶不上目标日
+        const r = ex.applyTargetDailyNew();
+        const deck = ex.vocabDecks.value.d1;
+        say('  按目标日调整: 返回=' + r + ' wordsPerDay=' + deck.wordsPerDay +
+            ' planDays=' + deck.planDays + ' 提示=' + JSON.stringify(ex.planMsg.value));
+        if (r !== true) { say('  FAIL 应调整成功'); ok = false; }
+        if (deck.wordsPerDay !== 2) { say('  FAIL 应改成建议值 2'); ok = false; }
+        if (ex.planMsg.value.indexOf('目标日') < 0) { say('  FAIL 提示里应说明是按目标日调整'); ok = false; }
+
+        seedPlan();
+        const r2 = ex.resetStudyPlan();
+        say('  恢复默认: 返回=' + r2 + ' wordsPerDay=' + ex.vocabDecks.value.d1.wordsPerDay);
+        if (r2 !== true) { say('  FAIL 恢复默认应成功'); ok = false; }
+        if (ex.vocabDecks.value.d1.wordsPerDay !== 1) { say('  FAIL 6 词 / 30 天应为每天 1 个'); ok = false; }
+
+        // 没落后就不该调整：直接调用也得给说法，不能默默把计划改小
+        seedPlan();
+        ex.vocabDecks.value.d1.targetDate = day(5);
+        ex.planFormDailyNew.value = 2;
+        const keep = ex.vocabDecks.value.d1.wordsPerDay;
+        const r3 = ex.applyTargetDailyNew();
+        say('  未落后时调整: 返回=' + r3 + ' 提示=' + JSON.stringify(ex.planErr.value) +
+            ' wordsPerDay=' + ex.vocabDecks.value.d1.wordsPerDay + '（应保持 ' + keep + ' 不变）');
+        if (r3 !== false) { say('  FAIL 没落后时不该「成功」'); ok = false; }
+        if (!ex.planErr.value) { say('  FAIL 没落后时应说明原因'); ok = false; }
+        if (ex.vocabDecks.value.d1.wordsPerDay !== keep) { say('  FAIL 没落后却改动了计划'); ok = false; }
+    } catch (e) { say('  FAIL 15.7 抛错: ' + e.message); ok = false; }
+
+    // ---- 15.8 提示规则的边界 ----
+    try {
+        seedPlan();
+        ex.vocabSettings.value.lastStudyDate = day(-3);
+        let tips = ex.getDailyPlan().tips;
+        say('  断更 3 天: ' + JSON.stringify(tips.map(t => t.level)) +
+            ' 含断更提示=' + tips.some(t => t.text.indexOf('3 天没有学习记录') >= 0));
+        if (!tips.some(t => t.level === 'warn' && t.text.indexOf('3 天没有学习记录') >= 0)) {
+            say('  FAIL 断更应该提示'); ok = false;
+        }
+
+        seedPlan();
+        ex.vocabSettings.value.lastStudyDate = null;
+        ex.vocabSettings.value.totalReviews = 0;
+        tips = ex.getDailyPlan().tips;
+        if (!tips.some(t => t.text.indexOf('还没有任何学习记录') >= 0)) {
+            say('  FAIL 从未学习过的提示缺失'); ok = false;
+        }
+        say('  从未学习过: 含「还没有任何学习记录」=true');
+
+        seedPlan();
+        delete ex.vocabWords.value.new1;
+        delete ex.vocabWords.value.new2;         // 新词全部开始学了
+        const p = ex.getDailyPlan();
+        say('  新词学完: 未开始=' + p.freshRemain + ' 提醒=' +
+            JSON.stringify(p.tips.filter(t => t.level === 'good').map(t => t.text.slice(0, 18))));
+        if (p.freshRemain !== 0) { say('  FAIL 未开始学的新词应为 0'); ok = false; }
+        if (!p.tips.some(t => t.level === 'good' && t.text.indexOf('全部开始学习') >= 0)) {
+            say('  FAIL 学完后应给正面反馈'); ok = false;
+        }
+
+        seedPlan();
+        ['fresh1', 'late', 'done', 'due'].forEach(w => { ex.vocabWords.value[w].mastered = true; });
+        tips = ex.getDailyPlan().tips;
+        say('  掌握率 4/6=67%: 含掌握率提示=' + tips.some(t => t.text.indexOf('掌握率') >= 0));
+        if (tips.some(t => t.text.indexOf('掌握率') >= 0)) {
+            say('  FAIL 掌握率 67% 还不到 80%，不该出现掌握率提示'); ok = false;
+        }
+
+        // 正面：超过 80% 必须出现（只测否定会把「永不出现」也当通过）
+        delete ex.vocabWords.value.new1;
+        delete ex.vocabWords.value.new2;
+        tips = ex.getDailyPlan().tips;
+        say('  掌握率 4/4=100%: 含掌握率提示=' + tips.some(t => t.text.indexOf('掌握率') >= 0));
+        if (!tips.some(t => t.level === 'good' && t.text.indexOf('掌握率') >= 0)) {
+            say('  FAIL 掌握率 100% 却没有掌握率提示'); ok = false;
+        }
+    } catch (e) { say('  FAIL 15.8 抛错: ' + e.message); ok = false; }
+}
+
+checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
+    .then(checkDailyPlan).then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
 }).catch(e => {

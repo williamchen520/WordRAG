@@ -212,8 +212,52 @@ window.createVocabModule = function(ctx) {
             }
             return vocabSettings.value.wordsPerDay;
         };
+        // ==================== V11.22：「今日已学」的两个计数器 ====================
+        // history 是按时间追加的，所以 history[0] 是**第一次**复习的日期。
+        //   - 首次复习发生在今天  -> 这个词是「今天新学的」
+        //   - 最后一次复习在今天但首次不是 -> 这是「今天的复习」，不是新词
+        // 两者互斥，相加 = 今天真正动过的词数。计划页（plan-module.js）与
+        // 「今日新词」列表都以此为准，保证「目标 = 已完成 + 待完成」恒成立。
+        var firstStudyToday = function(w, today) {
+            var h = w && w.history;
+            if (!h || !h.length) return false;
+            if (h[0].date !== today) return false;
+            // history 条数少于 reviewCount = 记录不完整（V11.8 之前的老词只有次数没有明细），
+            // 这时无法断定「第一次」到底是不是今天。保守判为**不是**今天新学：
+            // 宁可让今日清单多留一个词，也不要提前把还没巩固的词从清单里藏掉。
+            if ((w.reviewCount || 0) > h.length) return false;
+            return true;
+        };
+        var reviewedTodayOnce = function(w, today) {
+            var h = w && w.history;
+            if (!h || !h.length) return false;
+            var last = h[h.length - 1];
+            return !!(last && last.date === today) && !firstStudyToday(w, today);
+        };
+        // 今天新学了多少个（范围：当前词表 / 全部）
+        var countNewLearnedToday = function() {
+            var today = getTodayStr();
+            var words = wordsInActiveDeck();
+            var n = 0;
+            for (var i = 0; i < words.length; i++) if (firstStudyToday(words[i], today)) n++;
+            return n;
+        };
+        // 今天复习了多少个旧词（不含今天新学的）
+        var countReviewedToday = function() {
+            var today = getTodayStr();
+            var words = wordsInActiveDeck();
+            var n = 0;
+            for (var i = 0; i < words.length; i++) if (reviewedTodayOnce(words[i], today)) n++;
+            return n;
+        };
+        // V11.22 修正：「今日新词」必须是**一天**的配额，不是**一批**的配额。
+        // 旧实现只按 getDailyQuota() 截断，不看今天已经学过多少 —— 于是学完 30 个后
+        // 列表立刻又冒出 30 个（对应界面上写着的「每天 N 个新词」，名不符实）。
+        // 现在扣掉今天已学：学满配额后列表自然清空，「今日待学」才真的是 0。
         var getTodayNewWords = function() {
             var today = getTodayStr();
+            var left = getDailyQuota() - countNewLearnedToday();
+            if (left <= 0) return [];
             var words = [];
             var keys = Object.keys(vocabWords.value);
             for (var i = 0; i < keys.length; i++) {
@@ -228,7 +272,7 @@ window.createVocabModule = function(ctx) {
             }
             // 按添加日期排序
             words.sort(function(a, b) { return a.addedDate.localeCompare(b.addedDate); });
-            return words.slice(0, getDailyQuota());
+            return words.slice(0, left);
         };
         var getTodayReviewWords = function() {
             var today = getTodayStr();
@@ -429,27 +473,39 @@ window.createVocabModule = function(ctx) {
             if (deckId) refreshDeckTotal(deckId);
             return imported;
         };
+        // ==================== V11.22：统计口径与「今日新词」列表对齐 ====================
+        // 旧实现有两个名不符实的地方，界面上直接可见：
+        //   ① 词数统计是**全库**的，而「今日新词 / 今日复习」两个列表是**当前词表**的 ——
+        //      选了词表之后，顶部写「今日待学 30」，点进列表却只有 5 个。
+        //   ② newToday 的配额取的是全局档位 vocabSettings.wordsPerDay，不是当前词表的
+        //      wordsPerDay —— 词表说「每天 10 个」，顶部数字却按「每天 30 个」封顶。
+        // 现在两个数字都由 wordsInActiveDeck() + getDailyQuota() 得出，与列表同源。
+        // 注意：连续天数（streak）与累计复习（totalReviews）仍取自 vocabSettings ——
+        // 那是「你」的习惯统计，不分词表，这一点是刻意的。
         var getVocabStats = function() {
-            var total = Object.keys(vocabWords.value).length;
+            var today = getTodayStr();
+            var words = wordsInActiveDeck();
+            var total = words.length;
             var learned = 0;     // 已学（reviewCount>0）
             var mastered = 0;    // 已掌握
             var dueToday = 0;    // 今日待复习
-            var newToday = 0;    // 今日待学新词
-            var today = getTodayStr();
-            var keys = Object.keys(vocabWords.value);
-            for (var i = 0; i < keys.length; i++) {
-                var w = vocabWords.value[keys[i]];
+            var freshLeft = 0;   // 还没开始学的
+            for (var i = 0; i < words.length; i++) {
+                var w = words[i];
+                if (!w) continue;
                 if (w.reviewCount > 0) learned++;
                 if (w.mastered) mastered++;
                 if (w.reviewCount > 0 && w.nextReviewDate <= today && !w.mastered) dueToday++;
-                if (w.reviewCount === 0 && w.addedDate <= today) newToday++;
+                if (w.reviewCount === 0 && w.addedDate <= today) freshLeft++;
             }
+            // 今日待学 = min(还没开始学的, 今天还剩几个配额)，与 getTodayNewWords().length 一致
+            var quotaLeft = Math.max(0, getDailyQuota() - countNewLearnedToday());
             return {
                 total: total,
                 learned: learned,
                 mastered: mastered,
                 dueToday: dueToday,
-                newToday: Math.min(newToday, vocabSettings.value.wordsPerDay),
+                newToday: Math.min(freshLeft, quotaLeft),
                 streak: vocabSettings.value.streak,
                 totalReviews: vocabSettings.value.totalReviews,
                 progress: total > 0 ? Math.round((learned / total) * 100) : 0
@@ -598,6 +654,9 @@ window.createVocabModule = function(ctx) {
         isInVocabBook: isInVocabBook,
         getTodayNewWords: getTodayNewWords,
         getTodayReviewWords: getTodayReviewWords,
+        // V11.22：今日已学 / 今日已复习（plan-module 与「今日新词」列表共用同一口径）
+        countNewLearnedToday: countNewLearnedToday,
+        countReviewedToday: countReviewedToday,
         markWordReviewed: markWordReviewed,
         importWordsFromText: importWordsFromText,
         parseWordList: parseWordList,

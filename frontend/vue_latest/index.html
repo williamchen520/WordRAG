@@ -968,6 +968,13 @@
                                     <span v-if="getVocabStats().dueToday > 0" class="review-badge">{{ getVocabStats().dueToday }}</span>
                                 </div>
                                 <div
+                                    @click="vocabActiveTab = 'plan'"
+                                    :class="['vocab-subtab', { active: vocabActiveTab === 'plan' }]"
+                                >
+                                    📅 每日计划
+                                    <span v-if="getDailyPlan().today.load > 0" class="review-badge">{{ getDailyPlan().today.load }}</span>
+                                </div>
+                                <div
                                     @click="vocabActiveTab = 'all'"
                                     :class="['vocab-subtab', { active: vocabActiveTab === 'all' }]"
                                 >
@@ -991,6 +998,164 @@
                                 >
                                     📊 报告
                                 </div>
+                            </div>
+
+                            <!-- V11.22：每日学习计划（T4 盘点 ④） -->
+                            <div v-if="vocabActiveTab === 'plan'" class="plan-panel">
+                                <div class="plan-scope">
+                                    范围：<b>{{ getDailyPlan().scope }}</b>
+                                    <span v-if="!getDailyPlan().hasDeck" class="plan-scope-hint">
+                                        （未选词表，计划作用于全部单词）
+                                    </span>
+                                </div>
+
+                                <!-- 一个词都没有：不编任何数字 -->
+                                <div v-if="getDailyPlan().empty" class="empty-tip">
+                                    单词本还是空的，今天没有可安排的内容。先去搜索几个词加入，
+                                    或到「📋 全部单词」里批量导入，再回来定计划。
+                                </div>
+
+                                <template v-else>
+                                    <!-- ===== 计划设置 ===== -->
+                                    <div class="plan-section">
+                                        <div class="plan-sec-title">⚙️ 计划设置</div>
+                                        <div class="plan-form-row">
+                                            <label class="plan-label" for="plan-daily-new">每天新学</label>
+                                            <input
+                                                id="plan-daily-new"
+                                                class="plan-input"
+                                                type="number"
+                                                min="1"
+                                                max="200"
+                                                v-model="planFormDailyNew"
+                                                @keyup.enter="saveStudyPlan()"
+                                            >
+                                            <span class="plan-unit">个新词</span>
+                                            <button class="advice-btn primary" @click="saveStudyPlan()">保存</button>
+                                            <button
+                                                class="advice-btn"
+                                                @click="resetStudyPlan()"
+                                                title="按 30 天过完当前词表重算"
+                                            >恢复默认</button>
+                                        </div>
+
+                                        <div class="plan-derived">
+                                            按此节奏还需 <b>{{ getDailyPlan().progress.estDays }}</b> 天学完一遍
+                                            <template v-if="getDailyPlan().freshRemain > 0">
+                                                （还有 {{ getDailyPlan().freshRemain }} 个词没开始），
+                                                预计 <b>{{ getDailyPlan().progress.estDate }}</b> 完成
+                                            </template>
+                                            <template v-else>
+                                                —— 这个词表里的词已经全部开始学习了
+                                            </template>
+                                        </div>
+
+                                        <div v-if="getDailyPlan().hasDeck" class="plan-derived">
+                                            计划 <b>{{ getDailyPlan().plan.planDays }}</b> 天，
+                                            目标日 <b>{{ getDailyPlan().plan.targetDate }}</b>
+                                            <span v-if="getDailyPlan().progress.targetLeftDays >= 0">
+                                                （还剩 {{ getDailyPlan().progress.targetLeftDays }} 天）
+                                            </span>
+                                            <span v-else class="plan-behind-text">
+                                                （目标日已过 {{ 0 - getDailyPlan().progress.targetLeftDays }} 天）
+                                            </span>
+                                        </div>
+                                        <div v-else class="plan-derived muted">
+                                            「全部单词」范围只设置每天新词数 —— 它不是一个有起止的词表，
+                                            所以没有计划天数和目标日。想要按天倒排，先建一个词表。
+                                        </div>
+
+                                        <div v-if="planMsg" class="plan-msg ok">✅ {{ planMsg }}</div>
+                                        <div v-if="planErr" class="plan-msg err">⚠️ {{ planErr }}</div>
+
+                                        <div v-if="getDailyPlan().progress.behindDays > 0" class="plan-form-row">
+                                            <button class="advice-btn" @click="applyTargetDailyNew()">
+                                                ⏱ 按目标日调整（改成每天 {{ getDailyPlan().progress.suggestDailyNew }} 个）
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <!-- ===== 今日任务 ===== -->
+                                    <div class="plan-section">
+                                        <div class="plan-sec-title">📅 今日任务（{{ getDailyPlan().today.date }}）</div>
+                                        <div class="plan-stats">
+                                            <div class="plan-stat">
+                                                <span class="ps-num">{{ getDailyPlan().today.newDone }}/{{ getDailyPlan().today.newTarget }}</span>
+                                                <span class="ps-label">今日新词</span>
+                                            </div>
+                                            <div class="plan-stat">
+                                                <span class="ps-num">{{ getDailyPlan().today.reviewDone }}/{{ getDailyPlan().today.reviewTarget }}</span>
+                                                <span class="ps-label">今日复习</span>
+                                            </div>
+                                            <div class="plan-stat" :class="{ warn: getDailyPlan().today.overdueCount > 0 }">
+                                                <span class="ps-num">{{ getDailyPlan().today.overdueCount }}</span>
+                                                <span class="ps-label">逾期待复习</span>
+                                            </div>
+                                            <div class="plan-stat">
+                                                <span class="ps-num">{{ getDailyPlan().today.load }}</span>
+                                                <span class="ps-label">还剩多少</span>
+                                            </div>
+                                            <div class="plan-stat">
+                                                <span class="ps-num">{{ getDailyPlan().masteredPercent }}%</span>
+                                                <span class="ps-label">掌握率</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- 今日新词清单 -->
+                                        <div class="plan-list-title">
+                                            今天要学的新词（{{ getDailyPlan().today.newList.length }} 个）
+                                        </div>
+                                        <div v-if="getDailyPlan().today.newList.length === 0" class="empty-tip small">
+                                            今日 {{ getDailyPlan().today.newTarget }} 个新词已经学完了，收工去复习吧。
+                                        </div>
+                                        <div v-else class="plan-word-list">
+                                            <div v-for="w in getDailyPlan().today.newList" :key="'pn-' + w.word" class="plan-word-item">
+                                                <span class="plan-word" @click="quickSearch(w.word)">{{ w.word }}</span>
+                                                <span v-if="w.meaning" class="plan-meaning">{{ w.meaning }}</span>
+                                                <button class="action-btn good-btn" @click="markWordReviewed(w.word, 'good')" title="学会了，明天再复习一次">
+                                                    ✓ 学会了
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <!-- 今日复习清单 -->
+                                        <div class="plan-list-title">
+                                            今天要复习的词（{{ getDailyPlan().today.reviewList.length }} 个）
+                                        </div>
+                                        <div v-if="getDailyPlan().today.reviewList.length === 0" class="empty-tip small">
+                                            今天没有到期的复习，记忆节奏正好。
+                                        </div>
+                                        <div v-else class="plan-word-list">
+                                            <div v-for="w in getDailyPlan().today.reviewList" :key="'pr-' + w.word" class="plan-word-item">
+                                                <span class="plan-word" @click="quickSearch(w.word)">{{ w.word }}</span>
+                                                <span v-if="w.meaning" class="plan-meaning">{{ w.meaning }}</span>
+                                                <span v-if="w.overdueDays > 0" class="plan-overdue-badge">逾期 {{ w.overdueDays }} 天</span>
+                                                <div class="word-actions">
+                                                    <button @click="markWordReviewed(w.word, 'good')" class="action-btn good-btn" title="记得">😊</button>
+                                                    <button @click="markWordReviewed(w.word, 'hard')" class="action-btn hard-btn" title="模糊">😐</button>
+                                                    <button @click="markWordReviewed(w.word, 'forgot')" class="action-btn forgot-btn" title="忘记">😵</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- ===== 建议（规则算出来的，不调 AI） ===== -->
+                                    <div class="plan-section">
+                                        <div class="plan-sec-title">💡 今日提示</div>
+                                        <div v-if="getDailyPlan().tips.length === 0" class="empty-tip small">
+                                            暂时没有要提醒的。
+                                        </div>
+                                        <ul v-else class="plan-tips">
+                                            <li v-for="(t, i) in getDailyPlan().tips" :key="'pt-' + i" :class="'tip-' + t.level">
+                                                {{ t.text }}
+                                            </li>
+                                        </ul>
+                                        <div class="plan-footnote">
+                                            这里的提示全部是按你的学习数据算出来的事实；需要 AI 出学习方案，
+                                            去「📊 报告」里的「🤖 AI 诊断与建议」。
+                                        </div>
+                                    </div>
+                                </template>
                             </div>
 
                             <!-- V11.14：学习报告 -->
@@ -1680,6 +1845,9 @@
     <script src="js/vocab-sync.js"></script>
     <script src="js/quiz-module.js"></script>
     <script src="js/report-module.js"></script>
+    <!-- V11.22：每日计划模块依赖 vocab-module-v2（countNewLearnedToday / getTodayNewWords /
+         getTodayReviewWords / saveVocab），故必须排在它之后；app.js 里也是同样顺序创建 -->
+    <script src="js/plan-module.js"></script>
     <!-- V11.21：AI 建议模块依赖 report-module（getStudyReport）与 ai-module（aiEnabled），
          故排在其后；app.js 里也是同样顺序创建 -->
     <script src="js/ai-advice-module.js"></script>

@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.21';
+var APP_VERSION = 'V11.22';
 
 // ==================== 图谱配置常量 ====================
 
@@ -257,6 +257,11 @@ createApp({
         var tipLoading = ref(false);
         var tipText = ref('');
         var tipError = ref('');
+
+        // V11.22：每日学习计划（T4 盘点 ④）
+        var planFormDailyNew = ref(30);    // 「每天新学几个新词」输入框
+        var planMsg = ref('');             // 保存成功提示
+        var planErr = ref('');             // 保存失败原因（失败时 planMsg 必为空）
 
         // V11.17：词族学习路径（family-module.js）
         var familyWord = ref('');             // 已查到词族的那个词
@@ -1049,6 +1054,9 @@ createApp({
         onMounted(function() {
             // 检查AI功能状态
             checkAIStatus();
+            // V11.22：把「每日计划」的输入框初始化成当前词表的真实值
+            // （默认值 30 只是占位，读了 localStorage 才知道当前词表每天几个）
+            if (ctx.syncPlanForm) ctx.syncPlanForm();
             // 延迟初始化图谱，确保DOM已渲染
             setTimeout(function() {
                 initGraph();
@@ -1321,6 +1329,9 @@ createApp({
             nodeInfoVisible: nodeInfoVisible,
             phoneticDisplay: phoneticDisplay,
             physicsEnabled: physicsEnabled,
+            planErr: planErr,
+            planFormDailyNew: planFormDailyNew,
+            planMsg: planMsg,
             posList: posList,
             quickSearch: quickSearch,
             quickWords: quickWords,
@@ -1447,6 +1458,10 @@ createApp({
         for (var k in quizModule) { ctx[k] = quizModule[k]; }
         var reportModule = window.createReportModule(ctx);
         for (var k in reportModule) { ctx[k] = reportModule[k]; }
+        // V11.22：每日计划模块依赖 vocabModule 的 countNewLearnedToday / getTodayNewWords /
+        // getTodayReviewWords / saveVocab，必须排在 vocabModule 之后创建。
+        var planModule = window.createPlanModule(ctx);
+        for (var k in planModule) { ctx[k] = planModule[k]; }
         // V11.21：AI 建议模块依赖 reportModule 的 getStudyReport、aiModule 的 aiEnabled，
         // 必须排在这两者之后创建（同词族模块的约束）。
         var aiAdviceModule = window.createAIAdviceModule(ctx);
@@ -1456,6 +1471,14 @@ createApp({
         var familyModule = window.createFamilyModule(ctx);
         for (var k in familyModule) { ctx[k] = familyModule[k]; }
         var resetWordFamily = ctx.resetWordFamily;
+
+        // V11.22：切换词表时顺手同步「每日计划」的输入框。
+        // 不做的话，切到另一个词表后输入框里还留着上一个词表的数字，
+        // 一点保存就把新数字写进了另一张表 —— 静默写错表，比报错还难发现。
+        var switchActiveDeck = function(deckId) {
+            ctx.setActiveDeck(deckId);
+            ctx.syncPlanForm();
+        };
 
         // app.js 剩余代码仍按原名调用的函数 -> 别名指向模块方法
         var checkAIStatus = ctx.checkAIStatus;
@@ -1617,7 +1640,7 @@ createApp({
             createNewDeck.value = true;
             showImportPanel.value = false;
             if (deckId) {
-                ctx.setActiveDeck(deckId);
+                switchActiveDeck(deckId);
                 var quota = ctx.getDailyQuota();
                 alert('成功导入 ' + n + ' 个单词到词表「' + deckName + '」\n' +
                       '计划 ' + (ctx.vocabDecks.value[deckId] ? ctx.vocabDecks.value[deckId].planDays : 30) +
@@ -1637,10 +1660,15 @@ createApp({
         ...syncModule,
         ...quizModule,
         ...reportModule,
+        ...planModule,
         ...aiAdviceModule,
         ...familyModule,
             // 版本号
             appVersion: APP_VERSION,
+
+            // V11.22：覆盖 vocabModule 的 setActiveDeck（展开在前，这里的显式键生效），
+            // 让模板切表时同时刷新每日计划的输入框。
+            setActiveDeck: switchActiveDeck,
 
             // 常量（V11.7：已移至 constants.js 作文件级全局，
             // 但模板需要它们出现在 setup return 里，故此处重新暴露）
@@ -1857,6 +1885,10 @@ createApp({
             tipLoading: tipLoading,
             tipText: tipText,
             tipError: tipError,
+            // V11.22：每日学习计划
+            planFormDailyNew: planFormDailyNew,
+            planMsg: planMsg,
+            planErr: planErr,
             // V11.17：词族学习路径
             familyWord: familyWord,
             familyRoots: familyRoots,

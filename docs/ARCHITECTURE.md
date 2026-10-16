@@ -29,11 +29,12 @@
 ## 2. 分层与模块边界
 
 ```
-┌─ 前端 frontend/vue_latest/ ──────────────── 13 个模块，全局挂载，无构建
-│    constants → utils → api → vocab-module-v2 → speech → ai
-│    → morphology → graph → vocab-sync → quiz → report → family → app
-│    末位 family 的顺序有实际约束：它必须最后创建，因为要用 vocab 的
-│    addToVocabBook / isInVocabBook 和 ai 的 switchTab。
+┌─ 前端 frontend/vue_latest/ ──────────────── 14 个模块 + app.js，全局挂载，无构建
+│    constants → utils → api → vocab-module-v2 → speech → ai → morphology
+│    → graph → vocab-sync → quiz → report → plan → ai-advice → family → app
+│    末尾两个的顺序有实际约束：ai-advice 要用 report 的 getStudyReport；
+│    family 必须最后创建，因为要用 vocab 的 addToVocabBook / isInVocabBook
+│    和 ai 的 switchTab。
 ├─ 服务层 web_service/ ────────────────────── Flask，1 个主入口 + 2 个蓝图
 │    web_api.py（主入口，直接写 SQL 查库）  vocab_sync.py（单词本）  word_family.py（词族）
 │    ai_helper.py（LLM）
@@ -66,11 +67,13 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 295 个名字）。
+  展开进 return，暴露给模板（当前 306 个名字）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → speech → ai → morphology →
-  graph → vocab-sync → quiz → report → **ai-advice** → **family** → app
-  （`ai-advice-module.js` 要用 `report-module` 的 `getStudyReport` 和 `ai-module` 的 `aiEnabled`；
+  graph → vocab-sync → quiz → report → **plan** → **ai-advice** → **family** → app
+  （`plan-module.js` 要用 `vocab-module-v2` 的 `countNewLearnedToday` / `getTodayNewWords` /
+  `getTodayReviewWords` / `saveVocab`；
+  `ai-advice-module.js` 要用 `report-module` 的 `getStudyReport` 和 `ai-module` 的 `aiEnabled`；
   `family-module.js` 必须排最后：它要用 `vocab-module-v2` 的 `addToVocabBook` /
   `isInVocabBook` 和 `ai-module` 的 `switchTab`——这些是**模块创建时**就从 `ctx` 上取的）
 - **不用 ES Module**。全局挂载是刻意的，因为无构建。
@@ -85,7 +88,7 @@
 
 ---
 
-## 3. 五条数据流（谁调用谁、数据怎么走）
+## 3. 六条数据流（谁调用谁、数据怎么走）
 
 ### 流 1：查词（只读）
 
@@ -192,6 +195,45 @@ V11.19 之前失败时会 `dict.get(text, text)` 把英文原样返回、HTTP �
 **铁律：任何失败路径下 `adviceText` 必须为空。** 这是流 4「失败不得伪装成成功」
 同一条规则在前端的延伸 —— 不要用「（请稍后重试）」这类占位内容去填内容区。
 空数据**在发请求之前**就拦下，因为 AI 对着空数据只会编。
+
+### 流 6：每日学习计划（只读 + 一处可写，纯前端）
+
+```
+单词本「📅 每日计划」→ plan-module.js
+   ├─ 取数：vocab-module-v2 的 getTodayNewWords / getTodayReviewWords /
+   │        countNewLearnedToday / countReviewedToday（**同一套口径，不另算一份**）
+   ├─ 算：今日目标、进度、逾期、按目标日的预测
+   └─ 写：只有一处 —— saveStudyPlan() 改「每天新词数」，并反推 planDays / targetDate
+```
+
+**铁律 1：口径必须同源。** 计划页的每一个数字都来自 vocab-module-v2 的那几个函数，
+**不许自己再遍历一遍 `vocabWords` 另起一套**。V11.22 修掉的三处缺陷（见 VERSION_HISTORY）
+全是"两处各算一份、结果对不上"造成的：界面上写「每天 N 个」，实际是「每批 N 个」；
+顶部「今日待学」按全局档位封顶，列表按当前词表。
+
+**铁律 2：不编数字。** 不做「预计需要 X 分钟」这类估算 —— 秒数/速度没有真实依据。
+页面上每个数都要能在两处以上对上。
+
+**恒等式（`tests/verify_frontend_headless.js` 第 15 节逐条钉住）**：
+
+```
+今日新词：目标 = 已完成 + 待完成
+           其中 目标 = min(每日新词数, 未开始学的 + 今日已学)
+                已完成 = countNewLearnedToday()
+                待完成 = getTodayNewWords().length
+今日复习：目标 = 已完成 + 待完成   （复习无配额，天然成立）
+```
+
+⚠️ 目标里的 `+ 今日已学` **不能省**。省掉后靠「目标不得小于已完成」也能兜住大多数情况，
+**只有一种形状能把它区分出来：未开始的新词数正好等于今天已学数** ——
+这个边界用例是第 6 次假绿检验补进去的（前 5 次没抓到）。
+
+**失败与空数据规则**：一个词都没有时不显示任何建议、不显示任何数字（`empty` 标记）；
+保存非法值（非 1~200 整数）时只报错、**一个字段都不改**；
+「全部单词」范围只写全局档位，**不许误写到某个词表上**；
+没落后于目标日时点「按目标日调整」直接说明原因，不静默落回默认值。
+
+---
 
 `advicePrompt` 会把实际发给 AI 的 prompt 留在界面上（可展开），
 建议不对时能分清是数据问题还是模型问题。
