@@ -13,11 +13,11 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **2.56 万行**（frontend 10.0k / data_processing 7.3k / web_service 3.8k /
-  morpheme_processing 2.0k / tests 2.0k / tools 0.5k）
+- **规模**：约 **2.64 万行**（frontend 10.7k / data_processing 7.3k / web_service 3.8k /
+  morpheme_processing 2.0k / tests 2.2k / tools 0.5k）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
-  V11.16 补了两个测试文件与 `console_io.py`，tests 由 1.6k 涨到 2.0k）
+  V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -27,10 +27,11 @@
 ## 2. 分层与模块边界
 
 ```
-┌─ 前端 frontend/vue_latest/ ──────────────── 12 个模块，全局挂载，无构建
+┌─ 前端 frontend/vue_latest/ ──────────────── 13 个模块，全局挂载，无构建
 │    constants → utils → api → vocab-module-v2 → speech → ai
-│    → morphology → graph → vocab-sync → quiz → report → app
-│
+│    → morphology → graph → vocab-sync → quiz → report → family → app
+│    末位 family 的顺序有实际约束：它必须最后创建，因为要用 vocab 的
+│    addToVocabBook / isInVocabBook 和 ai 的 switchTab。
 ├─ 服务层 web_service/ ────────────────────── Flask，1 个主入口 + 2 个蓝图
 │    web_api.py（主入口，直接写 SQL 查库）  vocab_sync.py（单词本）  word_family.py（词族）
 │    ai_helper.py（LLM）
@@ -63,10 +64,12 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 246 个名字）。
+  展开进 return，暴露给模板（当前 266 个名字）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → speech → ai → morphology →
-  graph → vocab-sync → quiz → report → app
+  graph → vocab-sync → quiz → report → **family** → app
+  （`family-module.js` 必须排最后：它要用 `vocab-module-v2` 的 `addToVocabBook` /
+  `isInVocabBook` 和 `ai-module` 的 `switchTab`——这些是**模块创建时**就从 `ctx` 上取的）
 - **不用 ES Module**。全局挂载是刻意的，因为无构建。
 
 ### 后端模块契约
@@ -102,13 +105,20 @@
 ### 流 3：词族（只读，派生索引）
 
 ```
-浏览器 → GET /api/word-family/<w> → word_family.py
-        → word_family.db（词干反查索引，52MB）
-        → vocabulary.db（取音标/释义，只读）
+family-module.js → GET /api/word-family/status        ← 先问索引建没建（V11.17 起）
+                 → GET /api/word-family/<w>?limit=20  → word_family.py
+                 → word_family.db（词干反查索引，52MB）
+                 → vocabulary.db（取音标/释义，只读）
+     一键加入词表 → addToVocabBook() → 流 2（单词本）→ 自动同步
 ```
 
 **规则**：主库 `vocabulary.db` **只读**。任何新的派生数据都建**独立小库**，
 不要往主库加表、加索引——它是构建产物，随时可能被重建。
+
+**词族的降级规则（V11.17 定）**：词族索引是可重建的派生物，没建不该让界面崩，
+也不该拿 503 去砸用户。前端必须先 `/status`，`ready=false` 时**只提示、不再发第二个请求**
+（`family-module.js` 的 `ensureIndexChecked`；`tests/verify_frontend_headless.js` 第 11.3 节
+用请求计数把这条钉住了）。
 
 ---
 
@@ -129,7 +139,10 @@
 
 ## 5. 禁止事项（AI 绝对不能干）
 
-1. **不要把新功能写进 `app.js`**。它是调度者，已 6 万字节。新功能 = 新模块文件。
+1. **不要把新功能写进 `app.js`**。它是调度者，已超 7.2 万字节。
+   新功能 = 新模块文件 + 在这里登记一行 + 在 `ctx` 里加需要共享的 ref。
+   （V11.17 词族就是这么加的：新增 `family-module.js`，`app.js` 只动了声明 ref /
+   合并 ctx / 展开 return 三处，没有业务逻辑。）
 2. **不要改前端模块规范**（不要引入 ES Module / 打包器）。
 3. **不要往 `vocabulary.db` 写任何东西**。它是只读的构建产物。
 4. **不要让两个蓝图共用同一个可写数据库**。一个域一个库。

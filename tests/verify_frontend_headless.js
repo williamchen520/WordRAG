@@ -79,12 +79,12 @@ global.Vue = {
 
 const FILES = ['constants.js', 'utils.js', 'api.js', 'vocab-module-v2.js', 'speech-module.js',
     'ai-module.js', 'morphology-module.js', 'graph-module.js', 'vocab-sync.js',
-    'quiz-module.js', 'report-module.js', 'app.js'];
+    'quiz-module.js', 'report-module.js', 'family-module.js', 'app.js'];
 
 let ok = true;
 const say = (...a) => console.log(...a);
 
-say('=== 1) 加载 12 个模块 ===');
+say('=== 1) 加载 ' + FILES.length + ' 个模块 ===');
 for (const f of FILES) {
     try {
         vm.runInThisContext(fs.readFileSync(path.join(D, f), 'utf8'), { filename: f });
@@ -107,6 +107,10 @@ const syncKeys = ['createVocabSyncModule']
 if (!syncKeys.length) ok = false;
 say('  ' + (syncKeys.length ? 'OK  ' : 'FAIL') + ' createVocabSyncModule（vocab-sync.js 的导出名）');
 
+const familyFactories = ['createFamilyModule'].filter(k => typeof global[k] === 'function');
+if (!familyFactories.length) ok = false;
+say('  ' + (familyFactories.length ? 'OK  ' : 'FAIL') + ' createFamilyModule（family-module.js 的导出名）');
+
 say('\n=== 3) 真实执行 setup() ===');
 if (!captured || typeof captured.setup !== 'function') {
     say('  FAIL 未捕获到 setup'); ok = false;
@@ -122,7 +126,13 @@ if (!captured || typeof captured.setup !== 'function') {
             'getWordProgressList', 'getVocabStats', 'markWordReviewed', 'getTodayNewWords',
             'getTodayReviewWords', 'importWordsFromText', 'parseWordList', 'changeStage',
             'getStudyReport', 'getQuizStats', 'startQuiz', 'currentQuestion',
-            'submitAnswer', 'nextQuestion'];
+            'submitAnswer', 'nextQuestion',
+            // V11.17 词族：模板里出现的名字（漏一个就是整站白屏）
+            'loadWordFamily', 'loadMoreFamily', 'toggleFamilyPick', 'setFamilyPickAll',
+            'addPickedFamily', 'openFamilyWord', 'checkFamilyIndex', 'familyWord',
+            'familyRoots', 'familyMembers', 'familyLoading', 'familyError',
+            'familyIndexReady', 'familyIndexHint', 'familyIndexStats', 'familyPicked',
+            'familyPickedCount', 'familyAddMsg', 'familyLimit'];
         const miss = need.filter(k => ex[k] === undefined);
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
@@ -292,5 +302,227 @@ if (global.__EX) {
     say('\n已写出 tests/_exposed.json（' + Object.keys(global.__EX).length + ' 个名字）');
 }
 
-say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
-process.exit(ok ? 0 : 1);
+// ==================== V11.17：词族学习路径 ====================
+// loadWordFamily 是异步的（先问索引状态、再查词族），所以这一节用 async 收尾。
+// 关键点：这里**不连后端**，用可控的 fetch 桩把服务端三种状态都演一遍 ——
+// 正常 / 索引未建(ready=false) / 查询途中返回 503。
+async function checkWordFamily() {
+    say('\n=== 11) 词族学习路径（V11.17）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const calls = [];
+    const jsonResp = (status, body) => Promise.resolve({
+        ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body)
+    });
+    const routeFetch = (router) => {
+        global.fetch = (url) => { calls.push(String(url)); return router(String(url)); };
+    };
+
+    const FAM = {
+        ok: true,
+        data: {
+            word: 'port',
+            roots: ['port'],
+            members: [
+                { word: 'import', phonetic: 'ɪmˈpɔːt', meaning: '[verb] 进口；输入', shared: ['port'], score: 1 },
+                { word: 'export', phonetic: 'ekˈspɔːt', meaning: '[verb] 出口；输出', shared: ['port'], score: 1 },
+                { word: 'apple', phonetic: 'ˈæpl', meaning: '苹果', shared: ['port'], score: 1 }
+            ]
+        }
+    };
+
+    // ---- 11.1 正常路径：索引就绪 -> 取到同族词；已在单词本的词不预选 ----
+    try {
+        ex.vocabWords.value = { apple: { word: 'apple', meaning: '苹果', deckId: '' } };
+        ex.wordInfo.value = { word: 'port' };
+        calls.length = 0;
+        routeFetch(u => u.indexOf('/status') >= 0
+            ? jsonResp(200, { ok: true, ready: true, stems: 192037, pairs: 888220 })
+            : jsonResp(200, FAM));
+
+        const r1 = await ex.loadWordFamily();
+        say('  请求序列: ' + JSON.stringify(calls));
+        say('  返回=' + r1 + '  词根=' + JSON.stringify(ex.familyRoots.value) +
+            '  规模=' + JSON.stringify(ex.familyIndexStats.value));
+        say('  同族词: ' + ex.familyMembers.value.map(m => m.word + '[' + m.shared.join(',') + ']').join(', '));
+        say('  预选=' + ex.familyPickedCount.value + ' 勾选=' + JSON.stringify(Object.keys(ex.familyPicked.value)));
+        say('  familyWord=' + ex.familyWord.value + ' error=' + JSON.stringify(ex.familyError.value));
+
+        if (r1 !== true) { say('  FAIL 查询未成功'); ok = false; }
+        if (calls.length !== 2) { say('  FAIL 请求数应为 2（status + 词族），实际 ' + calls.length); ok = false; }
+        if (ex.familyMembers.value.length !== 3) { say('  FAIL 同族词数不为 3'); ok = false; }
+        if (ex.familyWord.value !== 'port') { say('  FAIL familyWord 未回填'); ok = false; }
+        // apple 已在单词本 -> 不预选；import / export 预选。预选数错 = 一键加入会重复加词
+        if (ex.familyPickedCount.value !== 2) {
+            say('  FAIL 预选数应为 2（apple 已在单词本，不该被预选）'); ok = false;
+        }
+        if (ex.familyPicked.value.apple) { say('  FAIL 已在单词本的 apple 被预选了'); ok = false; }
+    } catch (e) { say('  FAIL 11.1 抛错: ' + e.message); ok = false; }
+
+    // ---- 11.2 勾选 + 批量加入当前词表（对应验收项 2）----
+    try {
+        const deck = ex.createDeck('词族验证用词表', 'manual', 30);
+        ex.setActiveDeck(deck.id);
+        ex.vocabWords.value = {};              // 清空，纯看批量加入的效果
+
+        ex.toggleFamilyPick('apple');          // 手动把 apple 也勾上
+        say('  手动勾选后 count=' + ex.familyPickedCount.value);
+
+        const added = ex.addPickedFamily();
+        const keys = Object.keys(ex.vocabWords.value).sort();
+        const im = ex.vocabWords.value['import'] || {};
+        say('  加入 ' + added + ' 个 -> 单词本: ' + JSON.stringify(keys));
+        say('  反馈: ' + ex.familyAddMsg.value);
+        say('  import 落库: 音标=' + JSON.stringify(im.phonetic) + ' 释义=' + JSON.stringify(im.meaning) +
+            ' deckId=' + JSON.stringify(im.deckId) + ' 下次复习=' + im.nextReviewDate);
+
+        if (added !== 3) { say('  FAIL 应加入 3 个（import/export/apple）'); ok = false; }
+        if (keys.join(',') !== 'apple,export,import') { say('  FAIL 单词本内容不符'); ok = false; }
+        if (im.deckId !== deck.id) { say('  FAIL deckId 没带上（批量加入没归入当前词表）'); ok = false; }
+        if (!im.phonetic || !im.meaning) { say('  FAIL 音标/释义没从词族数据带进单词本'); ok = false; }
+        if (ex.familyPickedCount.value !== 0) {
+            say('  FAIL 加入后预选应重算为 0（三个词都已在单词本）'); ok = false;
+        }
+        ex.setActiveDeck('');
+        ex.deleteDeck(deck.id, false);
+    } catch (e) { say('  FAIL 11.2 抛错: ' + e.message); ok = false; }
+
+    // ---- 11.3 索引未构建：只提示，且**不发第二个请求**（对应验收项 3）----
+    try {
+        const ex3 = captured.setup();          // 全新实例（模块内的状态查询缓存要清）
+        ex3.wordInfo.value = { word: 'port' };
+        calls.length = 0;
+        routeFetch(u => u.indexOf('/status') >= 0
+            ? jsonResp(200, { ok: true, ready: false,
+                              hint: '运行：python web_service/word_family.py --build（约 100 秒，只需一次）' })
+            : jsonResp(503, { ok: false, error: '这条不该被请求到' }));
+
+        const r3 = await ex3.loadWordFamily();
+        say('  请求序列: ' + JSON.stringify(calls));
+        say('  返回=' + r3 + ' ready=' + ex3.familyIndexReady.value +
+            ' hint=' + JSON.stringify(ex3.familyIndexHint.value));
+        if (r3 !== false) { say('  FAIL 未就绪时应返回 false'); ok = false; }
+        if (calls.length !== 1) { say('  FAIL 未就绪时不该发第二个请求（实际 ' + calls.length + ' 次）'); ok = false; }
+        if (ex3.familyIndexReady.value !== false) { say('  FAIL ready 标记不对'); ok = false; }
+        if (!ex3.familyIndexHint.value) { say('  FAIL 没给出补救提示'); ok = false; }
+        if (ex3.familyLoading.value !== false) { say('  FAIL loading 没复位（界面会一直转圈）'); ok = false; }
+        if (ex.familyMembers.value.length !== 3) { say('  FAIL 旧实例状态被串改'); ok = false; }
+    } catch (e) { say('  FAIL 11.3 抛错: ' + e.message); ok = false; }
+
+    // ---- 11.4 边界：没搜索过词 / 空词族 / 「显示更多」 ----
+    try {
+        const ex4 = captured.setup();
+        ex4.wordInfo.value = null; ex4.searchWord.value = '';
+        const r4 = await ex4.loadWordFamily();
+        say('  空词: 返回=' + r4 + ' error=' + JSON.stringify(ex4.familyError.value));
+        if (r4 !== false || !ex4.familyError.value) { say('  FAIL 空词应给提示而不是发请求'); ok = false; }
+
+        ex4.wordInfo.value = { word: 'zyzzyva' };
+        routeFetch(u => u.indexOf('/status') >= 0
+            ? jsonResp(200, { ok: true, ready: true, stems: 1, pairs: 1 })
+            : jsonResp(200, { ok: true, data: { word: 'zyzzyva', roots: [], members: [] } }));
+        const r5 = await ex4.loadWordFamily();
+        say('  空词族: 返回=' + r5 + ' members=' + ex4.familyMembers.value.length +
+            ' roots=' + JSON.stringify(ex4.familyRoots.value));
+        if (r5 !== true || ex4.familyMembers.value.length !== 0) { say('  FAIL 空词族应正常返回'); ok = false; }
+
+        // 满页 20 个 -> 「显示更多」把窗口放大到 40 再查
+        const many = [];
+        for (let i = 0; i < 20; i++) {
+            many.push({ word: 'wordfamily' + i, phonetic: '', meaning: '义' + i, shared: ['port'], score: 1 });
+        }
+        calls.length = 0;
+        routeFetch(u => u.indexOf('/status') >= 0
+            ? jsonResp(200, { ok: true, ready: true })
+            : jsonResp(200, { ok: true, data: { word: 'port', roots: ['port'], members: many } }));
+        await ex4.loadWordFamily('port');
+        const limBefore = ex4.familyLimit.value;
+        await ex4.loadMoreFamily();
+        const lastUrl = calls[calls.length - 1] || '';
+        say('  满页(' + ex4.familyMembers.value.length + ' 个): limit ' + limBefore + ' -> ' + ex4.familyLimit.value +
+            '  末次请求=' + lastUrl);
+        if (limBefore !== 20 || ex4.familyLimit.value !== 40) { say('  FAIL limit 未按 20 递增'); ok = false; }
+        if (!/limit=40/.test(lastUrl)) { say('  FAIL 追加查询没带 limit=40'); ok = false; }
+    } catch (e) { say('  FAIL 11.4 抛错: ' + e.message); ok = false; }
+
+    // ---- 11.5 点同族词跳转查询 + 换词清空（对应验收项 1）----
+    try {
+        const ex5 = captured.setup();
+        routeFetch(u => {
+            if (u.indexOf('/status') >= 0) return jsonResp(200, { ok: true, ready: true });
+            if (u.indexOf('/api/word-family/') >= 0) return jsonResp(200, FAM);
+            if (u.indexOf('/api/word/') >= 0) {
+                return jsonResp(200, { word: decodeURIComponent(u.split('/api/word/')[1] || ''),
+                                       metadata: { merged: {} } });
+            }
+            return jsonResp(200, {});
+        });
+
+        ex5.wordInfo.value = { word: 'port' };
+        await ex5.loadWordFamily();
+        say('  跳转前: familyWord=' + ex5.familyWord.value + ' members=' + ex5.familyMembers.value.length);
+
+        const n0 = calls.length;
+        ex5.openFamilyWord('transport');
+        say('  openFamilyWord("transport") -> searchWord=' + JSON.stringify(ex5.searchWord.value));
+        const hit = calls.slice(n0).filter(u => u.indexOf('/api/word/transport') >= 0);
+        say('  触发的查询请求: ' + JSON.stringify(hit));
+
+        if (ex5.searchWord.value !== 'transport') { say('  FAIL 没改写 searchWord'); ok = false; }
+        if (!hit.length) { say('  FAIL 没真正触发查询（点同族词应走 handleSearch）'); ok = false; }
+
+        // handleSearch 内部的换词重置是异步的（在 .then 里），等一拍再看
+        await new Promise(r => setTimeout(r, 20));
+        say('  换词后: familyWord=' + JSON.stringify(ex5.familyWord.value) +
+            ' members=' + ex5.familyMembers.value.length +
+            ' familyLimit=' + ex5.familyLimit.value);
+        if (ex5.familyWord.value !== '' || ex5.familyMembers.value.length !== 0) {
+            say('  FAIL 换词后词族面板没清空（上一个词的词族留在界面上会误导）'); ok = false;
+        }
+    } catch (e) { say('  FAIL 11.5 抛错: ' + e.message); ok = false; }
+
+    // ---- 11.6 索引中途被删（查询返回 503）→ 「重新检查」必须真的重查 ----
+    // 这里钉的是一个真出现过的坑：状态 Promise 被缓存后，
+    // 503 分支如果不把缓存清掉，「重新检查」会拿到当年那个已 resolve 成 true 的旧 Promise，
+    // 按了等于没按。
+    try {
+        const ex6 = captured.setup();
+        let statusCalls = 0;
+        calls.length = 0;
+        routeFetch(u => {
+            if (u.indexOf('/status') >= 0) {
+                statusCalls++;
+                // 第二次问状态时索引已经回来了
+                return jsonResp(200, { ok: true, ready: true, stems: 10, pairs: 20 });
+            }
+            return jsonResp(503, { ok: false, error: '词族索引尚未构建',
+                                   hint: '运行：python web_service/word_family.py --build' });
+        });
+
+        ex6.wordInfo.value = { word: 'port' };
+        const r7 = await ex6.loadWordFamily();
+        say('  503 路径: 返回=' + r7 + ' ready=' + ex6.familyIndexReady.value +
+            ' status 请求数=' + statusCalls + ' loading=' + ex6.familyLoading.value);
+        if (r7 !== false) { say('  FAIL 503 时应返回 false'); ok = false; }
+        if (ex6.familyIndexReady.value !== false) { say('  FAIL ready 应置 false'); ok = false; }
+        if (ex6.familyLoading.value !== false) { say('  FAIL loading 没复位'); ok = false; }
+
+        const before = statusCalls;
+        const re = await ex6.checkFamilyIndex();
+        say('  「重新检查」-> 返回=' + re + ' ready=' + ex6.familyIndexReady.value +
+            ' 新增 status 请求数=' + (statusCalls - before));
+        if (statusCalls - before !== 1) {
+            say('  FAIL 「重新检查」没有真的重查后端（缓存没清）'); ok = false;
+        }
+        if (re !== true) { say('  FAIL 索引已恢复，重新检查应返回 true'); ok = false; }
+    } catch (e) { say('  FAIL 11.6 抛错: ' + e.message); ok = false; }
+}
+
+checkWordFamily().then(() => {
+    say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
+    process.exit(ok ? 0 : 1);
+}).catch(e => {
+    say('\n  FAIL 词族验证段本身抛错: ' + e.message);
+    process.exit(1);
+});

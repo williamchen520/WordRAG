@@ -9,7 +9,9 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 4.0 万行，模块化单体**（不要因为规模考虑微服务）。
+**约 2.6 万行，模块化单体**（不要因为规模考虑微服务）。
+（2026-10-16 清理前是 4.0 万，归档了 `static_old/` / `query_engine/` / 旧入口 `app.py`；
+精确数字与统计口径见 `docs/ARCHITECTURE.md` 第 1 节 / `docs/VERSION_HISTORY.md` 版本统计）
 
 ```
 frontend/vue_latest/   当前前端（V11.x，CDN Vue + Cytoscape.js）
@@ -29,8 +31,8 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
 | 3 | **改版本号要同步五处**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`web_service/web_api.py` 的 `API_VERSION`（约第 60 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、**以及 `docs/ARCHITECTURE.md` 第 1 节的规模/版本描述**。 |
-| 4 | **不要往 `app.js` 里继续堆功能**。它已经 6 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`，并在 `index.html` 追加 `<script>`。 |
-| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → speech → ai → morphology → graph → vocab-sync → quiz → report → app.js。**顺序错了会 ReferenceError 白屏。** |
+| 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
+| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → speech → ai → morphology → graph → vocab-sync → quiz → report → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须倒数第二：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
 | 7 | **新增可执行入口模块**（`web_service/` 下能 `python xxx.py` 直接跑的）时，必须在 import 阶段加一句 `make_console_safe()`（`from console_io import make_console_safe`）。否则输出一被重定向就会因中文/emoji 编码问题崩掉 —— V11.16 的 P1「服务启动即崩」就是这么来的。 |
 
@@ -92,8 +94,9 @@ git push origin feature/morphology-databases
 ```powershell
 # 前端无头运行时验证 —— 最重要的一条，能抓整站白屏类问题
 node tests/verify_frontend_headless.js
-#   VM 里加载全部 12 个模块 + DOM 桩，真实执行 setup()，
-#   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK
+#   VM 里加载全部 13 个模块 + DOM 桩，真实执行 setup()，
+#   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK / 词族
+#   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态）
 #   退出码 0 = 通过；1 = 有问题
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python

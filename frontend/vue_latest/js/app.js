@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.16';
+var APP_VERSION = 'V11.17';
 
 // ==================== 图谱配置常量 ====================
 
@@ -242,6 +242,20 @@ createApp({
         var createNewDeck = ref(true);      // 导入时是否新建词表
         // V11.14：学习报告
         var reportTab = ref('overview');   // overview / hard / forecast
+
+        // V11.17：词族学习路径（family-module.js）
+        var familyWord = ref('');             // 已查到词族的那个词
+        var familyRoots = ref([]);            // 该词的词根（已过滤：必须是它字面上的子串）
+        var familyMembers = ref([]);          // 同族词 {word,phonetic,meaning,shared,score}
+        var familyLoading = ref(false);
+        var familyError = ref('');
+        var familyIndexReady = ref(null);     // true / false / null(还没问过后端)
+        var familyIndexHint = ref('');        // 未就绪时的补救提示
+        var familyIndexStats = ref({ stems: 0, pairs: 0 });   // 索引规模，用于说明数据量
+        var familyPicked = ref({});           // { word: true } 勾选状态
+        var familyPickedCount = ref(0);
+        var familyAddMsg = ref('');
+        var familyLimit = ref(20);            // 本次查询取多少个同族词（上限 100）
         // V11.13：主动回忆测验
         var quizActive = ref(false);
         var quizMode = ref('choice');       // choice / spell
@@ -1053,6 +1067,8 @@ createApp({
             examplesExpanded.value = false;
             // V11.6：换词后同时清空上一次的构词法分析结果
             resetMorphologyAnalysis();
+            // V11.17：词族面板同理 —— 上一个词的词族挂在界面上会误导
+            resetWordFamily();
         }
 
         // 翻译「当前可见」的例句：折叠时只翻前 2 条，展开后翻到上限
@@ -1326,6 +1342,19 @@ createApp({
             quizStartedAt: quizStartedAt,
             // V11.14：学习报告
             reportTab: reportTab,
+            // V11.17：词族学习路径
+            familyWord: familyWord,
+            familyRoots: familyRoots,
+            familyMembers: familyMembers,
+            familyLoading: familyLoading,
+            familyError: familyError,
+            familyIndexReady: familyIndexReady,
+            familyIndexHint: familyIndexHint,
+            familyIndexStats: familyIndexStats,
+            familyPicked: familyPicked,
+            familyPickedCount: familyPickedCount,
+            familyAddMsg: familyAddMsg,
+            familyLimit: familyLimit,
             wordInfo: wordInfo,
         };
 
@@ -1345,6 +1374,11 @@ createApp({
         for (var k in quizModule) { ctx[k] = quizModule[k]; }
         var reportModule = window.createReportModule(ctx);
         for (var k in reportModule) { ctx[k] = reportModule[k]; }
+        // V11.17：词族模块必须最后创建 —— 它要用 vocabModule 的 addToVocabBook /
+        // isInVocabBook 和 aiModule 的 switchTab，这些此刻已合并进 ctx。
+        var familyModule = window.createFamilyModule(ctx);
+        for (var k in familyModule) { ctx[k] = familyModule[k]; }
+        var resetWordFamily = ctx.resetWordFamily;
 
         // app.js 剩余代码仍按原名调用的函数 -> 别名指向模块方法
         var checkAIStatus = ctx.checkAIStatus;
@@ -1526,6 +1560,7 @@ createApp({
         ...syncModule,
         ...quizModule,
         ...reportModule,
+        ...familyModule,
             // 版本号
             appVersion: APP_VERSION,
 
@@ -1725,6 +1760,19 @@ createApp({
             quizStartedAt: quizStartedAt,
             // V11.14：学习报告
             reportTab: reportTab,
+            // V11.17：词族学习路径
+            familyWord: familyWord,
+            familyRoots: familyRoots,
+            familyMembers: familyMembers,
+            familyLoading: familyLoading,
+            familyError: familyError,
+            familyIndexReady: familyIndexReady,
+            familyIndexHint: familyIndexHint,
+            familyIndexStats: familyIndexStats,
+            familyPicked: familyPicked,
+            familyPickedCount: familyPickedCount,
+            familyAddMsg: familyAddMsg,
+            familyLimit: familyLimit,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

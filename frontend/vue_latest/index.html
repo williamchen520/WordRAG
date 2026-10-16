@@ -313,6 +313,128 @@
                                 </div>
                             </div>
 
+                            <!-- 词族学习路径（V11.17：同族词 + 一键加入词表） -->
+                            <div class="section">
+                                <div class="section-head-row">
+                                    <h3>🌳 词族</h3>
+                                    <button
+                                        class="family-btn"
+                                        :disabled="familyLoading"
+                                        @click="loadWordFamily()"
+                                    >{{ familyLoading ? '查找中…' : (familyWord ? '重新查找' : '查找同族词') }}</button>
+                                </div>
+
+                                <!-- 索引未构建：只提示，不发查询请求，页面照常可用 -->
+                                <div v-if="familyIndexReady === false" class="family-notready">
+                                    <p class="family-notready-title">🔧 词族索引尚未构建</p>
+                                    <p class="family-notready-hint">{{ familyIndexHint }}</p>
+                                    <button class="family-mini-btn" @click="checkFamilyIndex()">重新检查</button>
+                                </div>
+
+                                <template v-else>
+                                    <div v-if="familyLoading" class="family-loading">
+                                        <span class="family-spinner"></span>
+                                        正在按共享词根检索同族词…
+                                    </div>
+
+                                    <div v-else-if="familyError" class="family-error">
+                                        ⚠️ {{ familyError }}
+                                    </div>
+
+                                    <div v-else-if="familyWord" class="family-body">
+                                        <!-- 词根 -->
+                                        <div class="family-roots">
+                                            <span class="family-label">共享词根</span>
+                                            <span
+                                                v-for="r in familyRoots"
+                                                :key="'fr-' + r"
+                                                class="family-root-tag"
+                                            >{{ r }}</span>
+                                        </div>
+
+                                        <div v-if="familyMembers.length === 0" class="family-empty">
+                                            没找到「{{ familyWord }}」的同族词。
+                                            这不代表它没有词族 —— 只是词源数据里没有能和它共享词根、
+                                            且词根本身字面出现在词里的其它词。
+                                            <span v-if="familyRoots.length === 0">
+                                                另外：请确认你查的是<b>完整单词</b>（如 inspect）而不是<b>词根</b>
+                                                （如 spect）—— 词根本身通常不是独立词条，直接查会一无所获。
+                                            </span>
+                                        </div>
+
+                                        <template v-else>
+                                            <div class="family-actions">
+                                                <span class="family-count">
+                                                    同族 {{ familyMembers.length }} 个
+                                                    <span v-if="familyIndexStats.pairs" class="family-scale">
+                                                        （索引 {{ (familyIndexStats.stems / 10000).toFixed(1) }} 万词干）
+                                                    </span>
+                                                </span>
+                                                <button class="family-mini-btn" @click="setFamilyPickAll(true)">全选</button>
+                                                <button class="family-mini-btn" @click="setFamilyPickAll(false)">清空</button>
+                                                <button
+                                                    class="family-add-btn"
+                                                    :disabled="familyPickedCount === 0"
+                                                    @click="addPickedFamily()"
+                                                >加入当前词表（{{ familyPickedCount }}）</button>
+                                            </div>
+
+                                            <p v-if="familyAddMsg" class="family-addmsg">{{ familyAddMsg }}</p>
+
+                                            <div class="family-list">
+                                                <div
+                                                    v-for="m in familyMembers"
+                                                    :key="'fm-' + m.word"
+                                                    class="family-item"
+                                                    :class="{ picked: !!familyPicked[m.word], inbook: isInVocabBook(m.word) }"
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        class="family-check"
+                                                        :checked="!!familyPicked[m.word]"
+                                                        @change="toggleFamilyPick(m.word)"
+                                                    >
+                                                    <div class="family-main">
+                                                        <div class="family-word-row">
+                                                            <span
+                                                                class="family-word"
+                                                                @click="openFamilyWord(m.word)"
+                                                                title="点击查询这个单词"
+                                                            >{{ m.word }}</span>
+                                                            <span v-if="m.phonetic" class="family-phonetic">{{ m.phonetic }}</span>
+                                                            <span v-if="isInVocabBook(m.word)" class="family-inbook" title="已在单词本">✓</span>
+                                                        </div>
+                                                        <div v-if="m.meaning" class="family-meaning">{{ m.meaning }}</div>
+                                                        <div class="family-shared">
+                                                            <span class="family-shared-label">共享</span>
+                                                            <span
+                                                                v-for="s in m.shared"
+                                                                :key="'fs-' + m.word + '-' + s"
+                                                                class="family-shared-tag"
+                                                            >{{ s }}</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <button
+                                                v-if="familyMembers.length >= familyLimit && familyLimit < 100"
+                                                class="family-more-btn"
+                                                :disabled="familyLoading"
+                                                @click="loadMoreFamily()"
+                                            >显示更多同族词（当前 {{ familyLimit }} 个）</button>
+                                        </template>
+                                    </div>
+
+                                    <div v-else class="family-idle">
+                                        点「查找同族词」，按词源关系反查与
+                                        <b>{{ wordInfo ? wordInfo.word : searchWord }}</b>
+                                        共享词根的其它单词（如 port 会带出 import / export / transport）。
+                                        勾选后可一键加入当前词表。
+                                    </div>
+                                </template>
+                            </div>
+
                             <!-- 关系词（可展开） -->
                             <div v-if="relationsCount > 0" class="section">
                                 <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span></h3>
@@ -1463,6 +1585,7 @@
     <script src="js/vocab-sync.js"></script>
     <script src="js/quiz-module.js"></script>
     <script src="js/report-module.js"></script>
+    <script src="js/family-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

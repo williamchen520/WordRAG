@@ -1,0 +1,255 @@
+/**
+ * family-module.js（V11.17）—— 词族学习路径
+ *
+ * 背单词最大的浪费是「一个词一个词地背」。英语里大量词共享同一个词根，
+ * 学会一个就能顺带拿下一串：port（搬运）-> import / export / transport / portable / report…
+ * 后端 V11.15 已经把词源关系反查成了「词干 -> 词」的索引
+ * （19.2 万词干 / 88.8 万对，见 web_service/word_family.py），本模块负责把它变成可用的界面。
+ *
+ * 三件事：
+ * 1. 查询当前词的词族：列出词根本身 + 同族词（带音标、释义、共享词干）
+ * 2. 点任一同族词可就地跳转查询（复用 searchWord + handleSearch）
+ * 3. 勾选后一键批量加入当前词表（复用 addToVocabBook，含音标释义与 deckId）
+ *
+ * 降级：词族索引是「可重建的派生物」，没建不该让界面崩。
+ * 因此先问 /api/word-family/status，ready=false 时只提示、**不发第二个请求**。
+ *
+ * 用法与项目其它模块一致：window.createFamilyModule(ctx)
+ */
+window.createFamilyModule = function(ctx) {
+    var familyWord = ctx.familyWord;
+    var familyRoots = ctx.familyRoots;
+    var familyMembers = ctx.familyMembers;
+    var familyLoading = ctx.familyLoading;
+    var familyError = ctx.familyError;
+    var familyIndexReady = ctx.familyIndexReady;     // true / false / null(未知)
+    var familyIndexHint = ctx.familyIndexHint;
+    var familyIndexStats = ctx.familyIndexStats;     // { stems, pairs }
+    var familyPicked = ctx.familyPicked;             // { word: true }
+    var familyPickedCount = ctx.familyPickedCount;
+    var familyAddMsg = ctx.familyAddMsg;
+    var familyLimit = ctx.familyLimit;
+    var searchWord = ctx.searchWord;
+    var wordInfo = ctx.wordInfo;
+
+    // ctx 里由更早创建的模块提供的方法（family 模块最后创建，这里能拿到）
+    var isInVocabBook = ctx.isInVocabBook || function() { return false; };
+    var addToVocabBook = ctx.addToVocabBook || function() { return false; };
+
+    var PAGE_SIZE = 20;
+    var MAX_LIMIT = 100;          // 与服务端 word_family.get_family 的上限一致
+    var _statusPromise = null;    // 索引状态只问一次
+
+    var _json = function(resp) {
+        return resp.json().catch(function() { return {}; });
+    };
+
+    // ---- 索引状态：只查一次；ready=false 时后续不再发查询请求 ----
+    var ensureIndexChecked = function() {
+        if (familyIndexReady.value === true) return Promise.resolve(true);
+        if (_statusPromise) return _statusPromise;
+
+        _statusPromise = fetch('/api/word-family/status')
+            .then(function(r) { return _json(r); })
+            .then(function(d) {
+                var ready = !!(d && d.ready);
+                familyIndexReady.value = ready;
+                if (ready) {
+                    familyIndexStats.value = { stems: d.stems || 0, pairs: d.pairs || 0 };
+                    familyIndexHint.value = '';
+                } else {
+                    familyIndexStats.value = { stems: 0, pairs: 0 };
+                    familyIndexHint.value = (d && d.hint) ||
+                        '运行：python web_service/word_family.py --build（约 100 秒，只需一次）';
+                }
+                return ready;
+            })
+            .catch(function(e) {
+                // 连不上（后端没起）也算「不可用」，但允许下次点击重试
+                familyIndexReady.value = false;
+                familyIndexStats.value = { stems: 0, pairs: 0 };
+                familyIndexHint.value = '无法连接词族服务：' + (e && e.message ? e.message : e) +
+                    '（请确认后端已启动）';
+                _statusPromise = null;
+                return false;
+            });
+        return _statusPromise;
+    };
+
+    // ---- 换词时清空（由 app.js 的 resetDetailTranslation 调用，与构词法面板同步）----
+    var resetWordFamily = function() {
+        familyWord.value = '';
+        familyRoots.value = [];
+        familyMembers.value = [];
+        familyError.value = '';
+        familyLoading.value = false;
+        familyPicked.value = {};
+        familyPickedCount.value = 0;
+        familyAddMsg.value = '';
+        familyLimit.value = PAGE_SIZE;
+    };
+
+    var _findMember = function(w) {
+        for (var i = 0; i < familyMembers.value.length; i++) {
+            if (familyMembers.value[i].word === w) return familyMembers.value[i];
+        }
+        return null;
+    };
+
+    // ---- 勾选：默认勾上「还不在单词本里」的词，一键加入才成立 ----
+    var _resetPicks = function() {
+        var picked = {};
+        var cnt = 0;
+        for (var i = 0; i < familyMembers.value.length; i++) {
+            var w = familyMembers.value[i].word;
+            if (isInVocabBook(w)) continue;      // 已在单词本的不预选，避免重复
+            picked[w] = true;
+            cnt++;
+        }
+        familyPicked.value = picked;
+        familyPickedCount.value = cnt;
+    };
+
+    var toggleFamilyPick = function(w) {
+        if (!w) return;
+        var picked = familyPicked.value;
+        if (picked[w]) delete picked[w];
+        else picked[w] = true;
+        familyPickedCount.value = Object.keys(picked).length;
+    };
+
+    var setFamilyPickAll = function(on) {
+        var picked = {};
+        var cnt = 0;
+        if (on) {
+            for (var i = 0; i < familyMembers.value.length; i++) {
+                var w = familyMembers.value[i].word;
+                if (isInVocabBook(w)) continue;
+                picked[w] = true;
+                cnt++;
+            }
+        }
+        familyPicked.value = picked;
+        familyPickedCount.value = cnt;
+    };
+
+    // ---- 主入口：查同族词 ----
+    var loadWordFamily = function(word, limit) {
+        var w = (word && String(word).trim()) ||
+                (wordInfo.value && wordInfo.value.word) ||
+                (searchWord.value || '').trim();
+        if (!w) {
+            familyError.value = '请先搜索一个单词，再查同族词';
+            return Promise.resolve(false);
+        }
+        w = String(w).toLowerCase();
+
+        if (limit) familyLimit.value = Math.min(Math.max(1, limit), MAX_LIMIT);
+
+        familyLoading.value = true;
+        familyError.value = '';
+        familyAddMsg.value = '';
+        familyWord.value = '';
+        familyRoots.value = [];
+        familyMembers.value = [];
+        familyPicked.value = {};
+        familyPickedCount.value = 0;
+
+        return ensureIndexChecked().then(function(ready) {
+            // 索引没建就不发第二个请求（省一次必然 503 的往返，也让提示更清楚）
+            if (!ready) { familyLoading.value = false; return false; }
+
+            return fetch('/api/word-family/' + encodeURIComponent(w) +
+                         '?limit=' + familyLimit.value)
+                .then(function(r) {
+                    return _json(r).then(function(d) { return { status: r.status, body: d }; });
+                })
+                .then(function(res) {
+                    var d = res.body || {};
+
+                    // 索引在「查状态」和「查词族」之间被删掉，或者别的进程动过库 —— 兜住
+                    if (res.status === 503 || d.ok === false) {
+                        familyIndexReady.value = false;
+                        // 清掉缓存的状态 Promise：否则「重新检查」按钮只会拿到当年那个
+                        // 已经 resolve 成 true 的旧 Promise，按了等于没按
+                        _statusPromise = null;
+                        familyIndexHint.value = d.hint || '词族索引尚未构建';
+                        familyError.value = d.error || '词族索引尚未构建';
+                        familyLoading.value = false;
+                        return false;
+                    }
+
+                    var data = d.data || {};
+                    familyWord.value = data.word || w;
+                    familyRoots.value = data.roots || [];
+                    familyMembers.value = data.members || [];
+                    _resetPicks();
+                    familyLoading.value = false;
+                    return true;
+                });
+        }).catch(function(e) {
+            familyError.value = '查询同族词失败：' + (e && e.message ? e.message : e);
+            familyLoading.value = false;
+            return false;
+        });
+    };
+
+    // 「显示更多」：families 大到 20 个装不下时，把窗口放大再查一次
+    var loadMoreFamily = function() {
+        if (familyLimit.value >= MAX_LIMIT) return Promise.resolve(false);
+        return loadWordFamily(familyWord.value, familyLimit.value + PAGE_SIZE);
+    };
+
+    // ---- 批量加入当前词表 ----
+    var addPickedFamily = function() {
+        var picked = familyPicked.value;
+        var keys = Object.keys(picked);
+        if (!keys.length) {
+            familyAddMsg.value = '请先勾选要加入的单词';
+            return 0;
+        }
+
+        var deckId = (ctx.activeDeckId && ctx.activeDeckId.value) || '';
+        var deckName = '';
+        if (deckId && ctx.vocabDecks && ctx.vocabDecks.value[deckId]) {
+            deckName = ctx.vocabDecks.value[deckId].name;
+        }
+
+        var added = 0, skipped = 0;
+        for (var i = 0; i < keys.length; i++) {
+            var w = keys[i];
+            var m = _findMember(w);
+            if (addToVocabBook(w, m ? m.phonetic : '', m ? m.meaning : '', deckId)) added++;
+            else skipped++;                     // 已经在了（含并发/重复点击）
+        }
+
+        var msg = '已加入 ' + added + ' 个单词';
+        if (deckName) msg += '到词表「' + deckName + '」';
+        else msg += '（未归入词表，可在单词本里建词表后重加）';
+        if (skipped) msg += '；跳过 ' + skipped + ' 个已在单词本中的词';
+        familyAddMsg.value = msg;
+
+        // 刚加进去的词变成「已在单词本」，重新算一遍预选/勾选状态
+        _resetPicks();
+        return added;
+    };
+
+    // ---- 点同族词 -> 就地跳转查询 ----
+    var openFamilyWord = function(w) {
+        if (!w) return;
+        if (ctx.searchWord) ctx.searchWord.value = w;
+        if (ctx.switchTab) ctx.switchTab('word');
+        if (ctx.handleSearch) ctx.handleSearch();
+    };
+
+    return {
+        loadWordFamily: loadWordFamily,
+        resetWordFamily: resetWordFamily,
+        loadMoreFamily: loadMoreFamily,
+        toggleFamilyPick: toggleFamilyPick,
+        setFamilyPickAll: setFamilyPickAll,
+        addPickedFamily: addPickedFamily,
+        openFamilyWord: openFamilyWord,
+        checkFamilyIndex: ensureIndexChecked,
+    };
+};

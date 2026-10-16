@@ -18,19 +18,20 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **V11.16** |
+| 版本 | **V11.17** |
 | 分支 | `feature/morphology-databases`（仓库默认分支；`main` 只有 LICENSE，**永不改动**） |
-| HEAD | 以 `git log -1` 为准（写死哈希必然过时；当前主线 V11.16 服务启动缺陷修复） |
+| HEAD | 以 `git log -1` 为准（写死哈希必然过时；当前主线 V11.17 词族前端） |
 | 后端状态 | 同步回归 **16/16**、词族回归 **28/28**、输出编码回归 **6/6**、启动冒烟 **通过**；`VOCAB_SYNC_AVAILABLE: True`、`WORD_FAMILY_AVAILABLE: True` |
-| 前端状态 | **V11.8～V11.14 新增的所有 UI 都没在浏览器里跑过**（曲线 / 测验 / 报告 / 词表 / 导入 / 同步面板） |
+| 前端状态 | 机验全绿（无头 harness 11 节 exit 0，暴露 266 个名字）。但**V11.8 之后新增的所有 UI 都没在浏览器里跑过**（曲线 / 测验 / 报告 / 词表 / 导入 / 同步面板 / **词族**） |
 | 服务启动 | ✅ **V11.16 起可正常启动**（含"输出重定向到日志文件"场景）。P1「启动即崩」已修 —— 处置记录见 T1「发现的问题」下方 |
-| 当前占用 | 无（WorkBuddy 于 2026-10-16 09:20 完成 P1 修复并释放） |
+| 当前占用 | 无（WorkBuddy 于 2026-10-16 09:50 完成 T6 词族前端并释放） |
 | T1 进度 | **机验部分已全绿**（详见 T1「发现的问题」）；剩余**浏览器实机渲染与交互**未做 |
+| T6 进度 | ✅ **已完成**（V11.17：`family-module.js` + 模板面板 + 样式 + 无头回归 11.1～11.6）。剩余**浏览器实机看一眼** |
 | 词族索引 | **已构建**（`data/word_family.db`，52MB，19.2 万词干 / 88.8 万对）。该文件在 `data/` 下、已被 gitignore，**本机已有，无需重跑**；换机器或删库后才需要 `python web_service/word_family.py --build`（约 100 秒） |
-| 架构文档 | `docs/ARCHITECTURE.md`（模块边界 / 数据流 / 禁止事项，2026-10-16 建立并核对过代码；V11.16 补入 `console_io.py`） |
-| 代码清理 | **2026-10-16 已归档**：`archive/`（static_old 1.24 万行 + query_engine 0.24 万行 + 旧入口 app.py）+ 删 app.js.v116.bak。仓库 4.0 万 → **2.56 万行**（V11.16 又补了 2 个测试文件与 `console_io.py`）。各套回归全绿 |
+| 架构文档 | `docs/ARCHITECTURE.md`（模块边界 / 数据流 / 禁止事项，2026-10-16 建立并核对过代码；V11.16 补 `console_io.py`，V11.17 补 `family-module.js` 与词族降级规则） |
+| 代码清理 | **2026-10-16 已归档**：`archive/`（static_old 1.24 万行 + query_engine 0.24 万行 + 旧入口 app.py）+ 删 app.js.v116.bak。仓库 4.0 万 → **2.60 万行**（口径与精确数字见 ARCHITECTURE §1 / VERSION_HISTORY 版本统计）。各套回归全绿 |
 
-**一句话**：功能代码写完了也做了无浏览器回归，但**没被人眼看过**。下一步第一优先级是实机验证。
+**一句话**：功能代码写完了也做了无浏览器回归，但**没被人眼看过**。下一步第一优先级是实机验证（T1 + T6 一起看）。
 
 ### 处理顺序（用户 2026-10-16 04:10 定）
 
@@ -39,14 +40,15 @@
 `python tools/init_collab.py --target <科研助手仓库> --name "科研助手智能体" --branch <分支>`
 （需要先拿到它的仓库路径）。
 
-本仓库的收尾顺序：**T1（浏览器实机）→ T6（词族前端 UI）→ 再看 T4 / T5**。
+本仓库的收尾顺序：~~T1 → T6~~ → **现在只剩 T1 的浏览器实机部分**（T6 已由 WorkBuddy 于 2026-10-16 完成），
+之后再看 T4 / T5。
 
 ---
 
-## 📌 明天开工：直接把这段贴给 VS Code 里的 CodeBuddy
+## 📌 开工：直接把这段贴给 VS Code 里的 CodeBuddy
 
 > 下面这段是**可直接复制粘贴**的开工指令，已经把上下文压到最小（它会自动读 `AGENTS.md`）。
-> 一次只做一件事：**先 T1 收尾（浏览器看），再 T6（词族前端）**。别一次全领。
+> 现在队列里**只剩 T1 的浏览器实机部分**（T6 已完成），一次只做这一件事。
 
 ```
 读 AGENTS.md 和 docs/HANDOFF.md。分支 feature/morphology-databases，不要动 main。
@@ -57,7 +59,7 @@
 准备（务必按顺序）：
 1. cd f:/etymology-rag/web_service
 2. & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
-3. 先 curl http://localhost:5000/api/stats 确认 version 是 V11.16
+3. 先 curl http://localhost:5000/api/stats 确认 version 是 V11.17
    —— 端口上很可能有旧进程残留，不确认会拿旧版本当新版本验收
 4. 打开 http://localhost:5000 并开 F12 控制台，任何红色报错都记下来
 
@@ -67,20 +69,13 @@
 
 按 HANDOFF.md 里 T1 的 6 项验收清单逐条给结论，格式：
 「通过 / 异常 + 具体现象 + F12 报错原文」。
+T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一起看：
+查 port → 点「查找同族词」→ 看词根标签、同族词列表、勾选、加入当前词表。
 发现的问题只记录到 HANDOFF.md 的「发现的问题」，不要改业务代码。
-
-做完再领 T6。每次只改 1-2 个文件。
 ```
 
-**T1 做完后领 T6（词族前端 UI）**，指令：
-
-```
-领 docs/HANDOFF.md 的 T6：新建 frontend/vue_latest/js/family-module.js。
-后端已就绪，接口在 HANDOFF.md 的 T6 卡片里。
-硬约束：不要塞进 app.js；script 放在 report-module.js 之后、app.js 之前；
-不用 ES Module。索引未建时接口返回 503，前端必须优雅降级。
-改完在浏览器里看一眼，别只靠推断。
-```
+**T1 通过之后还剩**：T4（盘点 V10 丢失的 126 个函数）、T5（Anki/CSV 导入导出）。
+两张卡都在下面「2 待办队列」里，都还没有人领。
 
 ---
 
@@ -99,7 +94,11 @@
 > WorkBuddy 于 2026-10-16 09:00–09:20 持有 `web_service/` + `tests/` + `docs/` 修 P1（V11.16：`console_io.py`、
 > 三个入口模块、两个新测试、四份文档），**已完成并释放**。
 >
-> T1 剩余部分（浏览器实机渲染 / 交互 / F12）**仍无人占用，待领**；T6 同时空闲可领。
+> WorkBuddy 于 2026-10-16 09:24–09:50 持有 `frontend/vue_latest/` + `tests/` + `docs/` 做 T6（V11.17：
+> 新建 `family-module.js`、`index.html` 加面板与脚本、`css/style.css` 加样式、无头回归加第 11 节），
+> **已完成并释放**。
+>
+> T1 剩余部分（浏览器实机渲染 / 交互 / F12）**仍无人占用，待领**。
 >
 > ⚠️ **本文件（HANDOFF.md）本身也要登记锁。** 唯一例外是第 5 节的交接日志——它只追加，天然安全。
 > 2026-10-16 发生过：CodeBuddy 改本文件的同时 WorkBuddy 也在改，靠 `git diff` 才发现的。
@@ -114,7 +113,7 @@
 - **归属**：VS Code + CodeBuddy
 - **状态**：待领
 - **涉及文件**：**只读，不要改**。发现问题只记录到本节下方「发现的问题」。
-- **目标**：确认 V11.8～V11.14 新增的 6 处 UI 真的能渲染、能交互。
+- **目标**：确认 V11.8～V11.17 新增的 7 处 UI 真的能渲染、能交互。
 - **准备**：
   ```powershell
   cd f:/etymology-rag/web_service
@@ -123,14 +122,17 @@
   #    （早期这张卡写的是 <path>/vocabulary.db，照抄会直接起不来 —— P3 已修）
   ```
   打开 http://localhost:5000 ，**同时开 F12 控制台**，任何红色报错都要记下来。
-- **验收清单**（6 项全要有结论）：
+- **验收清单**（7 项全要有结论）：
   1. 单词本 → 📈 学习曲线：SVG 是否真的画出两条线（不复习 / 间隔复习），X 轴刻度、复习点标记是否正常
   2. 单词本 → 🎯 测验：能否出题、选项对错高亮、成绩单统计是否正确
   3. 单词本 → 报告：总览 / 近 7 天趋势 / 难词 TOP10 / 记忆强度分布 / 进度预测，有没有错位或空白
   4. 词表（Deck）切换下拉：切表后新词、复习、进度是否跟着变
   5. txt 导入：拖一个 UTF-8 的和一个 **GBK 记事本存的文件**，看识别词数与中文是否乱码
   6. 同步面板：注册 / 登录 / 显示同步状态（后端没起时应该显示"同步不可用"而不是崩）
-- **完成标准**：6 项逐条给出「通过 / 异常+具体现象」，填写「发现的问题」。
+  7. **V11.17 词族**（原 T6 验收项 4，一并看）：搜索 `port` → 点「🌳 词族」的「查找同族词」，
+     看词根标签、同族词列表（音标/释义/共享词干）、勾选状态；点任一词是否跳转查询；
+     「加入当前词表」后切到「我的收藏」看词是否真进去了
+- **完成标准**：7 项逐条给出「通过 / 异常+具体现象」，填写「发现的问题」。
 - **发现的问题**：
 
 #### 🔴 V11.15 复验（2026-10-16 04:10 · CodeBuddy）—— 新增 2 条环境级问题
@@ -323,29 +325,70 @@
 - 回归：`tests/test_word_family.py` **28/28 通过**（纯函数与过滤器，秒级，不重建索引）
 - **已知局限**（诚实声明）：`spectator` 仍会带出 speccy / acespec 这类新造词；
   `dictionary` 带出 dicer / dicey（共享 `dic`）。UI 侧已有 `score`（共享词干数）可用于排序提示。
+- **前端接线后新测到的数据质量问题**（2026-10-16 09:45，详见 T6 卡的「数据质量」小节）：
+  同形异义（`port` 混进 aport / porta / porty / oporto）、屈折变位表（`actest` / `acteth`）、
+  专有名词漏网（`oporto` 的 `pos_list` 没有 `name`）。
+  **这是 T3 后续可改进的地方**，一个低成本方向：要求"共享词干 ≥2 个"再入选。
 
 ---
 
-### T6 · 词族前端 UI（family-module.js）— **新，待领**
+### T6 · 词族前端 UI（family-module.js）— ✅ **已完成（V11.17）**，仅剩浏览器实机看一眼
 
-- **归属**：WorkBuddy（一次性生成模块）或 VS Code + CodeBuddy —— 谁领都行，领了在「1 锁」登记
-- **状态**：待领（后端已就绪，随时可接）
-- **涉及文件**：新建 `frontend/vue_latest/js/family-module.js`；`index.html` 追加 `<script>`
-  （**放在 report-module.js 之后、app.js 之前**）+ 一个子页；`css/style.css` 追加 V11.15 块
-  （**不要塞进 app.js**，见 AGENTS.md 硬约束 #4）
-- **可用的后端接口**：
+- **归属**：WorkBuddy（2026-10-16 09:24–09:50 领取并完成）
+- **状态**：**完成**（浏览器实机部分并入 T1 验收项 7）
+- **实际涉及文件**：新建 `frontend/vue_latest/js/family-module.js`（252 行）；
+  `index.html` 追加 `<script>`（放在 `report-module.js` 之后、`app.js` 之前）
+  + 单词详情页「构词法分析」下方一个面板；`css/style.css` 追加 V11.17 块（271 行）；
+  `tests/verify_frontend_headless.js` 加第 11 节；`app.js` 只动了三处（声明 ref / 合并 ctx / 展开 return）
+- **界面位置的决定**：原卡片写的是"一个子页"，实际做成**单词详情页内的一个面板**（构词法分析的兄弟）。
+  理由：词族的价值在于"正在看这个词，顺手把它的一族都拿下"，单独开标签页会把上下文割断。
+- **后端接口**（⚠️ **此处已按代码订正** —— 原卡片写错了）：
   ```
-  GET /api/word-family/status                  -> {ready, stems, pairs, db}
-  GET /api/word-family/<word>?limit=20         -> {word, roots:[...], members:[{word,phonetic,meaning,shared,score}]}
-  GET /api/word-family/<word>/roots            -> {word, roots:[...]}
+  GET /api/word-family/status          -> 200 {ok:true, ready:bool, db, stems?, pairs?}
+  GET /api/word-family/<word>?limit=20 -> 200 {ok:true, data:{word, roots:[...],
+                                                 members:[{word,phonetic,meaning,shared,score}]}}
+  索引未建时                            -> 503 {ok:false, error, hint}
+  GET /api/word-family/<word>/roots    -> 200 {ok:true, word, roots:[...]}
   ```
-  索引未建时返回 **503** + `hint`，前端要**优雅降级**（显示"词族索引未构建"而不是崩）。
-- **验收清单**：
-  1. 查一个词能列出同族词，点任一词可跳转查询
-  2. 「一键加入当前词表」能把整族词批量加进 vocabWords（复用 `addToVocabBook`）
-  3. 未建索引时显示提示，页面不崩
-  4. 浏览器实机看一眼（曲线之外的第二处 UI）
-- **注意**：`/api/word-family/status` 的 `ready` 为 false 时不要发第二个请求。
+  > 原卡片写成扁平的 `{word, roots, members}`，实际**外层有 `{ok, data}` 包装**；
+  > 未建索引是 **503**（不是 200）。按 `ARCHITECTURE.md` §6「以代码为准并立刻改文档」订正。
+- **验收结果**：
+  | 项 | 结果 |
+  |---|---|
+  | 1 查同族词 + 点词跳转 | ✅ 无头 11.1 / 11.5：点 `transport` 真的发出 `/api/word/transport` |
+  | 2 一键加入当前词表 | ✅ 无头 11.2：3 个词带音标释义与 `deckId` 落进 `vocabWords` |
+  | 3 未建索引优雅降级 | ✅ 无头 11.3：**只发 1 个请求**（用请求计数钉住），给出补救命令，`loading` 复位 |
+  | 4 浏览器实机 | ⏳ 并入 T1 验收项 7 |
+- **附带做的**：`resetWordFamily()` 挂在换词链路上（`handleSearch → resetDetailTranslation`），
+  避免上一个词的词族留在界面上；同族词超过 20 个时可「显示更多」（服务端上限 100）。
+
+#### ⚠️ 数据质量：今天用真库抽查的结果（**不是 bug，是已知局限，写下来免得下一班误以为坏了**）
+
+本轮起真服务查了 4 个词（`word_family.py --query`），结果分三档：
+
+| 词 | 结果 | 评价 |
+|---|---|---|
+| `dictionary` | dictum / indict / dictate / diction / dictator / malediction / dictatorship / dict | ✅ **正是想要的学习路径**（共享 `dic,dict`） |
+| `act` | actor / enact / action / actual / acting / coact | ✅ 好 |
+| `port` | import / deport / sport / portal / porter / apport | ⚠️ 同时混进 aport(左舷) / porta(肝门) / porty(波特酒) / **oporto(波尔图，地名)** |
+| `spect` | **0 个** | ⚠️ 这是**预期行为**：`spect` 不是独立词条，`get_roots('spect')` 查不到关系 →
+
+模板已改为提示"请查完整单词而不是词根" |
+
+**四类噪音（根因都在数据/词干归一，不在前端）**：
+
+1. **同形异义**：`port` 的"搬运"义与"港口/左舷"义都是 `port`，两道子串过滤器分不开。
+   这是当前算法的天花板，要解决需要引入义项级别的消歧（成本高）。
+2. **屈折变位表混入**：`actest` / `acteth`（古英语第二/三人称单数）。
+   来自 `words` 表里的屈折条目，对学习者无价值。
+3. **新造/衍生词**：`dictionaryese` / `antidictionary`。
+4. **专有名词漏网**：`oporto` 的释义明写"port city in northwest Portugal"，
+   但它的 `pos_list` 里没有 `name`，所以过了 `_is_proper_noun` 过滤。
+
+**为什么这一轮不改**：改这里等于改 `word_family.py` 的检索与过滤策略（T3 的地盘），
+属于另一件事。按 `AGENTS.md` §4「一次只做一件事」，本轮只做前端接线，
+把观察结果留给 T3 —— **但也别默默把噪音当正常**。
+**好消息**：`score`（共享词干数）已经在返回里，未来按"共享词干要求 ≥2 个"过滤是个低成本改进方向。
 
 ### T4 · 盘点 V10 丢失的 126 个函数
 
@@ -381,8 +424,10 @@
 | V11.15 | 词族学习路径**后端**（`word_family.py` + 独立索引库） | `tests/test_word_family.py` 28 项；索引 19.2 万词干 / 88.8 万对 |
 | V11.15 修订 | 构词法规则路径漏了 `rules/` → 78 条形态规则**从来没被加载过** | 启动日志由「分类槽规则: 未找到」变为「已加载」 |
 | V11.16 | 修复 P1「服务启动即崩」+ 输出编码安全化（`console_io.py`） | `tests/test_console_safety.py` 6 项、`tests/smoke_service_startup.py` 通过 |
+| **V11.17** | **词族学习路径前端**（`family-module.js` + 详情页面板 + 样式） | `tests/verify_frontend_headless.js` 第 11 节（11.1～11.6）；暴露名字 246 → **266**，exit 0 |
 
-> V11.15 的前端 UI（`family-module.js`）**未做**，见 T6。
+> 至此 V11.8 之后新增的前端功能**全部有了无浏览器回归**，
+> 但它们**仍然没有一个人眼看过的界面** —— 那是 T1 唯一剩下的事。
 
 ---
 
@@ -488,6 +533,34 @@
      （2026-10-16 已发生过一次 Undo 误删工作产物）。
 - 改动已 commit **并 push** 到 `feature/morphology-databases`（`11d67c7..013c287`，
   本地与远端已核对完全同步；HEAD 以 `git log -1` 为准）。
+
+---
+
+### 2026-10-16 09:24–09:50 · WorkBuddy（领 T6，版本 → V11.17）
+
+- **开工记录**（09:24）：领取 T6，持有 `frontend/vue_latest/` + `tests/` + `docs/`。
+- **先读代码再动手**：`report-module.js` / `morphology-module.js` / `vocab-sync.js`（模块契约）、
+  `api.js`、`utils.js`、`app.js` 的「模块化整合」段、`index.html` 标签页结构、`style.css` 设计语言、
+  `word_family.py` 的真实返回结构。**没有靠猜**。
+- **做出 3 个决定**（都写进了卡片和 ARCHITECTURE）：
+  1. **位置**：做成单词详情页里面板（构词法分析的兄弟），**不是**独立标签页 ——
+     词族的价值在于"正在看这个词"，独立页会割断上下文。这是对原卡片"一个子页"的主动偏离。
+  2. **预选规则**：默认勾上"还不在单词本里"的词，已在单词本的不预选并显示绿色 ✓ ——
+     "一键加入"既成立又**不会重复加词**。
+  3. **降级规则**：先 `/status`，`ready=false` 时**只提示、不发第二个请求**，并给出补救命令。
+- **交付**：`family-module.js`（252 行）、`index.html`（面板 + script，共 +119 行）、
+  `css/style.css`（V11.17 块，+271 行）、`tests/verify_frontend_headless.js`（第 11 节 +180 行）。
+  `app.js` 只动了三处：声明 12 个 ref、合并进 ctx、展开进 return，**零业务逻辑**。
+- **验收固化**（这是本轮最重要的产出）：无头测试把服务端**三种状态**都演了一遍 ——
+  11.1 正常路径（请求序列恰为 status + 词族两个）/ 11.2 批量加入（音标、释义、`deckId` 三项都校验）/
+  11.3 索引未建（**用请求计数证明只发了 1 个请求**）/ 11.4 空词、空词族、显示更多（`limit=40`）/
+  11.5 点词跳转 + 换词清空。暴露名字 246 → **266**，exit 0。
+- **回归全绿**：前端无头 exit 0、同步 16/16、词族 28/28、编码 6/6、启动冒烟通过。
+- **顺手订正两处文档与代码不符**（ARCHITECTURE §6 的规矩）：
+  1. T6 卡片的接口形状写错了（扁平 vs `{ok,data}` 包装；503 而非 200）→ 已订正卡片。
+  2. `VERSION_HISTORY.md` 的「前端 .js 5,362 行」实测应为 **5,066**（统计口径没写清导致无法复核）
+     → 已把口径写全并给出可复现命令。
+- **未做**：浏览器实机看一眼（并入 T1 验收项 7）。这是**唯一**剩下的收尾工作。
 
 ---
 
