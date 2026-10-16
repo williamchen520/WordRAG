@@ -160,6 +160,96 @@ def main():
         check('spect 的常见成员在前（respect / prospect / inspect / spectacle）',
               len({'respect', 'prospect', 'inspect', 'spectacle'} & set(sw)) >= 3, sw[:6])
 
+    # --- 11 词根 / 词缀判定（V11.28：词缀不许冒充词根）---
+    print('\n11) 词根/词缀判定')
+    check('规模上限是个具体数（不是 None）', isinstance(wf.MAX_ROOT_FAMILY, int),
+          wf.MAX_ROOT_FAMILY)
+    check('词缀表非空且元素是小写词干',
+          bool(wf.AFFIX_STEMS) and all(s == s.lower() for s in wf.AFFIX_STEMS),
+          sorted(wf.AFFIX_STEMS))
+
+    # 纯函数层：三个分支 + 混合
+    u, ig = wf.classify_roots(['ness'], {'ness': 10848})
+    check("规模超上限 -> 判为非词根", u == [] and ig[0]['reason'] == 'too_common', (u, ig))
+    u, ig = wf.classify_roots(['hood'], {'hood': 674})
+    check("在词缀表里 -> 判为词缀（哪怕规模没超上限）",
+          u == [] and ig[0]['reason'] == 'affix', (u, ig))
+    u, ig = wf.classify_roots(['port'], {'port': 191})
+    check('正常规模 -> 留作词根', u == ['port'] and ig == [], (u, ig))
+    u, ig = wf.classify_roots(['happ', 'ness'], {'happ': 24, 'ness': 10848})
+    check('混合时只摘掉词缀，真词根留下',
+          u == ['happ'] and [x['stem'] for x in ig] == ['ness'], (u, ig))
+    check('被判掉的理由与规模一起返回（前端要能解释）',
+          ig and set(ig[0].keys()) == {'stem', 'size', 'reason'}, ig[0] if ig else None)
+
+    # ⚠️ 反向约束：**小规模的前缀型词干是真词根，不许一刀切丢掉**。
+    # 项目里已有的 rules/morpheme_variant_rules.json 列的是拉丁前缀变体，
+    # 实测它们的规模都很小（sum 91 / por 103 / com 68 / con 86），
+    # 而这些恰恰是**合法的具体词根**（sum 那一族的成员是 assume / consume / resume）。
+    # 所以那张表**不能**直接当停用表 —— 这条断言就是钉住这一点。
+    for s in ('sum', 'por', 'com', 'con', 'red'):
+        check("'%s' 不在词缀表里（它是真词根，丢掉会毁掉真词族）" % s,
+              s not in wf.AFFIX_STEMS)
+    u, _ = wf.classify_roots(['sum'], {'sum': 91})
+    check('sum（91 词的真词族）必须留作词根', u == ['sum'], u)
+
+    # 端到端：修好之前这些词的同族词全是后缀带来的噪音
+    if not exists:
+        print('  [跳过] 词族库未建，端到端判定无法验证')
+    else:
+        wf.set_main_db(os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db'))
+        # happiness：修之前首位是 business（-ness 后缀族），真同族 happy 被挤掉
+        dh = wf.get_family('happiness', 20)
+        hw = [m['word'] for m in dh['members']]
+        check("happiness 的词根只剩 happ（ness 被摘掉）", dh['roots'] == ['happ'], dh['roots'])
+        check('happiness 的同族词里有 happy', 'happy' in hw, hw[:6])
+        check('happiness 的同族词里**没有** business（后缀噪音）', 'business' not in hw, hw[:6])
+        check("family_kind 标为 root", dh.get('family_kind') == 'root', dh.get('family_kind'))
+
+        # portable / readable：修之前被 -able 词（available / able / considerable）淹没
+        dp = wf.get_family('portable', 20)
+        pw = [m['word'] for m in dp['members']]
+        check('portable 的词根只剩 port', dp['roots'] == ['port'], dp['roots'])
+        check('portable 的同族词里没有 available / able',
+              'available' not in pw and 'able' not in pw, pw[:6])
+
+        dr = wf.get_family('readable', 20)
+        rw = [m['word'] for m in dr['members']]
+        check('readable 的词根只剩 read', dr['roots'] == ['read'], dr['roots'])
+        check('readable 的同族词里没有 available', 'available' not in rw, rw[:6])
+
+        # careless：修之前是 less(434) / unless(88) / nevertheless —— 全是 -less 噪音
+        dc = wf.get_family('careless', 20)
+        cw = [m['word'] for m in dc['members']]
+        check('careless 的同族词里没有 unless / nevertheless',
+              'unless' not in cw and 'nevertheless' not in cw, cw[:8])
+        check('careless 的同族词里有 care / careful',
+              bool({'care', 'careful'} & set(cw)), cw[:8])
+
+        # movement / development：-ment 后缀（1310 词）不是词根
+        dm = wf.get_family('movement', 20)
+        check('movement 的词根里没有 ment（后缀表命中）',
+              'ment' not in dm['roots'], dm['roots'])
+        check('movement 的同族词里有 move', 'move' in [m['word'] for m in dm['members']],
+              [m['word'] for m in dm['members'][:6]])
+
+        # 回归底线：port / spect 这两族不能被判定层改坏
+        d0 = wf.get_family('port', 20)
+        check('port 仍返回 20 条（判定层没误伤）', len(d0['members']) == 20,
+              len(d0['members']))
+        check('port 的词根仍是 port', d0['roots'] == ['port'], d0['roots'])
+        # ⚠️ 这条要拿**确实有被排除词根**的词来钉（拿 port 钉是空断言：它 roots_ignored 就是 []）。
+        # 被排除的东西必须真的送回来，否则前端没有任何依据解释「词根为什么变少」。
+        dpi = wf.get_family('portable', 20)
+        check('portable 的 roots_ignored 非空且含 abl',
+              [x['stem'] for x in dpi['roots_ignored']] == ['abl'],
+              dpi['roots_ignored'])
+        check('roots_ignored 每项字段齐全（stem/size/reason）',
+              all(set(x) == {'stem', 'size', 'reason'} for x in dpi['roots_ignored']),
+              dpi['roots_ignored'])
+        check('roots_ignored 的 size 是真规模（abl 实测 4208）',
+              dpi['roots_ignored'][0]['size'] > 1000, dpi['roots_ignored'][0]['size'])
+
     failed = [r for r in _RESULTS if not r[0]]
     print('\n' + '-' * 60)
     print('共 %d 项，通过 %d，失败 %d' % (len(_RESULTS), len(_RESULTS) - len(failed), len(failed)))

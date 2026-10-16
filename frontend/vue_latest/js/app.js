@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.27';
+var APP_VERSION = 'V11.28';
 
 // ==================== 图谱配置常量 ====================
 
@@ -293,6 +293,9 @@ createApp({
         var familyPickedCount = ref(0);
         var familyAddMsg = ref('');
         var familyLimit = ref(20);            // 本次查询取多少个同族词（上限 100）
+        // V11.28：词根/词缀判定 —— 词缀不许冒充词根（否则 happiness 的同族词会变成 business）
+        var familyKind = ref('');             // root(同族) / affix(只剩词缀词根，已降级标注) / none
+        var familyIgnored = ref([]);          // 被判掉、没拿来算词族的词根 [{stem,size,reason}]
         // V11.13：主动回忆测验
         var quizActive = ref(false);
         var quizMode = ref('choice');       // choice / spell
@@ -1452,6 +1455,8 @@ createApp({
             familyPickedCount: familyPickedCount,
             familyAddMsg: familyAddMsg,
             familyLimit: familyLimit,
+            familyKind: familyKind,
+            familyIgnored: familyIgnored,
             wordInfo: wordInfo,
         };
 
@@ -1990,6 +1995,8 @@ createApp({
             familyPickedCount: familyPickedCount,
             familyAddMsg: familyAddMsg,
             familyLimit: familyLimit,
+            familyKind: familyKind,
+            familyIgnored: familyIgnored,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

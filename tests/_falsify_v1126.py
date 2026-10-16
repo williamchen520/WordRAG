@@ -18,6 +18,7 @@ import sys
 
 ROOT = 'F:/etymology-rag'
 NODE = 'C:/Users/chenwei/.workbuddy/binaries/node/versions/22.22.2-6/node.exe'
+PY = ROOT + '/venv_rag/Scripts/python.exe'
 FILES = {
     'utils': ROOT + '/frontend/vue_latest/js/utils.js',
     'app': ROOT + '/frontend/vue_latest/js/app.js',
@@ -27,6 +28,9 @@ FILES = {
     'cloze': ROOT + '/frontend/vue_latest/js/cloze-module.js',
     'quiz': ROOT + '/frontend/vue_latest/js/quiz-module.js',
     'anki': ROOT + '/frontend/vue_latest/js/anki-module.js',
+    # V11.28：词族判定（后端）与词族 UI（_falsify_v1128.py 用）
+    'family': ROOT + '/web_service/word_family.py',
+    'fammod': ROOT + '/frontend/vue_latest/js/family-module.js',
 }
 
 
@@ -37,6 +41,17 @@ def md5(path):
 
 def run_suite():
     r = subprocess.run([NODE, 'tests/verify_frontend_headless.js'],
+                       cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    return r.returncode, (r.stdout or '') + (r.stderr or '')
+
+
+def run_py_family_suite():
+    """跑 Python 侧的词族回归（test_word_family.py）。
+
+    V11.28 起假绿检验要覆盖**后端**，而原来的驱动器只会跑 node 无头 harness ——
+    所以把「跑哪套」抽成参数，而不是抄一份新驱动器（抄第二份必然分叉）。
+    """
+    r = subprocess.run([PY, 'tests/test_word_family.py'],
                        cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
     return r.returncode, (r.stdout or '') + (r.stderr or '')
 
@@ -167,11 +182,15 @@ def _install_signal_handlers():
                 pass
 
 
-def run_checks(checks, files, label):
-    """驱动器（两份检验共用一份实现 —— 抄第二遍必然分叉）。
+def run_checks(checks, files, label, runner=None, red_marker='=== 无头运行时验证：发现问题'):
+    """驱动器（各版检验共用一份实现 —— 抄第二遍必然分叉）。
+
+    runner：跑哪套回归。默认 node 无头 harness；后端那几项传 run_py_family_suite。
+    red_marker：整套报红的标志串（只用于打印观测，判定仍看退出码 + 命中断言）。
 
     返回 0 = 全部命中，1 = 有问题。
     """
+    runner = runner or run_suite
     _install_signal_handlers()
 
     # 先做**完整预检**再动任何文件：任何一条片段对不上就整体不跑。
@@ -208,9 +227,9 @@ def run_checks(checks, files, label):
         try:
             with open(path, 'wb') as f:
                 f.write(patched.encode('utf-8'))
-            code, out = run_suite()
+            code, out = runner()
             hit = expect in out
-            other_fail = '=== 无头运行时验证：发现问题' in out
+            other_fail = red_marker in out
             print('  %s %s' % ('HIT ' if (code != 0 and hit) else 'MISS', name))
             print('       退出码=%d 命中预期断言=%s 整体报红=%s' % (code, hit, other_fail))
             if not (code != 0 and hit):

@@ -14,6 +14,11 @@
  * 降级：词族索引是「可重建的派生物」，没建不该让界面崩。
  * 因此先问 /api/word-family/status，ready=false 时只提示、**不发第二个请求**。
  *
+ * V11.28 起后端会做「词根 / 词缀判定」：派生词缀（-ness / -able / -ment / -less…）
+ * 不再冒充词根，被判掉的词根通过 `roots_ignored` 送回来、`family_kind` 说明整族性质。
+ * 本模块负责**把它讲明白**：family_kind='affix' 时明说「这些词共享的是后缀、未必同源」，
+ * 因为静默少掉几个词根，用户只会以为功能坏了。
+ *
  * 用法与项目其它模块一致：window.createFamilyModule(ctx)
  */
 window.createFamilyModule = function(ctx) {
@@ -29,6 +34,8 @@ window.createFamilyModule = function(ctx) {
     var familyPickedCount = ctx.familyPickedCount;
     var familyAddMsg = ctx.familyAddMsg;
     var familyLimit = ctx.familyLimit;
+    var familyKind = ctx.familyKind;                 // V11.28：root / affix / none
+    var familyIgnored = ctx.familyIgnored;           // V11.28：被判掉的词根 [{stem,size,reason}]
     var searchWord = ctx.searchWord;
     var wordInfo = ctx.wordInfo;
 
@@ -87,6 +94,8 @@ window.createFamilyModule = function(ctx) {
         familyPickedCount.value = 0;
         familyAddMsg.value = '';
         familyLimit.value = PAGE_SIZE;
+        familyKind.value = '';
+        familyIgnored.value = [];
     };
 
     var _findMember = function(w) {
@@ -154,6 +163,8 @@ window.createFamilyModule = function(ctx) {
         familyMembers.value = [];
         familyPicked.value = {};
         familyPickedCount.value = 0;
+        familyKind.value = '';
+        familyIgnored.value = [];
 
         return ensureIndexChecked().then(function(ready) {
             // 索引没建就不发第二个请求（省一次必然 503 的往返，也让提示更清楚）
@@ -182,6 +193,10 @@ window.createFamilyModule = function(ctx) {
                     var data = d.data || {};
                     familyWord.value = data.word || w;
                     familyRoots.value = data.roots || [];
+                    // V11.28：后端会把「其实是词缀」的词根摘出去，并如实标出 family_kind。
+                    // 前端要做的是**把它讲清楚** —— 静默少几个词根，用户只会以为坏了。
+                    familyKind.value = data.family_kind || 'root';
+                    familyIgnored.value = data.roots_ignored || [];
                     familyMembers.value = data.members || [];
                     _resetPicks();
                     familyLoading.value = false;

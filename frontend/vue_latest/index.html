@@ -382,11 +382,36 @@
                                             >{{ r }}</span>
                                         </div>
 
+                                        <!-- V11.28：被判掉的词根必须说明白 —— 静默少几个词根，
+                                             用户只会以为功能坏了（和静默污染一样不可接受） -->
+                                        <div v-if="familyIgnored.length" class="family-ignored">
+                                            <span class="family-label family-label-muted">已排除</span>
+                                            <span
+                                                v-for="ig in familyIgnored"
+                                                :key="'fi-' + ig.stem"
+                                                class="family-ignored-tag"
+                                                :title="ig.reason === 'affix'
+                                                    ? (ig.stem + ' 是派生词缀、不是词根（索引里挂着 ' + ig.size + ' 个词）')
+                                                    : (ig.stem + ' 在索引里挂着 ' + ig.size + ' 个词，太泛滥，更像词缀或重构形而不是词根')"
+                                            >{{ ig.stem }}<span class="family-ignored-n">{{ ig.size }}</span></span>
+                                        </div>
+
+                                        <!-- 只剩词缀词根：如实降级成「同缀」，不当同源讲 -->
+                                        <div v-if="familyKind === 'affix'" class="family-affix-warn">
+                                            ⚠️ 没找到可用的词根。下面这些词共享的其实是<b>词缀</b>，
+                                            <b>词源未必同源</b> —— 当参考，别当规律。
+                                        </div>
+
                                         <div v-if="familyMembers.length === 0" class="family-empty">
                                             没找到「{{ familyWord }}」的同族词。
                                             这不代表它没有词族 —— 只是词源数据里没有能和它共享词根、
                                             且词根本身字面出现在词里的其它词。
-                                            <span v-if="familyRoots.length === 0">
+                                            <span v-if="familyIgnored.length">
+                                                这次还排除了 {{ familyIgnored.length }} 个疑似词缀的词根
+                                                （{{ familyIgnored.map(ig => ig.stem).join(' / ') }}），
+                                                它们本来会带出一堆无关词。
+                                            </span>
+                                            <span v-if="familyRoots.length === 0 && !familyIgnored.length">
                                                 也可能是这个词在词源库里没有可用的词根记录。
                                                 换个更常见的词试试（如 port / act / spect）。
                                             </span>

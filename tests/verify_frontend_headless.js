@@ -181,6 +181,8 @@ if (!captured || typeof captured.setup !== 'function') {
             'familyRoots', 'familyMembers', 'familyLoading', 'familyError',
             'familyIndexReady', 'familyIndexHint', 'familyIndexStats', 'familyPicked',
             'familyPickedCount', 'familyAddMsg', 'familyLimit',
+            // V11.28：词根/词缀判定（词缀不许冒充词根）
+            'familyKind', 'familyIgnored',
             // V11.19 双语翻译失败态 + 重试（模板里绑了 click，漏一个整站白屏）
             'isTranslationFailed', 'retryFailedTranslations',
             // V11.20 图谱导出（模板里绑了 click / v-if，漏一个整站白屏）
@@ -407,6 +409,9 @@ async function checkWordFamily() {
         data: {
             word: 'port',
             roots: ['port'],
+            // V11.28：后端把「其实是词缀」的词根摘出来了，必须一起送回来
+            roots_ignored: [{ stem: 'abl', size: 4208, reason: 'too_common' }],
+            family_kind: 'root',
             members: [
                 { word: 'import', phonetic: 'ɪmˈpɔːt', meaning: '[verb] 进口；输入', shared: ['port'], score: 1 },
                 { word: 'export', phonetic: 'ekˈspɔːt', meaning: '[verb] 出口；输出', shared: ['port'], score: 1 },
@@ -431,11 +436,18 @@ async function checkWordFamily() {
         say('  同族词: ' + ex.familyMembers.value.map(m => m.word + '[' + m.shared.join(',') + ']').join(', '));
         say('  预选=' + ex.familyPickedCount.value + ' 勾选=' + JSON.stringify(Object.keys(ex.familyPicked.value)));
         say('  familyWord=' + ex.familyWord.value + ' error=' + JSON.stringify(ex.familyError.value));
+        // V11.28：被排除的词根也要落到 ref 上（不落 = 界面无法解释「为什么词根少了」）
+        say('  familyKind=' + ex.familyKind.value +
+            ' familyIgnored=' + JSON.stringify(ex.familyIgnored.value));
 
         if (r1 !== true) { say('  FAIL 查询未成功'); ok = false; }
         if (calls.length !== 2) { say('  FAIL 请求数应为 2（status + 词族），实际 ' + calls.length); ok = false; }
         if (ex.familyMembers.value.length !== 3) { say('  FAIL 同族词数不为 3'); ok = false; }
         if (ex.familyWord.value !== 'port') { say('  FAIL familyWord 未回填'); ok = false; }
+        if (ex.familyKind.value !== 'root') { say('  FAIL familyKind 未回填'); ok = false; }
+        if (ex.familyIgnored.value.length !== 1 || ex.familyIgnored.value[0].stem !== 'abl') {
+            say('  FAIL roots_ignored 未回填（界面就没法解释词根为什么变少）'); ok = false;
+        }
         // apple 已在单词本 -> 不预选；import / export 预选。预选数错 = 一键加入会重复加词
         if (ex.familyPickedCount.value !== 2) {
             say('  FAIL 预选数应为 2（apple 已在单词本，不该被预选）'); ok = false;
@@ -600,6 +612,63 @@ async function checkWordFamily() {
         }
         if (re !== true) { say('  FAIL 索引已恢复，重新检查应返回 true'); ok = false; }
     } catch (e) { say('  FAIL 11.6 抛错: ' + e.message); ok = false; }
+
+    // ---- 11.7 ★词根/词缀判定：词缀不许冒充词根，降级必须如实标注（V11.28）----
+    // 起因：happiness 的词根里有 ness（一张 1.08 万词的「家族」），于是它的「同族词」
+    // 被排成 business / darkness / weakness，真正的 happy 反而排不上。后端已按
+    // 「规模上限 + 词缀表」把这类词根摘出去；前端这边必须保证两件事：
+    //   1. 被判掉的词根要落到 ref 上（否则界面没法解释词根为什么变少）
+    //   2. 整族只剩词缀时要标成 affix —— 不标就等于把「同缀」当「同源」讲
+    try {
+        const ex7 = captured.setup();
+
+        // ① 正常：有可用词根 + 一个被排除的词缀
+        const WITHIGN = { ok: true, data: {
+            word: 'happiness', roots: ['happ'],
+            roots_ignored: [{ stem: 'ness', size: 10848, reason: 'too_common' }],
+            family_kind: 'root',
+            members: [{ word: 'happy', phonetic: '', meaning: '[adj] 高兴的', shared: ['happ'], score: 1 }]
+        }};
+        routeFetch(u => u.indexOf('/status') >= 0
+            ? jsonResp(200, { ok: true, ready: true, stems: 192037, pairs: 888220 })
+            : jsonResp(200, WITHIGN));
+        ex7.wordInfo.value = { word: 'happiness' };
+        await ex7.loadWordFamily();
+        say('  正常+排除: kind=' + ex7.familyKind.value +
+            ' 词根=' + JSON.stringify(ex7.familyRoots.value) +
+            ' 已排除=' + JSON.stringify(ex7.familyIgnored.value.map(x => x.stem)));
+        if (ex7.familyKind.value !== 'root') { say('  FAIL familyKind 应为 root'); ok = false; }
+        if (ex7.familyRoots.value.join(',') !== 'happ') { say('  FAIL 词根应只剩 happ'); ok = false; }
+        if (ex7.familyIgnored.value.length !== 1 || ex7.familyIgnored.value[0].stem !== 'ness') {
+            say('  FAIL 被排除的词根没落到 familyIgnored（界面就没法解释）'); ok = false;
+        }
+        if (ex7.familyMembers.value[0] && ex7.familyMembers.value[0].word !== 'happy') {
+            say('  FAIL 首位应是 happy（不是 business）'); ok = false;
+        }
+
+        // ② 降级：整族只剩词缀词根 —— 照给结果，但必须如实标成 affix
+        const AFFIXY = { ok: true, data: {
+            word: 'hopeless', roots: ['less'],
+            roots_ignored: [], family_kind: 'affix',
+            members: [{ word: 'careless', phonetic: '', meaning: '[adj] 粗心的', shared: ['less'], score: 1 }]
+        }};
+        routeFetch(u => u.indexOf('/status') >= 0
+            ? jsonResp(200, { ok: true, ready: true })
+            : jsonResp(200, AFFIXY));
+        await ex7.loadWordFamily();
+        say('  降级: 返回 ok kind=' + ex7.familyKind.value +
+            ' members=' + ex7.familyMembers.value.length);
+        if (ex7.familyKind.value !== 'affix') { say('  FAIL 只剩词缀时必须标成 affix（否则会把同缀当同源）'); ok = false; }
+        if (ex7.familyMembers.value.length !== 1) { say('  FAIL 降级时仍应给出结果，不该变空'); ok = false; }
+
+        // ③ 换词必须把判定状态一起清掉，否则上一个词的「已排除」会跟到下一个词
+        ex7.resetWordFamily();
+        say('  换词后: kind=' + JSON.stringify(ex7.familyKind.value) +
+            ' ignored=' + JSON.stringify(ex7.familyIgnored.value));
+        if (ex7.familyKind.value !== '' || ex7.familyIgnored.value.length !== 0) {
+            say('  FAIL 换词后 familyKind / familyIgnored 没清干净'); ok = false;
+        }
+    } catch (e) { say('  FAIL 11.7 抛错: ' + e.message); ok = false; }
 }
 
 // ==================== V11.19：双语翻译失败态 + 重试 ====================

@@ -9,7 +9,7 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 2.9 万行，模块化单体**（不要因为规模考虑微服务）。
+**约 3.1 万行，模块化单体**（不要因为规模考虑微服务）。
 （2026-10-16 清理前是 4.0 万，归档了 `static_old/` / `query_engine/` / 旧入口 `app.py`；
 精确数字与统计口径见 `docs/ARCHITECTURE.md` 第 1 节 / `docs/VERSION_HISTORY.md` 版本统计）
 
@@ -30,7 +30,7 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（V11.26 / V11.27 新增的行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**。所以**判断服务新旧别看 `/api/stats` 的 version**（那样永远校验不过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
 | 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
@@ -94,10 +94,11 @@ git push origin feature/morphology-databases
 ```powershell
 # 前端无头运行时验证 —— 最重要的一条，能抓整站白屏类问题
 node tests/verify_frontend_headless.js
-#   VM 里加载全部 17 个模块 + DOM 桩，真实执行 setup()，
+#   VM 里加载全部 17 个 JS 文件（16 个模块 + app.js）+ DOM 桩，真实执行 setup()，
 #   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK / 词族 / 翻译失败态
 #   / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空
-#   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态；
+#   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态，V11.28 补 11.7：
+#     词根·词缀判定与 family_kind='affix' 的降级态 + 换词必须清空上一轮的判定状态；
 #     翻译第 12 节钉的是「失败时英文原文绝不能进中文栏」+ 一键重试只补失败的；
 #     AI 建议第 14 节钉的是「失败路径下 adviceText 必须为空」+ 空数据一个请求都不许发；
 #     每日计划第 15 节钉的是「目标 = 已完成 + 待完成」两条恒等式 + 口径与列表同源，
@@ -117,6 +118,7 @@ node tests/verify_frontend_headless.js
 #   为什么需要它：测试通过本身不构成证据 —— V11.17/V11.22 都出现过「改坏了测试还是绿的」。
 python tests/_falsify_v1126.py      # V11.26 的 6 项（本地存储形态）
 python tests/_falsify_v1127.py      # V11.27 的 8 项（例句挖空），复用 v1126 的驱动
+python tests/_falsify_v1128.py      # V11.28 的 7 项（词根/词缀判定），同样复用 v1126 的驱动
 #   输出每项的 HIT / MISS 与还原后的 md5 是否一致；有 MISS 或还原不一致则退出码 1
 #   ⚠️ 脚本按行匹配源码，必须先归一换行 —— 工作副本里 app.js 是 CRLF、其余 JS 是 LF
 #   ⚠️ 脚本会**临时改写工作副本**：动文件前先整体预检片段完整性，并装了 SIGTERM/SIGINT
@@ -129,13 +131,18 @@ node tests/measure_cloze_coverage.js
 #   以及「后补四条过滤（方括号/诗句/引号配对/露骨内容）」的取舍代价
 #   ⚠️ 它调项目 venv 的 python 读库，所以必须在装了 venv 的机器上跑
 
+# 词族质量测量（V11.28）：写死 40 个词，产出「可疑词干（词缀冒充词根）占比」，前后对照可复现
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_family_quality.py
+#   典型输出：修前 11/40 = 28%，修后 0/40 = 0%
+#   ⚠️ 同样要项目 venv（读 data/word_family.db）
+
 # 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
 & f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
 #   产出 outputs/v11.26-验证证据/验证证据.html（outputs/ 已在 .gitignore 里）
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，49 项（秒级；含端到端排序断言，需索引已建）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，79 项（秒级；含端到端排序断言 + 词根/词缀判定 + 反向约束，需索引已建）
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_console_safety.py    # V11.16 输出编码回归，6 项
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py  # V11.16 真启动一次服务再校验，约 10 秒
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_translate_contract.py  # V11.19 翻译接口契约，14 项（秒级，不连 Ollama）
@@ -180,7 +187,9 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 - 端口上很可能有**上一次留下的旧进程**（2026-10-16 在 5000 端口先后发现过 V11.13、V11.15 的僵尸进程，
   都是当天更早启动、之后代码改过但进程没重启的）。
 - **`/api/stats` 的 version 可能合法地落后于前端版本号**：`API_VERSION` 是 `web_api.py` 里的硬编码常量，
-  只在**后端真改了**时才递增；纯前端版本（如 V11.20–V11.23）不会动它。此刻后端最新就是 **V11.19**。
+  只在**后端真改了**时才递增；纯前端版本（如 V11.20～V11.27）不会动它，那段时间后端一直停在 V11.19。
+  **V11.28 后端真改了（`word_family.py`），它才递增到 V11.28** —— 但即便如此，它也只说明「代码是哪一版」，
+  不说明「端口上进程重启过」。
 - 所以要验的是**功能探针**：`/api/word-family/status` 的 JSON 里有没有 `"ranking":"corpus-freq"` 和 `freq_words`。
   没有 = 端口上是 **V11.18 之前的旧进程**（缺词频排序），必须重启。
 - 反过来，**前端静态文件是 Flask 按请求读盘的**，改完立刻生效，**不需要重启服务**。
@@ -224,6 +233,8 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **写进代码/文档的统计必须能重跑** | V11.27：`cloze-module.js` 第一版注释写着「直接筛覆盖 44.7% / 切句后 59.2%」，但**没有任何脚本能复现这两个数**（V11.26 已因同类问题订正过「唯一版本号 82 / 62」与「主库 139 万词」）。本版把口径写死并配了 `tests/measure_cloze_coverage.js`（固定窗口各 1516 词，真库 + 真模块），实测是 **65.2% → 69.8%**（常用词）/ **24.4% → 28.3%**（全库窗口），与旧数字不一致，已按实测改正。**凡"实测过""量过"的数字，先有脚本再写数字；写不了脚本就别写数字。** |
 | **匹配工具自己的特性会伪造结论（第二个实例）** | V11.27：统计文档里的版本号，写 `grep -E '^### .*V11\.[0-9]+'` 得到 **0** —— 可那行明明匹配。根因：章节标题开头的 emoji 是**星光平面字符**（码点 > U+FFFF、UTF-8 四字节），它落在 `.*` 区间、而模式后面还有字面量时，本机 grep 会**漏匹配**。复现：`printf '%s\n' '### 🛡️ V11.26 x' \| grep -cE '^### .*V11\.[0-9]+'` → `0`；换成 `### ✅ …`（BMP 字符）或纯 ASCII → `1`。**做法：一行里既有星平面字符、又要匹配它后面的字面量时，拆成两段式（先 `grep '^### '` 取出该行，再管道给第二个 grep）；且"数字要能用一条命令复现"这条规则本身要连同命令一起写进文档。** 与上一条同类：**匹配工具本身会给你假信息。** |
 | **「先改坏再还原」的脚本被中断，会把仓库停在改坏状态 —— 而且后续测试照样全绿** | V11.27：`tests/_falsify_v112*.py` 逐个把源码改坏再还原。一次运行被超时 **SIGTERM** 杀掉，`try/finally` **不执行**（拦截不住信号），于是 `anki-module.js` 少了两行守卫（`if (isCloze) rows = [];` 与 `if (!rows.length) return '';`）。**要命的是：此后无头回归 19 节依然是绿的** —— 因为「拒绝挖空卡」还有第三处实现（`clozeRejectReason` 读 `meta.isCloze`）兜着，删掉的那两道没被任何断言单独钉住。最终是假绿检验自己报「找不到要改坏的片段」才暴露出来。**做法（已落进驱动器 `run_checks`）：① 动任何文件前先**完整预检**所有片段，缺一条就整体不跑；② 装 `SIGTERM`/`SIGINT`/`SIGBREAK` 处理器，收到信号先还原再退出；③ 事后核验 `git status` 有没有残留「假绿检验」标记（`grep -rn '假绿检验' frontend/vue_latest/js/` 必须为空）。** 更一般地：**任何会临时改写工作副本的脚本，都要同时防住「异常」和「被杀」两条退出路径。** |
+| **「测试全绿」可能绿得没有意义 —— 只证明「该红的会红」还不够，还要证明「不该红的不会红」** | V11.28：词族那 **49 项回归一直全绿**，可**没有一项检查过「词根本身对不对」** —— 实测 40 个词里 **11 个（28%）** 的词族是错的（`happiness` 给出 `business / darkness / weakness`）。测试没抓到，不是因为断言写错了，而是因为**根本没往那个方向看**。补测试时顺手加了**反向约束**（`sum`/`por`/`com`/`con`/`red` 这些前缀词干**恰恰是真词根**，不许进词缀表），并把它做成假绿检验项 D：把真词根误当词缀 → 那条断言必须变红。**做法：新增一条过滤/判定规则时，同时写两类断言 —— ①该被排除的确实被排除；②不该被排除的确实留下了。** |
+| **项目里已有的清单/规则表 ≠ 能直接拿来用的清单** | V11.28：`rules/morpheme_variant_rules.json`（15 前缀组 + 10 后缀组）就在仓库里，第一反应是直接当停用表用。**一量才知道不行** —— 它列的是**前缀**变体，而 `sum`(91) / `por`(103) / `com`(68) / `con`(86) 这些前缀词干**恰恰是合法的具体词根**（assume / pore / come / cone 各一族），一刀切会**毁掉真词族**。**做法：任何"现成的清单/词表/规则表"在进代码前，先量一遍它在真实数据上的表现**（规模、命中什么、误伤什么），再决定怎么用、用哪几条。 |
 
 ---
 

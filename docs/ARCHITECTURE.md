@@ -13,23 +13,23 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.04 万行**（frontend 14.0k / data_processing 7.3k / web_service 4.1k /
-  morpheme_processing 2.0k / tests 2.4k / tools 0.7k）
-  （2026-10-16 V11.27 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.09 万行**（frontend 14.1k / data_processing 7.3k / web_service 4.2k /
+  morpheme_processing 2.0k / tests 2.8k / tools 0.7k）
+  （2026-10-16 V11.28 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
-  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,200 余行的无头 harness
+  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
   `tests/verify_frontend_headless.js` 不在其中；精确分量见 `VERSION_HISTORY.md` 版本统计）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
   V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
   V11.18 给词族加了语料词频表与排序规则；V11.19 补了翻译接口契约测试
   `test_translate_contract.py` 与复现脚本 `repro_translate_flow.py`；
-  V11.26 起后端行数的增量只来自 `tests/` 下的脚本
-  （`_falsify_v1126.py` + `tools/_build_v1126_evidence.py`）；
-  V11.27 新增前端 `cloze-module.js` 与 `tests/measure_cloze_coverage.js`，
-  后端 `.py` 的增量同样**全在 `tests/`**（`_falsify_v1127.py`）——
-  **服务端四个目录自 V11.22 起一行未动**）
+  V11.26 / V11.27 后端行数的增量只来自 `tests/` 下的脚本
+  （`_falsify_v1126.py` / `_falsify_v1127.py` / `measure_cloze_coverage.js` 等）；
+  **V11.28 是 V11.22 之后服务端第一次真改动**（`word_family.py` 加词根/词缀判定，
+  web_service 4,055 → 4,154），新增 `tests/measure_family_quality.py` 与 `_falsify_v1128.py`，
+  并据此把 `API_VERSION` 从 V11.19 递增到 V11.28）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -77,7 +77,7 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 350 个名字 / 122 项关键接口）。
+  展开进 return，暴露给模板（当前 352 个名字 / 124 项关键接口）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology →
   graph → vocab-sync → **cloze** → quiz → report → **plan** → **ai-advice** → **family** → app
@@ -147,6 +147,28 @@ family-module.js → GET /api/word-family/status        ← 先问索引建没�
 词频来自 `data/sources/brown.zip`（Brown 语料），**只统计小写形式**，
 这顺带补上了主库 `pos_list` 漏标专有名词的缺口（`newport` 标的是 `noun` 而非 `name`）。
 语料缺失（换机器后 `data/` 不在版本库里）时排序退化为「义项数优先」，仍远好于旧行为。
+
+**词族的词根·词缀判定（V11.28 定）**：`stem_of()` 会把派生词缀也归一成「词干」，
+于是 `ness`（10,848 词）/ `abl`（4,208）/ `less`（3,804）/ `ment`（1,310）这类**词缀冒充起词根**，
+「同族词」就变成了同后缀的一堆无关词（`happiness` → `business / darkness / weakness`）。
+`classify_roots()` 用两条**量出来的**判据把词干分成「能当词根」与「其实是词缀」：
+
+1. **规模上限 `MAX_ROOT_FAMILY = 1400`** —— 82 个真词根样本最大 1,292（`pseud`），
+   词缀/重构形最小 1,451（`bil`），`[1292, 1451]` 是空档；上限还一次兜住没法枚举的
+   PGmc/PIE 重构形（`yet` 6,217 / `idd` 3,081…）。
+2. **词缀表 `AFFIX_STEMS`（14 条）只补 674–1394 段** —— 这一段词缀与真词根**规模分不开**
+   （`hood` 674 是后缀，`phot` 1,181 / `form` 665 却是真词根），只能逐个列。
+
+**铁律：一份「已有的清单」不等于「能直接拿来用的清单」。**
+项目里本来就有 `rules/morpheme_variant_rules.json`（15 前缀组 + 10 后缀组），
+但它是**前缀**变体表 —— 实测 `sum`(91) / `por`(103) / `com`(68) / `con`(86) 这些前缀词干
+**恰恰是合法的具体词根**（assume / pore / come / cone 各一族）。直接拿去当停用表会**毁掉真词族**，
+所以加了**反向断言**把它钉住（`sum`/`por`/`com`/`con`/`red` 不许进 `AFFIX_STEMS`）。
+
+**铁律：降级不许静默。** 整族只剩词缀时**照常给结果**，但返回 `family_kind='affix'`
+并在界面明示「共享的是词缀、未必同源」；被判掉的词根连**规模与理由**一起放进
+`roots_ignored` 返回。静默少几个词根，用户只会以为功能坏了 —— 与静默污染同样不可接受。
+复现：`./venv_rag/Scripts/python.exe tests/measure_family_quality.py`（40 词前后对照，28% → 0%）。
 
 ### 流 4：翻译（只读，外部依赖 Ollama）
 
@@ -468,8 +490,9 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 6. **不要用 `app.py` 做验收**——它是旧入口，跑出来的结果不代表当前版本。
 7. **改版本号要同步三处**：`app.js` 的 `APP_VERSION`、`README.md`、`docs/VERSION_HISTORY.md`，
    外加**本文档第 1 节的规模/版本描述**。
-   ⚠️ `web_api.py` 的 `API_VERSION` **只有后端真的改了才递增** —— V11.20 起全是纯前端迭代，
-   它一直停在 V11.19（判定规则见 `AGENTS.md` §1 规则 3）。
+   ⚠️ `web_api.py` 的 `API_VERSION` **只有后端真的改了才递增** —— V11.20～V11.27 全是纯前端迭代，
+   它一直停在 V11.19；**V11.28 因 `word_family.py` 真改了而后端首次递增**（→ V11.28）。
+   判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
    见流 9：违了不抛错，只会静默把用户的单词本换成空的、或者让他加的词刷新就没。

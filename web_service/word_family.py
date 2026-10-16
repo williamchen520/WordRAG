@@ -22,7 +22,9 @@ word_family.py（V11.15）—— 词族学习路径：学会一个词根，一�
 
 对外接口（Blueprint，挂载在 /api/word-family）：
     GET /api/word-family/status                  -> {ready, stems, pairs, db}
-    GET /api/word-family/<word>?limit=20         -> {word, roots, members}
+    GET /api/word-family/<word>?limit=20         -> {word, roots, roots_ignored, family_kind, members}
+                                                    family_kind: root(同族) / affix(只剩词缀词根，
+                                                    已如实降级标注) / none
     GET /api/word-family/<word>/roots            -> 该词自己的词干列表（调试用）
 """
 
@@ -78,6 +80,84 @@ _ENDINGS = sorted(set(_ENDINGS), key=len, reverse=True)   # 长后缀优先
 
 _MIN_STEM = 4     # 词干最短长度：用来滤掉 re- / -er / in 这类词缀
 _MIN_KEEP = 3     # 剥后缀后至少要剩下这么长
+
+
+# ---------------------------------------------------------------- 词根 / 词缀判定（V11.28）
+
+# 为什么需要这一层：词缀一旦被当成词根，它就会**冒充「同族关系」**。
+#   happiness 的词根里有个 ness（一张 1.08 万词的「家族」），于是它的「同族词」
+#   被排成 business / darkness / weakness / consciousness…，真正的 happy 被挤到第 2 位；
+#   portable 的词根里有 abl，于是「同族词」成了 available / able / considerable / reasonable。
+#   实测（tests/measure_family_quality.py）：写死的 40 个词里 **11 个（28%）** 中招，
+#   movement / development / hopeless / readable / careless 全在内。
+#
+# 两条判据 —— **都是量出来的，不是拍脑袋**：
+#   ① 规模上限：82 个真词根样本实测最大是 pseud=1292，
+#      而词缀/重构形最小是 bil=1451 / azi=1452 / likaz=1467 ——
+#      [1292, 1451] 这一段是**空的**，1400 就落在这条缝里。
+#      上限还能一次兜住**没法枚举**的东西：PGmc/PIE 重构形 yet(6217) / idd(3081) /
+#      atjan(2675) / assuz(2674) / ehyet(1863)…，没人能把它们列全，但规模都很大。
+#   ② 词缀表：**只补 674–1394 这一段**。这一段词缀与真词根混在一起、规模本身分不开
+#      （hood 674 是后缀，可 phot 1181、form 665 都是真词根）。
+#      超过上限的那批（ness / lik / abl / less / ant / alis / ally…）不必再逐个列，判据①已覆盖。
+#
+# ⚠️ **不要把 rules/morpheme_variant_rules.json 直接当停用表**：它列的是**前缀**变体，
+#   实测绝大多数规模很小、其实是**合法的具体词根** —— sum(91) 的成员是
+#   absume / assume / assumption / consumable（拉丁 sumere「取」这一族），
+#   por(103) 是 pore 族、com(68) 是 come 族、con(86) 是 cone 族。
+#   一刀切丢掉会**毁掉真词族**。它 15 组前缀里只有 super / inter / trans 三组规模 >800，
+#   而这三个都已经落在判据①的上限里了（量出来的结论见 measure_family_quality.py）。
+MAX_ROOT_FAMILY = 1400
+
+AFFIX_STEMS = frozenset({
+    'hood', 'ment', 'ship', 'som',          # 派生后缀 -hood / -ment / -ship / -some
+    'ical', 'ability', 'acioun',            # 派生后缀 -ical / -ability / -ation 的中古拼法
+    'iser', 'isen', 'ist',                  # 动词/名词派生后缀
+    'trans', 'under', 'counter', 'poly',    # 前缀 trans- / under- / counter- / poly-
+})
+
+
+def _stem_sizes(stems):
+    """批量取词干规模（该词干在 family_stems 里挂着多少个词）—— 判词缀/词根的唯一信号。"""
+    out = {}
+    stems = [s for s in stems if s]
+    if not stems:
+        return out
+    conn = _family_conn()
+    try:
+        for i in range(0, len(stems), 500):
+            chunk = stems[i:i + 500]
+            marks = ','.join('?' * len(chunk))
+            for r in conn.execute(
+                    'SELECT stem, COUNT(*) AS n FROM family_stems WHERE stem IN (%s) '
+                    'GROUP BY stem' % marks, chunk):
+                out[r['stem']] = r['n']
+    finally:
+        conn.close()
+    return out
+
+
+def classify_roots(roots, sizes=None):
+    """把词根分成「能当词根用」与「其实是词缀 / 太泛滥」两拨。
+
+    返回 (usable, ignored)。ignored 的每项是 {'stem','size','reason'}，
+    reason ∈ {'affix'（在派生词缀表里）, 'too_common'（规模超上限）}。
+
+    为什么把「被判掉的理由」也返回：前端要能说明白「为什么这族看起来变少了」，
+    静默丢词根和静默污染一样不可接受。
+    """
+    if sizes is None:
+        sizes = _stem_sizes(roots)
+    usable, ignored = [], []
+    for s in roots:
+        n = sizes.get(s, 0)
+        if s in AFFIX_STEMS:
+            ignored.append({'stem': s, 'size': n, 'reason': 'affix'})
+        elif n > MAX_ROOT_FAMILY:
+            ignored.append({'stem': s, 'size': n, 'reason': 'too_common'})
+        else:
+            usable.append(s)
+    return usable, ignored
 
 
 def normalize(target):
@@ -439,7 +519,8 @@ def get_family(word, limit=20):
     """返回同族词。members 按「常用度」降序：语料词频 -> 义项数 -> 共享词干数 -> 词长。"""
     w = (word or '').strip().lower()
     if not w:
-        return {'word': w, 'roots': [], 'members': []}
+        return {'word': w, 'roots': [], 'roots_ignored': [], 'family_kind': 'none',
+                'members': []}
 
     roots = get_roots(w)
 
@@ -458,13 +539,24 @@ def get_family(word, limit=20):
             roots = [s]
 
     if not roots:
-        return {'word': w, 'roots': [], 'members': []}
+        return {'word': w, 'roots': [], 'roots_ignored': [], 'family_kind': 'none',
+                'members': []}
+
+    # 【词根 / 词缀判定（V11.28）】词缀不许冒充词根。
+    # 没有这一层时 happiness 的词根是 happ + ness，而 ness 那张 1.08 万词的「家族」
+    # 会把 business / darkness / weakness 顶到最前面，真正的 happy 反而排不上号。
+    usable, ignored = classify_roots(roots)
+    family_kind = 'root'
+    if not usable:
+        # 全部词根都判成了词缀 —— **不静默**：照常给结果，但如实标成「同缀」，
+        # 并仍然拿全部词根去查。宁可给出「带说明的结果」，也不要凭空少掉一个词族。
+        usable, ignored, family_kind = roots, [], 'affix'
 
     conn = _family_conn()
     try:
         # 每个词干 -> 共享这个词干的所有词
         raw_shared = {}      # word -> set(stem)
-        for s in roots:
+        for s in usable:
             q = 'SELECT word FROM family_stems WHERE stem = ?'
             for r in conn.execute(q, (s,)).fetchall():
                 cand = r['word']
@@ -480,12 +572,15 @@ def get_family(word, limit=20):
     # 有这条之后，import / deport / sport / transportable 留下，ford 这类出局。
     shared = {}
     for cand, stems in raw_shared.items():
-        usable = set(s for s in stems if s in cand)
-        if usable:
-            shared[cand] = usable
+        # ⚠️ 这里的局部名**不要**叫 usable —— 外层那个 usable 是「能当词根用的词根」，
+        # 名字撞上会在循环里被最后一次迭代的值覆盖掉（V11.28 写这层时差点踩到）。
+        ok_stems = set(s for s in stems if s in cand)
+        if ok_stems:
+            shared[cand] = ok_stems
 
     if not shared:
-        return {'word': w, 'roots': roots, 'members': []}
+        return {'word': w, 'roots': usable, 'roots_ignored': ignored,
+                'family_kind': family_kind, 'members': []}
 
     # 先取元数据、先滤专有名词，**最后才截断**。
     # 历史教训（V11.17 修）：早先的顺序是「先排序截断、再取元数据、再滤专有名词」，
@@ -514,7 +609,8 @@ def get_family(word, limit=20):
             'freq': freq.get(cand, 0),
             'senses': m['senses'],
         })
-    return {'word': w, 'roots': roots, 'members': members}
+    return {'word': w, 'roots': usable, 'roots_ignored': ignored,
+            'family_kind': family_kind, 'members': members}
 
 
 def _is_proper_noun(pos_list_raw):
@@ -624,7 +720,10 @@ def main(argv=None):
             print('索引未就绪，请先 --build')
             return 1
         d = get_family(a.query)
-        print('\n%s 的词根: %s' % (d['word'], ', '.join(d['roots'])))
+        print('\n%s 的词根: %s   [%s]' % (d['word'], ', '.join(d['roots']), d.get('family_kind')))
+        if d.get('roots_ignored'):
+            print('   已忽略的词根: %s' % ', '.join(
+                '%s(%d, %s)' % (x['stem'], x['size'], x['reason']) for x in d['roots_ignored']))
         print('%s 的同族词（共 %d）:' % (d['word'], len(d['members'])))
         print('   %-18s %-7s %-6s %-18s %s' % ('word', 'freq', '义项', '音标', '释义'))
         for m in d['members'][:20]:

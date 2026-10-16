@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.27
+> 最新版本：V11.28
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,7 +10,7 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21 ── V11.22 ── V11.23 ── V11.24 ── V11.25 ── V11.26 ── V11.27
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21 ── V11.22 ── V11.23 ── V11.24 ── V11.25 ── V11.26 ── V11.27 ── V11.28
   │        │         │         │         │          │         │         │         │         │         │         │         │
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 前端模块化拆分（app.js 3343→1468 行）
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 艾宾浩斯学习曲线可视化
@@ -996,6 +996,110 @@ AI 构词法分析一直在"没有规则"的状态下工作。已把 `rules/` �
 
 ---
 
+### 🧩 V11.28 - 词根 / 词缀判定（词缀不许再冒充词根）
+
+**背景**：V11.18 把词族**排序**修对了（常用词优先），但没检查过「词根本身对不对」。
+这一版是顺着「词族学习路径进阶」去量产出时发现的**真缺陷**，不是新功能：
+
+`stem_of()` 会把派生词缀也归一成「词干」。于是它们被当成词根，**冒充起同族关系**：
+
+- `happiness` 的词根是 `happ` + **`ness`** —— 而 `ness` 挂着 **10,848** 个词，
+  按「常用词优先」一排，它的「同族词」就成了
+  `business(366) / darkness / weakness / consciousness / witness / illness…`，
+  真正该学的 `happy(96)` 被挤在第一页之外；
+- `portable` 的词根是 `port` + **`abl`**（4,208 词）→ 同族词成了
+  `available / able / considerable / reasonable / unable / remarkable`；
+- `careless` → `less`(3,804) → `less / unless / nevertheless / regardless`；
+- `movement` → `ment`(1,310) → `abandonment / abasement / abridgement…`。
+
+**实测**（`tests/measure_family_quality.py`，写死 40 个词）：**11/40 = 28%** 的词根里
+混着这类可疑词干 —— 也就是说接近三成的词，词族给的是错的。
+
+**两条判据（都是量出来的，不是拍脑袋）**
+
+1. **规模上限 `MAX_ROOT_FAMILY = 1400`**：82 个真词根样本实测最大是 `pseud`=**1292**，
+   而词缀/重构形最小是 `bil`=**1451** / `azi`=**1452** / `likaz`=**1467** ——
+   `[1292, 1451]` 这一段是**空的**，1400 就落在这条缝里。
+   上限还能一次兜住**没法枚举**的东西：PGmc/PIE 重构形 `yet`(6217) / `idd`(3081) /
+   `atjan`(2675) / `assuz`(2674) / `ehyet`(1863)… 没人能列全，但规模都很大。
+2. **词缀表（14 条）只补 674–1394 这一段**：这一段词缀与真词根**混在一起、规模本身分不开**
+   （`hood` 674 是后缀，可 `phot` 1181、`form` 665 都是真词根）。
+   超过上限的那批（`ness` / `lik` / `abl` / `less` / `ant` / `alis` / `ally`…）不必逐个列，判据 1 已覆盖。
+   表内容：`hood / ment / ship / som / ical / ability / acioun / iser / isen / ist /
+   trans / under / counter / poly`。
+
+**⚠️ 一个差点犯下的错（值得单记）**：项目里本来就有 `rules/morpheme_variant_rules.json`
+（15 前缀组 + 10 后缀组），第一反应是直接拿来当停用表。**一量才知道不行** ——
+它列的是**前缀**变体，而实测这些前缀词干的规模都很小、**恰恰是合法的具体词根**：
+
+| 词干 | 规模 | 它的成员是什么 |
+|---|---:|---|
+| `sum` | 91 | absume / **assume** / assumption / consumable —— 拉丁 *sumere*「取」这一族 |
+| `por` | 103 | acanthopore / aquaporin / biopore —— *pore* 族 |
+| `com` | 68 | become / came / come —— *come* 族 |
+| `con` | 86 | cone / conal / conation —— *cone* 族 |
+
+一刀切丢掉会**毁掉真词族**。它 15 组前缀里只有 `super` / `inter` / `trans` 三组规模 >800，
+而这三个都已落在判据 1 的上限里。→ **「项目里已有的清单」不等于「能直接拿来用的清单」。**
+
+**改法**：`classify_roots()` 把词根分成「能当词根用」与「其实是词缀」两拨；
+有干净词根就只用干净词根，**整族只剩词缀时如实降级成 `family_kind='affix'`**并在界面上说明
+（照常给结果，不凭空少一个词族，但明说「共享的是词缀、未必同源」）。
+被判掉的词根连同**规模与理由**通过 `roots_ignored` 一并返回 —— 静默少几个词根，
+用户只会以为功能坏了，这和静默污染一样不可接受。
+
+**效果**（同一份 40 词样本，前后对照 `outputs/v11.28-词族质量/before.txt|after.txt`）：
+
+| 词 | 修之前 | 修之后 |
+|---|---|---|
+| `happiness` | business / darkness / weakness | **happy / happen / happening** |
+| `kindness` | business / kind / weakness | **kind / mankind / kindly / unkind** |
+| `portable` | available / able / considerable | **report / portion / transportation** |
+| `readable` | available / able / reasonable | **reading / spread / reader / readily** |
+| `careless` | less / care / unless / nevertheless | **care / careful / carefree / caring** |
+| `movement` | … | **move / remove / movable** |
+| `transport` | …（transfer / transit 混进来） | port 一族 |
+
+可疑词干占比：**11/40 (28%) → 0/40 (0%)**。
+
+**改动**
+- `web_service/word_family.py`：新增 `MAX_ROOT_FAMILY` / `AFFIX_STEMS` /
+  `_stem_sizes()` / `classify_roots()`；`get_family()` 增加判定与降级分支，
+  返回体加 `roots_ignored` / `family_kind`；CLI `--query` 打印判定结果。
+  ⚠️ 顺手避开一个真陷阱：过滤循环里原本有个局部变量叫 `usable`，会和新的外层 `usable` 撞名
+  （循环最后一次迭代的值会把它覆盖掉）—— 已改名 `ok_stems`。
+- `frontend/vue_latest/js/family-module.js`：接 `family_kind` / `roots_ignored`，换词时一并清空。
+- `frontend/vue_latest/index.html` + `css/style.css`：面板上显示「已排除」的词根（带规模与
+  悬浮说明），`family_kind='affix'` 时给出黄色降级提示；空结果的解释里也说明排除了什么。
+- `frontend/vue_latest/js/app.js`：新增 ref `familyKind` / `familyIgnored`；
+  `APP_VERSION` → V11.28。
+- **`web_service/web_api.py` 的 `API_VERSION` → V11.28** —— ⚠️ **这一版后端真的动了**
+  （`word_family.py` 在 `web_service/` 下），所以它自 V11.19 起**第一次递增**。
+  此前 V11.20～V11.27 全是纯前端，一直停在 V11.19。
+
+**验证**
+- `tests/test_word_family.py`：**49 → 79 项**。新增第 11 节（纯函数三分支 + 混合 +
+  **反向约束：`sum`/`por`/`com`/`con`/`red` 不许进词缀表**）与端到端断言
+  （happiness 必须含 happy、不得含 business；portable 不得含 available；
+  careless 不得含 unless/nevertheless；movement 不含 ment）。
+- `tests/measure_family_quality.py`（**新增**）：写死 40 个词的产出测量，前后对照可复现。
+- `tests/_falsify_v1128.py`（**新增**，7 项）：A 撤判定 / B 上限放到无穷 / C 清空词缀表 /
+  **D 反向约束（把真词根 `sum` 误当词缀，证明那条断言确实会红）** / E 撤 `roots_ignored` /
+  F 前端不接判定 / G 换词不清状态 —— 7/7 命中，撤改后 `md5` 逐字还原。
+- 无头 harness：新增 **11.7**（正常+排除、降级、换词清空），**19 节** exit 0，
+  暴露名字 350 → **352**，关键接口 122 → **124**。
+- 其余全绿：翻译契约 14/14、词族 79/79、同步 16/16、编码 6/6、启动冒烟通过、
+  17 个 JS `node --check`、HTML 平衡 div 371/371 · button 93/93 · span 200/200 · template 9/9。
+
+**已知遗留**（这一版没修，如实记下）
+- `_ENDINGS` 会**过度剥离**：`care` → `car`（把 'e' 当拉丁语尾剥掉），
+  于是 `careless` 的同族词里混进 `card(29)`。属另一类缺陷（词干归一的边界），本版未动。
+- 3 字母的黏着词根查不出来：`stem_of('sum')` 因 `_MIN_STEM=4` 返回空，
+  所以 `sum` 自己查不到那一族（91 个词挂在 `sum` 词干下，但要从 `assume` 那侧才够得着）。
+  实测「改前也是空」，不是本版引入的回归。
+
+---
+
 ### ✂️ V11.27 - 例句挖空填空（第三个题型 + Anki 挖空卡导出）
 
 **为什么做这一版**：编号任务全部收尾后，用户说「我们进行下一步吧」，把选择权留给实现方。
@@ -1905,14 +2009,14 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 
 ## 📅 版本统计
 
-- **版本数量**（2026-10-16 V11.27 实测，**两条命令都可直接复现**）：
-  - 全文出现过的**唯一版本号 92 个**：
+- **版本数量**（2026-10-16 V11.28 实测，**两条命令都可直接复现**）：
+  - 全文出现过的**唯一版本号 93 个**：
     `grep -oE 'V[0-9]+\.[0-9]+(\.[0-9]+)?' docs/VERSION_HISTORY.md | sort -u | wc -l`
-  - 其中**带独立 `###` 章节的 V11.x 有 28 个**：
+  - 其中**带独立 `###` 章节的 V11.x 有 29 个**：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
   > ⚠️ 上一版写的「带独立章节 **34 个**」**用任何合理命令都复现不出来**。按上面第二条命令
-  > 同一文件实测：**加 V11.27 之前是 27**，现在是 28；若把早期 `####` 级版本也算上是
-  > **61 → 62**。本版起**只写能用一条命令复现的口径**，不再留模糊表述。
+  > 同一文件实测：**加 V11.28 之前是 28**，现在是 29；若把早期 `####` 级版本也算上是 **63**。
+  > 本版起**只写能用一条命令复现的口径**，不再留模糊表述。
   > ⚠️ 顺带记一个**实测可复现**的工具坑（GNU grep + `en_US.UTF-8`）：
   > 章节标题形如 `### 🛡️ V11.26 - …`，那个 emoji 是**星光平面字符**（码点 > U+FFFF、UTF-8 四字节），
   > 它会让 `grep -E '^### .*V11\.[0-9]+'` **返回 0**（明明匹配却报不匹配）。
@@ -1928,14 +2032,14 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
   > 先 `grep -E '^### '` 把标题行挑出来，再管道给第二个 grep，
   > **别**把「`^### ` + `.*` + 更多字面量」写进同一条 `-E` 模式。
   > 这与 `AGENTS.md` §6 的「按行匹配前先归一换行」同属一类：**匹配工具自身的特性会伪造结论**。
-- **大版本迭代**：V10.1 → V11.27
-- **代码行数**（2026-10-16 V11.27 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
+- **大版本迭代**：V10.1 → V11.28
+- **代码行数**（2026-10-16 V11.28 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
   **含 `tests/` 与 `tools/`，不含 `archive/`、`data/`、`logs/`、`venv_rag/`**）：
-  后端 `.py` 16,338 行（web_service 4,055 + data_processing 7,282 + morpheme_processing 1,954
-  + tests 2,393 + tools 654）、
-  前端 `.js` 7,834 行（`frontend/` 递归，**17 个文件** = 16 个模块 + `app.js`）、
-  `css` 4,231 行、`html` 1,973 行，
-  合计 **30,376 行**（清理归档前为 39,970 行）
+  后端 `.py` 16,813 行（web_service 4,154 + data_processing 7,282 + morpheme_processing 1,954
+  + tests 2,769 + tools 654）、
+  前端 `.js` 7,856 行（`frontend/` 递归，**17 个文件** = 16 个模块 + `app.js`）、
+  `css` 4,269 行、`html` 1,998 行，
+  合计 **30,936 行**（清理归档前为 39,970 行）
 
   > 复现命令：
   > ```
@@ -1945,10 +2049,13 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
   > for d in web_service data_processing morpheme_processing tests tools; do
   >     echo -n "$d: "; find $d -name '*.py' | xargs cat | wc -l; done
   > ```
-  > ⚠️ 本版 `.py` 增量（16,207 → 16,338）**全在 `tests/`**：
-  > `tests/_falsify_v1127.py`（115 行）+ `_falsify_v1126.py` 抽共享驱动后的净增。
-  > `web_service` / `data_processing` / `morpheme_processing` / `tools` 四个数字与 V11.22 起**完全一致**，
-  > 所以 `API_VERSION` 仍停在 V11.19。
+  > ⚠️ **本版是 V11.19 之后第一次后端真的改动**（16,338 → 16,813）：
+  > `web_service` **+99 行**（`word_family.py` 加词根/词缀判定）、
+  > `tests` **+376 行**（`measure_family_quality.py` 97 + `_falsify_v1128.py` 111
+  > + `test_word_family.py` 增 144 + `_falsify_v1126.py` 驱动扩展）。
+  > 因此 **`API_VERSION` 从 V11.19 递增到 V11.28** —— V11.20～V11.27 全是纯前端，
+  > 后端一直停在 V11.19，这是它**第一次动**。
+  > `data_processing` / `morpheme_processing` / `tools` 三个数字与 V11.22 起**完全一致**。
   > ⚠️ 口径提醒（**一直如此，只是容易被忽略**）：本口径下 `tests/` 只数 `.py`，
   > 所以 2,200 余行的无头 harness `tests/verify_frontend_headless.js` **不在**上面任何一行里。
   > 要看它的体量：`wc -l tests/verify_frontend_headless.js`。
@@ -1959,5 +2066,5 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-16（V11.27 - 例句挖空填空：先切句再筛、确定性择优、挖空卡导出与自导入守卫）*
-*项目版本：V11.27*
+*最近更新：2026-10-16（V11.28 - 词根/词缀判定：词缀不许再冒充词根；后端自 V11.19 起首次改动）*
+*项目版本：V11.28*
