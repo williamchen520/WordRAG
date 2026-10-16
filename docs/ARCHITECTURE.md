@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **4.0 万行**（frontend 22.4k / data_processing 7.3k / web_service 3.8k /
-  query_engine 2.4k / morpheme_processing 2.0k / tests 1.6k）
-  ⚠️ 其中 query_engine 的 2.4k 行**不在主服务链路上**（见第 2 节），
-  实际承载线上功能的约 **3.7 万行**。
+- **规模**：约 **2.5 万行**（frontend 10.0k / data_processing 7.3k / web_service 3.6k /
+  morpheme_processing 2.0k / tests 1.6k / tools 0.5k）
+  （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
+  旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -34,21 +34,27 @@
 │    web_api.py（主入口，直接写 SQL 查库）  vocab_sync.py（单词本）  word_family.py（词族）
 │    ai_helper.py（LLM）
 │
-├─ 查询层 query_engine/（⚠️ 见下方"查询层的真相"）
+├─ 构建期工具（离线跑，不在线上服务里）─────
+│    data_processing/（建库流水线）  morpheme_processing/（生成 rules/ 的规则与标注）
+│    rules/（morpheme_variant_rules.json 等，运行时只读消费）
+│
+├─ archive/ ──────────────────────────────── 遗留代码快照，不参与任何链路，勿引用
+│    static_old/（V10 旧前端，1.24 万行）  query_engine/  app.py（旧版独立入口）
 │
 └─ 数据层 data/ ─────────────────────────── 3 个库，职责严格分开（见第 4 节）
 ```
 
-### ⚠️ 查询层的真相（最容易猜错的地方）
+### ⚠️ 查询层的真相（曾经最容易猜错的地方，2026-10-16 已归档）
 
-**`web_api.py` 不经过 `query_engine/`**。它自己直接 `sqlite3` 连库、写原生 SQL
+**`web_api.py` 从来不经过 `query_engine/`**。它自己直接 `sqlite3` 连库、写原生 SQL
 （五源联合检索的逻辑就写在 web_api.py 里，靠 `relations` + `relation_categories` 表）。
-`query_engine/`（约 2400 行）**只被旧入口 `app.py` 使用**。
+`query_engine/`（约 2400 行）只被旧入口 `app.py` 使用过，两者已一起移入 `archive/`。
 
 结论：
-- 改查询行为 → 改 `web_api.py`，**别去改 query_engine**（改了也不生效）
-- `query_engine/` 与 `app.py` 同属遗留层，暂不删除（可能有离线用途），但**别在新链路上引用它们**
-- 这一条是 2026-10-16 写架构文档时核对代码才发现的——**正是"架构没显式化，AI 只能靠猜"的活例子**
+- 改查询行为 → 改 `web_api.py`
+- `archive/` 里的东西**只是历史快照**，里面的 import 路径已失效，**不要运行、不要引用**
+  （唯一例外：T4 盘点 V10 丢失功能时要读 `archive/static_old/` 作参考）
+- 这一条是 2026-10-16 写架构文档核对代码时才发现的——**正是"架构没显式化，AI 只能靠猜"的活例子**
 
 ### 前端模块契约（唯一的模块间通信方式）
 

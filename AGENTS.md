@@ -13,7 +13,7 @@ AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建�
 
 ```
 frontend/vue_latest/   当前前端（V11.x，CDN Vue + Cytoscape.js）
-frontend/static_old/   旧前端（V10.x 原生 JS，仅作参考，勿改）
+archive/              遗留代码快照（V10 旧前端 / query_engine / 旧入口），勿引用
 web_service/           Flask 后端（web_api.py 主入口；app.py 是旧入口，勿用）
 docs/ARCHITECTURE.md     显式架构 —— 模块边界 / 数据流 / 禁止事项
 docs/VERSION_HISTORY.md  版本历史 —— 最重要的上下文来源
