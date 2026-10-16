@@ -30,9 +30,9 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.26 全是纯前端改动（V11.26 新增的 152 行在 `tests/`，不是服务端），后端就一直停在 **V11.19**。所以**判断服务新旧别看 `/api/stats` 的 version**（那样永远校验不过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（V11.26 / V11.27 新增的行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**。所以**判断服务新旧别看 `/api/stats` 的 version**（那样永远校验不过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
-| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`。） |
+| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
 | 7 | **新增可执行入口模块**（`web_service/` 下能 `python xxx.py` 直接跑的）时，必须在 import 阶段加一句 `make_console_safe()`（`from console_io import make_console_safe`）。否则输出一被重定向就会因中文/emoji 编码问题崩掉 —— V11.16 的 P1「服务启动即崩」就是这么来的。 |
 
@@ -94,9 +94,9 @@ git push origin feature/morphology-databases
 ```powershell
 # 前端无头运行时验证 —— 最重要的一条，能抓整站白屏类问题
 node tests/verify_frontend_headless.js
-#   VM 里加载全部 16 个模块 + DOM 桩，真实执行 setup()，
+#   VM 里加载全部 17 个模块 + DOM 桩，真实执行 setup()，
 #   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK / 词族 / 翻译失败态
-#   / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态
+#   / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空
 #   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态；
 #     翻译第 12 节钉的是「失败时英文原文绝不能进中文栏」+ 一键重试只补失败的；
 #     AI 建议第 14 节钉的是「失败路径下 adviceText 必须为空」+ 空数据一个请求都不许发；
@@ -107,14 +107,27 @@ node tests/verify_frontend_headless.js
 #     以及**往返不变量**（导出 → 导回 → 词 / 音标 / 释义逐字一致），它同时覆盖导出与导入两侧；
 #     第 18 节钉外部数据入口的**重启不变量** —— 坏数据（数组 / 字符串 / 坏 JSON）
 #     下 setup() 不许抛错、加词 → 重启 → 词仍在，且坏数据有备份 + 有可见提示；
-#     同时钉「好数据不许被连坐」：合法值必须原样保住，只有脏值才落回默认）
+#     同时钉「好数据不许被连坐」：合法值必须原样保住，只有脏值才落回默认；
+#     第 19 节钉例句挖空：切句（含缩写 St. 不许断）/ 11 条过滤逐条 / 整词边界 /
+#     **确定性择优** / 判卷容错 / 三分计数（出题 · skipped · failed）/
+#     空结果不许置 quizFinished / 两层空导出守卫 / 挖空卡不许被当词表导回）
 #   退出码 0 = 通过；1 = 有问题
 
 # 假绿检验（V11.26 起脚本化）：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原。
 #   为什么需要它：测试通过本身不构成证据 —— V11.17/V11.22 都出现过「改坏了测试还是绿的」。
-python tests/_falsify_v1126.py
-#   输出每项的 HIT / MISS 与还原后的 md5 是否一致（当前 6 项）；有 MISS 或还原不一致则退出码 1
+python tests/_falsify_v1126.py      # V11.26 的 6 项（本地存储形态）
+python tests/_falsify_v1127.py      # V11.27 的 8 项（例句挖空），复用 v1126 的驱动
+#   输出每项的 HIT / MISS 与还原后的 md5 是否一致；有 MISS 或还原不一致则退出码 1
 #   ⚠️ 脚本按行匹配源码，必须先归一换行 —— 工作副本里 app.js 是 CRLF、其余 JS 是 LF
+#   ⚠️ 脚本会**临时改写工作副本**：动文件前先整体预检片段完整性，并装了 SIGTERM/SIGINT
+#      处理器（被 kill 时先还原再退出）。跑完仍建议核一遍：
+#      grep -rn '假绿检验' frontend/vue_latest/js/     # 必须为空，否则说明上次被中断、文件停在改坏状态
+
+# 例句挖空的「例句可用率」测量（真库 + 真模块，固定窗口可复现）
+node tests/measure_cloze_coverage.js
+#   输出 raw（整条不切句）vs split（先切句再筛）两套覆盖率的绝对数，
+#   以及「后补四条过滤（方括号/诗句/引号配对/露骨内容）」的取舍代价
+#   ⚠️ 它调项目 venv 的 python 读库，所以必须在装了 venv 的机器上跑
 
 # 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
 & f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
@@ -208,6 +221,9 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **坏数据不许静默，好数据不许连坐** | V11.26 的两条反向约束，**缺一条就会写出错误的修法**：① 形态不对 → 不塞进状态 + 原文备份到 `<key>__bak` + `console.warn` + **界面横幅**（`storageNotice`，不自动消失）—— 悄悄把用户的单词本换成空的，比报个错恶劣得多；② 合法值必须原样保住，只有脏值才落回 `VOCAB_SETTINGS_DEFAULTS` —— 「读不出来就全清空」和「静默污染」同样是丢数据。第 18.5 / 18.8 就是钉②：合法 `stage` 要留下、`wordsPerDay: 'abc'` 才回落 30。 |
 | **归一化「真值」字段别用 `!!`** | V11.26：`mastered` 我第一版写 `!!w.mastered`，字符串 `'false'` / `'0'` 都是**真值** → 把「没掌握」算成「已掌握」，而掌握率直接喂给报告页的统计。改成显式 `=== true \|\| === 1 \|\| === 'true'`。同类：JSON 里 `"false"` 很常见（跨语言序列化、手改数据都会产生）。 |
 | **工作副本的换行不统一，按行匹配前先归一** | 仓库 `core.autocrlf=true`，但工作副本里 `app.js` 是 **CRLF**、其余 JS 是 **LF**（被不同工具写过、又没重新 checkout 过）。写脚本按行匹配源码时，不归一 `\r\n` 就会得到「片段找不到」这种**假信息** —— V11.26 的假绿检验脚本第一版就踩了：B 项被误报成「脚本已过时」，实际只是 `\r\n` 没对上。用 Edit 工具改文件不受影响。 |
+| **写进代码/文档的统计必须能重跑** | V11.27：`cloze-module.js` 第一版注释写着「直接筛覆盖 44.7% / 切句后 59.2%」，但**没有任何脚本能复现这两个数**（V11.26 已因同类问题订正过「唯一版本号 82 / 62」与「主库 139 万词」）。本版把口径写死并配了 `tests/measure_cloze_coverage.js`（固定窗口各 1516 词，真库 + 真模块），实测是 **65.2% → 69.8%**（常用词）/ **24.4% → 28.3%**（全库窗口），与旧数字不一致，已按实测改正。**凡"实测过""量过"的数字，先有脚本再写数字；写不了脚本就别写数字。** |
+| **匹配工具自己的特性会伪造结论（第二个实例）** | V11.27：统计文档里的版本号，写 `grep -E '^### .*V11\.[0-9]+'` 得到 **0** —— 可那行明明匹配。根因：章节标题开头的 emoji 是**星光平面字符**（码点 > U+FFFF、UTF-8 四字节），它落在 `.*` 区间、而模式后面还有字面量时，本机 grep 会**漏匹配**。复现：`printf '%s\n' '### 🛡️ V11.26 x' \| grep -cE '^### .*V11\.[0-9]+'` → `0`；换成 `### ✅ …`（BMP 字符）或纯 ASCII → `1`。**做法：一行里既有星平面字符、又要匹配它后面的字面量时，拆成两段式（先 `grep '^### '` 取出该行，再管道给第二个 grep）；且"数字要能用一条命令复现"这条规则本身要连同命令一起写进文档。** 与上一条同类：**匹配工具本身会给你假信息。** |
+| **「先改坏再还原」的脚本被中断，会把仓库停在改坏状态 —— 而且后续测试照样全绿** | V11.27：`tests/_falsify_v112*.py` 逐个把源码改坏再还原。一次运行被超时 **SIGTERM** 杀掉，`try/finally` **不执行**（拦截不住信号），于是 `anki-module.js` 少了两行守卫（`if (isCloze) rows = [];` 与 `if (!rows.length) return '';`）。**要命的是：此后无头回归 19 节依然是绿的** —— 因为「拒绝挖空卡」还有第三处实现（`clozeRejectReason` 读 `meta.isCloze`）兜着，删掉的那两道没被任何断言单独钉住。最终是假绿检验自己报「找不到要改坏的片段」才暴露出来。**做法（已落进驱动器 `run_checks`）：① 动任何文件前先**完整预检**所有片段，缺一条就整体不跑；② 装 `SIGTERM`/`SIGINT`/`SIGBREAK` 处理器，收到信号先还原再退出；③ 事后核验 `git status` 有没有残留「假绿检验」标记（`grep -rn '假绿检验' frontend/vue_latest/js/` 必须为空）。** 更一般地：**任何会临时改写工作副本的脚本，都要同时防住「异常」和「被杀」两条退出路径。** |
 
 ---
 

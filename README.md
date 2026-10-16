@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.26**　|　**更新日期：2026-10-16**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.27**　|　**更新日期：2026-10-16**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -81,8 +81,10 @@ cd web_service
 ### 1.6 无浏览器也能验（回归命令）
 
 ```bash
-node tests/verify_frontend_headless.js          # 前端无头运行时验证（18 节，能抓整站白屏）
-python tests/_falsify_v1126.py                  # 假绿检验：把修复逐个改坏，确认断言真的会红
+node tests/verify_frontend_headless.js          # 前端无头运行时验证（19 节，能抓整站白屏）
+node tests/measure_cloze_coverage.js            # 例句挖空的「例句可用率」测量（可复现，见第 6.6 节）
+python tests/_falsify_v1126.py                  # 假绿检验 V11.26 的 6 项：改坏 → 断言必须红 → md5 还原
+python tests/_falsify_v1127.py                  # 假绿检验 V11.27 的 8 项（例句挖空）
 ./venv_rag/Scripts/python.exe tests/test_translate_contract.py     # 翻译接口契约，14 项
 ./venv_rag/Scripts/python.exe tests/test_word_family.py           # 词族回归，49 项
 ./venv_rag/Scripts/python.exe tests/test_vocab_sync.py            # 单词本同步，16 项
@@ -104,9 +106,9 @@ etymology-rag/
 │
 ├── frontend/vue_latest/      当前前端（V11.x）—— CDN Vue 3 + Cytoscape.js，无构建
 │   ├── index.html            主页面（单页，四个标签页）
-│   ├── css/style.css         样式（约 4,100 行）
+│   ├── css/style.css         样式（约 4,200 行）
 │   ├── img/ai-icon.png
-│   └── js/                   15 个模块 + app.js（见第 3 节）
+│   └── js/                   16 个模块 + app.js（见第 3 节）
 │
 ├── web_service/              Flask 服务层（线上运行的部分）
 │   ├── web_api.py            主入口：查词 / 搜索 / 翻译 / AI / 布局 / 反馈 / stats
@@ -138,7 +140,7 @@ etymology-rag/
 
 ---
 
-## 3. 前端：15 个模块 + `app.js`
+## 3. 前端：16 个模块 + `app.js`
 
 前端全部走 `window.*` **全局挂载**，**不用 ES Module、不用打包器**（刻意的，因为无构建）。
 
@@ -149,36 +151,38 @@ etymology-rag/
 | `constants.js` | 82 | 常量：复习间隔、图谱配色、关系类型、`VOCAB_SETTINGS_DEFAULTS`（默认值只留一份） |
 | `utils.js` | 213 | 日期 / DOM / 颜色，以及 **文件名清洗、下载、存储形态守卫**（`readStoreJson` / `writeStoreJson`） |
 | `api.js` | 101 | 后端接口封装（`fetch`） |
-| `vocab-module-v2.js` | 756 | **单词本核心**：词表（Deck）、词条增删、复习调度（SM-2）、词表文本解析入口 |
-| `anki-module.js` | 429 | **词表导入导出**（Anki `.txt` / CSV）+ 全仓**唯一**的词表解析器 `parseVocabText`（V11.25） |
+| `vocab-module-v2.js` | 773 | **单词本核心**：词表（Deck）、词条增删、复习调度（SM-2）、词表文本解析入口 |
+| `anki-module.js` | 520 | **词表导入导出**（Anki `.txt` / CSV）+ **Anki 挖空卡导出** + 全仓**唯一**的词表解析器 `parseVocabText`（V11.25 / V11.27） |
 | `speech-module.js` | 110 | 语音输入 + 单词发音（浏览器原生 Web Speech API / speechSynthesis） |
 | `ai-module.js` | 320 | AI 问答、摩斯码音效、标签页切换 |
 | `morphology-module.js` | 51 | 详情页「🔬 构词法分析」面板 |
 | `graph-module.js` | 1,453 | 图谱：Cytoscape 初始化、思维导图布局、碰撞、交互、**导出 PNG / JSON** |
 | `vocab-sync.js` | 249 | 云同步：注册 / 登录 / 推送（防抖 1.5s）/ 拉取 |
-| `quiz-module.js` | 206 | 主动回忆测验（选择题 + 拼写） |
+| `cloze-module.js` | 482 | **例句挖空**：切句 / 过滤 / 确定性择优 / 出题 / 取数 / 挖空卡导出（V11.27） |
+| `quiz-module.js` | 314 | 主动回忆测验（选择题 + 拼写 + **例句挖空**三种题型，状态机在这里） |
 | `report-module.js` | 199 | 学习报告 `getStudyReport()`：7 天趋势 / 难词 / 记忆强度 / 进度预测 |
 | `plan-module.js` | 378 | 每日学习计划（今日新词 / 复习 / 进度，口径与列表同源） |
 | `ai-advice-module.js` | 324 | AI 学习建议 / 记忆提示 / 错词分析（基于真实报告数据） |
 | `family-module.js` | 255 | 词族学习路径：同族词查询 + 一键加入词表 + 索引未建优雅降级 |
-| `app.js` | 1,958 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
+| `app.js` | 2,010 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
 
 ### 3.2 模块契约（唯一的模块间通信方式）
 
 - 每个模块定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**，所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里展开进 `return`，
-  暴露给模板（当前 **323 个名字 / 102 项关键接口**）。
+  暴露给模板（当前 **350 个名字 / 122 项关键接口**）。
 - **响应式状态（ref）统一定义在 `app.js` 的 `setup()` 里**，再经 ctx 传给模块 —— 不要新建"模块自己建 ref"的路径。
 
 ### 3.3 `<script>` 顺序 = 依赖顺序（**顺序错了会 ReferenceError 白屏**）
 
 ```
 constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
-          → graph → vocab-sync → quiz → report → plan → ai-advice → family → app.js
+          → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family → app.js
 ```
 
 末尾几个的顺序有实际约束：
+- `cloze` 要排在 `quiz` **之前**：quiz 的 `submitAnswer` / `startClozeQuiz` 会调 `ctx.clozeAnswerMatches` / `ctx.fetchClozeSentences`
 - `plan` 要用 `vocab` 的 `countNewLearnedToday` / `getTodayNewWords` / `getTodayReviewWords` / `saveVocab`
 - `ai-advice` 要用 `report` 的 `getStudyReport` 和 `ai` 的 `aiEnabled`
 - `family` **必须最后创建**：它创建时就要取 `vocab` 的 `addToVocabBook` / `isInVocabBook` 和 `ai` 的 `switchTab`
@@ -216,7 +220,9 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 | `GET /api/word-family/status` · `/api/word-family/<w>?limit=20` · `/api/word-family/<w>/roots` | 词族（蓝图 `word_family.py`） |
 
 > ⚠️ **`/api/stats` 的 version 可能合法地落后于前端版本号**：`API_VERSION` 是硬编码常量，
-> 只在**后端真改了**时才递增。V11.20～V11.26 全是纯前端迭代，所以后端一直停在 **V11.19**。
+> 只在**后端真改了**时才递增。V11.20～V11.27 全是纯前端迭代（新增的脚本都在 `tests/` / `tools/`），
+> 所以后端一直停在 **V11.19**。判断服务新旧要看**功能探针**（如 `/api/word-family/status`
+> 里有没有 `"ranking":"corpus-freq"`），别只看版本串。
 > 判定端口上新旧要用**功能探针**：`/api/word-family/status` 里有没有 `"ranking":"corpus-freq"`。
 
 ---
@@ -274,7 +280,7 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 - **词表（Deck）**：多学习计划并存，自动算每日配额（V11.10）
 - **后端持久化**：不再只存 localStorage，换设备不丢（V11.11）
 - **SM-2 自适应间隔**：每个词独立难度系数，替换固定间隔表（V11.12）
-- **主动回忆测验**：选择题 + 拼写，答题结果直接反馈给间隔算法（V11.13）
+- **主动回忆测验**：选择题 + 拼写 + **例句挖空**三种题型，答题结果直接反馈给间隔算法（V11.13 / V11.27）
 - **学习报告**：7 天趋势 / 难词 TOP / 记忆强度分布 / 进度预测（V11.14）
 - **艾宾浩斯学习曲线可视化**：SVG 讲清「复习 vs 不复习」的差异（V11.8）
 - **每日学习计划**：今天该学什么、学多少、还剩多少，口径与列表同源（V11.22）
@@ -282,15 +288,31 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 - **AI 学习建议 / 记忆提示 / 错词分析**：补上「学→测→诊断→建议」闭环（V11.21）
 - **单一数据源**：「⭐ 收藏」已并入单词本，一个概念不再有两套存储（V11.24）
 
-### 6.4 词表导入导出（V11.25）
+### 6.4 词表导入导出（V11.25 / V11.27）
 
 - **导出**：当前范围 → Anki 可直接导入的 `.txt`（恰好两列 + 文件头，**无需改模板映射**）
   与 Excel 友好的 `.csv`（UTF-8 BOM）
+- **导出挖空卡**：当前范围的例句做成 Anki **Cloze** 卡（`#notetype:Cloze` + 单列
+  `{{c1::word}}` 标记），可直接放进 Anki 做语境记忆（V11.27）
 - **导入**：认 Anki 文件头（`#separator` / `#html` / `#columns` / `#deck` / `#tags`）、
   特殊列（`#tags column` / `#deck column`）、引号字段、HTML 内容；**逐行自动嗅探分隔符**（兼容用户手写的混合格式）
-- 空范围导出**不生成文件** + 红字警告（**失败不许伪装成成功**）
+- 空范围导出**不生成文件** + 红字警告（**失败不许伪装成成功**）；
+  **挖空卡不许被当词表再导回来**（否则 `{{c1::word}}` 会被读成一个"单词"，且不报错）
 
-### 6.5 其他
+### 6.5 例句挖空（V11.27）
+
+给一句**真实的英语句子**，把目标词挖掉让人填回来 —— 前两个题型测「词 ↔ 释义」，
+这一种测「词在句子里」。数据来自主库 `words.examples`（32.7 万条有例句的词条，占全库 13.7%）。
+
+- **先切句再筛**：原始例句常常是一整段多句；不切句直接按长度筛会砍掉一大半
+  （常用词样本实测 65.2% → 69.8%，全库窗口 24.4% → 28.3%，`node tests/measure_cloze_coverage.js` 可复现）
+- **过滤只收"能当题"的句子**：不含该词的、古体排印（`impoſſible`）、编者省略（`[…]`）、
+  方括号补字（`[They]`）、诗句换行（` / `）、引号被截断的、露骨内容的，一律不要
+- **确定性择优**：同一份输入永远挑出同一句话（否则测试钉不住，用户也会遇到"刚才那句明明可以"）
+- **零题不算"答完了"**：没有可用例句时留在加载面板说明原因，
+  并把「库里没有可用句」与「查询失败（可重试）」**分开报**
+
+### 6.6 其他
 
 - 语音输入（手动控制启停）、单词发音（浏览器原生 speechSynthesis）
 - 双语翻译（英→中）、意见反馈
@@ -304,15 +326,15 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 **分层**：
 
 ```
-前端 frontend/vue_latest/   15 个模块 + app.js，全局挂载，无构建
+前端 frontend/vue_latest/   16 个模块 + app.js，全局挂载，无构建
 服务层 web_service/         Flask，1 主入口 + 2 蓝图 + ai_helper + console_io
 构建期（离线）               data_processing/（建库流水线）  morpheme_processing/ → rules/
 archive/                    遗留快照，不参与链路，勿引用
 数据层 data/                3 个库，职责严格分开
 ```
 
-**九条数据流**（完整版见 `docs/ARCHITECTURE.md` 第 3 节）：
-查词 / 单词本 / 词族 / 翻译 / AI 建议 / 每日计划 / 加入单词本 / 词表导入导出 / 外部数据入口。
+**十条数据流**（完整版见 `docs/ARCHITECTURE.md` 第 3 节）：
+查词 / 单词本 / 词族 / 翻译 / AI 建议 / 每日计划 / 加入单词本 / 词表导入导出 / 外部数据入口 / 例句挖空。
 
 **铁律**（每一条都是真实事故沉淀的）：
 
@@ -323,9 +345,12 @@ archive/                    遗留快照，不参与链路，勿引用
 5. 不要动 `<script>` 加载顺序。
 6. / 7. 见 `docs/ARCHITECTURE.md` 第 5 节「禁止事项」。
 8. **转义必须两边配对**：导出的「加引号」与导入的「去引号」是同一个约定的两半，只写一半就是静默损坏。
-9. **失败绝不能伪装成成功**：降级不出可用结果就要报错，而不是把输入吐回去（V11.19 / V11.25）。
+9. **失败绝不能伪装成成功**：降级不出可用结果就要报错，而不是把输入吐回去（V11.19 / V11.25 / V11.27）。
 10. **同一个量只许有一处算法**、**一个概念不许有两套存储**（V11.22 / V11.24）。
 11. **外部数据整块进状态前先验形态**：坏数据不许静默，好数据不许连坐（V11.26）。
+12. **一条记录里塞了多句，就先切句再筛**；**择优必须确定性**（V11.27，见第 6.5 节）。
+13. **自己的导出不许被自己导回**：新格式落地的同时就要给它加导入守卫（V11.27）。
+14. **写进代码/文档的统计必须能重跑**：先有脚本再写数字，写不了脚本就别写数字（V11.27）。
 
 ---
 
@@ -373,20 +398,24 @@ archive/                    遗留快照，不参与链路，勿引用
 | **V11.24** | 「⭐ 收藏」并入单词本（真实浏览器全量验收发现）：消掉「一个概念两套存储」；旧收藏数据迁入不丢弃 |
 | **V11.25** | **词表导入导出 Anki / CSV**（T5）：单词本能进能出；测试钉住「导出→导回逐字一致」的往返不变量 |
 | **V11.26** | **本地存储形态加固**：外部数据先验形态；坏数据不静默（备份 + 横幅）、好数据不连坐 |
+| **V11.27** | **例句挖空填空**（第三种题型）+ Anki 挖空卡导出：先切句再筛、确定性择优、零题不算"答完了"、挖空卡不许被当词表导回 |
 
 > 完整版本历史（含 V10 早期逐版记录、每次事故的根因分析、代码行数统计）见 `docs/VERSION_HISTORY.md`。
 
-### 8.3 当前最新版本：V11.26
+### 8.3 当前最新版本：V11.27
 
-- 外部数据（localStorage **和**后端响应）整块进状态前**先验形态**，入口按「有几个门」数（目前三个：
-  `loadVocab` / `syncPull` / `searchHistory`）
-- 坏数据 → 不塞进状态 + **原文备份**到 `<key>__bak` + `console.warn` + **顶部横幅**（不自动消失）
-- 好数据 → **原样保住**，只有脏值才回落默认（「读不出来就全清空」和「静默污染」同样是丢数据）
-- 实测修掉的三个真实故障形态（**全程不报错**）：
-  1. `vue_vocab_words` 存成 `[]` → 复习/曲线/报告全空；加词落在数组**非索引属性**上、
-     `JSON.stringify` 带不上 → **「加词成功、刷新就没了」**
-  2. `vue_demo_history` 存成坏 JSON → 裸 `JSON.parse` 无 try/catch → **setup 抛错 = 整站白屏**
-  3. `syncPull` 收到 `words: []` → 「服务端为准」把本地好数据覆盖成数组
+- **例句挖空**（第三种题型）：给真实句子挖掉目标词让人填回来，补上「词在句子里」这一层
+- **数据**：主库 `words.examples` 32.7 万条（占全库 13.7%；kaikki 29.0 万 / wordnet 3.7 万，
+  另三个源没有例句）；后端与前端从 V11.3 起就取得到它
+- **先切句再筛**（量出来的，不是拍的）：常用词样本可用率 65.2% → **69.8%**
+  （全库窗口 24.4% → 28.3%）；脚本 `tests/measure_cloze_coverage.js` 可复现
+- **过滤只收能当题的句子**：不含该词的 / 古体排印 / 编者省略 / 方括号补字 / 诗句换行 /
+  引号被截断 / 露骨内容 —— 全部丢掉
+- **确定性择优**：同一份输入永远挑出同一句话（否则测试钉不住，用户也会觉得"刚才那句明明可以"）
+- **零题不许伪装成"答完了"**：没有可用例句时留在加载面板说明原因，并把
+  「库里没有可用句」与「查询失败（可重试）」**分开报**
+- **Anki 挖空卡导出**：`#notetype:Cloze` + 单列 `{{c1::word}}`；空的时候**两层守卫**都不出文件
+- **挖空卡不许被当词表导回**：否则 `{{c1::word}}` 会被读成一个"单词"，**不报错、不白屏**
 
 ---
 
@@ -401,7 +430,7 @@ archive/                    遗留快照，不参与链路，勿引用
 ### 前端
 - **框架**：Vue 3（**CDN 方式，无构建步骤**）
 - **图谱**：Cytoscape.js + fcose 布局
-- **样式**：原生 CSS（约 4,100 行）
+- **样式**：原生 CSS（约 4,200 行）
 - **语音**：Web Speech API + speechSynthesis　|　**音效**：Web Audio API（摩斯码 + 电流声）
 
 ### 设计原则
@@ -415,8 +444,10 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | 测试 | 内容 |
 |---|---|
-| `tests/verify_frontend_headless.js` | **前端无头运行时验证（18 节）**：VM 里加载全部 16 个模块 + DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族 / 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态的真实产出 |
-| `tests/_falsify_v1126.py` | **假绿检验**：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原 |
+| `tests/verify_frontend_headless.js` | **前端无头运行时验证（19 节）**：VM 里加载全部 17 个模块 + DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族 / 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / **例句挖空**的真实产出（暴露 **350 个名字 / 122 项关键接口**） |
+| `tests/_falsify_v1126.py` | **假绿检验（V11.26 的 6 项）**：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原 |
+| `tests/_falsify_v1127.py` | **假绿检验（V11.27 的 8 项）**：缩写切句 / 整词边界 / 零题失败态 / Cloze 文件头 / 导入守卫 / 两层空导出 / 露骨内容过滤 |
+| `tests/measure_cloze_coverage.js` | 例句挖空的**可用率测量**（真库 + 真模块，固定窗口可复现）：raw vs 先切句再筛，以及后补四条过滤的取舍代价 |
 | `tests/test_translate_contract.py` | 翻译接口契约（14 项）：失败绝不能把英文原文当译文返回 |
 | `tests/test_word_family.py` | 词族回归（49 项）：含端到端排序断言 |
 | `tests/test_vocab_sync.py` | 单词本同步后端回归（16 项） |
@@ -426,11 +457,20 @@ archive/                    遗留快照，不参与链路，勿引用
 **为什么要「假绿检验」**：测试通过本身**不构成证据** ——
 V11.17 / V11.22 都出现过「把被测代码改坏了、测试却还是绿的」。
 所以每处修复都要先证明**断言真的会红**。
+（V11.27 起这项检验脚本化：`tests/_falsify_v1126.py` 6 项 + `tests/_falsify_v1127.py` 8 项，
+每项都是「改坏 → 断言必须红 → 按 md5 逐字还原」。）
 
 **为什么要有无头验证**：机验能验「跑不跑得通」，**验不了「结果好不好用」**。
 V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，
 但 `port` 的词族前几名是 `aport / porta / porty`（冷僻词），真正该学的 `transport` 掉到第 122 名 ——
 **肉眼 5 秒就能发现，测试全没抓到**。所以交付前一定要看一眼真实输出，别只看退出码。
+
+> V11.27 是这条规则的又一次复现：19 节无头回归 + 11 条过滤断言**全绿**时，
+> 把真实导出的挖空卡打开读了一遍，又抓到四类单测没想到的句子
+> （方括号补字 `[They]` / 引号被截断 / 诗句换行 ` / ` / 露骨内容）——
+> 全部补成过滤规则，代价是可用率少 0.5pp（`tests/measure_cloze_coverage.js` 里可复现）。
+> 另一个方向同样要记：**写进代码/文档的统计必须能重跑** ——
+> V11.27 第一版注释里的两个覆盖率数字谁也算不出来，已改成脚本实测值。
 
 **证据页**：`./venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py`
 把上述各套验证的**真实 stdout** 收成一页 HTML（不手写、不修图），产出到 `outputs/`（已 gitignore）。
@@ -445,7 +485,7 @@ V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，
 |---|---|
 | **`AGENTS.md`** | 给所有 AI 助手的通用契约：硬约束、开工/收工流程、防卡死规则、已知坑。**开工必读。** |
 | **`docs/HANDOFF.md`** | 交接板：当前状态、文件锁、待办任务卡、交接日志。**领活和交活都在这里。** |
-| **`docs/ARCHITECTURE.md`** | 显式架构：模块边界 / 九条数据流 / 禁止事项（要新增模块或数据流前必读）。 |
+| **`docs/ARCHITECTURE.md`** | 显式架构：模块边界 / 十条数据流 / 禁止事项（要新增模块或数据流前必读）。 |
 | **`docs/VERSION_HISTORY.md`** | 版本历史，也是给新会话看的**上下文地图**（省得通读代码）。 |
 | **`docs/V10_LOST_FUNCTIONS.md`** | V10→V11 换架构时丢失的 126 个函数盘点。**动手补功能前先读这份**，避免重复实现或照旧代码倒退。 |
 
@@ -471,7 +511,7 @@ V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，
 |---|---|
 | `AGENTS.md` | AI 通用契约（硬约束 / 流程 / 已知坑）★ |
 | `docs/HANDOFF.md` | 交接板（状态 / 锁 / 任务卡 / 日志）★ |
-| `docs/ARCHITECTURE.md` | 显式架构（模块边界 / 九条数据流 / 禁止事项） |
+| `docs/ARCHITECTURE.md` | 显式架构（模块边界 / 十条数据流 / 禁止事项） |
 | `docs/VERSION_HISTORY.md` | 版本历史 + 上下文地图 |
 | `docs/V10_LOST_FUNCTIONS.md` | V10 丢失功能盘点（补功能前必读） |
 | `docs/POSTGRESQL_SETUP.md` | PostgreSQL 迁移说明（SQLite 重度使用时的退路） |

@@ -33,6 +33,15 @@
         </div>
 
         <!-- 主体：左右分栏 -->
+        <!-- V11.25 / V11.27：导出结果提示（词表导出与挖空卡导出共用）。
+             放在 main-container **之外** —— 挖空卡的导出按钮在「单词本 → 测验」里，
+             提示条若留在单词本面板内，用户在测验页点导出会完全看不到反馈。
+             有才显示，几秒后自动消失（失败会留久一点）。 -->
+        <div
+            v-if="ankiExportMsg"
+            class="anki-export-toast"
+            :class="{ error: ankiExportErr }"
+        >{{ ankiExportMsg }}</div>
         <div class="main-container">
             <!-- ==================== 左侧：搜索+详情 ==================== -->
             <div class="left-panel">
@@ -751,12 +760,6 @@
                             <div v-if="legacyFavNotice" class="legacy-fav-notice" @click="dismissLegacyFavNotice">
                                 📦 {{ legacyFavNotice }} <span class="legacy-fav-close">（点击关闭）</span>
                             </div>
-                            <!-- V11.25：词表导出结果提示，几秒后自动消失（失败会留久一点） -->
-                            <div
-                                v-if="ankiExportMsg"
-                                class="anki-export-toast"
-                                :class="{ error: ankiExportErr }"
-                            >{{ ankiExportMsg }}</div>
                             <!-- 单词本头部 -->
                             <div class="vocab-header">
                                 <h3>📚 单词本</h3>
@@ -1368,11 +1371,30 @@
                                             <div class="qm-name">中 → 英</div>
                                             <div class="qm-desc">看释义拼写单词</div>
                                         </div>
+                                        <div class="quiz-mode-card" @click="startQuiz('cloze')">
+                                            <div class="qm-icon">✂️</div>
+                                            <div class="qm-name">例句挖空</div>
+                                            <div class="qm-desc">用真实例句填出被挖掉的词（需等一下取句）</div>
+                                        </div>
                                     </div>
                                     <div v-if="activeDeckId" class="quiz-scope-tip">
                                         测验范围：当前词表（{{ getDeckList().filter(d => d.id === activeDeckId)[0].name }}）
                                     </div>
                                     <div v-else class="quiz-scope-tip">测验范围：全部单词</div>
+                                </div>
+
+                                <!-- 取例句中（V11.27）：挖空题要先联网取例句，必须让用户看见在等什么 -->
+                                <div v-else-if="clozeLoading" class="quiz-loading">
+                                    <div class="ql-spinner">⏳</div>
+                                    <div class="ql-text">正在从本地例句库里挑句子……</div>
+                                    <div class="ql-bar">
+                                        <div class="ql-fill" :style="{ width: (clozeProgress.total ? (clozeProgress.done / clozeProgress.total * 100) : 0) + '%' }"></div>
+                                    </div>
+                                    <div class="ql-count">{{ clozeProgress.done }} / {{ clozeProgress.total }} 个词</div>
+                                    <div class="ql-tip">
+                                        只保留「含这个词、是一句完整的话、长度 15–150 字符」的句子，
+                                        够不上标准的词会被跳过（不会出无解的题）。
+                                    </div>
                                 </div>
 
                                 <!-- 已结束：成绩单 -->
@@ -1396,8 +1418,20 @@
                                         </div>
                                     </div>
                                     <div v-else class="quiz-perfect">全对！这些词已经牢牢记住了 💪</div>
+                                    <!-- V11.27：挖空的覆盖情况与导出。跳过多少、为什么跳过，必须说出来 -->
+                                    <div v-if="quizMode === 'cloze'" :class="['cz-coverage', { error: clozeErr }]">
+                                        {{ clozeMsg }}
+                                        <div v-if="clozeSkipped.length" class="cz-skipped">
+                                            跳过的词：{{ clozeSkipped.join('、') }}
+                                        </div>
+                                    </div>
                                     <div class="quiz-result-actions">
                                         <button @click="startQuiz(quizMode)" class="quiz-btn primary">再来一组</button>
+                                        <button
+                                            v-if="quizMode === 'cloze' && clozeItems.length"
+                                            @click="exportClozeAnki()"
+                                            class="quiz-btn"
+                                        >📤 导出为 Anki 挖空卡（{{ clozeItems.length }} 张）</button>
                                         <button @click="quitQuiz()" class="quiz-btn">返回单词本</button>
                                     </div>
                                 </div>
@@ -1433,7 +1467,7 @@
                                     </div>
 
                                     <!-- 拼写题 -->
-                                    <div v-else class="quiz-question">
+                                    <div v-else-if="currentQuestion().mode === 'spell'" class="quiz-question">
                                         <div class="q-meaning">{{ currentQuestion().meaning }}</div>
                                         <input
                                             v-model="quizInput"
@@ -1444,6 +1478,35 @@
                                         >
                                         <div v-if="quizAnswered" class="q-answer">
                                             正确答案：<b>{{ currentQuestion().word }}</b>
+                                        </div>
+                                    </div>
+
+                                    <!-- 例句挖空（V11.27） -->
+                                    <div v-else class="quiz-question cz-question">
+                                        <div class="cz-sentence">
+                                            <template v-for="(p, i) in currentQuestion().parts" :key="'cz-' + i">
+                                                <span v-if="p.blank" :class="['cz-blank', { revealed: quizAnswered }">{{ quizAnswered ? p.t : '_____' }}</span>
+                                                <span v-else>{{ p.t }}</span>
+                                            </template>
+                                        </div>
+                                        <div v-if="clozeHintUsed && !quizAnswered" class="cz-hint">
+                                            💡 提示：<b>{{ currentQuestion().hint }}</b>
+                                            <span v-if="currentQuestion().meaning" class="cz-hint-meaning">（{{ currentQuestion().meaning }}）</span>
+                                        </div>
+                                        <input
+                                            v-model="quizInput"
+                                            class="q-input"
+                                            placeholder="填出被挖掉的单词"
+                                            :disabled="quizAnswered"
+                                            @keyup.enter="if (!quizAnswered && quizInput) { submitAnswer(quizInput); }"
+                                        >
+                                        <div class="cz-actions">
+                                            <button v-if="!clozeHintUsed && !quizAnswered" class="cz-hint-btn" @click="showClozeHint()">💡 给点提示</button>
+                                            <span v-else-if="!quizAnswered" class="cz-hint-used">提示已给出</span>
+                                        </div>
+                                        <div v-if="quizAnswered" class="q-answer">
+                                            正确答案：<b>{{ currentQuestion().answer }}</b>
+                                            <span v-if="currentQuestion().meaning" class="cz-answer-meaning">　{{ currentQuestion().meaning }}</span>
                                         </div>
                                     </div>
 
@@ -1467,9 +1530,16 @@
                                     </div>
                                 </div>
 
-                                <!-- 无词可测 -->
+                                <!-- 无词可测 / 挖空取不到可用例句 -->
                                 <div v-else class="empty-tip">
-                                    当前没有可测验的单词 —— 先去导入词表或添加单词吧。
+                                    <!-- V11.27：挖空为 0 题时，绝不能显示成「测验完成 0/0」。
+                                         必须说清是「没词」还是「有词但例句库里没有能用的句子」。 -->
+                                    <template v-if="quizMode === 'cloze'">
+                                        {{ clozeMsg || '这一组词没有可出的挖空题。' }}
+                                    </template>
+                                    <template v-else>
+                                        当前没有可测验的单词 —— 先去导入词表或添加单词吧。
+                                    </template>
                                     <div class="quiz-result-actions">
                                         <button @click="quitQuiz()" class="quiz-btn">返回单词本</button>
                                     </div>
@@ -1884,6 +1954,10 @@
     <script src="js/morphology-module.js"></script>
     <script src="js/graph-module.js"></script>
     <script src="js/vocab-sync.js"></script>
+    <!-- V11.27：挖空模块要排在 quiz-module 之前 ——
+         挖空题型的入口在 quiz-module，但「取哪句 / 怎么判卷」都在这里，
+         脚本顺序就是依赖顺序。 -->
+    <script src="js/cloze-module.js"></script>
     <script src="js/quiz-module.js"></script>
     <script src="js/report-module.js"></script>
     <!-- V11.22：每日计划模块依赖 vocab-module-v2（countNewLearnedToday / getTodayNewWords /

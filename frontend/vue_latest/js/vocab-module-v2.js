@@ -10,6 +10,7 @@ window.createVocabModule = function(ctx) {
     var vocabDecks = ctx.vocabDecks;          // V11.10：词表 { [id]: deck }
     var activeDeckId = ctx.activeDeckId;      // V11.10：当前词表（'' 表示全部）
     var addStorageNotice = ctx.addStorageNotice;
+    var importBlockedReason = ctx.importBlockedReason;   // V11.27：导入被拒绝的原因（可能为 undefined）
     var DECK_UNSORTED = '__unsorted__';       // 历史数据（无 deckId 的词）归到「未分类」
 
         // V11.26：三个存储键的名字只在这里写一份（读一处、写一处，抄错一个字符就会
@@ -494,13 +495,20 @@ window.createVocabModule = function(ctx) {
         // Anki 的文件头、引号字段、HTML 字段和 tags/notetype 特殊列。
         // 这里是**唯一**的解析入口的转发，不保留第二套规则：两份实现迟早会分叉，
         // 而分叉的后果是同一份文件在「预览」里数出 10 个词、真正导入却只有 8 个。
-        var parseWordList = function(text) {
+        // V11.27：完整解析结果（rows + meta）。导入路径需要看 meta 才能判断
+        // 「这是不是 Anki 挖空卡」—— 挖空卡里每行是一句带 {{c1::…}} 的填空题，
+        // 当成词表导入只会得到一堆乱码单词，而且全程不报错。
+        var parseVocabDoc = function(text) {
             if (typeof ctx.parseVocabText !== 'function') {
-                // 宁可炸出声音也不要静默返回空数组 —— 静默的后果是「点了导入，
-                // 没有任何反应，也不报错」，排查起来比报错难十倍。
                 throw new Error('parseVocabText 不可用：anki-module.js 未加载或创建顺序不对');
             }
-            return ctx.parseVocabText(text).rows;
+            return ctx.parseVocabText(text);
+        };
+
+        var parseWordList = function(text) {
+            // 宁可炸出声音也不要静默返回空数组 —— 静默的后果是「点了导入，
+            // 没有任何反应，也不报错」，排查起来比报错难十倍。
+            return parseVocabDoc(text).rows;
         };
 
         // V11.10：deckId 非空时，导入的词都归入该词表
@@ -508,7 +516,16 @@ window.createVocabModule = function(ctx) {
             if (!text || !text.trim()) return 0;
             var imported = 0;
             var wordsToAdd = [];
-            var parsed = parseWordList(text);
+            var doc = parseVocabDoc(text);
+            // 挖空卡明确拒绝（理由见 anki-module 的 clozeRejectReason）
+            if (doc.meta && doc.meta.isCloze) {
+                var why = (typeof ctx.clozeRejectReason === 'function')
+                    ? ctx.clozeRejectReason(text)
+                    : '这是 Anki 挖空卡文件，不是词表，已拒绝导入。';
+                if (importBlockedReason) importBlockedReason.value = why;
+                return 0;
+            }
+            var parsed = doc.rows;
             for (var i = 0; i < parsed.length; i++) {
                 var item = parsed[i];
                 if (item.word && !vocabWords.value[item.word]) {

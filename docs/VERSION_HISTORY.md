@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.26
+> 最新版本：V11.27
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,7 +10,7 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21 ── V11.22 ── V11.23 ── V11.24 ── V11.25 ── V11.26
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21 ── V11.22 ── V11.23 ── V11.24 ── V11.25 ── V11.26 ── V11.27
   │        │         │         │         │          │         │         │         │         │         │         │         │
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 前端模块化拆分（app.js 3343→1468 行）
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 艾宾浩斯学习曲线可视化
@@ -996,6 +996,149 @@ AI 构词法分析一直在"没有规则"的状态下工作。已把 `rules/` �
 
 ---
 
+### ✂️ V11.27 - 例句挖空填空（第三个题型 + Anki 挖空卡导出）
+
+**为什么做这一版**：编号任务全部收尾后，用户说「我们进行下一步吧」，把选择权留给实现方。
+两个候选是「例句挖空填空」与「词族学习路径进阶」。选前者的理由是**数据早就在库里**：
+主库 `words.examples` 有 **327,172** 条有例句的词条（kaikki 290,038 / wordnet 37,134），
+占全部 **2,380,743** 词条的 **13.7%**；后端 `/api/word/<w>/metadata` 与前端
+`WordAPI.getWordInfo()` 从 V11.3 起就把它取回来了 —— 缺的只是「怎么把它变成一道能做的题」。
+
+前两个题型（choice 英→中、spell 中→英）测的都是「词 ↔ 释义」，
+而真实阅读里遇到的是**词在句子里**。挖空补上这一层：给一句真实英语句子，
+把目标词挖掉，让人填回来 —— 语境记忆 + 主动检索叠加。
+
+**这一版真正的工作量在「原始例句不能直接用」**
+
+不是"把字段显示出来"。把真实例句捞出来逐条读，发现**四类真问题**，每类都落成一条过滤规则：
+
+| 问题 | 现场例子 | 处理 |
+|---|---|---|
+| 例句常常是**一整段**（多句挤在一个字符串里） | 一个字段里三句话 | `splitSentences()` **先切句** |
+| 有些例句**根本不含该词** | `biological` 的第一条是讲 baboons 的 | 整词校验；不含就丢 |
+| **古体排印**（长 s `ſ` / 连字 `ﬀﬁﬂ`） | `impoſſible`、`cloſely` | 一出现就丢（字符本身就会让人懵） |
+| 编者**省略标记** | `[…]` / `[...]`，句中段被删 | 一出现就丢（再挖一个空就歧义） |
+
+**「先切句再筛」不是风格偏好，是量出来的**（`node tests/measure_cloze_coverage.js`，
+固定窗口各 1516 词，可复现）：
+
+| 样本 | 直接筛（整条不切句） | 先切句再筛 | 提升 |
+|---|---|---|---|
+| 常用词（Brown 词频 2000 名之后取 1516 个） | 65.2% | **69.8%** | +4.6 pp |
+| 全库窗口（`words` ORDER BY rowid OFFSET 150000） | 24.4% | **28.3%** | +3.9 pp |
+
+两个样本差这么远，是因为全库窗口里混着大量 kaikki 的生僻屈折形，它们的例句本就残缺；
+**看可用率要看"常用词"那一行**。另外常用词样本里还有 **282/1516 = 18.6% 的词主库里根本没有例句** ——
+那是数据缺口，筛不出来，界面照实说（见下）。
+
+**⚠️ 机验全绿之后，靠"读真实产物"又抓到四个缺陷**
+
+这一条要单独记：19 节无头回归 + 11 条过滤逐条断言**全绿**时，我把真实导出的挖空卡打开读了一遍，
+又发现四类单测里没想到的句子 —— 全部补成过滤规则（`BRACKETS` / `VERSE_SEP` /
+`quotesBalanced` / `BLOCKED_CONTENT`）：
+
+| 缺陷 | 现场例子 | 后果 |
+|---|---|---|
+| 方括号**编者补字** | `[They] export honour from a man…` | 挖空后括号里的词也算答案，题不成立 |
+| **引号不配对**（引文被截断） | `"Historians, you think," said Miss Tilney, "are not happy…` | 句子不完整，读起来像 bug |
+| **诗句换行标记** | `… / … / …` | 那不是句子，是排版 |
+| **露骨内容** | 实拍到若干句 | 不该出现在学习材料里 |
+
+代价是**刻意**的：同一测量脚本里把后补四条去掉，可用词从 1058 涨到 1066（+8 个 = +0.5 pp）——
+**宁可少 8 个词，也不要一道烂题**。这正是 `AGENTS.md` §6「测试全绿 ≠ 结果能用」的又一次复现。
+
+**确定性择优：同一份输入必须挑出同一句话**
+
+候选句按「出现次数最少 → 长度最接近 80 → 原始顺序」排序取第一条。
+理由不只是好实现：**不确定的输出没法写断言**，用户也会遇到「刚才还能出的题，重来就没了」。
+`pickClozeSentence` 是纯函数，第 19 节直接钉住。
+
+**出题流程**（`cloze-module.js`，纯逻辑 + 取数；状态机仍在 `quiz-module.js`）
+
+```
+quiz 面板「✂️ 例句挖空」→ startClozeQuiz()
+   ├─ 取词：复用测验既有选词（当前范围 / 错题 / 未掌握）
+   ├─ fetchClozeSentences(words)：并发 4 条泳道逐个取 /api/word/<w>/metadata
+   │     每词：examples → splitSentences → isUsableClozeSentence
+   │           → pickClozeSentence → buildClozeItem（切成 parts，标出哪个片段是空）
+   └─ 三类结果**分开计数**：出题的 / skipped（无可用句）/ failed（查询失败，可重试）
+```
+
+**空结果不许伪装成"这组词没问题"**：一条题都出不来时 `quizFinished` **不许**置真
+（置真＝跳结算页，看着像"答完了"），而是留在 loading 面板并用 `clozeEmptyReason()`
+说清原因：哪个范围是空的 / 库里确实没有可用例句 / 是查询失败。
+（`skipped` 与 `failed` 也**分开**告诉用户 —— 混成一个数会让人以为"这些词都不行"。）
+
+**Anki 挖空卡导出**（`anki-module.buildAnkiClozeTsv`）
+
+- 文件头用 `#notetype:Cloze` + `#columns:Text` —— **单列是硬要求**（Anki 会丢掉多余列）。
+- 顺序有硬约束：`#separator` 必须在 `#columns` **之前**，否则 Anki 认不出这个文件。
+- 正文是 `… {{c1::port}} …` 的 Cloze 标记；一个词在一句里出现多次就编 `c1 / c2 / …`。
+- **两层空导出守卫**：调用方（无题 → 不生成文件）**和**格式层（`buildAnkiClozeTsv` 返回 `''`）。
+  只在一层拦，另一层将来被别的调用方复用时又会漏。
+
+**新增的一条硬规矩：自己的导出不许被自己导入**
+
+挖空卡正文是 `{{c1::port}}`，用户很容易把它当词表再导回来 ——
+朴素解析会把 `{{c1::port}}` 读成一个"单词"，**不报错、不白屏**，只悄悄塞进一堆垃圾。
+所以解析器（`parseVocabText` 认 `#notetype:Cloze`）与导入入口（`importWordsFromText`）
+**各拦一道**，并且给人话：「这是 Anki 挖空卡文件（例句挖空），不是词表…」。
+
+**改动**
+
+| 文件 | 改动 |
+|---|---|
+| `frontend/vue_latest/js/cloze-module.js` | **新增**：`splitSentences` / `isUsableClozeSentence` / `pickClozeSentence` / `buildClozeItem` / `buildHint` / `clozeAnswerMatches` / `fetchClozeSentences` / `clozeEmptyReason` / `exportClozeAnki` … |
+| `frontend/vue_latest/js/quiz-module.js` | 第三个题型 `cloze`：`startClozeQuiz()`（异步取数 + 进度 + loading 面板），`submitAnswer` 走 `clozeAnswerMatches`，**答对照样进 SM-2** |
+| `frontend/vue_latest/js/anki-module.js` | 新增 `buildAnkiClozeTsv` / `clozeCardText` / `ankiFileName` / `clozeRejectReason`；`parseVocabText` 认 `#notetype:Cloze` 并**拒绝**；`exportFileName` 转发到 `ankiFileName` |
+| `frontend/vue_latest/js/vocab-module-v2.js` | 新增 `parseVocabDoc`（带 meta 的完整解析），`parseWordList` 转发；被拦时置 `importBlockedReason` 并返回 0（**不许**报"成功导入 0 个单词"） |
+| `frontend/vue_latest/js/app.js` | `APP_VERSION → V11.27`；新增 cloze 系列 ref 与 `importBlockedReason`；创建 cloze 模块（在 quiz **之前**）；导入入口先拦挖空卡 |
+| `frontend/vue_latest/index.html` | 引入 `cloze-module.js`；✂️ 模式卡 + 挖空题面（`v-for` parts）+ loading 面板 + 覆盖度/导出区；导出提示条**移到最外层** —— 导出按钮在词表面板里，提示条放在面板内会被裁掉 |
+| `frontend/vue_latest/css/style.css` | `.anki-export-toast` 改 `position:fixed`；新增 `.quiz-loading` / `.cz-*` 约 100 行 |
+| `tests/verify_frontend_headless.js` | 新增**第 19 节**（19.1～19.11）；`FILES` → 17 个、工厂 +1、关键接口 +20 |
+| `tests/_falsify_v1126.py` | 抽出共享驱动 `run_checks(checks, files, label)` 与 `FILES` 表，供两版复用（自身不再重复实现）；**并加硬：动文件前先整体预检片段、装 SIGTERM/SIGINT 处理器** —— 见下方「本版踩到的一个真事故」 |
+| `tests/_falsify_v1127.py` | **新增**：假绿检验 8 项 |
+| `tests/measure_cloze_coverage.js` | **新增**：可复现的覆盖率测量（上表两个样本 + 后补四条的代价） |
+
+**本版踩到的一个真事故（值得单记：它差点让一份坏代码被当成好的提交上去）**
+
+跑假绿检验时进程被超时 **SIGTERM** 杀掉，`try/finally` **挡不住信号**，于是
+`anki-module.js` 停在「已被改坏、还没还原」的状态 —— 少了两行守卫
+（`if (isCloze) rows = [];` 与 `if (!rows.length) return '';`）。
+
+**要命的是此后无头回归 19 节依然全绿**：因为「拒绝挖空卡」还有第三处实现兜着
+（`clozeRejectReason` 读 `meta.isCloze`），而删掉的那两道**没有被任何断言单独钉住**。
+最终是假绿检验自己报「找不到要改坏的片段」才暴露。
+
+处置：① 手工按检验脚本里的原文逐字还原（还原后 md5 与事故前**逐字节一致**，已复核）；
+② 给驱动器加两条防线 —— **动文件前先完整预检所有片段**（缺一条就整体不跑，
+避免半坏状态）、**装 `SIGTERM`/`SIGINT`/`SIGBREAK` 处理器**（收到信号先还原再退出）；
+③ 把「跑完核 `grep -rn '假绿检验' frontend/vue_latest/js/` 必须为空」写进 `AGENTS.md` §5/§6。
+→ 一般化结论：**任何会临时改写工作副本的脚本，都要同时防住「异常」和「被杀」两条退出路径。**
+
+**验证**：无头 harness **19 节 exit 0**，暴露名字 323 → **350**，关键接口 102 → **122** 项全暴露；
+`appVersion = V11.27`；过滤逐条 **11/11** 符合预期。
+**假绿检验**：V11.26 的 6 项 + **V11.27 的 8 项**全命中，撤改后 `md5sum -c` 逐字还原：
+
+| # | 撤掉什么 | 立刻变红的断言 |
+|---|---|---|
+| A | 「缩写词后的点不算句末」 | 19.1（`St.` 被切成半句） |
+| B | 整词匹配退化成子串匹配 | 19.4（`important` 被当成 `port`） |
+| C | 空结果不置失败态 | 19.11（零题却 `quizFinished=true`，看着像答完了） |
+| D | `#notetype:Cloze` 文件头 | 19.10（Anki 认不出这个挖空模板） |
+| E | 挖空卡的导入守卫 | 19.10（`{{c1::…}}` 被当单词导进单词本） |
+| F | 空导出第一层守卫（调用方） | 19.9（谎报"已导出 0 个"并生成空文件） |
+| G | 空导出第二层守卫（格式层） | 19.9（同上，另一层） |
+| H | 露骨内容过滤 | 19.3（露骨句进了题库） |
+
+其余全绿：翻译契约 14/14、词族 49/49、同步 16/16、编码安全 6/6、启动冒烟通过、
+**17 个** JS `node --check`、HTML 标签平衡 div 369/369 · button 93/93 · span 196/196 · template 9/9。
+
+服务端**一行未动**（`web_service` 4,055 / `data_processing` 7,282 / `morpheme_processing` 1,954
+与 V11.26 完全一致），所以 `API_VERSION` 仍停在 V11.19（递增规则见 `AGENTS.md` §1）。
+
+---
+
 ### 🔄 V11.25 - 词表导入导出 Anki / CSV（T5：让单词本能进能出）
 
 **背景**：T5 从很早就挂在队列里（「能导出 Anki 可导入的格式，也能从 Anki 导出文件导入」），
@@ -1762,33 +1905,59 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 
 ## 📅 版本统计
 
-- **版本数量**：本文档出现过的唯一版本号 **91 个**，其中带独立 `###` 章节的 **34 个**
-  （2026-10-16 V11.26 实测）
-- **大版本迭代**：V10.1 → V11.26
-- **代码行数**（2026-10-16 V11.26 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
+- **版本数量**（2026-10-16 V11.27 实测，**两条命令都可直接复现**）：
+  - 全文出现过的**唯一版本号 92 个**：
+    `grep -oE 'V[0-9]+\.[0-9]+(\.[0-9]+)?' docs/VERSION_HISTORY.md | sort -u | wc -l`
+  - 其中**带独立 `###` 章节的 V11.x 有 28 个**：
+    `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
+  > ⚠️ 上一版写的「带独立章节 **34 个**」**用任何合理命令都复现不出来**。按上面第二条命令
+  > 同一文件实测：**加 V11.27 之前是 27**，现在是 28；若把早期 `####` 级版本也算上是
+  > **61 → 62**。本版起**只写能用一条命令复现的口径**，不再留模糊表述。
+  > ⚠️ 顺带记一个**实测可复现**的工具坑（GNU grep + `en_US.UTF-8`）：
+  > 章节标题形如 `### 🛡️ V11.26 - …`，那个 emoji 是**星光平面字符**（码点 > U+FFFF、UTF-8 四字节），
+  > 它会让 `grep -E '^### .*V11\.[0-9]+'` **返回 0**（明明匹配却报不匹配）。
+  > 复现：
+  > ```
+  > printf '%s\n' '### 🛡️ V11.26 x' | grep -cE '^### .*V11\.[0-9]+'   # 0  ← 假阴性
+  > printf '%s\n' '### ✅ V11.26 x'  | grep -cE '^### .*V11\.[0-9]+'   # 1  ← BMP 字符正常
+  > printf '%s\n' '### abc V11.26 x' | grep -cE '^### .*V11\.[0-9]+'   # 1
+  > ```
+  > （换成 `[.]` 或未转义的 `.` 一样是 0，不是转义写法的问题。
+  > 换成 BMP 的 emoji（✅ U+2705 / ✂ U+2702）或纯中文前缀都正常。）
+  > **结论**：一行里既有星平面字符又要往里匹配字面量时，一律**两段式** ——
+  > 先 `grep -E '^### '` 把标题行挑出来，再管道给第二个 grep，
+  > **别**把「`^### ` + `.*` + 更多字面量」写进同一条 `-E` 模式。
+  > 这与 `AGENTS.md` §6 的「按行匹配前先归一换行」同属一类：**匹配工具自身的特性会伪造结论**。
+- **大版本迭代**：V10.1 → V11.27
+- **代码行数**（2026-10-16 V11.27 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
   **含 `tests/` 与 `tools/`，不含 `archive/`、`data/`、`logs/`、`venv_rag/`**）：
-  后端 `.py` 16,207 行（web_service 4,055 + data_processing 7,282 + morpheme_processing 1,954
-  + tests 2,262 + tools 654）、
-  前端 `.js` 7,084 行（`frontend/` 递归，**16 个文件** = 15 个模块 + `app.js`）、
-  `css` 4,116 行、`html` 1,899 行，
-  合计 **29,306 行**（清理归档前为 39,970 行）
+  后端 `.py` 16,338 行（web_service 4,055 + data_processing 7,282 + morpheme_processing 1,954
+  + tests 2,393 + tools 654）、
+  前端 `.js` 7,834 行（`frontend/` 递归，**17 个文件** = 16 个模块 + `app.js`）、
+  `css` 4,231 行、`html` 1,973 行，
+  合计 **30,376 行**（清理归档前为 39,970 行）
 
-  > ⚠️ **本版后端 `.py` 变了（15,915 → 16,207），但服务端代码一行未动** ——
-  > 增量 292 行全在两个新脚本上：`tests/_falsify_v1126.py`（165 行，`tests/` 2,097 → 2,262）
-  > 与 `tools/_build_v1126_evidence.py`（127 行，`tools/` 527 → 654）。
-  > `web_service` / `data_processing` / `morpheme_processing` / `tools` 四个数字与 V11.22 起完全一致，
+  > 复现命令：
+  > ```
+  > find frontend -name '*.js' | xargs wc -l | tail -1      # 前端 .js
+  > find frontend -name '*.css' | xargs cat | wc -l
+  > find frontend -name '*.html' | xargs cat | wc -l
+  > for d in web_service data_processing morpheme_processing tests tools; do
+  >     echo -n "$d: "; find $d -name '*.py' | xargs cat | wc -l; done
+  > ```
+  > ⚠️ 本版 `.py` 增量（16,207 → 16,338）**全在 `tests/`**：
+  > `tests/_falsify_v1127.py`（115 行）+ `_falsify_v1126.py` 抽共享驱动后的净增。
+  > `web_service` / `data_processing` / `morpheme_processing` / `tools` 四个数字与 V11.22 起**完全一致**，
   > 所以 `API_VERSION` 仍停在 V11.19。
-  > ⚠️ **上一版写的「唯一版本号 82 个 / 带独立章节 62 个」不可复核**：
-  > 按同一命令实测是 **91 / 34**（口径差异在于「带独立章节」到底算什么 ——
-  > 早期 `V10.x` 区段是按范围成节的，不逐个版本开节）。本版把两个数字都改成本次实测值。
-  > ⚠️ 上一版（V11.16）写的「前端 .js 5,362 行」是错的：按同一口径实测当时是 **5,066**。
-  > 本版把口径写全，避免再出现无法复核的数字。
-  > ⚠️ V11.17 那一版写的是「前端 .js 5,366 行（13 个模块）」—— 同样不可复核（口径没写递归与否）。
-  > **V11.22 起一律写清「递归目录 + 文件数」**，复现命令：
-  > `find frontend -name '*.js' | xargs wc -l | tail -1`
+  > ⚠️ 口径提醒（**一直如此，只是容易被忽略**）：本口径下 `tests/` 只数 `.py`，
+  > 所以 2,200 余行的无头 harness `tests/verify_frontend_headless.js` **不在**上面任何一行里。
+  > 要看它的体量：`wc -l tests/verify_frontend_headless.js`。
+  > 沿用旧口径是为了能跨版本比较；**不是**说它不重要。
+  > ⚠️ 更早几版写过的「前端 .js 5,362 / 5,366 行」都不可复核（没写递归与否），
+  > **V11.22 起一律写清「递归目录 + 文件数」**。
 
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-16（V11.26 - 本地存储形态加固：外部数据先验形态；坏数据不静默、好数据不连坐）*
-*项目版本：V11.26*
+*最近更新：2026-10-16（V11.27 - 例句挖空填空：先切句再筛、确定性择优、挖空卡导出与自导入守卫）*
+*项目版本：V11.27*

@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.26';
+var APP_VERSION = 'V11.27';
 
 // ==================== 图谱配置常量 ====================
 
@@ -305,6 +305,14 @@ createApp({
         var quizResults = ref([]);
         var quizFinished = ref(false);
         var quizStartedAt = ref(0);
+        // V11.27：例句挖空（第三种题型，与 quiz 共用状态机，另加这几个）
+        var clozeItems = ref([]);             // 本组可导出的挖空题（题面 parts 都在里面）
+        var clozeLoading = ref(false);        // 正在取例句
+        var clozeProgress = ref({ done: 0, total: 0 });
+        var clozeSkipped = ref([]);           // 查到了但没有可用例句的词
+        var clozeHintUsed = ref(false);       // 当前题是否已看提示
+        var clozeMsg = ref('');               // 覆盖情况 / 失败原因（必须看得见）
+        var clozeErr = ref(false);
         // V11.11：后端持久化（云同步）
         var syncUser = ref('');
         var syncPass = ref('');
@@ -319,6 +327,10 @@ createApp({
         var importFileInfo = ref('');
         var importFileError = ref('');
         var importDragOver = ref(false);
+        // V11.27：导入被**拒绝**的理由（比如把 Anki 挖空卡当词表导）。
+        // 与 importFileError 分开：那个是「还没导就先报错」，这个是「点了导入才被拦下」，
+        // 而且必须在导入动作之后还能被看到 —— 否则用户只看到「成功导入 0 个单词」。
+        var importBlockedReason = ref('');
 
         // 日期工具函数
 
@@ -1404,6 +1416,15 @@ createApp({
             quizResults: quizResults,
             quizFinished: quizFinished,
             quizStartedAt: quizStartedAt,
+            // V11.27：例句挖空
+            clozeItems: clozeItems,
+            clozeLoading: clozeLoading,
+            clozeProgress: clozeProgress,
+            clozeSkipped: clozeSkipped,
+            clozeHintUsed: clozeHintUsed,
+            clozeMsg: clozeMsg,
+            clozeErr: clozeErr,
+            importBlockedReason: importBlockedReason,   // V11.27
             // V11.14：学习报告
             reportTab: reportTab,
             // V11.21：AI 学习建议 / 记忆提示 / 错词分析
@@ -1453,6 +1474,10 @@ createApp({
         for (var k in graphModule) { ctx[k] = graphModule[k]; }
         var syncModule = window.createVocabSyncModule(ctx);
         for (var k in syncModule) { ctx[k] = syncModule[k]; }
+        // V11.27：挖空模块要先于 quizModule 创建 —— 挖空题型由 quizModule 发起，
+        // 但它拿句子、判卷都走 ctx 上 clozeModule 的函数（同一件事不写两份实现）。
+        var clozeModule = window.createClozeModule(ctx);
+        for (var k in clozeModule) { ctx[k] = clozeModule[k]; }
         var quizModule = window.createQuizModule(ctx);
         for (var k in quizModule) { ctx[k] = quizModule[k]; }
         var reportModule = window.createReportModule(ctx);
@@ -1607,6 +1632,14 @@ createApp({
                 }
                 importText.value = text;
                 importFileName.value = name;
+                // V11.27：挖空卡在这一步就拦下，别让用户白点一次「导入」再被弹窗拦住
+                var reject = '';
+                try { reject = ctx.clozeRejectReason ? ctx.clozeRejectReason(text) : ''; } catch (e3) {}
+                if (reject) {
+                    importFileError.value = reject;
+                    importFileName.value = '';
+                    return;
+                }
                 // V11.25：说清楚识别成了什么格式（Anki 导出 / 纯词表）、拆出几个词。
                 // 数字与实际导入用的是同一个解析器，不会出现「提示 10 个、导入 8 个」。
                 var parsed = [];
@@ -1666,7 +1699,16 @@ createApp({
             } else {
                 deckId = activeDeckId.value || '';
             }
+            importBlockedReason.value = '';
             var n = ctx.importWordsFromText(importText.value, deckId);
+            if (importBlockedReason.value) {
+                // V11.27：被拦下了就说被拦下的原因。**不清空输入、不关面板、不装作成功** ——
+                // 旧写法会走到下面那句 alert，用户看到的是「成功导入 0 个单词」，
+                // 而文件里的内容其实一个字都没进去（失败伪装成成功）。
+                alert(importBlockedReason.value);
+                importFileError.value = importBlockedReason.value;
+                return;
+            }
             clearImportFile();
             newDeckName.value = '';
             newDeckPlanDays.value = 30;
@@ -1692,6 +1734,7 @@ createApp({
         ...morphologyModule,
         ...graphModule,
         ...syncModule,
+        ...clozeModule,
         ...quizModule,
         ...reportModule,
         ...planModule,
@@ -1908,6 +1951,14 @@ createApp({
             quizResults: quizResults,
             quizFinished: quizFinished,
             quizStartedAt: quizStartedAt,
+            // V11.27：例句挖空
+            clozeItems: clozeItems,
+            clozeLoading: clozeLoading,
+            clozeProgress: clozeProgress,
+            clozeSkipped: clozeSkipped,
+            clozeHintUsed: clozeHintUsed,
+            clozeMsg: clozeMsg,
+            clozeErr: clozeErr,
             // V11.14：学习报告
             reportTab: reportTab,
             // V11.21：AI 学习建议 / 记忆提示 / 错词分析
@@ -1945,6 +1996,7 @@ createApp({
             importFileName: importFileName,
             importFileInfo: importFileInfo,
             importFileError: importFileError,
+            importBlockedReason: importBlockedReason,   // V11.27
             importDragOver: importDragOver,
             onImportFileChange: onImportFileChange,
             onImportDrop: onImportDrop,

@@ -5,9 +5,14 @@
 watch 桩写错导致所有依赖 watch 的用例永远绿）。所以每处修复都要证明：
 改坏它 -> 断言立刻红 -> 还原后 md5 与改坏前逐字节一致。
 
+V11.27 起本文件同时充当**共用驱动器**（run_checks / FILES），
+tests/_falsify_v1127.py 直接复用，不抄第二份。
+
 用法：python tests/_falsify_v1126.py
 """
 import hashlib
+import os
+import signal
 import subprocess
 import sys
 
@@ -18,6 +23,10 @@ FILES = {
     'app': ROOT + '/frontend/vue_latest/js/app.js',
     'vocab': ROOT + '/frontend/vue_latest/js/vocab-module-v2.js',
     'sync': ROOT + '/frontend/vue_latest/js/vocab-sync.js',
+    # V11.27 用到的（_falsify_v1127.py 复用这份表与驱动器）
+    'cloze': ROOT + '/frontend/vue_latest/js/cloze-module.js',
+    'quiz': ROOT + '/frontend/vue_latest/js/quiz-module.js',
+    'anki': ROOT + '/frontend/vue_latest/js/anki-module.js',
 }
 
 
@@ -119,10 +128,71 @@ CHECKS = [
 ]
 
 
-def main():
+# 正在被「改坏」的那份文件的原始字节。信号处理与 finally 都靠它还原。
+_INFLIGHT = {'path': None, 'data': None}
+
+
+def _restore_inflight():
+    if _INFLIGHT['path'] is not None and _INFLIGHT['data'] is not None:
+        try:
+            with open(_INFLIGHT['path'], 'wb') as f:
+                f.write(_INFLIGHT['data'])
+        except Exception:
+            pass
+        _INFLIGHT['path'] = None
+        _INFLIGHT['data'] = None
+
+
+def _on_signal(signum, frame):
+    """被 kill / Ctrl-C 打断时也必须把文件还原。
+
+    为什么非要有这个：`try/finally` 只挡得住 Python 异常，**挡不住 SIGTERM** ——
+    进程被直接终止，finally 不会执行，仓库就停在「改坏」的状态里。
+    V11.27 真踩过：脚本被超时杀掉，`anki-module.js` 少了两行守卫
+    （`if (isCloze) rows = [];` 与 `if (!rows.length) return '';`），
+    而此后无头回归**照样是绿的** —— 直到假绿检验自己报「找不到要改坏的片段」才暴露。
+    """
+    _restore_inflight()
+    sys.stderr.write('\n[假绿检验] 收到信号 %s，已还原在改的文件后退出。\n' % signum)
+    os._exit(2)
+
+
+def _install_signal_handlers():
+    for name in ('SIGTERM', 'SIGINT', 'SIGBREAK'):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _on_signal)
+            except (ValueError, OSError):
+                pass
+
+
+def run_checks(checks, files, label):
+    """驱动器（两份检验共用一份实现 —— 抄第二遍必然分叉）。
+
+    返回 0 = 全部命中，1 = 有问题。
+    """
+    _install_signal_handlers()
+
+    # 先做**完整预检**再动任何文件：任何一条片段对不上就整体不跑。
+    # 否则会「改坏前几条、后面才发现脚本过时」，把工作副本停在半坏状态。
+    staleness = []
+    for name, target, old, _new, _expect in checks:
+        path = files[target]
+        text = open(path, 'rb').read().decode('utf-8').replace('\r\n', '\n')
+        if old not in text:
+            staleness.append(name)
+    if staleness:
+        print('预检未通过：以下 %d 项在源码里找不到要改坏的片段（脚本已过时，未改动任何文件）：'
+              % len(staleness))
+        for name in staleness:
+            print('  - ' + name)
+        print('\n%s假绿检验有问题：%d 项（未执行）' % (label, len(staleness)))
+        return 1
+
     problems = 0
-    for name, target, old, new, expect in CHECKS:
-        path = FILES[target]
+    for name, target, old, new, expect in checks:
+        path = files[target]
         original = open(path, 'rb').read()
         before = md5(path)
         text = original.decode('utf-8')
@@ -130,13 +200,11 @@ def main():
         # 按行匹配前必须先统一换行，否则「片段找不到」会被误当成「测试脚本过时」。
         crlf = '\r\n' in text
         norm = text.replace('\r\n', '\n')
-        if old not in norm:
-            print('  SKIP %s —— 找不到要改坏的片段（脚本已过时）' % name)
-            problems += 1
-            continue
         patched = norm.replace(old, new, 1)
         if crlf:
             patched = patched.replace('\n', '\r\n')
+        _INFLIGHT['path'] = path
+        _INFLIGHT['data'] = original
         try:
             with open(path, 'wb') as f:
                 f.write(patched.encode('utf-8'))
@@ -152,13 +220,20 @@ def main():
         finally:
             with open(path, 'wb') as f:
                 f.write(original)
+            _INFLIGHT['path'] = None
+            _INFLIGHT['data'] = None
             after = md5(path)
             print('       还原 md5 %s %s' % (before, '一致' if before == after else '**不一致**'))
             if before != after:
                 problems += 1
 
-    print('\n假绿检验%s（%d 项）' % ('全部命中' if problems == 0 else '有问题：%d 项' % problems, len(CHECKS)))
+    print('\n%s假绿检验%s（%d 项）' % (
+        label, '全部命中' if problems == 0 else '有问题：%d 项' % problems, len(checks)))
     return 1 if problems else 0
+
+
+def main():
+    return run_checks(CHECKS, FILES, 'V11.26 ')
 
 
 if __name__ == '__main__':

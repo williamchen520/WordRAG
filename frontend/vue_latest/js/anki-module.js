@@ -161,6 +161,17 @@ window.createAnkiModule = function (ctx) {
         var cGuid = columnIndex(meta['guid column']);
         var asHtml = /^true$/i.test(String(meta['html'] || ''));
 
+        // V11.27：挖空卡（Cloze）识别 —— 认我们**自己**新加的导出格式。
+        // 不认的后果很具体：用户把「例句挖空.txt」拖回导入框，`{{c1::port}}` 那行会被
+        // 当成「一个很长的不认识的单词」拆开，导进来的全是垃圾，而且全程不报错。
+        // 这正是 V11.25 立下的反面：失败不能伪装成成功。
+        var isCloze = /^cloze$/i.test(String(meta['notetype'] || '').trim());
+        if (!isCloze) {
+            for (var cz = 0; cz < dataLines.length; cz++) {
+                if (/\{\{c\d+::/.test(dataLines[cz])) { isCloze = true; break; }
+            }
+        }
+
         var isPhonetic = function(s) {
             return /^\/[^\/]+\/$/.test(s) || /^\[[^\]]+\]$/.test(s);
         };
@@ -212,6 +223,10 @@ window.createAnkiModule = function (ctx) {
             rows.push({ word: word, phonetic: phonetic, meaning: meaning, tags: tags });
         }
 
+        // 挖空卡一律**不产出任何行**：即使调用方只读 rows、不看 meta，也拿不到垃圾。
+        // 宁可「导入 0 个词」也不要把句子当单词塞进词表。
+        if (isCloze) rows = [];
+
         var colNames = String(meta['columns'] || '').split(sep)
             .map(function(s) { return s.trim(); }).filter(function(s) { return !!s; });
 
@@ -221,6 +236,7 @@ window.createAnkiModule = function (ctx) {
             (sepDeclared ? sepLabel(sep) + ' 分隔' : '逐行自动识别分隔符') +
             (colNames.length ? '，' + colNames.length + ' 列' : '') +
             (asHtml ? '，含 HTML 标记已清理' : '') + '）';
+        if (isCloze) formatLabel = 'Anki 挖空卡（Cloze）—— 不是词表，不能导入';
 
         return {
             rows: rows,
@@ -236,6 +252,7 @@ window.createAnkiModule = function (ctx) {
                 notetype: meta['notetype'] || '',
                 tagsColumn: cTags,
                 isAnki: isAnki,
+                isCloze: isCloze,
                 headerCount: Object.keys(meta).length
             },
             formatLabel: formatLabel
@@ -245,7 +262,20 @@ window.createAnkiModule = function (ctx) {
     // 给「已读取文件」那行提示用：说出识别成什么格式、拆出几个词
     var describeVocabFile = function(text) {
         var r = parseVocabText(text);
+        if (r.meta && r.meta.isCloze) {
+            return '这是 Anki 挖空卡文件（Cloze），不是词表 —— 里面一行一道填空题，导入会把句子当单词，已拒绝';
+        }
         return '已读取，识别为 ' + r.formatLabel + '，解析出 ' + r.rows.length + ' 个单词';
+    };
+
+    // 给导入路径用的守卫：是挖空卡就明确拒绝，并给出人话原因。
+    // 返回 '' 表示可以导入。
+    var clozeRejectReason = function(text) {
+        var r = parseVocabText(text);
+        return (r.meta && r.meta.isCloze)
+            ? '这是 Anki 挖空卡文件（例句挖空），不是词表：里面每行是一句带 {{c1::…}} 的填空题，' +
+              '当成词表导入只会得到一堆乱码单词。要练挖空请去「单词本 → 测验 → 例句挖空」。'
+            : '';
     };
 
     // ==================== 二、纯函数：结构化 → 文件内容 ====================
@@ -313,8 +343,16 @@ window.createAnkiModule = function (ctx) {
         return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
     };
 
+    // 导出文件名：`<前缀>_<范围名>_<日期>.<扩展名>`。
+    // 前缀只在这里拼一次 —— 词表导出与挖空卡导出的命名规则必须是同一套，
+    // 否则两个入口很快就会各自漂移（一个用 `-`、一个用 `_`，日期位数还不一样）。
+    var ankiFileName = function(prefix, scopeName, ext) {
+        return oneLine(prefix) + '_' + sanitizeFileName(scopeName, '导出') + '_' +
+            exportDateStr() + '.' + ext;
+    };
+
     var exportFileName = function(scopeName, ext) {
-        return '单词本_' + sanitizeFileName(scopeName, '单词本') + '_' + exportDateStr() + '.' + ext;
+        return ankiFileName('单词本', scopeName, ext);
     };
 
     /**
@@ -354,6 +392,56 @@ window.createAnkiModule = function (ctx) {
                       csvField(foldMeaning(words[i]), ',')].join(','));
         }
         return '\uFEFF' + out.join('\n') + '\n';
+    };
+
+    /**
+     * Anki **挖空卡**（Cloze）TSV —— 例句挖空题的导出格式。
+     *
+     * 与 buildAnkiTsv 的区别：那边是「单词 / 释义」两列的 Basic 模板；
+     * 这边**只有一列** Text，内容里带 `{{c1::答案}}` —— Anki 靠这个标记切出填空题。
+     * 文件头里已经写了 `#notetype:Cloze`，导入时笔记类型会自动选中 Cloze，不必手选。
+     *
+     * 单列是有讲究的：Anki 文档说得很直白 —— 模板字段数少于列数时，**多出来的列会被丢掉**。
+     * 挖空卡只有一个 Text 字段，所以列数必须是 1，多一列就等于白导。
+     */
+    var buildAnkiClozeTsv = function(items, opts) {
+        var deck = oneLine((opts && opts.deckName) || '');
+        var rows = [];
+        for (var i = 0; i < (items || []).length; i++) {
+            var t = clozeCardText(items[i]);
+            if (t) rows.push(t);
+        }
+        if (!rows.length) return '';       // 没有可导出的内容 -> 空串，由调用方决定不产文件
+        var out = [];
+        out.push('#separator:Tab');
+        out.push('#html:false');
+        out.push('#notetype:Cloze');
+        out.push('#columns:Text');
+        if (deck) out.push('#deck:' + deck);
+        out.push('#tags:vocab-agent');
+        for (var j = 0; j < rows.length; j++) out.push(rows[j]);
+        return out.join('\n') + '\n';
+    };
+
+    // 题面 parts -> 带 {{c1::…}} 的一行。
+    // 结构不对（没有 parts）就返回 ''，由 buildAnkiClozeTsv 过滤掉 ——
+    // 导出一行空的会变成一张空白卡，那比少一张更难发现。
+    var clozeCardText = function(item) {
+        var parts = (item && item.parts) || [];
+        if (!parts.length) return '';
+        var s = '';
+        for (var i = 0; i < parts.length; i++) {
+            var p = parts[i] || {};
+            if (p.blank) {
+                var ans = oneLine(p.t || (item && item.answer) || '');
+                if (!ans) return '';
+                s += '{{c1::' + ans + '}}';
+            } else if (p.t) {
+                s += p.t;
+            }
+        }
+        // flatField：例句里若混进制表符/换行，一行会裂成两行
+        return /^\s*$/.test(s) ? '' : flatField(s);
     };
 
     // ==================== 三、动作：导出到文件 ====================
@@ -416,13 +504,16 @@ window.createAnkiModule = function (ctx) {
         describeVocabFile: describeVocabFile,
         buildAnkiTsv: buildAnkiTsv,
         buildCsv: buildCsv,
+        buildAnkiClozeTsv: buildAnkiClozeTsv,
         foldMeaning: foldMeaning,
         stripHtml: stripHtml,
         sniffSeparator: sniffSeparator,
         splitRow: splitRow,
         csvField: csvField,
         exportFileName: exportFileName,
+        ankiFileName: ankiFileName,
         currentScopeName: currentScopeName,
+        clozeRejectReason: clozeRejectReason,
         // 动作
         exportVocab: exportVocab
     };

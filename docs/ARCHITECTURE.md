@@ -13,18 +13,23 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **2.93 万行**（frontend 13.1k / data_processing 7.3k / web_service 4.1k /
-  morpheme_processing 2.0k / tests 2.2k / tools 0.7k）
-  （2026-10-16 V11.26 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.04 万行**（frontend 14.0k / data_processing 7.3k / web_service 4.1k /
+  morpheme_processing 2.0k / tests 2.4k / tools 0.7k）
+  （2026-10-16 V11.27 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
-  复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`）
+  复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
+  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,200 余行的无头 harness
+  `tests/verify_frontend_headless.js` 不在其中；精确分量见 `VERSION_HISTORY.md` 版本统计）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
   V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
   V11.18 给词族加了语料词频表与排序规则；V11.19 补了翻译接口契约测试
   `test_translate_contract.py` 与复现脚本 `repro_translate_flow.py`；
-  V11.26 起后端行数（16,207）的增量 292 行全来自两个新脚本
-  （`tests/_falsify_v1126.py` 165 行 + `tools/_build_v1126_evidence.py` 127 行），**服务端四个目录自 V11.22 起一行未动**）
+  V11.26 起后端行数的增量只来自 `tests/` 下的脚本
+  （`_falsify_v1126.py` + `tools/_build_v1126_evidence.py`）；
+  V11.27 新增前端 `cloze-module.js` 与 `tests/measure_cloze_coverage.js`，
+  后端 `.py` 的增量同样**全在 `tests/`**（`_falsify_v1127.py`）——
+  **服务端四个目录自 V11.22 起一行未动**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -34,12 +39,12 @@
 ## 2. 分层与模块边界
 
 ```
-┌─ 前端 frontend/vue_latest/ ──────────────── 15 个模块 + app.js，全局挂载，无构建
+┌─ 前端 frontend/vue_latest/ ──────────────── 16 个模块 + app.js，全局挂载，无构建
 │    constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
-│    → graph → vocab-sync → quiz → report → plan → ai-advice → family → app
-│    末尾两个的顺序有实际约束：ai-advice 要用 report 的 getStudyReport；
+│    → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family → app
+│    末尾三个的顺序有实际约束：ai-advice 要用 report 的 getStudyReport；
 │    family 必须最后创建，因为要用 vocab 的 addToVocabBook / isInVocabBook
-│    和 ai 的 switchTab。
+│    和 ai 的 switchTab；cloze 要排在 quiz 之前（quiz 会调 ctx.clozeAnswerMatches）。
 ├─ 服务层 web_service/ ────────────────────── Flask，1 个主入口 + 2 个蓝图
 │    web_api.py（主入口，直接写 SQL 查库）  vocab_sync.py（单词本）  word_family.py（词族）
 │    ai_helper.py（LLM）
@@ -72,11 +77,13 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 323 个名字 / 102 项关键接口）。
+  展开进 return，暴露给模板（当前 350 个名字 / 122 项关键接口）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
-  constants → utils → api → vocab-module-v2 → speech → ai → morphology →
-  graph → vocab-sync → quiz → report → **plan** → **ai-advice** → **family** → app
-  （`plan-module.js` 要用 `vocab-module-v2` 的 `countNewLearnedToday` / `getTodayNewWords` /
+  constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology →
+  graph → vocab-sync → **cloze** → quiz → report → **plan** → **ai-advice** → **family** → app
+  （`cloze-module.js` 要排在 `quiz-module.js` **之前**：quiz 的 `submitAnswer` / `startClozeQuiz`
+  会调 `ctx.clozeAnswerMatches` / `ctx.fetchClozeSentences`；
+  `plan-module.js` 要用 `vocab-module-v2` 的 `countNewLearnedToday` / `getTodayNewWords` /
   `getTodayReviewWords` / `saveVocab`；
   `ai-advice-module.js` 要用 `report-module` 的 `getStudyReport` 和 `ai-module` 的 `aiEnabled`；
   `family-module.js` 必须排最后：它要用 `vocab-module-v2` 的 `addToVocabBook` /
@@ -93,7 +100,7 @@
 
 ---
 
-## 3. 九条数据流（谁调用谁、数据怎么走）
+## 3. 十条数据流（谁调用谁、数据怎么走）
 
 ### 流 1：查词（只读）
 
@@ -373,6 +380,51 @@ Anki 导出的「Notes in Plain Text」 ─┐
 
 ---
 
+### 流 10：例句挖空出题（只读主库例句 + 生成文件，纯前端）
+
+```
+详情页/库内例句（主库 words.examples，13.7% 的词条有）
+   └─ 取数：GET /api/word/<w>/metadata → WordAPI.getWordInfo(w).examplesList
+        ↓ fetchClozeSentences(words)（并发 4 条泳道，结果按输入顺序还原）
+      每个词：examples → splitSentences → isUsableClozeSentence
+                        → pickClozeSentence（确定性）→ buildClozeItem
+        ↓
+quiz-module.startClozeQuiz()（状态机在 quiz 侧，取数/纯逻辑在 cloze-module）
+   ├─ 出题 → submitAnswer → clozeAnswerMatches → 答对照样进 SM-2（流 2）
+   └─ 零题时**不置 quizFinished**，用 clozeEmptyReason() 说明原因
+导出：单词本/结果页 → anki-module.buildAnkiClozeTsv → downloadTextFile
+```
+
+**铁律：先切句，再筛。**
+原始 `examples` 常常是**一整段**（多句挤在一个字符串里），直接按长度筛会砍掉一大半。
+实测（`node tests/measure_cloze_coverage.js`，固定窗口各 1516 词，可复现）：
+常用词样本 65.2% → **69.8%**（+4.6pp），全库窗口样本 24.4% → **28.3%**（+3.9pp）。
+**凡是「一条记录里塞了多句」的字段，都要先切再筛。**
+
+**铁律：择优必须确定性。**
+同一份输入必须挑出同一句话（排序键：出现次数少 → 长度最接近 80 → 原序）。
+不确定的输出**没法写断言**，用户也会遇到「刚才还能出的题，重来就没了」。
+
+**铁律：零题不许伪装成「答完了」。**
+一条题都出不来时 `quizFinished` **不许**置真（置真＝跳结算页）。
+并且要把 **skipped（库里没有可用句）** 与 **failed（查询失败，可重试）分开报** ——
+混成一个数，用户会以为"这些词都不行"。
+
+**铁律：自己的导出不许被自己导入。**
+挖空卡正文是 `{{c1::port}}`，用户很容易把它当词表导回来。
+朴素解析会把 `{{c1::port}}` 读成一个"单词"，**不报错、不白屏**，只悄悄塞进垃圾。
+所以解析器（认 `#notetype:Cloze`）**和**导入入口**各拦一道**，并给人话提示。
+（同流 4 / 5 的「失败不得伪装成成功」：这里伪装的是"导入成功"。）
+
+**空导出同样要两层拦**：调用方（无题 → 不生成文件）**和**格式层
+（`buildAnkiClozeTsv` 返回 `''`）。只拦一层的话，另一层将来被别的调用方复用就会漏。
+
+**Anki Cloze 格式的硬约束**：`#notetype:Cloze` + `#columns:Text`（**单列**，
+Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
+
+
+---
+
 ## 4. 数据层（三个库，职责绝对不混）
 
 | 库 | 角色 | 谁写 | 能否删 |
@@ -381,14 +433,20 @@ Anki 导出的「Notes in Plain Text」 ─┐
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
 | `data/word_family.db`（52MB） | 词干反查派生索引 + 语料词频 | `word_family.py --build`（词频表可 `--freq-only` 单独重建） | 可随时重建 |
 
-⚠️ 主库规模的**复现口径**（2026-10-16 V11.26 实测，别凭记忆写）：
+⚠️ 主库规模的**复现口径**（2026-10-16 V11.27 实测，别凭记忆写）：
 ```python
 sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 # words=2,380,743（词条）  count(distinct word)=1,412,855（不同词形）
 # relations=4,639,059      relation_categories=4,855,128
+# examples 非空且非 '[]' 的 = 327,172（13.7%）—— kaikki 290,038 / wordnet 37,134
+#   etymology_db / unimorph / morpholex 三个源**没有任何例句**（流 10 只能靠前两个源）
 ```
 > 本表原写「主数据，139 万词」是**过时数字**（既不是词条数也不是不同词形数）——
 > 写 README 时查库才发现与 `VERSION_HISTORY.md` 的「238 万」冲突。**两处数字冲突时，查库定真值。**
+>
+> ⚠️ 例句那行也很重要：`examples` 是 **JSON 数组字符串**，而且**有值的只有 13.7% 的词条**。
+> 所以流 10（例句挖空）天然只覆盖一小部分词 —— **这是数据事实，不是 bug**，
+> 界面必须照实说「这个词在例句库里没有可用例句」，而不是装作没这回事。
 
 ⚠️ `words.morphemes` 这一列**名不副实**：存的是屈折变位表（forms），不是词素切分。
 真正有用的同根关系在 `relations` 表的 `etymology_relation` 类型里，

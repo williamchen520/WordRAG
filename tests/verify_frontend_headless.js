@@ -123,6 +123,7 @@ global.Vue = {
 const FILES = ['constants.js', 'utils.js', 'api.js', 'vocab-module-v2.js', 'anki-module.js',
     'speech-module.js',
     'ai-module.js', 'morphology-module.js', 'graph-module.js', 'vocab-sync.js',
+    'cloze-module.js',
     'quiz-module.js', 'report-module.js', 'plan-module.js', 'ai-advice-module.js',
     'family-module.js', 'app.js'];
 
@@ -141,7 +142,8 @@ for (const f of FILES) {
 
 say('\n=== 2) 工厂函数（按 index.html 顺序）===');
 const FACTORIES = ['createVocabModule', 'createAnkiModule', 'createSpeechModule', 'createAIModule',
-    'createMorphologyModule', 'createGraphModule', 'createQuizModule', 'createReportModule',
+    'createMorphologyModule', 'createGraphModule', 'createClozeModule', 'createQuizModule',
+    'createReportModule',
     'createPlanModule', 'createAIAdviceModule'];
 for (const n of FACTORIES) {
     const has = typeof global[n] === 'function';
@@ -202,6 +204,12 @@ if (!captured || typeof captured.setup !== 'function') {
             'wordsInActiveDeck',
             // V11.26 本地存储形态加固（顶部横幅绑了 v-if / click，漏一个整站白屏）
             'storageNotice', 'dismissStorageNotice',
+            // V11.27 例句挖空（模板里绑了 click / v-if / v-for / {{ }}，漏一个整站白屏）
+            'startClozeQuiz', 'clozeItems', 'clozeLoading', 'clozeProgress', 'clozeSkipped',
+            'clozeHintUsed', 'clozeMsg', 'clozeErr', 'showClozeHint', 'exportClozeAnki',
+            'pickClozeSentence', 'buildClozeItem', 'clozeAnswerMatches', 'splitSentences',
+            'isUsableClozeSentence', 'fetchClozeSentences',
+            'buildAnkiClozeTsv', 'ankiFileName', 'clozeRejectReason', 'importBlockedReason',
             // 云同步面板（V11.11）绑定的名字：模块用 ...spread 进 return，
             // **光读 app.js 看不出来缺没缺** —— 必须靠运行期点名，否则按钮会变成静默失效的死按钮。
             // （V11.26 加进来时先验了一遍，11 个名字当时都在；列出来是防以后被删。）
@@ -2054,8 +2062,306 @@ async function checkStoreShape() {
     }
 }
 
+// ==================== V11.27：例句挖空 ====================
+// 钉的是「**例句不能拿来就出题**」：原始例句里混着多句一坨、不含目标词、古体排印、
+// 编者省略号、被缩写词切断的半截句 —— 任何一条漏掉，用户就会遇到无解或看不懂的题。
+// 以及一条更硬的：**0 题时不许显示成「测验完成 0/0」**（失败不能伪装成成功）。
+async function checkCloze() {
+    say('\n=== 19) 例句挖空（V11.27）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    try {
+        // ---- 19.1 切句：一整段 / 对白换行 / 缩写词不误切 ----
+        const s1 = ex.splitSentences('He was given free rein. Quickly, spirit! Thou shalt ere long be free.');
+        const s2 = ex.splitSentences('Antonio: What impossible matter will he make easy next?\nSebastian: I think he will carry this island home in his pocket and give it his son for an app.');
+        // 这一条是现场实拍到的真 bug：`St.` 后面跟大写会被当句末，切出「… a tripeman in St.」
+        const s3 = ex.splitSentences('George Sims, a tripeman in St. Louis was there. Then he left.');
+        say('  切句: 多句=' + s1.length + ' 对白=' + s2.length + ' 含缩写=' + s3.length);
+        say('    含缩写 -> ' + JSON.stringify(s3));
+        if (s1.length !== 3) { say('  FAIL 一整段应切成 3 句'); ok = false; }
+        if (s2.length !== 2) { say('  FAIL 对白应切成 2 句'); ok = false; }
+        if (s3.length !== 2) { say('  FAIL St. 被误当句末（会切出半截句）'); ok = false; }
+        if (s3[0] && s3[0].indexOf('Louis') < 0) { say('  FAIL 含缩写的句子被截断了'); ok = false; }
+
+        // ---- 19.2 过滤：每条规则各给一个反例（都是库里真实出现过的形态）----
+        // 下面这四条是**逐条读真实导出文件时**才发现的（机验全绿也照样漏）：
+        // 编者的方括号插入语、被截断的半截引文、诗句换行、以及一句露骨内容。
+        const good = 'Sex refers to a person\'s biological status and is typically assigned at birth.';
+        const cases = [
+            [good, 'biological', true, '正常整句'],
+            ['She told me she was, quote, "too hot for you."', 'quote', true, '引号成对（对照组）'],
+            ['Port city.', 'port', false, '太短（<15）'],
+            ['Music makes me feel happy', 'happy', false, '没有句末标点'],
+            ['It was impo\u017f\u017fible that the queen of France should not be deeply affected by a conte\u017ft.',
+             'impossible', false, '古体长 s'],
+            ['and the water continuing in the caverns[\u2026]caused the emotion or earthquake',
+             'emotion', false, '编者省略号'],
+            ['Music makes me feel happy.'.padEnd(200, 'x'), 'happy', false, '太长'],
+            ['[They] export honour from a man, and make him a return in envy.',
+             'export', false, '编者插入语（方括号）'],
+            ['"Historians, you think," said Miss Tilney, "are not happy in their flights of fancy.',
+             'happy', false, '引号不成对（半截引文）'],
+            ['[An eagle] soaring through his wide empire of the air / To weather his broad sails.',
+             'weather', false, '诗句换行'],
+            ['He examined the genitalia of the insect in careful anatomical detail.',
+             'genitalia', false, '露骨内容'],
+        ];
+        let bad = 0;
+        cases.forEach(([s, w, want, label]) => {
+            const got = ex.isUsableClozeSentence(s, w);
+            if (got !== want) { say('  FAIL 过滤[' + label + '] 应为 ' + want + '，实际 ' + got); ok = false; bad++; }
+        });
+        say('  过滤逐条: ' + (cases.length - bad) + '/' + cases.length + ' 符合预期');
+
+        // ---- 19.3 整词边界：kaikki 里真的混着不含该词的例句 ----
+        const b1 = ex.countWord('This is important.', 'port');
+        const b2 = ex.countWord('A port is a place.', 'port');
+        const b3 = ex.countWord('Port and port.', 'port');
+        say('  整词边界: important->' + b1 + '  单次->' + b2 + '  两次->' + b3);
+        if (b1 !== 0) { say('  FAIL port 不该匹配 important'); ok = false; }
+        if (b2 !== 1 || b3 !== 2) { say('  FAIL 整词计数不对'); ok = false; }
+        const notContain = 'He draws eclectically on studies of baboons and the fossil record.';
+        if (ex.isUsableClozeSentence(notContain, 'biological')) {
+            say('  FAIL 不含该词的句子不该通过（这就是无解的题）'); ok = false;
+        }
+        // 屈折形式（quotes vs quote）也要拒 —— 否则答案是 quote、句子里却是 quotes，用户必错
+        if (ex.isUsableClozeSentence('She loved reading quotes of famous people.', 'quote')) {
+            say('  FAIL 屈折形式不该通过（答案会对不上句子里的词）'); ok = false;
+        }
+
+        // ---- 19.4 择优必须确定性 ----
+        const pool = [
+            'He draws eclectically on studies of baboons and the fossil record.',
+            'Sex refers to a person\'s biological status and is typically assigned at birth.',
+            'Transgender rights advocates argue that strict definitions can miss biological nuances.',
+        ];
+        const p1 = ex.pickClozeSentence(pool, 'biological');
+        const p2 = ex.pickClozeSentence(pool, 'biological');
+        say('  择优: ' + JSON.stringify(p1));
+        if (!p1 || p1 !== p2) { say('  FAIL 择优结果不稳定'); ok = false; }
+        if (!ex.isUsableClozeSentence(p1, 'biological')) { say('  FAIL 选中的句子自己不合格'); ok = false; }
+        if (ex.pickClozeSentence(['nothing here at all.'], 'port') !== '') {
+            say('  FAIL 没有可用句时应返回空串'); ok = false;
+        }
+
+        // ---- 19.5 造题面 ----
+        const item = ex.buildClozeItem('happy', 'Music makes me feel happy, and happy songs help.');
+        say('  题面 parts=' + JSON.stringify(item.parts) + '  空=' + item.blankCount + ' 提示=' + item.hint);
+        if (!item || item.blankCount !== 2) { say('  FAIL 句中两处该词都要挖掉'); ok = false; }
+        const texts = item.parts.filter(p => !p.blank).map(p => p.t).join('');
+        if (texts !== 'Music makes me feel , and  songs help.') {
+            say('  FAIL 挖空后句子被改动（少了空格或标点）: ' + JSON.stringify(texts)); ok = false;
+        }
+        if (item.hint !== 'h\u00b7\u00b7\u00b7\u00b7') { say('  FAIL 提示格式不对: ' + item.hint); ok = false; }
+        if (ex.buildClozeItem('port', 'This sentence has no such word.') !== null) {
+            say('  FAIL 句里没有该词时应返回 null（不许造无解的空题）'); ok = false;
+        }
+
+        // ---- 19.6 判卷容错 ----
+        const marks = [
+            ['happy', 'happy', true], ['  Happy ', 'happy', true], ['happy.', 'happy', true],
+            ['happpy', 'happy', false], ['', 'happy', false], ['don\u2019t', "don't", true],
+        ];
+        let mbad = 0;
+        marks.forEach(([a, b, want]) => {
+            if (ex.clozeAnswerMatches(a, b) !== want) {
+                say('  FAIL 判卷 ' + JSON.stringify(a) + ' vs ' + JSON.stringify(b)); ok = false; mbad++;
+            }
+        });
+        say('  判卷: ' + (marks.length - mbad) + '/' + marks.length + ' 符合预期');
+
+        // ==================== 端到端：造假后端，走完整出题流程 ====================
+        const realFetch = global.fetch;
+        const FAIL_WORDS = ['broken'];
+        const EXAMPLES = {
+            port: ['A port is a place where ships dock and cargo is loaded.'],
+            happy: ['Music makes me feel happy.', 'Happy is that people that is in such a case: yea, happy is that people.'],
+            quote: ['She loved reading quotes of famous people.'],          // 屈折 -> 拒
+            nonsense: ['He draws eclectically on studies of baboons.'],     // 不含该词 -> 拒
+            archaic: ['It was impo\u017f\u017fible that the queen of France should not be deeply affected.'],
+        };
+        global.fetch = (url) => {
+            const m = String(url).match(/\/api\/word\/([^\/?]+)/);
+            const w = m ? decodeURIComponent(m[1]) : '';
+            if (FAIL_WORDS.indexOf(w) >= 0) return Promise.reject(new Error('模拟后端 500'));
+            const exs = EXAMPLES[w] || [];
+            return Promise.resolve({
+                ok: true, status: 200,
+                json: () => Promise.resolve({ word: w, metadata: { merged: { examples: exs } } })
+            });
+        };
+
+        const todayStr = ex.getTodayStr ? ex.getTodayStr() : new Date().toISOString().slice(0, 10);
+        const mkWord = (word, meaning) => ({
+            word: word, phonetic: '/' + word + '/', meaning: meaning,
+            addedDate: todayStr, reviewCount: 0, nextReviewDate: todayStr,
+            lastReviewDate: null, mastered: false, history: [], deckId: ''
+        });
+        const realWords = ex.vocabWords.value;
+        const realDeck = ex.activeDeckId.value;
+        ex.vocabWords.value = {
+            port: mkWord('port', 'n. 港口'),
+            happy: mkWord('happy', 'adj. 快乐的'),
+            quote: mkWord('quote', 'v. 引用'),
+            nonsense: mkWord('nonsense', 'n. 胡说'),
+            archaic: mkWord('archaic', 'adj. 古体的'),
+            broken: mkWord('broken', 'adj. 坏的'),
+        };
+        ex.activeDeckId.value = '';
+
+        // ---- 19.7 出题：可用/跳过/失败三种结果必须分开 ----
+        ex.resetClozeCache();
+        const n = await ex.startClozeQuiz();
+        const got = ex.quizQuestions.value.map(q => q.word).sort();
+        const skipped = ex.clozeSkipped.value.slice().sort();
+        say('  出题: ' + n + ' 题 = ' + JSON.stringify(got));
+        say('    跳过=' + JSON.stringify(skipped) + '  提示=' + JSON.stringify(ex.clozeMsg.value));
+        if (n !== 2) { say('  FAIL 应出 2 题（port / happy）'); ok = false; }
+        if (got.join(',') !== 'happy,port') { say('  FAIL 出题的词不对'); ok = false; }
+        if (skipped.join(',') !== 'archaic,nonsense,quote') { say('  FAIL 跳过名单不对'); ok = false; }
+        // 查询失败的词必须与「查到了但没例句」分开 —— 混在一起会让用户以为是自己词表的问题
+        if (ex.clozeMsg.value.indexOf('查询失败 1 个') < 0) {
+            say('  FAIL 查询失败应与「跳过」分开上报: ' + ex.clozeMsg.value); ok = false;
+        }
+        const q0 = ex.currentQuestion();
+        if (!q0 || q0.mode !== 'cloze' || !Array.isArray(q0.parts) || !q0.answer) {
+            say('  FAIL 挖空题结构不对'); ok = false;
+        }
+        if (!q0.parts.some(p => p.blank)) { say('  FAIL 题面里没有空格'); ok = false; }
+        if (!/_____/.test(ex.clozeBlankText)) { say('  FAIL 空格占位符异常'); ok = false; }
+        if (ex.clozeLoading.value) { say('  FAIL 出题完成后加载态应关闭'); ok = false; }
+        if (!ex.quizStartedAt.value) { say('  FAIL 计时应在第一题出现时开始（不能把取句等待算进用时）'); ok = false; }
+
+        // ---- 19.8 答题：结果进 SM-2 统计 ----
+        ex.submitAnswer(q0.answer);
+        ex.nextQuestion();
+        const q1 = ex.currentQuestion();
+        ex.submitAnswer('__definitely_wrong__');
+        const st = ex.getQuizStats();
+        say('  答题: 总题=' + st.total + ' 正确=' + st.correct + ' 错题=' + JSON.stringify(st.wrong));
+        if (st.total !== 2 || st.correct !== 1 || st.wrong.length !== 1) {
+            say('  FAIL 挖空答题未正确计入统计'); ok = false;
+        }
+        if (st.wrong[0] !== q1.word) { say('  FAIL 错题记录的不是刚答错的那个词'); ok = false; }
+        // 答对拉长间隔：被答对的词 reviewCount 应该涨了
+        const answeredOk = (q0.word === realWords.port || q0.word === realWords.happy) ? q0.word : null;
+        const okRec = answeredOk ? ex.vocabWords.value[answeredOk] : null;
+        if (okRec && !(okRec.reviewCount > 0)) {
+            say('  FAIL 答对后没有反馈给间隔算法'); ok = false;
+        }
+
+        // ---- 19.10 导出：有题才产文件 ----
+        const realCreateElement = document.createElement;
+        const realBlob = global.Blob;
+        const realCreateObjectURL = URL.createObjectURL;
+        const realRevokeObjectURL = URL.revokeObjectURL;
+        const downloads = [], blobs = [];
+        document.createElement = (tag) => {
+            const el2 = el();
+            if (tag === 'a') el2.click = () => downloads.push({ name: el2.download });
+            return el2;
+        };
+        global.Blob = function (parts, opts) { blobs.push({ parts: parts, type: opts && opts.type }); };
+        URL.createObjectURL = () => 'blob:stub';
+        URL.revokeObjectURL = noop;
+        try {
+            // 先验空导出：没有挖空题时**不许产文件**（失败不能伪装成成功）
+            const keepItems = ex.clozeItems.value;
+            ex.clozeItems.value = [];
+            ex.ankiExportErr.value = false;
+            const okEmpty = ex.exportClozeAnki();
+            const dEmpty = downloads.length;
+            ex.clozeItems.value = keepItems;
+            say('  空导出: 返回=' + okEmpty + ' 下载数=' + dEmpty +
+                ' 提示=' + JSON.stringify(ex.ankiExportMsg.value.slice(0, 18) + '…'));
+            if (okEmpty !== false) { say('  FAIL 没有挖空题时导出应返回 false'); ok = false; }
+            if (dEmpty !== 0) { say('  FAIL 没有挖空题时不该产文件'); ok = false; }
+            if (!ex.ankiExportErr.value) { say('  FAIL 空导出应置失败态（界面才会变红）'); ok = false; }
+
+            const okExport = ex.exportClozeAnki();
+            const content = blobs.length ? String(blobs[blobs.length - 1].parts[0]) : '';
+            say('  导出: 返回=' + okExport + ' 文件=' + JSON.stringify(downloads.map(d => d.name)) +
+                ' 字节=' + content.length);
+            if (!okExport || downloads.length !== 1) { say('  FAIL 有题时应导出 1 个文件'); ok = false; }
+            if (content.indexOf('#notetype:Cloze') < 0) { say('  FAIL 挖空卡缺 #notetype:Cloze'); ok = false; }
+            const headerLines = content.split('\n').filter(l => l.charAt(0) === '#');
+            if (headerLines[0].indexOf('#separator') !== 0) {
+                say('  FAIL #separator 必须排在第一位（Anki 按它拆 #columns）'); ok = false;
+            }
+            if (headerLines.indexOf('#columns:Text') < 0) { say('  FAIL 挖空卡应为单列 Text'); ok = false; }
+            if (!/\{\{c1::[a-z]+\}\}/.test(content)) { say('  FAIL 正文缺少 {{c1::…}} 标记'); ok = false; }
+            if ((content.match(/^#/gm) || []).length < 4) { say('  FAIL 文件头不全'); ok = false; }
+            // 格式层自己也要拦空内容：只有表头的文件导进 Anki 会变成「0 张卡」，
+            // 用户白跑一趟还以为导成功了。这里与调用方的拦截是**两道独立的防线**。
+            const emptyTsv = ex.buildAnkiClozeTsv([{ word: 'x' }]);
+            say('  空内容 TSV = ' + JSON.stringify(emptyTsv));
+            if (emptyTsv !== '') { say('  FAIL 无内容的挖空卡不该产出只有表头的文件'); ok = false; }
+
+            // ---- 19.11 挖空卡不能被当词表导入 ----
+            const reason = ex.clozeRejectReason(content);
+            const doc = ex.parseVocabText(content);
+            say('  挖空卡导入守卫: 拒绝理由=' + JSON.stringify(reason.slice(0, 24) + '…') +
+                ' meta.isCloze=' + doc.meta.isCloze + ' rows=' + doc.rows.length);
+            if (!reason) { say('  FAIL 挖空卡应给拒绝理由'); ok = false; }
+            if (!doc.meta.isCloze) { say('  FAIL 没识别成挖空卡'); ok = false; }
+            if (doc.rows.length) { say('  FAIL 挖空卡不该解析出任何词（否则会导进垃圾）'); ok = false; }
+            const before = Object.keys(ex.vocabWords.value).length;
+            ex.importBlockedReason.value = '';
+            const nImp = ex.importWordsFromText(content, '');
+            const after = Object.keys(ex.vocabWords.value).length;
+            say('    实际导入: 返回=' + nImp + ' 词数 ' + before + '->' + after +
+                ' 拦截原因=' + JSON.stringify(ex.importBlockedReason.value.slice(0, 20) + '…'));
+            if (nImp !== 0 || after !== before) { say('  FAIL 挖空卡导进了词表'); ok = false; }
+            if (!ex.importBlockedReason.value) { say('  FAIL 拦截了却没给原因'); ok = false; }
+        } finally {
+            document.createElement = realCreateElement;
+            global.Blob = realBlob;
+            URL.createObjectURL = realCreateObjectURL;
+            URL.revokeObjectURL = realRevokeObjectURL;
+        }
+
+        // ---- 19.9 全无可用例句：必须说清原因，绝不显示成「测验完成 0/0」----
+        ex.vocabWords.value = {
+            nonsense: mkWord('nonsense', 'n. 胡说'),
+            quote: mkWord('quote', 'v. 引用'),
+        };
+        ex.resetClozeCache();
+        const n0 = await ex.startClozeQuiz();
+        say('  空结果: 题数=' + n0 + ' quizActive=' + ex.quizActive.value +
+            ' quizFinished=' + ex.quizFinished.value);
+        say('    原因=' + JSON.stringify(ex.clozeMsg.value.slice(0, 46) + '…'));
+        if (n0 !== 0) { say('  FAIL 应出 0 题'); ok = false; }
+        if (ex.quizFinished.value) {
+            say('  FAIL 0 题却被标记为「已完成」—— 那就是把失败伪装成成功'); ok = false;
+        }
+        if (!ex.quizActive.value) { say('  FAIL 应留在面板里给用户一个说法'); ok = false; }
+        if (!ex.clozeMsg.value || !ex.clozeErr.value) { say('  FAIL 空结果必须给出可读原因并置失败态'); ok = false; }
+        if (ex.clozeMsg.value.indexOf('例句') < 0) { say('  FAIL 原因里该提「例句」而不是含糊其辞'); ok = false; }
+        // 一个词都没有时，不能去发请求（也不能报成「例句不够」）
+        ex.vocabWords.value = {};
+        ex.resetClozeCache();
+        const nEmpty = await ex.startClozeQuiz();
+        say('  无词可测: 题数=' + nEmpty + ' 原因=' + JSON.stringify(ex.clozeMsg.value.slice(0, 24) + '…'));
+        if (nEmpty !== 0) { say('  FAIL 词表为空时应出 0 题'); ok = false; }
+        if (ex.clozeMsg.value.indexOf('例句') >= 0) {
+            say('  FAIL 词表空时应说「还没有单词」，不该说成例句不够'); ok = false;
+        }
+
+        // 恢复现场
+        ex.vocabWords.value = realWords;
+        ex.activeDeckId.value = realDeck;
+        ex.resetClozeCache();
+        global.fetch = realFetch;
+    } catch (e) {
+        say('  FAIL 19 抛错: ' + e.message + '\n' + (e.stack || ''));
+        ok = false;
+    }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
+    .then(checkCloze)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
