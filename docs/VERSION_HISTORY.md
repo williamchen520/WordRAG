@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.19
+> 最新版本：V11.20
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,7 +10,7 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20
   │        │         │         │         │          │         │         │         │         │         │         │         │
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 前端模块化拆分（app.js 3343→1468 行）
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 艾宾浩斯学习曲线可视化
@@ -996,6 +996,55 @@ AI 构词法分析一直在"没有规则"的状态下工作。已把 `rules/` �
 
 ---
 
+### 📤 V11.20 - 图谱导出 PNG / JSON（T4 盘点 ①：旧版有、换架构时整块丢失）
+
+**起因**：`docs/V10_LOST_FUNCTIONS.md`（T4 盘点）把 126 个丢失函数拆成「103 已覆盖 / 23 真缺失」，
+①就是真缺失里**成本最低、价值最直接**的一项 —— 旧版 `archive/static_old/js/layout-utils.js`
+有 `exportPNG` / `exportJSON`，V10→V11 换 Vue 架构时没迁过来，于是**画完图谱既存不下来也分享不出去**。
+
+**改了什么**
+
+| 文件 | 改动 |
+|---|---|
+| `frontend/vue_latest/js/graph-module.js` | 新增 `exportGraphPNG` / `exportGraphJSON` / `buildGraphExport`（+169 行），并在 return 里暴露 |
+| `frontend/vue_latest/js/app.js` | 新增 `graphExportMsg` / `graphExportErr` 两个 ref；接进 ctx 与 setup return（各 2 处） |
+| `frontend/vue_latest/index.html` | 工具栏加「⬇ 图片」「⬇ 数据」两个按钮 + 一条导出结果提示条 |
+| `frontend/vue_latest/css/style.css` | `.graph-export-toast`（成功绿 / 失败红，`pointer-events: none`，几秒后自动消失） |
+| `tests/verify_frontend_headless.js` | 新增**第 13 节**（13.1 / 13.2 / 13.3 共 13 条断言）；补 `window.addEventListener` 与 `document.body.removeChild` 桩 |
+
+**几个刻意的决定（都不是随手写的）**
+
+1. **不照抄旧实现**：旧版写 `graph.png({ full: true, scale: 2, background: '#ffffff' })` ——
+   Cytoscape 的选项名是 **`bg`**，`background` 是无效参数（等于没设背景）。新版用 `bg`。
+2. **不再无脑 `cy.png()` / `cy.json()`**：PNG 走 Cytoscape 导出（`full: true` 导全图而不是当前视口）；
+   JSON **不用** `cy.json()`（那是 Cytoscape 内部结构，含渲染/位置等噪音），
+   而是只导业务字段：`{ word, export_time, node_count, edge_count, nodes:[{id,label,type,depth}], edges:[{source,target,relation}] }`。
+3. **空图谱不生成空文件**：`exportGuard()` 先挡两道 —— 未初始化（`ctx.cy` 为 `null`）、
+   节点数为 0；命中就只提示原因，**不产出文件**。旧版只 `showTooltip` 后 `return`，行为一致。
+4. **文件名清洗**：`知识图谱_<当前词>_<YYYY-MM-DD>.<ext>`，词里的 `\ / : * ? " < > |` 与空白
+   一律换成 `_` 并截断 40 字符 —— 否则 Windows 上会存成一个非法文件名。
+5. **提示条用两个 ref**（`graphExportMsg` + `graphExportErr`）而不是靠文案里有没有 ❌ 来判成功/失败 ——
+   少一次字符串约定，模板里直接绑 class。
+
+**回归与假绿检验**
+
+- 无头 harness **13 节 exit 0**，暴露 **274** 个名字（新增 3 个：两个导出函数 + `buildGraphExport`）
+- 其余全绿：翻译契约 14/14、词族 49/49、同步 16/16、编码安全 6/6、启动冒烟通过、13 个 JS `node --check` 全过
+- **假绿检验做了三次**（每次都是「先把修复撤掉，确认测试真的失败」）：
+  1. 撤掉 `exportGuard` → 13.1/13.2 立即 FAIL（提示变成 `Cannot read properties of null`）
+  2. 撤掉文件名清洗 → 13.3 FAIL（文件名里残留空格：`知识图谱_happy test_...json`）
+  3. JSON 里丢掉 `relation` 字段 → 13.3 FAIL（边字段校验不通过）
+  三次撤掉后均还原，`diff` 确认与还原点逐字一致
+
+> ⚠️ **本版的一条自查教训（已写进 `AGENTS.md` §6）**：我一开始给 `exportGuard` 加了一层
+> `typeof ctx.cy.nodes !== 'function'`，并在注释里断言「onMounted 之前 `ctx.cy` 是个 Vue ref 对象
+> （非空也没有 `.nodes`）」。**假绿检验时发现撤掉这层检查测试仍然全过** —— 追下去才看到
+> `app.js:177` 写的是 `var cy = null;`，`ctx.cy` 在初始化前根本就是 `null`，那层判断是**死代码**，
+> 而注释里的"理由"是我想当然的。已删掉多余判断并把注释改成事实。
+> **教训：写防御性代码前先确认要防的东西真的存在；假绿检验不只验证测试有效，也会照出多余的代码。**
+
+---
+
 ### 🔤 V11.19 - 修「英文翻译不出中文」（翻译失败不再冒充成功 + 冷启动不再卡死）
 
 **背景（用户报的现象）**：2026-10-16 用户实机验证时反馈「双语功能好像翻译不出中文，
@@ -1180,6 +1229,7 @@ logs/app_20261016.log
 | **V11.17** | **词族学习路径（前端）** | ⭐⭐⭐ 同族词查询 / 一键加入词表 / 索引未建优雅降级 |
 | **V11.18** | **词族排序修复 + 语料词频 + 黏着词根退路** | ⭐⭐⭐ 常用词优先（Brown 语料词频）；`spect` 这类词根可查 |
 | **V11.19** | **修「英文翻译不出中文」**（AI 超时后静默把英文原文当译文返回） | ⭐⭐⭐ 失败不再冒充成功；`keep_alive` 消除冷启动 50s 卡顿 |
+| **V11.20** | **图谱导出 PNG / JSON**（T4 盘点 ①：旧版有、换架构时整块丢失） | ⭐⭐ 画完图谱能存下来、能分享；空图不产出空文件 |
 
 ---
 
@@ -1258,5 +1308,5 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-16（V11.19 - 修「英文翻译不出中文」：AI 失败不再把原文冒充成译文 + keep_alive 消除冷启动卡顿）*
-*项目版本：V11.19*
+*最近更新：2026-10-16（V11.20 - 图谱导出 PNG/JSON：T4 盘点 ①，画完图谱终于能存下来、能分享）*
+*项目版本：V11.20*

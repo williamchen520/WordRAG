@@ -1445,6 +1445,11 @@
                         </button>
                         <button @click="runCollision" class="tool-btn" title="执行一次碰撞检测">💥 碰撞</button>
                     </div>
+                    <!-- V11.20：导出（T4 盘点里的 ①，旧版有、换 Vue 架构时丢失） -->
+                    <div class="toolbar-group">
+                        <button @click="exportGraphPNG" class="tool-btn" title="把当前图谱导出为 PNG 图片">⬇ 图片</button>
+                        <button @click="exportGraphJSON" class="tool-btn" title="把当前图谱的节点与关系导出为 JSON">⬇ 数据</button>
+                    </div>
                     <div class="toolbar-group relation-filter-wrapper">
                         <button
                             @click="showRelationFilter = !showRelationFilter"
@@ -1522,6 +1527,13 @@
                         <span class="depth-indicator">最大深度: {{ maxDepth }}</span>
                     </div>
                 </div>
+
+                <!-- V11.20：导出结果提示，几秒后自动消失（失败会留久一点） -->
+                <div
+                    v-if="graphExportMsg"
+                    class="graph-export-toast"
+                    :class="{ error: graphExportErr }"
+                >{{ graphExportMsg }}</div>
 
                 <!-- 图谱容器 -->
                 <div id="cy-graph" class="graph-container"></div>

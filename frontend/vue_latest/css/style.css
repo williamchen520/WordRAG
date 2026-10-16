@@ -3753,3 +3753,29 @@ input, textarea, select {
 .family-more-btn:hover:not(:disabled) { background: #f1f3f5; border-color: #b6b6b6; }
 .family-more-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
+
+/* ==================== V11.20 图谱导出（T4 ①） ==================== */
+.graph-export-toast {
+    position: absolute;
+    top: 52px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 30;
+    max-width: 80%;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    word-break: break-all;
+    background: #e8f5e9;
+    color: #1b5e20;
+    border: 1px solid #a5d6a7;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    pointer-events: none;
+}
+
+.graph-export-toast.error {
+    background: #fdecea;
+    color: #c62828;
+    border-color: #e57373;
+}

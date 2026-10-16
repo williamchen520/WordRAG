@@ -13,10 +13,13 @@ window.createGraphModule = function(ctx) {
     var fisheyeEnabled = ctx.fisheyeEnabled;
     var fullNetworkMode = ctx.fullNetworkMode;
     var graphReady = ctx.graphReady;
+    var graphExportMsg = ctx.graphExportMsg;   // V11.20：导出提示
+    var graphExportErr = ctx.graphExportErr;   // V11.20：导出提示是否为失败
     var loading = ctx.loading;
     var nodeInfoLoading = ctx.nodeInfoLoading;
     var nodeInfoVisible = ctx.nodeInfoVisible;
     var physicsEnabled = ctx.physicsEnabled;
+    var searchWord = ctx.searchWord;           // V11.20：导出文件名用当前搜索词
     var selectedRelationTypes = ctx.selectedRelationTypes;
     var wordInfo = ctx.wordInfo;
 
@@ -1300,6 +1303,122 @@ window.createGraphModule = function(ctx) {
             }
         };
 
+        // ==================== V11.20：导出图表 / 数据 ====================
+        // T4 盘点里的「①图谱导出 PNG / JSON」——旧版 layout-utils.js 有，换 Vue 架构时整块丢了。
+        var _exportMsgTimer = null;
+
+        // 提示写进 graphExportMsg 后自动消失；失败信息留久一点，成功提示短一点
+        var setExportMsg = function(text, isError) {
+            if (!graphExportMsg) return;
+            graphExportMsg.value = text;
+            if (graphExportErr) graphExportErr.value = !!isError;
+            if (_exportMsgTimer) clearTimeout(_exportMsgTimer);
+            _exportMsgTimer = setTimeout(function() {
+                graphExportMsg.value = '';
+                if (graphExportErr) graphExportErr.value = false;
+            }, isError ? 6000 : 3000);
+        };
+
+        // 导出前的统一守卫：图谱没建或者为空时，别生成一个空文件糊弄用户。
+        // ctx.cy 由 onMounted 里的 initGraph 赋值（app.js 里初始是 null；Cytoscape 加载失败
+        // 时也会一直保持 null），所以这两步都必须挡住，否则下面 ctx.cy.nodes() 会直接抛错。
+        var exportGuard = function() {
+            if (!ctx.cy) return '图谱尚未初始化，请先搜索一个单词';
+            if (ctx.cy.nodes().length === 0) return '图谱为空，没有可导出的内容';
+            return '';
+        };
+
+        // 文件名：知识图谱_<当前词>_<日期>；词里的非法字符换成下划线
+        var exportFileName = function(ext) {
+            var w = (searchWord && searchWord.value) ? String(searchWord.value) : '';
+            w = w.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'export';
+            var d = new Date();
+            var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+            return '知识图谱_' + w + '_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.' + ext;
+        };
+
+        // 组装导出数据（纯数据，不碰 DOM，便于测试）。
+        // 只导出业务字段，不带 Cytoscape 的渲染/位置信息 —— 那些是内部状态，导出去也没用。
+        var buildGraphExport = function() {
+            var nodes = [];
+            ctx.cy.nodes().forEach(function(n) {
+                nodes.push({
+                    id: n.id(),
+                    label: n.data('label'),
+                    type: n.data('type'),
+                    depth: n.data('depth')
+                });
+            });
+            var edges = [];
+            ctx.cy.edges().forEach(function(e) {
+                edges.push({
+                    source: e.data('source'),
+                    target: e.data('target'),
+                    relation: e.data('relation')
+                });
+            });
+            return {
+                word: (searchWord && searchWord.value) ? searchWord.value : '',
+                export_time: new Date().toISOString(),
+                node_count: nodes.length,
+                edge_count: edges.length,
+                nodes: nodes,
+                edges: edges
+            };
+        };
+
+        var exportGraphPNG = function() {
+            var guard = exportGuard();
+            if (guard) {
+                setExportMsg('⚠️ ' + guard, true);
+                return false;
+            }
+            try {
+                // 注意：Cytoscape 的选项名是 bg。旧版写的是 background，是无效参数（等于没设背景）——
+                // 这里不沿用旧的写法。
+                var uri = ctx.cy.png({ full: true, scale: 2, bg: '#ffffff' });
+                if (!uri) throw new Error('Cytoscape 返回了空的图片数据');
+                var link = document.createElement('a');
+                link.download = exportFileName('png');
+                link.href = uri;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                setExportMsg('✅ 图片已导出：' + link.download, false);
+                return true;
+            } catch (err) {
+                console.error('导出图片失败:', err);
+                setExportMsg('❌ 导出图片失败：' + (err && err.message ? err.message : err), true);
+                return false;
+            }
+        };
+
+        var exportGraphJSON = function() {
+            var guard = exportGuard();
+            if (guard) {
+                setExportMsg('⚠️ ' + guard, true);
+                return false;
+            }
+            try {
+                var payload = buildGraphExport();
+                var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                var url = URL.createObjectURL(blob);
+                var link = document.createElement('a');
+                link.download = exportFileName('json');
+                link.href = url;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+                setExportMsg('✅ 数据已导出：' + link.download + '（' + payload.node_count + ' 节点 / ' + payload.edge_count + ' 边）', false);
+                return true;
+            } catch (err) {
+                console.error('导出数据失败:', err);
+                setExportMsg('❌ 导出数据失败：' + (err && err.message ? err.message : err), true);
+                return false;
+            }
+        };
+
     return {
         initGraph: initGraph,
         showNodeInfo: showNodeInfo,
@@ -1337,5 +1456,9 @@ window.createGraphModule = function(ctx) {
         clearAllRelations: clearAllRelations,
         applyMultiRelationFilter: applyMultiRelationFilter,
         expandInGraph: expandInGraph,
+        // V11.20：导出（buildGraphExport 一并暴露，供无头回归直接校验数据组装）
+        exportGraphPNG: exportGraphPNG,
+        exportGraphJSON: exportGraphJSON,
+        buildGraphExport: buildGraphExport,
     };
 };

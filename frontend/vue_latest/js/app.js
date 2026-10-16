@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.19';
+var APP_VERSION = 'V11.20';
 
 // ==================== 图谱配置常量 ====================
 
@@ -100,6 +100,8 @@ createApp({
 
         // ==================== 图谱相关响应式数据 ====================
         var graphReady = ref(false);           // 图谱是否已就绪（有节点）
+        var graphExportMsg = ref('');          // V11.20：导出图表/数据的临时提示（成功或失败原因）
+        var graphExportErr = ref(false);       // V11.20：上面那条提示是不是失败（决定红色/绿色）
         var fullNetworkMode = ref(false);      // 全图模式
         var physicsEnabled = ref(true);        // 物理碰撞开关
         var maxDepth = ref(GRAPH_CONFIG.maxDepth); // 当前最大深度
@@ -1277,6 +1279,8 @@ createApp({
             getRelationItems: getRelationItems,
             getRelationWords: getRelationWords,
             getSourceRelationCount: getSourceRelationCount,
+            graphExportErr: graphExportErr,
+            graphExportMsg: graphExportMsg,
             graphReady: graphReady,
             graphStats: graphStats,
             handleSearch: handleSearch,
@@ -1642,6 +1646,8 @@ createApp({
             aiSuggestions: aiSuggestions,
 
             // 图谱相关
+            graphExportErr: graphExportErr,
+            graphExportMsg: graphExportMsg,
             graphReady: graphReady,
             fullNetworkMode: fullNetworkMode,
             physicsEnabled: physicsEnabled,

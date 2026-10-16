@@ -29,9 +29,14 @@ const el = () => ({
 });
 
 global.window = global;
+// V11.20：initGraph 在末尾注册 window resize 监听（graph-module.js:281）。
+// 因为 global.window === global，补上这两个桩，initGraph 才能真跑完 ——
+// 否则只能像以前那样「跳过 onMounted」。
+global.addEventListener = noop;
+global.removeEventListener = noop;
 global.document = {
     querySelector: () => el(), querySelectorAll: () => [], getElementById: () => el(),
-    createElement: () => el(), body: { appendChild: noop },
+    createElement: () => el(), body: { appendChild: noop, removeChild: noop },
     addEventListener: noop, removeEventListener: noop, documentElement: el()
 };
 global.localStorage = {
@@ -134,7 +139,9 @@ if (!captured || typeof captured.setup !== 'function') {
             'familyIndexReady', 'familyIndexHint', 'familyIndexStats', 'familyPicked',
             'familyPickedCount', 'familyAddMsg', 'familyLimit',
             // V11.19 双语翻译失败态 + 重试（模板里绑了 click，漏一个整站白屏）
-            'isTranslationFailed', 'retryFailedTranslations'];
+            'isTranslationFailed', 'retryFailedTranslations',
+            // V11.20 图谱导出（模板里绑了 click / v-if，漏一个整站白屏）
+            'exportGraphPNG', 'exportGraphJSON', 'graphExportMsg', 'graphExportErr'];
         const miss = need.filter(k => ex[k] === undefined);
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
@@ -648,7 +655,103 @@ async function checkTranslationFailure() {
     } catch (e) { say('  FAIL 12.5 抛错: ' + e.message); ok = false; }
 }
 
-checkWordFamily().then(checkTranslationFailure).then(() => {
+// ==================== V11.20：图谱导出 PNG / JSON ====================
+// 旧版 layout-utils.js 有 exportPNG / exportJSON，换 Vue 架构时整块丢了（T4 盘点 ①）。
+// 这一节验三件事：
+//   13.1 还没 initGraph 时点导出 —— 只提示「尚未初始化」，不炸、不生成空文件
+//   13.2 图谱已建但为空 —— 提示「为空」，同样不生成文件
+//   13.3 有数据 —— JSON 内容正确、文件名带当前词并清洗过非法字符、PNG 也生成
+// 导出动作本身依赖 DOM（Blob + a.click），所以这里把 createElement('a') 换成一个能
+// 记录下载的桩，只对**数据组装**和**是否真的触发下载**做真断言。
+function checkGraphExport() {
+    say('\n=== 13) 图谱导出 PNG / JSON（V11.20）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const downloads = [];
+    const realCreateElement = document.createElement;
+    const realCytoscape = global.cytoscape;
+    document.createElement = (tag) => {
+        const e = el();
+        if (tag === 'a') e.click = () => downloads.push({ name: e.download, href: e.href });
+        return e;
+    };
+    URL.createObjectURL = () => 'blob:stub';
+    URL.revokeObjectURL = noop;
+
+    // ---- 13.1 onMounted 之前（ctx.cy 还是 Vue ref 对象）：只提示，不炸 ----
+    try {
+        downloads.length = 0;
+        const r = ex.exportGraphJSON();
+        const msg = ex.graphExportMsg.value;
+        say('  未初始化: 返回=' + r + ' 提示=' + JSON.stringify(msg) + ' 下载数=' + downloads.length);
+        if (r !== false) { say('  FAIL 未初始化时应返回 false'); ok = false; }
+        if (downloads.length) { say('  FAIL 未初始化时不该生成文件'); ok = false; }
+        if (!/尚未初始化|为空/.test(msg)) { say('  FAIL 未初始化时没给出可读原因'); ok = false; }
+        if (!ex.graphExportErr.value) { say('  FAIL 失败态没置位（界面不会变红）'); ok = false; }
+        if (!ex.graphExportMsg.value) { say('  FAIL 提示没写进 graphExportMsg'); ok = false; }
+    } catch (e) { say('  FAIL 13.1 抛出异常（应走守卫分支）: ' + e.message); ok = false; }
+
+    // ---- 13.2 图谱已建、但一个节点都没有 ----
+    try {
+        global.cytoscape = cyStub;              // 空图：nodes() 返回 {length:0}
+        ex.initGraph();
+        downloads.length = 0;
+        const r = ex.exportGraphPNG();
+        say('  空图谱: 返回=' + r + ' 提示=' + JSON.stringify(ex.graphExportMsg.value) + ' 下载数=' + downloads.length);
+        if (r !== false) { say('  FAIL 空图谱时应返回 false'); ok = false; }
+        if (downloads.length) { say('  FAIL 空图谱时不该生成文件'); ok = false; }
+        if (!/为空/.test(ex.graphExportMsg.value)) { say('  FAIL 空图谱的提示不对'); ok = false; }
+    } catch (e) { say('  FAIL 13.2 抛错: ' + e.message); ok = false; }
+
+    // ---- 13.3 有数据：JSON 内容 + 文件名清洗 + PNG ----
+    try {
+        const n = (d) => ({ id: () => d.id, data: (k) => d[k] });
+        const fakeNodes = [n({ id: 'happy', label: 'happy', type: 'center', depth: 0 }),
+                           n({ id: 'unhappy', label: 'unhappy', type: 'derived', depth: 1 })];
+        const fakeEdges = [n({ source: 'happy', target: 'unhappy', relation: 'antonym' })];
+        global.cytoscape = () => Object.assign(cyStub(), {
+            nodes: () => fakeNodes,          // 数组自带 length 与 forEach
+            edges: () => fakeEdges,
+            png: () => 'data:image/png;base64,STUB'
+        });
+        ex.initGraph();
+
+        ex.searchWord.value = 'happy test';   // 带空格，验文件名清洗
+        const p = ex.buildGraphExport();
+        say('  数据组装: word=' + JSON.stringify(p.word) + ' 节点=' + p.node_count + ' 边=' + p.edge_count);
+        say('            首节点=' + JSON.stringify(p.nodes[0]) + ' 首边=' + JSON.stringify(p.edges[0]));
+        if (p.node_count !== 2 || p.edges.length !== 1) { say('  FAIL 节点/边数量不对'); ok = false; }
+        if (!p.nodes[0] || p.nodes[0].label !== 'happy' || p.nodes[0].depth !== 0) { say('  FAIL 节点字段不对'); ok = false; }
+        if (!p.edges[0] || p.edges[0].relation !== 'antonym' || p.edges[0].target !== 'unhappy') { say('  FAIL 边字段不对'); ok = false; }
+        if (p.word !== 'happy test') { say('  FAIL 导出的 word 应是当前搜索词'); ok = false; }
+        if (!p.export_time) { say('  FAIL 缺少 export_time'); ok = false; }
+
+        downloads.length = 0;
+        const rj = ex.exportGraphJSON();
+        say('  JSON 导出: 返回=' + rj + ' 文件=' + JSON.stringify(downloads.map((d) => d.name)));
+        if (rj !== true) { say('  FAIL 有数据时 JSON 导出应成功'); ok = false; }
+        if (downloads.length !== 1) { say('  FAIL 应触发 1 次下载，实际 ' + downloads.length); ok = false; }
+        if (!downloads[0] || !/\.json$/.test(downloads[0].name)) { say('  FAIL 文件名不是 .json'); ok = false; }
+        if (/[\s:*?"<>|]/.test(downloads[0].name)) { say('  FAIL 文件名里残留非法字符: ' + downloads[0].name); ok = false; }
+        if (downloads[0].name.indexOf('happy_test') < 0) { say('  FAIL 文件名没带上当前词: ' + downloads[0].name); ok = false; }
+        if (ex.graphExportErr.value) { say('  FAIL 成功后不该是失败态'); ok = false; }
+
+        downloads.length = 0;
+        const rp = ex.exportGraphPNG();
+        say('  PNG 导出: 返回=' + rp + ' 文件=' + JSON.stringify(downloads.map((d) => d.name)));
+        if (rp !== true || downloads.length !== 1) { say('  FAIL PNG 导出应成功并触发 1 次下载'); ok = false; }
+        if (!downloads[0] || !/\.png$/.test(downloads[0].name)) { say('  FAIL 文件名不是 .png'); ok = false; }
+
+        ex.searchWord.value = '';
+    } catch (e) { say('  FAIL 13.3 抛错: ' + e.message); ok = false; }
+    finally {
+        document.createElement = realCreateElement;
+        global.cytoscape = realCytoscape;
+    }
+}
+
+checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
 }).catch(e => {
