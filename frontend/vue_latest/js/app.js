@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.24';
+var APP_VERSION = 'V11.25';
 
 // ==================== 图谱配置常量 ====================
 
@@ -105,6 +105,8 @@ createApp({
         var graphReady = ref(false);           // 图谱是否已就绪（有节点）
         var graphExportMsg = ref('');          // V11.20：导出图表/数据的临时提示（成功或失败原因）
         var graphExportErr = ref(false);       // V11.20：上面那条提示是不是失败（决定红色/绿色）
+        var ankiExportMsg = ref('');           // V11.25：词表导出（Anki / CSV）的临时提示
+        var ankiExportErr = ref(false);        // V11.25：上面那条提示是不是失败
         var fullNetworkMode = ref(false);      // 全图模式
         var physicsEnabled = ref(true);        // 物理碰撞开关
         var maxDepth = ref(GRAPH_CONFIG.maxDepth); // 当前最大深度
@@ -1274,6 +1276,8 @@ createApp({
             getSourceRelationCount: getSourceRelationCount,
             graphExportErr: graphExportErr,
             graphExportMsg: graphExportMsg,
+            ankiExportErr: ankiExportErr,     // V11.25
+            ankiExportMsg: ankiExportMsg,     // V11.25
             graphReady: graphReady,
             graphStats: graphStats,
             handleSearch: handleSearch,
@@ -1413,6 +1417,13 @@ createApp({
 
         var vocabModule = window.createVocabModule(ctx);
         for (var k in vocabModule) { ctx[k] = vocabModule[k]; }
+
+        // V11.25：词表导入导出（T5）。必须排在 vocabModule 之后 ——
+        // vocabModule 的 parseWordList 运行时要去 ctx 里取本模块的 parseVocabText，
+        // 导出也要用 vocabModule 的 wordsInActiveDeck（同一个「当前范围」口径）。
+        var ankiModule = window.createAnkiModule(ctx);
+        for (var k in ankiModule) { ctx[k] = ankiModule[k]; }
+
         var speechModule = window.createSpeechModule(ctx);
         for (var k in speechModule) { ctx[k] = speechModule[k]; }
         var aiModule = window.createAIModule(ctx);
@@ -1577,9 +1588,21 @@ createApp({
                 }
                 importText.value = text;
                 importFileName.value = name;
-                var parsed = ctx.parseWordList ? ctx.parseWordList(text) : [];
-                importFileInfo.value = '已读取「' + name + '」共 ' + text.split('\n').length +
-                    ' 行，识别出 ' + parsed.length + ' 个单词。可在下方编辑后再导入。';
+                // V11.25：说清楚识别成了什么格式（Anki 导出 / 纯词表）、拆出几个词。
+                // 数字与实际导入用的是同一个解析器，不会出现「提示 10 个、导入 8 个」。
+                var parsed = [];
+                try {
+                    parsed = ctx.parseWordList ? ctx.parseWordList(text) : [];
+                } catch (e) {
+                    importFileError.value = '解析失败：' + (e && e.message ? e.message : e);
+                    importFileName.value = '';
+                    return;
+                }
+                var shape = '';
+                try { shape = ctx.describeVocabFile ? ctx.describeVocabFile(text) : ''; } catch (e2) {}
+                importFileInfo.value = '已读取「' + name + '」共 ' + text.split('\n').length + ' 行，' +
+                    (shape ? shape + '。' : ('识别出 ' + parsed.length + ' 个单词。')) +
+                    '可在下方编辑后再导入。';
                 showImportPanel.value = true;
             });
         };
@@ -1644,6 +1667,7 @@ createApp({
         return {
         // V11.7：展开各模块方法
         ...vocabModule,
+        ...ankiModule,
         ...speechModule,
         ...aiModule,
         ...morphologyModule,
@@ -1699,6 +1723,8 @@ createApp({
             // 图谱相关
             graphExportErr: graphExportErr,
             graphExportMsg: graphExportMsg,
+            ankiExportErr: ankiExportErr,     // V11.25：词表导出提示
+            ankiExportMsg: ankiExportMsg,
             graphReady: graphReady,
             fullNetworkMode: fullNetworkMode,
             physicsEnabled: physicsEnabled,

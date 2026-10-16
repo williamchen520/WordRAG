@@ -421,48 +421,18 @@ window.createVocabModule = function(ctx) {
         //   biology /baɪˈɒlədʒi/ 生物学（第二列是音标时自动识别）
         //   1. biology 生物学         （行号前缀自动去掉）
         //   # 这是注释                 （# 或 // 开头的行跳过）
+        //
+        // V11.25：实现搬到了 anki-module.js 的 parseVocabText —— 那里同时要认
+        // Anki 的文件头、引号字段、HTML 字段和 tags/notetype 特殊列。
+        // 这里是**唯一**的解析入口的转发，不保留第二套规则：两份实现迟早会分叉，
+        // 而分叉的后果是同一份文件在「预览」里数出 10 个词、真正导入却只有 8 个。
         var parseWordList = function(text) {
-            var out = [];
-            var seen = {};
-            if (!text) return out;
-            var lines = String(text).replace(/\r\n?/g, '\n').split('\n');
-            for (var i = 0; i < lines.length; i++) {
-                var line = lines[i].trim();
-                if (!line) continue;
-                if (line.charAt(0) === '#' || line.indexOf('//') === 0) continue;
-                // 去掉行号/项目符号前缀：1.  1)  1、  -  *  •
-                line = line.replace(/^\s*(?:\d+\s*[.、)]|[-*•])\s*/, '');
-                if (!line) continue;
-
-                // 分隔符优先级：制表符 > 逗号（中英文）> 空白
-                var parts;
-                if (line.indexOf('\t') >= 0) parts = line.split('\t');
-                else if (line.indexOf(',') >= 0 || line.indexOf('，') >= 0) parts = line.split(/[,，]/);
-                else parts = line.split(/\s+/);
-
-                var word = (parts[0] || '').trim().toLowerCase();
-                var meaning = parts.slice(1).join(' ').trim();
-                var phonetic = '';
-
-                // 第二列是 /音标/ 或 [音标] 时单独提取
-                if (parts.length >= 3) {
-                    var p1 = (parts[1] || '').trim();
-                    if (/^\/[^/]+\/$/.test(p1) || /^\[[^\]]+\]$/.test(p1)) {
-                        phonetic = p1.replace(/^\/|\/$|^\[|\]$/g, '');
-                        meaning = parts.slice(2).join(' ').trim();
-                    }
-                }
-                // 释义开头的音标也一并去掉
-                meaning = meaning.replace(/^\s*\/[^/]*\/\s*/, '').replace(/^\s*\[[^\]]*\]\s*/, '');
-
-                // 只保留字母、连字符、撇号；剔除空词与超长串
-                word = word.replace(/[^a-z'-]/g, '');
-                if (!word || word.length > 45) continue;
-                if (seen[word]) continue;
-                seen[word] = 1;
-                out.push({ word: word, phonetic: phonetic, meaning: meaning });
+            if (typeof ctx.parseVocabText !== 'function') {
+                // 宁可炸出声音也不要静默返回空数组 —— 静默的后果是「点了导入，
+                // 没有任何反应，也不报错」，排查起来比报错难十倍。
+                throw new Error('parseVocabText 不可用：anki-module.js 未加载或创建顺序不对');
             }
-            return out;
+            return ctx.parseVocabText(text).rows;
         };
 
         // V11.10：deckId 非空时，导入的词都归入该词表
@@ -709,6 +679,8 @@ window.createVocabModule = function(ctx) {
         getUnsortedCount: getUnsortedCount,
         setActiveDeck: setActiveDeck,
         getDailyQuota: getDailyQuota,
+        // V11.25：当前范围内的词（导出用它，别再写一份「按词表过滤」的循环）
+        wordsInActiveDeck: wordsInActiveDeck,
         // V11.12：SM-2 自适应间隔
         previewNextInterval: previewNextInterval,
         ensureSm2Fields: ensureSm2Fields,

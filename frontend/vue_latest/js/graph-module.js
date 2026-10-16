@@ -1328,10 +1328,11 @@ window.createGraphModule = function(ctx) {
             return '';
         };
 
-        // 文件名：知识图谱_<当前词>_<日期>；词里的非法字符换成下划线
+        // 文件名：知识图谱_<当前词>_<日期>；词里的非法字符由 utils 的
+        // sanitizeFileName 统一处理（V11.25 起下载与清洗只有一份实现）
         var exportFileName = function(ext) {
             var w = (searchWord && searchWord.value) ? String(searchWord.value) : '';
-            w = w.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'export';
+            w = sanitizeFileName(w, 'export').slice(0, 40);
             var d = new Date();
             var pad = function(n) { return (n < 10 ? '0' : '') + n; };
             return '知识图谱_' + w + '_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.' + ext;
@@ -1378,13 +1379,8 @@ window.createGraphModule = function(ctx) {
                 // 这里不沿用旧的写法。
                 var uri = ctx.cy.png({ full: true, scale: 2, bg: '#ffffff' });
                 if (!uri) throw new Error('Cytoscape 返回了空的图片数据');
-                var link = document.createElement('a');
-                link.download = exportFileName('png');
-                link.href = uri;
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                setExportMsg('✅ 图片已导出：' + link.download, false);
+                var name = triggerDownload(uri, exportFileName('png'), false);
+                setExportMsg('✅ 图片已导出：' + name, false);
                 return true;
             } catch (err) {
                 console.error('导出图片失败:', err);
@@ -1401,16 +1397,9 @@ window.createGraphModule = function(ctx) {
             }
             try {
                 var payload = buildGraphExport();
-                var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-                var url = URL.createObjectURL(blob);
-                var link = document.createElement('a');
-                link.download = exportFileName('json');
-                link.href = url;
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-                URL.revokeObjectURL(url);
-                setExportMsg('✅ 数据已导出：' + link.download + '（' + payload.node_count + ' 节点 / ' + payload.edge_count + ' 边）', false);
+                var name = downloadTextFile(JSON.stringify(payload, null, 2),
+                                            exportFileName('json'), 'application/json');
+                setExportMsg('✅ 数据已导出：' + name + '（' + payload.node_count + ' 节点 / ' + payload.edge_count + ' 边）', false);
                 return true;
             } catch (err) {
                 console.error('导出数据失败:', err);

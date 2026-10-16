@@ -30,9 +30,9 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号要同步五处**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`web_service/web_api.py` 的 `API_VERSION`（约第 60 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、**以及 `docs/ARCHITECTURE.md` 第 1 节的规模/版本描述**。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.25 全是纯前端改动，后端就一直停在 **V11.19**。所以**判断服务新旧别看 `/api/stats` 的 version**（那样永远校验不过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
-| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → speech → ai → morphology → graph → vocab-sync → quiz → report → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须倒数第二：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`。） |
+| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
 | 7 | **新增可执行入口模块**（`web_service/` 下能 `python xxx.py` 直接跑的）时，必须在 import 阶段加一句 `make_console_safe()`（`from console_io import make_console_safe`）。否则输出一被重定向就会因中文/emoji 编码问题崩掉 —— V11.16 的 P1「服务启动即崩」就是这么来的。 |
 
@@ -94,15 +94,17 @@ git push origin feature/morphology-databases
 ```powershell
 # 前端无头运行时验证 —— 最重要的一条，能抓整站白屏类问题
 node tests/verify_frontend_headless.js
-#   VM 里加载全部 15 个模块 + DOM 桩，真实执行 setup()，
+#   VM 里加载全部 16 个模块 + DOM 桩，真实执行 setup()，
 #   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK / 词族 / 翻译失败态
-#   / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本
+#   / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出
 #   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态；
 #     翻译第 12 节钉的是「失败时英文原文绝不能进中文栏」+ 一键重试只补失败的；
 #     AI 建议第 14 节钉的是「失败路径下 adviceText 必须为空」+ 空数据一个请求都不许发；
 #     每日计划第 15 节钉的是「目标 = 已完成 + 待完成」两条恒等式 + 口径与列表同源，
 #     15.9 专门**绕过 setActiveDeck 直接改 activeDeckId**（模板 v-model 走的就是这条）；
-#     第 16 节钉旧收藏迁移：幂等 / 不覆盖同名 / 畸形数据不动 / 角标口径与单词本同源）
+#     第 16 节钉旧收藏迁移：幂等 / 不覆盖同名 / 畸形数据不动 / 角标口径与单词本同源；
+#     第 17 节钉词表导入导出：Anki 文件头 / 标签列 / 引号字段 / HTML / 空范围不出文件，
+#     以及**往返不变量**（导出 → 导回 → 词 / 音标 / 释义逐字一致），它同时覆盖导出与导入两侧）
 #   退出码 0 = 通过；1 = 有问题
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
@@ -186,7 +188,9 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **一个概念不许有两套存储** | V11.24：详情页「⭐ 收藏」写 `vue_demo_vocab`，而标签页「我的收藏」的**内容**读的是单词本 `vue_vocab_words`；真正正确的 `toggleVocabBook()` 写得完整却**没有任何按钮调它**。症状极具欺骗性 —— **点收藏角标会变（角标也读旧列表），但单词本一个词都不多，不报错不白屏，机验也抓不到**。做法：先 grep「同一个语义有几个函数/几个 localStorage 键」，多于一个就合并；删旧实现时要连 setup return / ctx 里的导出一起删（留着会 `is not defined` → **整站白屏**）。 |
 | **迁移用户数据：宁可不动，也不要猜** | V11.24 `migrateLegacyFavorites()` 的三条边界：① 形态不认识（不是 JSON / 不是数组）→ 返回 0 且**保留原键**，一个字都不动；② 是数组就迁，原键**改名留备份而非销毁**；③ 迁移**必须走既有的 `addToVocabBook()`**（自带「已存在返 false」），**不许直接赋值** —— 直接赋值会抹掉用户填的释义 / 音标 / 复习进度 / 词表归属。 |
 | **列表类 UI 的「角标 / 计数」必须与列表内容同源** | V11.24 的角标数的是旧列表、内容显示的是单词本，于是「角标变了内容没变」。凡是界面上同时出现「N 个」和一份列表，就要问一句：这两个数是从同一个地方来的吗？ |
-| **导出的文件名要洗过再用** | V11.20：导出文件名带用户输入（当前搜索词）。`\ / : * ? " < > \|` 与空白在 Windows 上是非法/易错字符，必须替换并截断长度，否则用户拿到的是一个存不下去的文件名。 |
+| **导出的文件名要洗过再用** | V11.20：导出文件名带用户输入（当前搜索词）。`\ / : * ? " < > \|` 与空白在 Windows 上是非法/易错字符，必须替换并截断长度，否则用户拿到的是一个存不下去的文件名。V11.25 起这条规则只有**一份实现**（`utils.js` 的 `sanitizeFileName`），图谱导出与词表导出共用 —— 别在新模块里再抄一遍正则，迟早有一处漏掉某个字符。 |
+| **转义必须两边配对** | V11.25：导出的「含分隔符/引号/换行的字段加引号」与导入的「引号内分隔符不算分隔符、两个引号还原成一个」是**同一个约定的两半**。只写一半，出的是不报错不白屏的那类错：CSV 漏给含**全角逗号**的释义加引号 → `n. 港口，港口城市` 被劈成 `n. 港口 港口城市`（词没串、标点串了）；TSV 漏给含 `"` 的字段加引号 → `"引号开头" 测试` 被 Anki 当成被引起来的字段 → `引号开头 测试`（引号被吃掉）。**测试要写成「导出→再导回→逐字一致」的往返不变量**，它天然覆盖两侧；只分别测「导出对不对」「导入对不对」必然漏掉不对称。（`csvField` / `tsvField` / `splitRow` 三处是同一个约定的三种落点，改一处必须看另两处。） |
+| **做兼容时，先把旧的怪写法列全** | V11.25：我把「逐行嗅探分隔符」改成「整文件一个分隔符」，理由是 Anki 文件头会声明分隔符更"干净"。结果第一版测试立刻红：用户手写的词表常常混着来（`biology 生物学` 与 `sad,伤心的` 同文件），统一分隔符会把第二行读成整个词、释义直接丢。**兼容层的难点不在新格式，在于旧输入里那些看着不规范、其实是真实使用习惯的写法** —— 动手前先 grep/回顾一遍原实现的分支，逐条列出「哪些怪写法必须继续成立」。 |
 
 ---
 

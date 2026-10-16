@@ -120,7 +120,8 @@ global.Vue = {
     createApp: (opts) => { captured = opts; return { mount: () => ({}), use: noop, component: noop, config: {} }; }
 };
 
-const FILES = ['constants.js', 'utils.js', 'api.js', 'vocab-module-v2.js', 'speech-module.js',
+const FILES = ['constants.js', 'utils.js', 'api.js', 'vocab-module-v2.js', 'anki-module.js',
+    'speech-module.js',
     'ai-module.js', 'morphology-module.js', 'graph-module.js', 'vocab-sync.js',
     'quiz-module.js', 'report-module.js', 'plan-module.js', 'ai-advice-module.js',
     'family-module.js', 'app.js'];
@@ -139,7 +140,7 @@ for (const f of FILES) {
 }
 
 say('\n=== 2) 工厂函数（按 index.html 顺序）===');
-const FACTORIES = ['createVocabModule', 'createSpeechModule', 'createAIModule',
+const FACTORIES = ['createVocabModule', 'createAnkiModule', 'createSpeechModule', 'createAIModule',
     'createMorphologyModule', 'createGraphModule', 'createQuizModule', 'createReportModule',
     'createPlanModule', 'createAIAdviceModule'];
 for (const n of FACTORIES) {
@@ -194,7 +195,11 @@ if (!captured || typeof captured.setup !== 'function') {
             'countNewLearnedToday', 'countReviewedToday',
             // V11.24 收藏并入单词本（模板里绑了 click / v-if / {{ }}，漏一个整站白屏）
             'inVocabBook', 'vocabBookCount', 'legacyFavNotice', 'dismissLegacyFavNotice',
-            'migrateLegacyFavorites'];
+            'migrateLegacyFavorites',
+            // V11.25 词表导入导出（模板里绑了 click / v-if，漏一个整站白屏）
+            'exportVocab', 'ankiExportMsg', 'ankiExportErr',
+            'parseVocabText', 'buildAnkiTsv', 'buildCsv', 'describeVocabFile',
+            'wordsInActiveDeck'];
         const miss = need.filter(k => ex[k] === undefined);
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
@@ -1554,8 +1559,224 @@ function checkFavoritesMerge() {
     } catch (e) { say('  FAIL 16.7 抛错: ' + e.message); ok = false; }
 }
 
+// ==================== V11.25：词表导入导出（T5）====================
+// 这一节只钉一件事：**同一份文件，预览时数出几个词，真正导入就得是几个**。
+// 所以断言分两层：
+//   ① 解析器认得 Anki 的写法（文件头 / 引号字段 / HTML / 标签列），且不认识的部分
+//      老老实实当注释跳过（旧版 V11.9 的纯词表写法一个都不能改坏）；
+//   ② 导出 → 再导回来，词 / 音标 / 释义逐字一致（round-trip）。这一条会同时证明
+//      「导出时的转义」和「导入时的还原」是配对的 —— 只测一边都会漏掉不对称。
+function checkVocabIO() {
+    say('\n=== 17) 词表导入导出 Anki / CSV（V11.25）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    // ---- 17.1 纯词表写法没被改坏（V11.9 的兼容底线）----
+    try {
+        const plain = [
+            'biology 生物学',
+            'happy\t快乐的',
+            'sad,伤心的',
+            '1. angry 生气的',
+            '- calm 平静的',
+            '# 这行是注释',
+            '// 这行也是注释',
+            'biology 重复的应被丢掉',
+            '###123 乱码词',
+            ''
+        ].join('\n');
+        const r = ex.parseVocabText(plain);
+        const words = r.rows.map((x) => x.word);
+        say('  纯词表: ' + r.rows.length + ' 个 -> ' + JSON.stringify(words));
+        say('          格式判定=' + JSON.stringify(r.formatLabel));
+        if (r.rows.length !== 5) { say('  FAIL 纯词表应解析出 5 个（去重后）'); ok = false; }
+        if (words.join(',') !== 'biology,happy,sad,angry,calm') {
+            say('  FAIL 纯词表的词或顺序不对'); ok = false;
+        }
+        if (!/纯词表/.test(r.formatLabel)) { say('  FAIL 应判定为纯词表'); ok = false; }
+        const byWord = {};
+        r.rows.forEach((x) => { byWord[x.word] = x; });
+        if (byWord.happy.meaning !== '快乐的') { say('  FAIL Tab 分隔的释义不对'); ok = false; }
+        if (byWord.sad.meaning !== '伤心的') { say('  FAIL 逗号分隔的释义不对'); ok = false; }
+        if (byWord.biology.meaning !== '生物学') { say('  FAIL 重复词应保留第一次出现的释义'); ok = false; }
+    } catch (e) { say('  FAIL 17.1 抛错: ' + e.message); ok = false; }
+
+    // ---- 17.2 音标三种位置 ----
+    try {
+        const r = ex.parseVocabText([
+            'port /pɔːrt/ n. 港口',            // 空格分隔，音标独占一列
+            'view\t/vjuː/\tn. 视角',           // Tab 分隔，音标独占一列
+            'quote\t/kwəʊt/ v. 引用',          // Tab 分隔，音标并在释义开头
+            'plain\t朴素的'                    // 没有音标
+        ].join('\n'));
+        const m = {};
+        r.rows.forEach((x) => { m[x.word] = x; });
+        say('  音标: ' + JSON.stringify(r.rows.map((x) => [x.word, x.phonetic, x.meaning])));
+        if (m.port.phonetic !== 'pɔːrt' || m.port.meaning !== 'n. 港口') { say('  FAIL 空格写法音标没提取'); ok = false; }
+        if (m.view.phonetic !== 'vjuː' || m.view.meaning !== 'n. 视角') { say('  FAIL 独立列音标没提取'); ok = false; }
+        // 旧版这里是「丢掉音标」，V11.25 起保留 —— 否则自家导出的文件再导回来会掉音标
+        if (m.quote.phonetic !== 'kwəʊt' || m.quote.meaning !== 'v. 引用') { say('  FAIL 释义开头的音标应提取而非丢弃'); ok = false; }
+        if (m.plain.phonetic !== '' || m.plain.meaning !== '朴素的') { say('  FAIL 无音标时不该瞎猜'); ok = false; }
+    } catch (e) { say('  FAIL 17.2 抛错: ' + e.message); ok = false; }
+
+    // ---- 17.3 Anki TSV：文件头被认出，且不被当成数据 ----
+    try {
+        const anki = ['#separator:Tab', '#html:false', '#columns:单词\t释义',
+            '#deck:我的词表', '#tags:imported',
+            'port\tn. 港口', 'view\tn. 视角'].join('\n');
+        const r = ex.parseVocabText(anki);
+        say('  Anki TSV: ' + r.rows.length + ' 个, 格式=' + JSON.stringify(r.formatLabel) +
+            ', separator=' + JSON.stringify(r.meta.separator) + ', deck=' + JSON.stringify(r.meta.deck));
+        if (r.rows.length !== 2) { say('  FAIL 头部行被当成数据了（应为 2 个词）'); ok = false; }
+        if (r.meta.separator !== '\t') { say('  FAIL 没认出 #separator:Tab'); ok = false; }
+        if (!r.meta.isAnki) { say('  FAIL 应判定为 Anki 格式'); ok = false; }
+        if (!/Anki/.test(r.formatLabel)) { say('  FAIL 格式说明里应出现 Anki'); ok = false; }
+        if (r.rows[0].meaning !== 'n. 港口') { say('  FAIL 释义不对'); ok = false; }
+    } catch (e) { say('  FAIL 17.3 抛错: ' + e.message); ok = false; }
+
+    // ---- 17.4 #tags column：标签列不许混进释义 ----
+    try {
+        const anki = ['#separator:Tab', '#html:false', '#tags column:3',
+            'port\tn. 港口\t单词本 核心词', 'view\tn. 视角\t'].join('\n');
+        const r = ex.parseVocabText(anki);
+        say('  标签列: ' + JSON.stringify(r.rows.map((x) => [x.word, x.meaning, x.tags])));
+        if (r.rows[0].meaning !== 'n. 港口') { say('  FAIL 标签被混进释义了'); ok = false; }
+        if (r.rows[0].tags !== '单词本 核心词') { say('  FAIL 标签列没归到 tags'); ok = false; }
+        if (r.rows[1].meaning !== 'n. 视角') { say('  FAIL 空标签时也不该把空白算进释义'); ok = false; }
+    } catch (e) { say('  FAIL 17.4 抛错: ' + e.message); ok = false; }
+
+    // ---- 17.5 #html:true：剥标签与实体 ----
+    try {
+        const anki = ['#separator:Tab', '#html:true',
+            'port\t<b>n.</b> 港口<br>港口城市',
+            'amp\tA &amp; B'].join('\n');
+        const r = ex.parseVocabText(anki);
+        say('  HTML: ' + JSON.stringify(r.rows.map((x) => [x.word, x.meaning])));
+        const m = {}; r.rows.forEach((x) => { m[x.word] = x; });
+        if (m.port.meaning !== 'n. 港口\n港口城市') { say('  FAIL <br> 应变成换行、标签应剥掉'); ok = false; }
+        if (m.amp.meaning !== 'A & B') { say('  FAIL &amp; 应还原成 &'); ok = false; }
+        // 关掉 html 时不许动手 —— 用户可能要的就是字面文本
+        const raw = ex.parseVocabText(['#separator:Tab', '#html:false', 'amp\tA &amp; B'].join('\n'));
+        if (raw.rows[0].meaning !== 'A &amp; B') { say('  FAIL #html:false 时不该做实体还原'); ok = false; }
+    } catch (e) { say('  FAIL 17.5 抛错: ' + e.message); ok = false; }
+
+    // ---- 17.6 引号字段：含分隔符的释义不许被劈开 ----
+    try {
+        const csv = ['#separator:Comma', '#html:false',
+            'port,"n. 港口, 港口城市"',
+            'quote,"v. 引用""引号""测试"'].join('\n');
+        const r = ex.parseVocabText(csv);
+        const m = {}; r.rows.forEach((x) => { m[x.word] = x; });
+        say('  引号: ' + JSON.stringify(r.rows.map((x) => [x.word, x.meaning])));
+        if (r.rows.length !== 2) { say('  FAIL 被引号包住的逗号不该切开字段'); ok = false; }
+        if (m.port.meaning !== 'n. 港口, 港口城市') { say('  FAIL 引号内逗号没保住'); ok = false; }
+        if (m.quote.meaning !== 'v. 引用"引号"测试') { say('  FAIL 两个引号应还原成一个'); ok = false; }
+    } catch (e) { say('  FAIL 17.6 抛错: ' + e.message); ok = false; }
+
+    // 下面三条要借 DOM 桩截获「下载」
+    const realCreateElement = document.createElement;
+    const realBlob = global.Blob;
+    const realCreateObjectURL = URL.createObjectURL;
+    const realRevokeObjectURL = URL.revokeObjectURL;
+    const downloads = [];
+    const blobs = [];
+    document.createElement = (tag) => {
+        const e = el();
+        if (tag === 'a') e.click = () => downloads.push({ name: e.download, href: e.href });
+        return e;
+    };
+    global.Blob = function (parts, opts) { blobs.push({ parts: parts, type: opts && opts.type }); };
+    URL.createObjectURL = () => 'blob:stub';
+    URL.revokeObjectURL = noop;
+
+    const deck = {
+        port: { word: 'port', phonetic: 'pɔːrt', meaning: 'n. 港口，港口城市', deckId: '' },
+        happy: { word: 'happy', phonetic: '', meaning: 'adj. 快乐的, 高兴的', deckId: '' },
+        quote: { word: 'quote', phonetic: 'kwəʊt', meaning: 'v. 引用"引号"测试', deckId: '' },
+        // 释义**以**引号开头 —— 最容易把导出/导入的引号规则试歪的一种
+        quoted: { word: 'quoted', phonetic: '', meaning: '"引号开头" 测试', deckId: '' }
+    };
+
+    try {
+        // ---- 17.7 CSV 导出：BOM + 头部 + 转义 ----
+        ex.vocabWords.value = Object.assign({}, deck);
+        ex.activeDeckId.value = '';
+        downloads.length = 0; blobs.length = 0;
+        const okCsv = ex.exportVocab('csv');
+        const csv = blobs.length ? String(blobs[0].parts[0]) : '';
+        say('  CSV 导出: 返回=' + okCsv + ' 文件=' + JSON.stringify(downloads.map((d) => d.name)));
+        say('            首行=' + JSON.stringify(csv.slice(0, 46)));
+        if (okCsv !== true || downloads.length !== 1) { say('  FAIL CSV 导出应成功并触发 1 次下载'); ok = false; }
+        if (csv.charCodeAt(0) !== 0xFEFF) { say('  FAIL CSV 缺 UTF-8 BOM（Excel 会乱码）'); ok = false; }
+        if (csv.indexOf('#separator:Comma') < 0) { say('  FAIL CSV 缺 #separator 头'); ok = false; }
+        if (csv.indexOf('#separator:Comma') > csv.indexOf('#columns:')) { say('  FAIL #separator 必须写在 #columns 之前'); ok = false; }
+        if (!/\.csv$/.test(downloads[0].name)) { say('  FAIL 文件名不是 .csv'); ok = false; }
+        if (/[\s:*?"<>|]/.test(downloads[0].name)) { say('  FAIL 文件名含非法字符: ' + downloads[0].name); ok = false; }
+        if (csv.indexOf('"adj. 快乐的, 高兴的"') < 0) { say('  FAIL 含逗号的释义没加引号'); ok = false; }
+        if (csv.indexOf('引用""引号""测试') < 0) { say('  FAIL 释义里的引号没写成两个'); ok = false; }
+        if (ex.ankiExportErr.value) { say('  FAIL 成功后不该是失败态'); ok = false; }
+
+        // ---- 17.8 Anki TSV 导出 ----
+        downloads.length = 0; blobs.length = 0;
+        const okTsv = ex.exportVocab('anki');
+        const tsv = blobs.length ? String(blobs[0].parts[0]) : '';
+        const tsvLines = tsv.split('\n').filter((s) => s !== '');
+        say('  TSV 导出: 返回=' + okTsv + ' 行数=' + tsvLines.length +
+            ' 文件=' + JSON.stringify(downloads.map((d) => d.name)));
+        say('            头部=' + JSON.stringify(tsvLines.slice(0, 3)));
+        if (okTsv !== true || downloads.length !== 1) { say('  FAIL TSV 导出应成功并触发 1 次下载'); ok = false; }
+        if (!/\.txt$/.test(downloads[0].name)) { say('  FAIL Anki 导出应为 .txt（Anki 只认文本文件）'); ok = false; }
+        if (tsvLines.length !== 5 + 4) { say('  FAIL TSV 应是 5 行头 + 4 行数据'); ok = false; }
+        if (tsv.indexOf('#separator:Tab') !== 0) { say('  FAIL TSV 第一行应为 #separator:Tab'); ok = false; }
+        if (tsv.indexOf('#separator:Tab') > tsv.indexOf('#columns:')) { say('  FAIL #separator 必须在 #columns 之前'); ok = false; }
+        if (tsv.indexOf('port\t/pɔːrt/ n. 港口，港口城市') < 0) { say('  FAIL TSV 里音标应并进释义（两列才好映射 Front/Back）'); ok = false; }
+        if (tsv.indexOf('"""引号开头"" 测试"') < 0) { say('  FAIL TSV 里以引号开头的释义没加引号，Anki 会把引号吃掉'); ok = false; }
+
+        // ---- 17.9 往返：导出 → 再导入，逐字一致 ----
+        [['csv', csv], ['anki', tsv]].forEach(([kind, content]) => {
+            const back = ex.parseVocabText(content);
+            const got = {}; back.rows.forEach((x) => { got[x.word] = x; });
+            const want = ['port', 'happy', 'quote', 'quoted'];
+            let bad = [];
+            want.forEach((w) => {
+                const a = deck[w], b = got[w];
+                if (!b) { bad.push(w + '(丢了)'); return; }
+                if (a.phonetic !== b.phonetic) bad.push(w + '.音标 ' + a.phonetic + '≠' + b.phonetic);
+                if (a.meaning !== b.meaning) bad.push(w + '.释义 ' + a.meaning + '≠' + b.meaning);
+            });
+            say('  往返(' + kind + '): 回来 ' + back.rows.length + ' 个 ' +
+                (bad.length ? ('不一致 -> ' + bad.join(' | ')) : '全部一致'));
+            if (back.rows.length !== 4) { say('  FAIL 往返(' + kind + ') 数量不对'); ok = false; }
+            if (bad.length) { say('  FAIL 往返(' + kind + ') 内容变了 —— 导出/导入的转义没配对'); ok = false; }
+        });
+    } catch (e) { say('  FAIL 17.7–17.9 抛错: ' + e.message); ok = false; }
+
+    // ---- 17.10 空的时候不出文件 ----
+    try {
+        ex.vocabWords.value = {};
+        downloads.length = 0; blobs.length = 0;
+        const r1 = ex.exportVocab('anki');
+        const r2 = ex.exportVocab('csv');
+        say('  空范围: anki=' + r1 + ' csv=' + r2 + ' 下载数=' + downloads.length +
+            ' 提示=' + JSON.stringify(ex.ankiExportMsg.value));
+        if (r1 !== false || r2 !== false) { say('  FAIL 空范围应返回 false'); ok = false; }
+        if (downloads.length || blobs.length) { say('  FAIL 空范围不该生成任何文件'); ok = false; }
+        if (!ex.ankiExportMsg.value) { say('  FAIL 空范围应给出可读提示'); ok = false; }
+        if (!ex.ankiExportErr.value) { say('  FAIL 空范围应置失败态（界面才会变红）'); ok = false; }
+        if (!/还没有单词/.test(ex.ankiExportMsg.value)) { say('  FAIL 空范围提示文案不对'); ok = false; }
+    } catch (e) { say('  FAIL 17.10 抛错: ' + e.message); ok = false; }
+    finally {
+        document.createElement = realCreateElement;
+        global.Blob = realBlob;
+        URL.createObjectURL = realCreateObjectURL;
+        URL.revokeObjectURL = realRevokeObjectURL;
+        ex.vocabWords.value = {};
+        ex.activeDeckId.value = '';
+    }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
-    .then(checkDailyPlan).then(checkFavoritesMerge).then(() => {
+    .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
 }).catch(e => {

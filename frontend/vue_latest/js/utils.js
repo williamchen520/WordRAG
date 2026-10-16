@@ -56,6 +56,37 @@
             return Math.max(width, GRAPH_CONFIG.nodeMinWidth);
         };
 
+        // V11.25：文件下载与文件名清洗 —— 图谱导出（V11.20）与词表导出共用，
+        // 免得两处各写一份「哪些字符非法」的规则，迟早有一处漏掉某个字符。
+        //
+        // 非法字符表：Windows 禁止 \ / : * ? " < > |，另外空白会变成下划线
+        // （文件名里带空格在命令行里很烦人）。
+        var sanitizeFileName = function(name, fallback) {
+            var s = String(name == null ? '' : name).replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '');
+            return s.slice(0, 80) || (fallback || 'export');
+        };
+
+        // 把 URL（data: 或 blob:）挂到一个临时 <a> 上点一下，触发浏览器下载。
+        // callback = 下载真正开始后要执行的清理（如 revokeObjectURL）。
+        var triggerDownload = function(url, fileName, revoke) {
+            var safe = sanitizeFileName(fileName);
+            var link = document.createElement('a');
+            link.download = safe;
+            link.href = url;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            if (revoke) { try { URL.revokeObjectURL(url); } catch (e) {} }
+            return safe;
+        };
+
+        // 文本内容 → 文件。mime 默认按 UTF-8 文本处理。
+        var downloadTextFile = function(content, fileName, mime) {
+            var blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+            var url = URL.createObjectURL(blob);
+            return triggerDownload(url, fileName, true);
+        };
+
         var fallbackCopy = function(text) {
             var textarea = document.createElement('textarea');
             textarea.value = text;

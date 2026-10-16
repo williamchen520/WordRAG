@@ -13,8 +13,11 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **2.64 万行**（frontend 10.7k / data_processing 7.3k / web_service 3.8k /
-  morpheme_processing 2.0k / tests 2.2k / tools 0.5k）
+- **规模**：约 **2.88 万行**（frontend 12.8k / data_processing 7.3k / web_service 4.1k /
+  morpheme_processing 2.0k / tests 2.1k / tools 0.5k）
+  （2026-10-16 V11.25 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+  后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
+  复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
   V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
@@ -29,8 +32,8 @@
 ## 2. 分层与模块边界
 
 ```
-┌─ 前端 frontend/vue_latest/ ──────────────── 14 个模块 + app.js，全局挂载，无构建
-│    constants → utils → api → vocab-module-v2 → speech → ai → morphology
+┌─ 前端 frontend/vue_latest/ ──────────────── 15 个模块 + app.js，全局挂载，无构建
+│    constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
 │    → graph → vocab-sync → quiz → report → plan → ai-advice → family → app
 │    末尾两个的顺序有实际约束：ai-advice 要用 report 的 getStudyReport；
 │    family 必须最后创建，因为要用 vocab 的 addToVocabBook / isInVocabBook
@@ -67,7 +70,7 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 306 个名字）。
+  展开进 return，暴露给模板（当前 321 个名字）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → speech → ai → morphology →
   graph → vocab-sync → quiz → report → **plan** → **ai-advice** → **family** → app
@@ -88,7 +91,7 @@
 
 ---
 
-## 3. 六条数据流（谁调用谁、数据怎么走）
+## 3. 八条数据流（谁调用谁、数据怎么走）
 
 ### 流 1：查词（只读）
 
@@ -195,6 +198,8 @@ V11.19 之前失败时会 `dict.get(text, text)` 把英文原样返回、HTTP �
 **铁律：任何失败路径下 `adviceText` 必须为空。** 这是流 4「失败不得伪装成成功」
 同一条规则在前端的延伸 —— 不要用「（请稍后重试）」这类占位内容去填内容区。
 空数据**在发请求之前**就拦下，因为 AI 对着空数据只会编。
+`advicePrompt` 会把实际发给 AI 的 prompt 留在界面上（可展开），
+建议不对时能分清是数据问题还是模型问题。
 
 ### 流 6：每日学习计划（只读 + 一处可写，纯前端）
 
@@ -269,10 +274,48 @@ V11.24 之前，界面上并存着两份含义相同的数据：详情页「⭐ 
 ⚠️ 与流 4、流 6 同类：**这类缺陷不会抛错，只会悄悄不一致**。
 唯一可靠的发现方式是**真的去点一次**（V11.24 正是浏览器实机验收挖出来的）。
 
+### 流 8：词表导入导出（读写单词本 + 生成文件，纯前端）
+
+```
+Anki 导出的「Notes in Plain Text」 ─┐
+普通 CSV / TSV / 纯词表 ────────────┼─→ anki-module 的 parseVocabText（**唯一解析实现**）
+本页自己导出的 .txt / .csv ─────────┘        │
+                                            └─→ importWordsFromText → vocabWords（流 2 / 流 7）
+单词本「📤 Anki / 📤 CSV」→ exportVocab('anki' | 'csv')
+   ├─ 取数：vocab-module-v2 的 wordsInActiveDeck（与「当前范围」同口径，不另写过滤循环）
+   └─ 出文件：utils 的 downloadTextFile（图谱导出也走它 —— 文件名清洗只有一份规则）
+```
+
+**铁律：转义必须两边配对。**
+「导出时给含分隔符 / 引号 / 换行的字段加引号」与「导入时引号内的分隔符不算分隔符、
+连续两个引号还原成一个」是**同一个约定的两半**。只写一半，出的是
+不报错、不白屏、机验也不会喊的那类错：
+
+- CSV 不给含**全角逗号**的释义加引号 → 导入时 `，` 被当分隔符 →
+  `n. 港口，港口城市` 变成 `n. 港口 港口城市`（词没串、标点串了）；
+- TSV 不给含 `"` 的字段加引号 → 释义**以**引号开头时会被 Anki 当成被引起来的字段 →
+  `"引号开头" 测试` 变成 `引号开头 测试`（引号被吃掉）。
+
+所以第 17 节钉的是**往返不变量**（导出 → 导回 → 词 / 音标 / 释义逐字一致）——
+它天然覆盖两侧；只分别测「导出对不对」和「导入对不对」会漏掉不对称。
+
+**铁律：解析只许有一份实现。**
+`parseWordList`（V11.9 的纯词表解析）与「Anki 文件解析」**不是两件事**，
+只是同一件事多认几种写法。因此 `vocab-module-v2.parseWordList` 直接转发到
+`parseVocabText`，并且**缺模块时显式抛错** —— 静默返回空数组的后果是
+「点了导入，没有任何反应，也不报错」，排查起来比报错难十倍。
+
+**铁律：不声明分隔符时逐行嗅探。**
+用户手写的词表经常混着来（`biology 生物学` 与 `sad,伤心的` 同文件）。
+若整文件定死一个分隔符，第二行会被读成「整个词」，释义直接丢。
+只有 Anki 文件头明确写了 `#separator` 时才用统一分隔符。
+
+**铁律：空的时候不产出文件。**
+当前范围没有词时不生成 `.txt` / `.csv`，只给红色提示。导出一个只有表头的空文件，
+用户到 Anki 里才发现，比当场被拦住更糟（同流 4 / 流 5 的「失败不得伪装成成功」）。
+
 ---
 
-`advicePrompt` 会把实际发给 AI 的 prompt 留在界面上（可展开），
-建议不对时能分清是数据问题还是模型问题。
 
 ---
 

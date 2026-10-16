@@ -743,6 +743,12 @@
                             <div v-if="legacyFavNotice" class="legacy-fav-notice" @click="dismissLegacyFavNotice">
                                 📦 {{ legacyFavNotice }} <span class="legacy-fav-close">（点击关闭）</span>
                             </div>
+                            <!-- V11.25：词表导出结果提示，几秒后自动消失（失败会留久一点） -->
+                            <div
+                                v-if="ankiExportMsg"
+                                class="anki-export-toast"
+                                :class="{ error: ankiExportErr }"
+                            >{{ ankiExportMsg }}</div>
                             <!-- 单词本头部 -->
                             <div class="vocab-header">
                                 <h3>📚 单词本</h3>
@@ -754,6 +760,21 @@
                                     </select>
                                     <button @click="showImportPanel = !showImportPanel" class="import-btn">
                                         📥 批量导入
+                                    </button>
+                                    <!-- V11.25：导出当前范围（选中的词表 / 没选就是全部单词） -->
+                                    <button
+                                        @click="exportVocab('anki')"
+                                        class="export-btn"
+                                        title="把当前范围的单词导出为 Anki 可直接导入的 txt（Tab 分隔，带文件头）"
+                                    >
+                                        📤 Anki
+                                    </button>
+                                    <button
+                                        @click="exportVocab('csv')"
+                                        class="export-btn"
+                                        title="把当前范围的单词导出为 csv（UTF-8 带 BOM，Excel 打开不乱码；Anki 也能导入）"
+                                    >
+                                        📤 CSV
                                     </button>
                                     <button
                                         :class="['sync-btn', syncStatus]"
@@ -873,6 +894,12 @@
                                     支持格式：<code>biology 生物学</code>、<code>biology,生物学</code>、
                                     <code>biology /baɪˈɒlədʒi/ 生物学</code>、带行号 <code>1. biology 生物学</code>；
                                     <code>#</code> 开头为注释会跳过；GBK / UTF-8 编码自动识别
+                                </div>
+                                <!-- V11.25：Anki 导出的文件也能直接拖进来 -->
+                                <div class="import-format-tip">
+                                    ⤴ 也能直接导入 <strong>Anki 导出的「Notes in Plain Text」</strong>（Tab 分隔、带
+                                    <code>#separator</code> 文件头）：会自动认表头、跳过标签列、清理 HTML 标记；
+                                    本页导出的 <code>.txt</code> / <code>.csv</code> 同样可以再导回来。
                                 </div>
 
                                 <textarea
@@ -1843,6 +1870,7 @@
     <script src="js/api.js"></script>
     <!-- 4. 功能模块（依赖 constants / utils / api，仅定义工厂函数，不执行） -->
     <script src="js/vocab-module-v2.js"></script>
+    <script src="js/anki-module.js"></script>
     <script src="js/speech-module.js"></script>
     <script src="js/ai-module.js"></script>
     <script src="js/morphology-module.js"></script>
