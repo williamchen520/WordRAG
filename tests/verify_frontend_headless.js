@@ -191,7 +191,10 @@ if (!captured || typeof captured.setup !== 'function') {
             'getStudyPlan', 'getDailyPlan', 'saveStudyPlan', 'applyTargetDailyNew',
             'resetStudyPlan', 'syncPlanForm', 'planFormDailyNew', 'planMsg', 'planErr',
             // V11.22 口径修正：两个今日计数器（计划页与「今日新词」共用）
-            'countNewLearnedToday', 'countReviewedToday'];
+            'countNewLearnedToday', 'countReviewedToday',
+            // V11.24 收藏并入单词本（模板里绑了 click / v-if / {{ }}，漏一个整站白屏）
+            'inVocabBook', 'vocabBookCount', 'legacyFavNotice', 'dismissLegacyFavNotice',
+            'migrateLegacyFavorites'];
         const miss = need.filter(k => ex[k] === undefined);
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
@@ -1412,8 +1415,147 @@ function checkDailyPlan() {
     } catch (e) { say('  FAIL 15.9 抛错: ' + e.message); ok = false; }
 }
 
+// ---- 16) 收藏并入单词本（V11.24）----
+//   16.1 ★迁移：旧版「⭐ 收藏」（vue_demo_vocab）必须**搬进单词本**，而不是被丢掉；原数据留备份
+//   16.2 幂等：跑第二次不许重复加词
+//   16.3 同名词不覆盖：单词本里已有的词，迁移不许动它的释义 / 音标 / 复习进度 / 词表归属
+//   16.4 字段落位：音标带过去；SM-2 字段被初始化
+//   16.5 畸形数据不崩：非 JSON / 非数组 —— 既不许抛错（会整站白屏），也不许销毁不认识的形态
+//   16.6 ★角标口径：标签页角标必须**等于单词本词数**
+//        （旧版角标数的是另一份列表，于是「角标变了但标签页里的单词本一个词都没多」）
+//   16.7 按钮状态与动作同口径：inVocabBook 必须跟着 toggleVocabBook 的真实返回值走
+function checkFavoritesMerge() {
+    say('\n=== 16) 收藏并入单词本（V11.24）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const today = iso(new Date());
+    const LEGACY = 'vue_demo_vocab', BAK = 'vue_demo_vocab.migrated';
+
+    // ---- 16.1 迁移 + 16.4 字段落位 ----
+    try {
+        ex.vocabWords.value = {};
+        localStorage.setItem(LEGACY, JSON.stringify([
+            { word: 'Port', phonetic: '/pɔːrt/', addedAt: '2026-09-01T00:00:00.000Z' },
+            { word: 'view', phonetic: '/vjuː/', addedAt: '2026-09-02T00:00:00.000Z' },
+            { word: '', phonetic: '/x/', addedAt: '2026-09-03T00:00:00.000Z' }   // 空词：该被跳过
+        ]));
+        const n = ex.migrateLegacyFavorites();
+        const keys = Object.keys(ex.vocabWords.value);
+        say('  迁入 ' + n + ' 条 -> 单词本=[' + keys.join(',') + ']');
+        if (n !== 2) { say('  FAIL 应迁入 2 条（空词跳过）'); ok = false; }
+        if (keys.indexOf('port') < 0 || keys.indexOf('view') < 0) { say('  FAIL 词没进单词本'); ok = false; }
+        if (keys.length !== 2) { say('  FAIL 单词本词数应为 2'); ok = false; }
+        if (localStorage.getItem(LEGACY) !== null) {
+            say('  FAIL 原键没清掉 —— 下次启动会重复迁移'); ok = false;
+        }
+        const bak = JSON.parse(localStorage.getItem(BAK) || 'null');
+        if (!bak || bak.length !== 3) {
+            say('  FAIL 备份不完整（原数据必须留着，不能销毁）'); ok = false;
+        } else say('  OK   原数据留了备份（' + bak.length + ' 条）');
+
+        const p = ex.vocabWords.value.port;   // 大小写应被归一成小写
+        say('  port: 音标=' + p.phonetic + ' 下次复习=' + p.nextReviewDate +
+            ' 词表=' + JSON.stringify(p.deckId) + ' 复习次数=' + p.reviewCount);
+        if (p.phonetic !== '/pɔːrt/') { say('  FAIL 音标没带过来'); ok = false; }
+        if (!p.nextReviewDate) { say('  FAIL 下次复习日没初始化（SM-2 走不下去）'); ok = false; }
+        if (p.reviewCount !== 0 || (p.history || []).length !== 0) {
+            say('  FAIL 迁入的词不该带复习记录'); ok = false;
+        }
+    } catch (e) { say('  FAIL 16.1 抛错: ' + e.message); ok = false; }
+
+    // ---- 16.2 幂等 ----
+    try {
+        const before = Object.keys(ex.vocabWords.value).length;
+        const n2 = ex.migrateLegacyFavorites();
+        const after = Object.keys(ex.vocabWords.value).length;
+        say('  再跑一次: 返回=' + n2 + ' 词数 ' + before + ' -> ' + after);
+        if (n2 !== 0) { say('  FAIL 第二次应迁入 0 条'); ok = false; }
+        if (after !== before) { say('  FAIL 幂等性破了'); ok = false; }
+    } catch (e) { say('  FAIL 16.2 抛错: ' + e.message); ok = false; }
+
+    // ---- 16.3 同名词不覆盖 ----
+    try {
+        ex.vocabWords.value = {
+            port: { word: 'port', phonetic: '/pɔːrt/', meaning: '港口（用户填过的释义）', addedDate: today,
+                    reviewCount: 3, mastered: false, nextReviewDate: today, lastReviewDate: today,
+                    ef: 2.5, interval: 5, repetition: 3,
+                    history: [{ date: today, quality: 'good' }], deckId: 'd9' }
+        };
+        localStorage.setItem(LEGACY, JSON.stringify([{ word: 'port', phonetic: '/OLD/', addedAt: today }]));
+        const n3 = ex.migrateLegacyFavorites();
+        const w = ex.vocabWords.value.port;
+        say('  同名词: 迁入=' + n3 + ' 词数=' + Object.keys(ex.vocabWords.value).length +
+            ' 释义=' + JSON.stringify(w.meaning) + ' 词表=' + JSON.stringify(w.deckId) +
+            ' 复习次数=' + w.reviewCount);
+        if (n3 !== 0) { say('  FAIL 已存在的词不该被再次迁入'); ok = false; }
+        if (Object.keys(ex.vocabWords.value).length !== 1) { say('  FAIL 出现了重复词条'); ok = false; }
+        if (w.meaning !== '港口（用户填过的释义）') { say('  FAIL 用户的释义被迁移覆盖了'); ok = false; }
+        if (w.phonetic !== '/pɔːrt/') { say('  FAIL 音标被旧数据覆盖了'); ok = false; }
+        if (w.reviewCount !== 3 || w.deckId !== 'd9') { say('  FAIL 复习进度或词表归属被清掉了'); ok = false; }
+    } catch (e) { say('  FAIL 16.3 抛错: ' + e.message); ok = false; }
+
+    // ---- 16.5 畸形数据 ----
+    try {
+        const cases = [
+            ['不是 JSON', 'not json at all', true],       // 原键该留着：压根解析不了，不动它
+            ['是 JSON 但非数组', '{"a":1}', true],          // 原键该留着：形态不认识，不动它
+            ['空数组', '[]', false]                         // 空 = 旧收藏本来就是空的，清掉键
+        ];
+        let crashed = false;
+        for (const [label, raw, keepKey] of cases) {
+            localStorage.setItem(LEGACY, raw);
+            ex.vocabWords.value = {};
+            let r;
+            try { r = ex.migrateLegacyFavorites(); }
+            catch (e) { crashed = true; say('  抛错(' + label + '): ' + e.message); }
+            const stillThere = localStorage.getItem(LEGACY) !== null;
+            say('  ' + label + ': 返回=' + r + ' 单词本=' + Object.keys(ex.vocabWords.value).length +
+                ' 原键还在=' + stillThere);
+            if (r !== 0) { say('  FAIL ' + label + ' 应返回 0'); ok = false; }
+            if (stillThere !== keepKey) {
+                say('  FAIL ' + label + ' 原键处理不对（应以 ' + keepKey + ' 为准）'); ok = false;
+            }
+        }
+        if (crashed) { say('  FAIL 畸形数据把迁移弄崩了（在浏览器里就是整站白屏）'); ok = false; }
+        localStorage.removeItem(LEGACY);
+    } catch (e) { say('  FAIL 16.5 抛错: ' + e.message); ok = false; }
+
+    // ---- 16.6 角标口径 ----
+    try {
+        ex.vocabWords.value = {};
+        say('  空单词本: 角标=' + ex.vocabBookCount.value);
+        if (ex.vocabBookCount.value !== 0) { say('  FAIL 空单词本角标应为 0'); ok = false; }
+        ex.vocabWords.value = { a: { word: 'a' }, b: { word: 'b' }, c: { word: 'c' } };
+        say('  3 个词: 角标=' + ex.vocabBookCount.value +
+            ' 单词本键数=' + Object.keys(ex.vocabWords.value).length);
+        if (ex.vocabBookCount.value !== Object.keys(ex.vocabWords.value).length) {
+            say('  FAIL 角标与单词本词数不一致 —— 「角标变了但标签页里没变」的老毛病'); ok = false;
+        }
+        if (ex.vocabBookCount.value !== 3) { say('  FAIL 角标应为 3'); ok = false; }
+    } catch (e) { say('  FAIL 16.6 抛错: ' + e.message); ok = false; }
+
+    // ---- 16.7 按钮状态跟着动作走 ----
+    try {
+        ex.vocabWords.value = {};
+        ex.wordInfo.value = { word: 'port' };
+        const before = ex.inVocabBook.value;
+        const on = ex.toggleVocabBook();
+        const mid = ex.inVocabBook.value;
+        const off = ex.toggleVocabBook();
+        const after = ex.inVocabBook.value;
+        say('  点前=' + before + ' -> 点一下: 返回=' + on + ' 状态=' + mid +
+            ' -> 再点: 返回=' + off + ' 状态=' + after);
+        if (before !== false) { say('  FAIL 初始应为 false'); ok = false; }
+        if (on !== true || mid !== true) { say('  FAIL 加进单词本后按钮应显示「已在单词本」'); ok = false; }
+        if (off !== false || after !== false) { say('  FAIL 再点应移出单词本'); ok = false; }
+        if (Object.keys(ex.vocabWords.value).length !== 0) { say('  FAIL 移出后单词本应为空'); ok = false; }
+    } catch (e) { say('  FAIL 16.7 抛错: ' + e.message); ok = false; }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
-    .then(checkDailyPlan).then(() => {
+    .then(checkDailyPlan).then(checkFavoritesMerge).then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
 }).catch(e => {

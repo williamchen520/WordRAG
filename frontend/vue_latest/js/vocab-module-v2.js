@@ -204,6 +204,39 @@ window.createVocabModule = function(ctx) {
             if (!word) return false;
             return !!vocabWords.value[word.trim().toLowerCase()];
         };
+
+        // V11.24：旧版「⭐ 收藏」列表（vue_demo_vocab）一次性并入单词本。
+        // 背景：详情页的「⭐ 收藏」长期写的是这份**独立**列表，而「我的收藏」标签页显示的
+        // 却是单词本（vocabWords）—— 同一个概念两套存储，界面自相矛盾：
+        // 点收藏角标会变，但标签页里的单词本一个词都不多（2026-10-16 实机验收实测到）。
+        // 处置：按钮改指单词本（单一数据源）；存量数据**迁入而不丢弃**，
+        // 原键改名保留为备份（vue_demo_vocab.migrated），随时可回滚。
+        // 返回：本次真正迁入的条数（已存在的同名词不重复计入）。
+        var LEGACY_FAV_KEY = 'vue_demo_vocab';
+        var LEGACY_FAV_BAK = 'vue_demo_vocab.migrated';
+        var migrateLegacyFavorites = function() {
+            var raw = null;
+            try { raw = JSON.parse(localStorage.getItem(LEGACY_FAV_KEY) || 'null'); } catch (e) { raw = null; }
+            // 形态不认识就**原样留着**，什么都不做 —— 没把握时不许动用户的数据
+            if (!raw || !Array.isArray(raw)) return 0;
+            if (!raw.length) {                 // 空数组 = 旧收藏本来就是空的，清掉键即可
+                try { localStorage.removeItem(LEGACY_FAV_KEY); } catch (e) {}
+                return 0;
+            }
+            var n = 0;
+            for (var i = 0; i < raw.length; i++) {
+                var it = raw[i] || {};
+                var w = String(it.word || '').trim().toLowerCase();
+                if (!w) continue;
+                // addToVocabBook 自带「已存在则返回 false」，所以同名词不会被覆盖、也不会重复计数
+                if (addToVocabBook(w, it.phonetic || '', '')) n++;
+            }
+            // 无论迁了几条都留备份并清掉原键，避免每次启动重复迁移
+            try { localStorage.setItem(LEGACY_FAV_BAK, JSON.stringify(raw)); } catch (e) {}
+            try { localStorage.removeItem(LEGACY_FAV_KEY); } catch (e) {}
+            return n;
+        };
+
         // V11.10：今日新词上限 = 当前词表的每日配额；未选词表时用全局档位
         var getDailyQuota = function() {
             var id = activeDeckId ? activeDeckId.value : '';
@@ -652,6 +685,7 @@ window.createVocabModule = function(ctx) {
         addToVocabBook: addToVocabBook,
         removeFromVocabBook: removeFromVocabBook,
         isInVocabBook: isInVocabBook,
+        migrateLegacyFavorites: migrateLegacyFavorites,   // V11.24
         getTodayNewWords: getTodayNewWords,
         getTodayReviewWords: getTodayReviewWords,
         // V11.22：今日已学 / 今日已复习（plan-module 与「今日新词」列表共用同一口径）

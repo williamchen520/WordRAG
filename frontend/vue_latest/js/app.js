@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.23';
+var APP_VERSION = 'V11.24';
 
 // ==================== 图谱配置常量 ====================
 
@@ -58,7 +58,10 @@ createApp({
             { id: 'word', name: '单词详情', icon: '📖', iconImg: '' },
             { id: 'ai', name: 'AI助手', icon: '🤖', iconImg: 'img/ai-icon.png' },
             { id: 'history', name: '搜索历史', icon: '🕐', iconImg: '' },
-            { id: 'vocab', name: '我的收藏', icon: '⭐', iconImg: '' }
+            // V11.24：这个标签页的内容一直是「📚 单词本」面板，名字却叫「我的收藏」；
+            // 而详情页的「⭐ 收藏」写的是另一份旧列表 —— 名字、按钮、内容三者互相不对应。
+            // 现已统一到单词本一套数据，这里把名字改成实际内容。
+            { id: 'vocab', name: '单词本', icon: '📚', iconImg: '' }
         ];
 
         // 快捷单词
@@ -69,10 +72,10 @@ createApp({
             JSON.parse(localStorage.getItem('vue_demo_history') || '[]')
         );
 
-        // 收藏列表
-        var vocabList = ref(
-            JSON.parse(localStorage.getItem('vue_demo_vocab') || '[]')
-        );
+        // V11.24：旧版「⭐ 收藏」只保留在 localStorage 里等迁移（见下方 loadVocab 之后的
+        // migrateLegacyFavorites()），应用内不再有第二份收藏列表。
+        // 原先这里有 vocabList / isInVocab / addToVocab / removeFromVocab / clearVocab
+        // 一整套作用于 'vue_demo_vocab' 的实现，与单词本（vocabWords）并行 —— 已删除。
 
         // ==================== AI聊天相关响应式数据 ====================
         var aiEnabled = ref(false);              // AI功能是否启用
@@ -723,14 +726,16 @@ createApp({
             return total;
         });
 
-        // 是否已收藏
-        var isInVocab = computed(function() {
-            if (!wordInfo.value) return false;
-            var w = wordInfo.value.word;
-            for (var i = 0; i < vocabList.value.length; i++) {
-                if (vocabList.value[i].word === w) return true;
-            }
-            return false;
+        // V11.24：是否已在单词本（详情页「📒 加入单词本」按钮的状态）
+        // 数据源只有一个 —— 单词本。旧版这份 computed 读的是另一份收藏列表，口径不一致。
+        var inVocabBook = computed(function() {
+            var w = wordInfo.value && wordInfo.value.word;
+            return !!(w && isInVocabBook(w));
+        });
+        // V11.24：标签页角标 = 单词本词数（旧版角标数的是那份旧收藏列表，
+        // 于是出现「角标变了但标签页里的单词本没变」这种自相矛盾）
+        var vocabBookCount = computed(function() {
+            return Object.keys(vocabWords.value || {}).length;
         });
 
         // ==================== 方法 ====================
@@ -909,39 +914,8 @@ createApp({
             localStorage.removeItem('vue_demo_history');
         };
 
-        // 添加到收藏
-        var addToVocab = function() {
-            if (!wordInfo.value) return;
-            if (isInVocab.value) {
-                // 取消收藏
-                var w = wordInfo.value.word;
-                for (var i = 0; i < vocabList.value.length; i++) {
-                    if (vocabList.value[i].word === w) {
-                        vocabList.value.splice(i, 1);
-                        break;
-                    }
-                }
-            } else {
-                vocabList.value.push({
-                    word: wordInfo.value.word,
-                    phonetic: phoneticDisplay.value,
-                    addedAt: new Date().toISOString()
-                });
-            }
-            localStorage.setItem('vue_demo_vocab', JSON.stringify(vocabList.value));
-        };
-
-        // 从收藏移除
-        var removeFromVocab = function(index) {
-            vocabList.value.splice(index, 1);
-            localStorage.setItem('vue_demo_vocab', JSON.stringify(vocabList.value));
-        };
-
-        // 清空收藏
-        var clearVocab = function() {
-            vocabList.value = [];
-            localStorage.removeItem('vue_demo_vocab');
-        };
+        // V11.24：详情页的「📒 加入单词本」直接绑 toggleVocabBook（定义见下方），
+        // 这里不再需要一套独立的收藏增删（原 addToVocab / removeFromVocab / clearVocab 已删）。
 
         // 发音
         var speakWord = function() {
@@ -1257,7 +1231,6 @@ createApp({
             activeRelationFilterCount: activeRelationFilterCount,
             activeTab: activeTab,
             addToHistory: addToHistory,
-            addToVocab: addToVocab,
             aiEnabled: aiEnabled,
             aiInput: aiInput,
             aiLoading: aiLoading,
@@ -1269,7 +1242,6 @@ createApp({
             audioContext: audioContext,
             clearHistory: clearHistory,
             clearRelationFilters: clearRelationFilters,
-            clearVocab: clearVocab,
             collectRelationTags: collectRelationTags,
             copyWord: copyWord,
             currentCenterWord: currentCenterWord,
@@ -1309,7 +1281,6 @@ createApp({
             importText: importText,
             isAIRecording: isAIRecording,
             isDetailTranslating: isDetailTranslating,
-            isInVocab: isInVocab,
             isRelationSlotActive: isRelationSlotActive,
             isRelationSourceActive: isRelationSourceActive,
             isRelationTagActive: isRelationTagActive,
@@ -1343,7 +1314,6 @@ createApp({
             relationsByType: relationsByType,
             relationsCount: relationsCount,
             relationsViewMode: relationsViewMode,
-            removeFromVocab: removeFromVocab,
             resetDetailTranslation: resetDetailTranslation,
             searchHistory: searchHistory,
             searchWord: searchWord,
@@ -1385,7 +1355,6 @@ createApp({
             viewModeLabel: viewModeLabel,
             visibleExamples: visibleExamples,
             vocabActiveTab: vocabActiveTab,
-            vocabList: vocabList,
             vocabSettings: vocabSettings,
             vocabWords: vocabWords,
             // V11.10：词表
@@ -1527,6 +1496,21 @@ createApp({
         // ⚠️ 任何在 setup 执行期间就要跑的模块初始化，都必须放在这里（模块创建之后）。
         // 放在上面会因为别名还没赋值而报 "xxx is not a function"。
         loadVocab();   // 单词本初始化（原 L267，V11.7 下移至此）
+
+        // V11.24：旧版「⭐ 收藏」列表并入单词本（一次性，原数据留备份不删）。
+        // 必须在 loadVocab() 之后 —— 迁移调用的 addToVocabBook 会写 vocabWords。
+        var legacyFavNotice = ref('');
+        var dismissLegacyFavNotice = function() { legacyFavNotice.value = ''; };
+        try {
+            var legacyFavMigrated = ctx.migrateLegacyFavorites();
+            if (legacyFavMigrated > 0) {
+                legacyFavNotice.value = '已把旧版「⭐ 收藏」里的 ' + legacyFavMigrated +
+                    ' 个词并入单词本（原数据已留存备份，不会丢）';
+            }
+        } catch (e) {
+            // 迁移失败不能影响整站启动：保留旧键、静默跳过，用户下次打开还能再试
+            legacyFavNotice.value = '';
+        }
 
         // V11.11：已登录则先拉云端；本地任何变更防抖后自动上传
         ctx.syncInit();
@@ -1687,8 +1671,14 @@ createApp({
             tabs: tabs,
             quickWords: quickWords,
             searchHistory: searchHistory,
-            vocabList: vocabList,
             expandedRelations: expandedRelations,
+
+            // V11.24：详情页「加入单词本」按钮状态 + 单词本角标 + 旧收藏迁移提示
+            // （三个都绑在模板上，漏一个就是整站白屏）
+            inVocabBook: inVocabBook,
+            vocabBookCount: vocabBookCount,
+            legacyFavNotice: legacyFavNotice,
+            dismissLegacyFavNotice: dismissLegacyFavNotice,
 
             // 关系筛选（数据源 / 分类槽 / 标签）
             sourceFilter: sourceFilter,
@@ -1752,16 +1742,12 @@ createApp({
             allSources: allSources,
             tagOptions: tagOptions,
             activeRelationFilterCount: activeRelationFilterCount,
-            isInVocab: isInVocab,
 
             // 方法
             handleSearch: handleSearch,
             quickSearch: quickSearch,
             clearHistory: clearHistory,
-            addToVocab: addToVocab,
-            removeFromVocab: removeFromVocab,
-            clearVocab: clearVocab,
-            // V11.8：加入/移出单词本（艾宾浩斯复习）
+            // V11.8：加入/移出单词本（艾宾浩斯复习）—— V11.24 起也是详情页「📒 加入单词本」的唯一入口
             toggleVocabBook: toggleVocabBook,
             // V11.8：学习曲线可视化数据
             forgettingCurve: forgettingCurve,

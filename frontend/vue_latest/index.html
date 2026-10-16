@@ -76,8 +76,8 @@
                         <img v-if="tab.iconImg" :src="tab.iconImg" :alt="tab.name" class="tab-icon-img" @error="tab.iconImg = ''">
                         <span v-else>{{ tab.icon }}</span>
                         {{ tab.name }}
-                        <span v-if="tab.id === 'vocab' && vocabList.length > 0" class="tab-badge">
-                            {{ vocabList.length }}
+                        <span v-if="tab.id === 'vocab' && vocabBookCount > 0" class="tab-badge">
+                            {{ vocabBookCount }}
                         </span>
                         <span v-if="tab.id === 'history' && searchHistory.length > 0" class="tab-badge">
                             {{ searchHistory.length }}
@@ -184,8 +184,9 @@
                                     <button @click="toggleBilingual" :class="['action-btn', { active: showBilingual }]" title="显示/隐藏中文翻译">
                                         {{ showBilingual ? '🌐 双语中' : '🌐 双语' }}
                                     </button>
-                                    <button @click="addToVocab" class="action-btn">
-                                        {{ isInVocab ? '✅ 已收藏' : '⭐ 收藏' }}
+                                    <button @click="toggleVocabBook" :class="['action-btn', { active: inVocabBook }]"
+                                            title="加入 / 移出单词本（与「📚 单词本」标签页是同一份数据）">
+                                        {{ inVocabBook ? '✅ 已在单词本' : '📒 加入单词本' }}
                                     </button>
                                     <button @click="copyWord" class="action-btn">
                                         📋 复制
@@ -734,10 +735,14 @@
                         </div>
                     </div>
 
-                    <!-- ==================== 标签页3：我的收藏 ==================== -->
+                    <!-- ==================== 标签页3：单词本（V11.24 起由「我的收藏」改名） ==================== -->
                     <!-- ==================== 标签页5：单词本+艾宾浩斯复习 ==================== -->
                     <div v-if="activeTab === 'vocab'">
                         <div class="vocab-panel">
+                            <!-- V11.24：旧版「⭐ 收藏」迁移提示（有才显示，点击可关） -->
+                            <div v-if="legacyFavNotice" class="legacy-fav-notice" @click="dismissLegacyFavNotice">
+                                📦 {{ legacyFavNotice }} <span class="legacy-fav-close">（点击关闭）</span>
+                            </div>
                             <!-- 单词本头部 -->
                             <div class="vocab-header">
                                 <h3>📚 单词本</h3>
