@@ -24,6 +24,14 @@
             </div>
         </header>
 
+        <!-- V11.26：本地数据读不出来 / 存不进去时的提示。
+             放在最外层而不是某个标签页里 —— 它说的是「你的单词本被当成空的了」，
+             用户可能正停在任何一个页面上。有才显示，点击可关，刻意不自动消失
+             （它说的是要用户动手的事，几秒后自己溜走就等于没说）。 -->
+        <div v-if="storageNotice" class="storage-notice" @click="dismissStorageNotice">
+            {{ storageNotice }}<span class="storage-notice-close">（点击关闭）</span>
+        </div>
+
         <!-- 主体：左右分栏 -->
         <div class="main-container">
             <!-- ==================== 左侧：搜索+详情 ==================== -->

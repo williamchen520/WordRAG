@@ -4090,3 +4090,27 @@ input, textarea, select {
     border-color: #e57373;
     color: #c62828;
 }
+
+/* V11.26：本地数据「读不出来 / 存不进去」的顶部横幅。
+   故意做成**不自动消失**：它说的是要用户动手的事（数据被当成空的、刚做的改动没存住），
+   几秒后自己溜走就等于没说。参照上面 anki-export-toast 的配色，但用橙色表示「警告非错误」。 */
+.storage-notice {
+    margin: 10px 16px 0;
+    padding: 10px 14px;
+    background: #fff8e1;
+    border: 1px solid #ffcc80;
+    border-left: 4px solid #f57c00;
+    border-radius: 8px;
+    color: #8d4b00;
+    font-size: 13px;
+    line-height: 1.6;
+    word-break: break-all;
+    cursor: pointer;
+    /* #app 是 flex 列、main-container 是 flex:1，横幅不加这句会被挤扁 */
+    flex-shrink: 0;
+}
+.storage-notice-close {
+    color: #b26a00;
+    font-size: 12px;
+    white-space: nowrap;
+}

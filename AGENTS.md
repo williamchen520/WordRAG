@@ -9,7 +9,7 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 2.6 万行，模块化单体**（不要因为规模考虑微服务）。
+**约 2.9 万行，模块化单体**（不要因为规模考虑微服务）。
 （2026-10-16 清理前是 4.0 万，归档了 `static_old/` / `query_engine/` / 旧入口 `app.py`；
 精确数字与统计口径见 `docs/ARCHITECTURE.md` 第 1 节 / `docs/VERSION_HISTORY.md` 版本统计）
 
@@ -30,7 +30,7 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.25 全是纯前端改动，后端就一直停在 **V11.19**。所以**判断服务新旧别看 `/api/stats` 的 version**（那样永远校验不过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.26 全是纯前端改动（V11.26 新增的 152 行在 `tests/`，不是服务端），后端就一直停在 **V11.19**。所以**判断服务新旧别看 `/api/stats` 的 version**（那样永远校验不过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
 | 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
@@ -96,7 +96,7 @@ git push origin feature/morphology-databases
 node tests/verify_frontend_headless.js
 #   VM 里加载全部 16 个模块 + DOM 桩，真实执行 setup()，
 #   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK / 词族 / 翻译失败态
-#   / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出
+#   / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态
 #   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态；
 #     翻译第 12 节钉的是「失败时英文原文绝不能进中文栏」+ 一键重试只补失败的；
 #     AI 建议第 14 节钉的是「失败路径下 adviceText 必须为空」+ 空数据一个请求都不许发；
@@ -104,8 +104,17 @@ node tests/verify_frontend_headless.js
 #     15.9 专门**绕过 setActiveDeck 直接改 activeDeckId**（模板 v-model 走的就是这条）；
 #     第 16 节钉旧收藏迁移：幂等 / 不覆盖同名 / 畸形数据不动 / 角标口径与单词本同源；
 #     第 17 节钉词表导入导出：Anki 文件头 / 标签列 / 引号字段 / HTML / 空范围不出文件，
-#     以及**往返不变量**（导出 → 导回 → 词 / 音标 / 释义逐字一致），它同时覆盖导出与导入两侧）
+#     以及**往返不变量**（导出 → 导回 → 词 / 音标 / 释义逐字一致），它同时覆盖导出与导入两侧；
+#     第 18 节钉外部数据入口的**重启不变量** —— 坏数据（数组 / 字符串 / 坏 JSON）
+#     下 setup() 不许抛错、加词 → 重启 → 词仍在，且坏数据有备份 + 有可见提示；
+#     同时钉「好数据不许被连坐」：合法值必须原样保住，只有脏值才落回默认）
 #   退出码 0 = 通过；1 = 有问题
+
+# 假绿检验（V11.26 起脚本化）：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原。
+#   为什么需要它：测试通过本身不构成证据 —— V11.17/V11.22 都出现过「改坏了测试还是绿的」。
+python tests/_falsify_v1126.py
+#   输出每项的 HIT / MISS 与还原后的 md5 是否一致（当前 6 项）；有 MISS 或还原不一致则退出码 1
+#   ⚠️ 脚本按行匹配源码，必须先归一换行 —— 工作副本里 app.js 是 CRLF、其余 JS 是 LF
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
@@ -191,6 +200,10 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **导出的文件名要洗过再用** | V11.20：导出文件名带用户输入（当前搜索词）。`\ / : * ? " < > \|` 与空白在 Windows 上是非法/易错字符，必须替换并截断长度，否则用户拿到的是一个存不下去的文件名。V11.25 起这条规则只有**一份实现**（`utils.js` 的 `sanitizeFileName`），图谱导出与词表导出共用 —— 别在新模块里再抄一遍正则，迟早有一处漏掉某个字符。 |
 | **转义必须两边配对** | V11.25：导出的「含分隔符/引号/换行的字段加引号」与导入的「引号内分隔符不算分隔符、两个引号还原成一个」是**同一个约定的两半**。只写一半，出的是不报错不白屏的那类错：CSV 漏给含**全角逗号**的释义加引号 → `n. 港口，港口城市` 被劈成 `n. 港口 港口城市`（词没串、标点串了）；TSV 漏给含 `"` 的字段加引号 → `"引号开头" 测试` 被 Anki 当成被引起来的字段 → `引号开头 测试`（引号被吃掉）。**测试要写成「导出→再导回→逐字一致」的往返不变量**，它天然覆盖两侧；只分别测「导出对不对」「导入对不对」必然漏掉不对称。（`csvField` / `tsvField` / `splitRow` 三处是同一个约定的三种落点，改一处必须看另两处。） |
 | **做兼容时，先把旧的怪写法列全** | V11.25：我把「逐行嗅探分隔符」改成「整文件一个分隔符」，理由是 Anki 文件头会声明分隔符更"干净"。结果第一版测试立刻红：用户手写的词表常常混着来（`biology 生物学` 与 `sad,伤心的` 同文件），统一分隔符会把第二行读成整个词、释义直接丢。**兼容层的难点不在新格式，在于旧输入里那些看着不规范、其实是真实使用习惯的写法** —— 动手前先 grep/回顾一遍原实现的分支，逐条列出「哪些怪写法必须继续成立」。 |
+| **凡把外部数据整块塞进状态，先验形态** | V11.26：`vue_vocab_words` 里躺一个 `[]`（"空单词本"最容易被写成的东西），旧代码 `vocabWords.value = JSON.parse(...)` 直接塞 —— 于是所有 `Object.keys()` 拿到空列表（复习/曲线/报告全空），而加词落在**数组的非索引属性**上、`JSON.stringify` 带不上 → **「加词成功、刷新就没了」**，`addToVocabBook` 还返回 `true`。`vue_demo_history` 那处更狠：裸 `JSON.parse` 没有 try/catch，**存坏一次 = setup 抛错 = 整站白屏**。「外部」包括 localStorage **和**后端响应（`syncPull` 的 `words: []` 同样会把本地好数据覆盖掉）。入口按**有几个门**数（目前三个：`loadVocab` / `syncPull` / `searchHistory`），新增门时同步加验。 |
+| **坏数据不许静默，好数据不许连坐** | V11.26 的两条反向约束，**缺一条就会写出错误的修法**：① 形态不对 → 不塞进状态 + 原文备份到 `<key>__bak` + `console.warn` + **界面横幅**（`storageNotice`，不自动消失）—— 悄悄把用户的单词本换成空的，比报个错恶劣得多；② 合法值必须原样保住，只有脏值才落回 `VOCAB_SETTINGS_DEFAULTS` —— 「读不出来就全清空」和「静默污染」同样是丢数据。第 18.5 / 18.8 就是钉②：合法 `stage` 要留下、`wordsPerDay: 'abc'` 才回落 30。 |
+| **归一化「真值」字段别用 `!!`** | V11.26：`mastered` 我第一版写 `!!w.mastered`，字符串 `'false'` / `'0'` 都是**真值** → 把「没掌握」算成「已掌握」，而掌握率直接喂给报告页的统计。改成显式 `=== true \|\| === 1 \|\| === 'true'`。同类：JSON 里 `"false"` 很常见（跨语言序列化、手改数据都会产生）。 |
+| **工作副本的换行不统一，按行匹配前先归一** | 仓库 `core.autocrlf=true`，但工作副本里 `app.js` 是 **CRLF**、其余 JS 是 **LF**（被不同工具写过、又没重新 checkout 过）。写脚本按行匹配源码时，不归一 `\r\n` 就会得到「片段找不到」这种**假信息** —— V11.26 的假绿检验脚本第一版就踩了：B 项被误报成「脚本已过时」，实际只是 `\r\n` 没对上。用 Edit 工具改文件不受影响。 |
 
 ---
 

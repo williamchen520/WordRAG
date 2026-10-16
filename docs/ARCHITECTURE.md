@@ -13,16 +13,17 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **2.88 万行**（frontend 12.8k / data_processing 7.3k / web_service 4.1k /
-  morpheme_processing 2.0k / tests 2.1k / tools 0.5k）
-  （2026-10-16 V11.25 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **2.92 万行**（frontend 13.1k / data_processing 7.3k / web_service 4.1k /
+  morpheme_processing 2.0k / tests 2.2k / tools 0.5k）
+  （2026-10-16 V11.26 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
   V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
   V11.18 给词族加了语料词频表与排序规则；V11.19 补了翻译接口契约测试
-  `test_translate_contract.py` 与复现脚本 `repro_translate_flow.py`）
+  `test_translate_contract.py` 与复现脚本 `repro_translate_flow.py`；
+  V11.26 起后端行数（16,080）的增量 165 行全来自 `tests/_falsify_v1126.py`，**服务端四个目录自 V11.22 起一行未动**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -70,7 +71,7 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 321 个名字）。
+  展开进 return，暴露给模板（当前 323 个名字 / 102 项关键接口）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → speech → ai → morphology →
   graph → vocab-sync → quiz → report → **plan** → **ai-advice** → **family** → app
@@ -91,7 +92,7 @@
 
 ---
 
-## 3. 八条数据流（谁调用谁、数据怎么走）
+## 3. 九条数据流（谁调用谁、数据怎么走）
 
 ### 流 1：查词（只读）
 
@@ -316,6 +317,58 @@ Anki 导出的「Notes in Plain Text」 ─┐
 
 ---
 
+### 流 9：外部数据入口（**三个门，进出都要过形态检查**）
+
+```
+① localStorage  vue_vocab_words / _decks / _settings ─┐
+② localStorage  vue_demo_history ─────────────────────┼─→ readStoreJson(key, kind)
+③ 后端响应      GET /api/vocab/state 的 words/decks ───┘        │
+                                                                ├─ 形态 OK → 进状态
+                                                                ├─ 形态坏 → 不塞（空值启动）
+                                                                │           + 原文备份 <key>__bak
+                                                                │           + console.warn
+                                                                │           + 顶部横幅 storageNotice
+写回：任何落盘都走 writeStoreJson（配额满 / 隐私模式 → 返回 false，**不许当成功**）
+```
+
+**为什么单独立一条流**：这三个门以前是「解析完直接塞进状态」，于是坏数据**不会报错**，
+只会静默变形 —— 而静默的数据故障是最难排查的一类：
+
+- `vue_vocab_words` 存成数组（`[]` 恰好是「空单词本」最容易被写成的东西）→
+  所有 `Object.keys(vocabWords.value)` 拿到空列表（复习 / 曲线 / 报告全空）；
+  而加词是 `vocabWords.value['port'] = {...}`，落在数组的**非索引属性**上，
+  `JSON.stringify` 不会带上 —→ **「加词成功、刷新就没了」**，且 `addToVocabBook` 返回 `true`。
+- `vue_demo_history` 存成坏 JSON → 那处原本连 `try/catch` 都没有 →
+  **setup 期抛错 = 整站白屏**，用户不知道是搜索历史把它搞崩的，也没有自救路径。
+- 后端返回 `words: []` → 同第一种，而且前端「按服务端为准」会主动把本地好数据覆盖掉。
+
+**铁律：凡把外部数据整块塞进状态，先验形态。**
+「外部」包括 localStorage **和**后端响应 —— 后者形态同样不归前端管。
+入口按**有几个门**数，不按「有多少地方可能出错」撒网：目前就是上表三个，
+新增第四个门时同步加验，别让规则只活在这一版的代码里。
+
+**铁律：坏数据不许静默。**
+不塞进状态 + 备份原文 + `console.warn` + **界面横幅**（`storageNotice`，不自动消失、点击可关）。
+悄悄把用户的单词本换成空的，比报个错恶劣得多 —— 他连「东西去哪了」都不知道。
+
+**铁律：好数据不许被连坐。**
+合法值必须原样保住，只有脏值才回落到默认（`constants.js` 的 `VOCAB_SETTINGS_DEFAULTS`，
+默认值只留一份）。「读不出来就全清空」和「静默污染」同样是丢数据 ——
+第 18.5 / 18.8 就是钉这一条：合法 `stage` 必须留下、`wordsPerDay: 'abc'` 才回落 30。
+
+**铁律：值级脏值也要管（顶层形态对，里面照样能坏）。**
+`wordsPerDay: 'abc'` 会让计划页一路算出 NaN（不报错、数字全乱）；
+`ensureSm2Fields` 必须补齐 `history`（非数组 → `w.history.push` 直接抛错，「记得」按钮点了没反应）、
+`reviewCount`（`++` 得 NaN → 统计静默变空）、`mastered`（**不能**用 `!!` ——
+字符串 `'false'`/`'0'` 都是真值，会把「没掌握」算成「已掌握」，而掌握率直接喂给报告页）。
+
+**测试形态是「重启不变量」**（第 18 节）：
+坏数据下 `setup()` 不许抛错 + 加词 → 重启 → 词仍在。
+它比单独断言「`readStoreJson` 返回了什么」强得多 —— 后者可以全绿而应用照样白屏。
+第 18.11 单独钉云端那个门：`syncPull` 收到形态不对的响应必须**保留本地数据并算失败**。
+（写这一节的测试时还顺手发现：云同步面板那 15 个名字是靠 `...spread` 进 `setup()` return 的，
+**光读 `app.js` 根本看不出来缺没缺** —— 已把它们点名加进无头 harness 的关键接口清单。）
+
 
 ---
 
@@ -345,8 +398,13 @@ Anki 导出的「Notes in Plain Text」 ─┐
 4. **不要让两个蓝图共用同一个可写数据库**。一个域一个库。
 5. **不要动 `<script>` 加载顺序**，也不要在模块里互相 `import`。
 6. **不要用 `app.py` 做验收**——它是旧入口，跑出来的结果不代表当前版本。
-7. **改版本号要同步五处**：`app.js` 的 `APP_VERSION`、`web_api.py` 的 `API_VERSION`、
-   `README.md`、`docs/VERSION_HISTORY.md`、**以及本文档第 1 节的规模/版本描述**。
+7. **改版本号要同步三处**：`app.js` 的 `APP_VERSION`、`README.md`、`docs/VERSION_HISTORY.md`，
+   外加**本文档第 1 节的规模/版本描述**。
+   ⚠️ `web_api.py` 的 `API_VERSION` **只有后端真的改了才递增** —— V11.20 起全是纯前端迭代，
+   它一直停在 V11.19（判定规则见 `AGENTS.md` §1 规则 3）。
+   （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
+8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
+   见流 9：违了不抛错，只会静默把用户的单词本换成空的、或者让他加的词刷新就没。
 
 ---
 

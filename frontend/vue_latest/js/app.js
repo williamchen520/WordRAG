@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.25';
+var APP_VERSION = 'V11.26';
 
 // ==================== 图谱配置常量 ====================
 
@@ -67,10 +67,26 @@ createApp({
         // 快捷单词
         var quickWords = ['biology', 'happy', 'impossible', 'emotional', 'technology', 'universe'];
 
+        // V11.26：本地数据「读不出来 / 存不进去」时的可见提示。
+        // 规则：**故障不许静默**。读不出来就当空数据启动没问题，但必须让人看见 ——
+        // 悄悄把用户的单词本清空，比报个错恶劣得多（他连「东西去哪了」都不知道）。
+        var storageNotice = ref('');
+        var addStorageNotice = function(text) {
+            if (!text) return;
+            storageNotice.value = storageNotice.value ? (storageNotice.value + '  ' + text) : text;
+        };
+        var dismissStorageNotice = function() { storageNotice.value = ''; };
+
         // 搜索历史
-        var searchHistory = ref(
-            JSON.parse(localStorage.getItem('vue_demo_history') || '[]')
-        );
+        // V11.26：这里原来是裸的 `JSON.parse(localStorage.getItem(...) || '[]')` ——
+        // 存坏一次就在 **setup 期抛错 = 整站白屏**，而用户根本不知道是搜索历史把它搞崩的，
+        // 除了自己去清站点数据没有任何自救路径。现在走形态守卫：读不出来就当空历史，
+        // 原文备份，并且把这件事显示出来（console.warn + 顶部横幅）。
+        var historyRead = readStoreJson('vue_demo_history', 'array', 'vue_demo_history__bak');
+        var searchHistory = ref(historyRead.value);
+        addStorageNotice(storeProblemText([
+            { name: '搜索历史', status: historyRead.status, backup: 'vue_demo_history__bak' }
+        ]));
 
         // V11.24：旧版「⭐ 收藏」只保留在 localStorage 里等迁移（见下方 loadVocab 之后的
         // migrateLegacyFavorites()），应用内不再有第二份收藏列表。
@@ -233,13 +249,9 @@ createApp({
 
         // 单词本响应式数据
         var vocabWords = ref({});
-        var vocabSettings = ref({
-            stage: 'senior',
-            wordsPerDay: 30,
-            lastStudyDate: null,
-            streak: 0,
-            totalReviews: 0
-        });
+        // V11.26：默认值来自 constants.js 的 VOCAB_SETTINGS_DEFAULTS ——
+        // vocab-module-v2 的 sanitizeVocabSettings 也要落回同一份默认值，两处各写一份必漂移。
+        var vocabSettings = ref(Object.assign({}, VOCAB_SETTINGS_DEFAULTS));
         var vocabActiveTab = ref('today');  // today/review/all/curve
         // V11.10：词表（Deck）
         var vocabDecks = ref({});           // { [id]: {id,name,source,planDays,wordsPerDay,total,...} }
@@ -907,13 +919,17 @@ createApp({
             if (idx > -1) searchHistory.value.splice(idx, 1);
             searchHistory.value.unshift(word);
             if (searchHistory.value.length > 50) searchHistory.value.pop();
-            localStorage.setItem('vue_demo_history', JSON.stringify(searchHistory.value));
+            // V11.26：走 writeStoreJson —— 裸 setItem 在隐私模式 / 配额满时会把
+            // 「点一下搜索」变成抛异常。
+            // 这里**只 console.warn、不上横幅**：搜索历史是「缓存」（丢了只是少几条建议），
+            // 不是用户攒的数据。单词本 / 学习设置才是用户资产，那边写失败必须上横幅。
+            writeStoreJson('vue_demo_history', searchHistory.value);
         };
 
         // 清空搜索历史
         var clearHistory = function() {
             searchHistory.value = [];
-            localStorage.removeItem('vue_demo_history');
+            try { localStorage.removeItem('vue_demo_history'); } catch (e) {}
         };
 
         // V11.24：详情页的「📒 加入单词本」直接绑 toggleVocabBook（定义见下方），
@@ -1278,6 +1294,9 @@ createApp({
             graphExportMsg: graphExportMsg,
             ankiExportErr: ankiExportErr,     // V11.25
             ankiExportMsg: ankiExportMsg,     // V11.25
+            // V11.26：本地数据读不出来 / 存不进去时的可见提示（vocabModule 要往里追加）
+            storageNotice: storageNotice,
+            addStorageNotice: addStorageNotice,
             graphReady: graphReady,
             graphStats: graphStats,
             handleSearch: handleSearch,
@@ -1725,6 +1744,9 @@ createApp({
             graphExportMsg: graphExportMsg,
             ankiExportErr: ankiExportErr,     // V11.25：词表导出提示
             ankiExportMsg: ankiExportMsg,
+            // V11.26：本地数据读不出来 / 存不进去时的提示（模板顶部横幅绑定，漏一个整站白屏）
+            storageNotice: storageNotice,
+            dismissStorageNotice: dismissStorageNotice,
             graphReady: graphReady,
             fullNetworkMode: fullNetworkMode,
             physicsEnabled: physicsEnabled,

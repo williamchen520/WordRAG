@@ -22,6 +22,7 @@ window.createVocabSyncModule = function(ctx) {
     var syncMessage = ctx.syncMessage;
     var syncLastAt = ctx.syncLastAt;
     var syncPanelOpen = ctx.syncPanelOpen;
+    var addStorageNotice = ctx.addStorageNotice;   // V11.26：本地缓存写失败时要让人看见
 
     var TOKEN_KEY = 'vue_vocab_token';
     var USER_KEY = 'vue_vocab_user';
@@ -79,17 +80,32 @@ window.createVocabSyncModule = function(ctx) {
             }
             return _json(r).then(function(data) {
                 if (!data || !data.ok) { throw new Error((data && data.error) || '拉取失败'); }
-                vocabDecks.value = data.decks || {};
-                vocabWords.value = data.words || {};
-                if (data.settings && Object.keys(data.settings).length) {
+                // V11.26：这是**外部数据**（后端响应的形态不归前端管），必须和读 localStorage
+                // 一样先验形态。数组形态一旦塞进 vocabWords，后果和本地存坏完全一样：
+                // 复习列表变空、之后加的词保存时被 JSON.stringify 悄悄丢掉。
+                // 服务端返回 `[]` 或 null 字段都不该让本地数据静默消失。
+                if (!isPlainObject(data.words) || !isPlainObject(data.decks)) {
+                    throw new Error('云端返回的数据形态不对（words/decks 应为字典，实际是 ' +
+                        storeShapeName(data.words) + '/' + storeShapeName(data.decks) + '），已保留本地数据');
+                }
+                vocabDecks.value = data.decks;
+                vocabWords.value = data.words;
+                // 设置同理：不是字典就不覆盖（否则 Object.assign 会把数组下标灌进去）
+                if (isPlainObject(data.settings)) {
                     vocabSettings.value = Object.assign(vocabSettings.value, data.settings);
                 }
-                // 落一份到本地缓存
-                try {
-                    localStorage.setItem('vue_vocab_words', JSON.stringify(vocabWords.value));
-                    localStorage.setItem('vue_vocab_decks', JSON.stringify(vocabDecks.value));
-                    localStorage.setItem('vue_vocab_settings', JSON.stringify(vocabSettings.value));
-                } catch (e) {}
+                // 落一份到本地缓存（走 writeStoreJson：写失败要能返回 false，不是静默丢）
+                // ⚠️ 三个写**不能短路**（写成 a && b && c 时，第一个失败后两个就不写了），
+                // 所以分开调用再合并结果。
+                var cachedW = writeStoreJson('vue_vocab_words', vocabWords.value);
+                var cachedD = writeStoreJson('vue_vocab_decks', vocabDecks.value);
+                var cachedS = writeStoreJson('vue_vocab_settings', vocabSettings.value);
+                if ((!cachedW || !cachedD || !cachedS) && typeof addStorageNotice === 'function') {
+                    // 界面上的数据是对的，但刷新会退回旧值 —— 这件事必须说，
+                    // 否则用户以为「同步成功了」，下次打开发现词少了
+                    addStorageNotice('⚠️ 云端数据已拉取，但写入本地缓存失败（存储空间已满或被禁用）。' +
+                        '当前页面显示是最新的，刷新后会退回旧数据。');
+                }
                 syncStatus.value = 'ok';
                 syncLastAt.value = data.syncedAt || '';
                 syncMessage.value = '已拉取 ' + Object.keys(vocabWords.value).length + ' 个单词、' +

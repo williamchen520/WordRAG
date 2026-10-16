@@ -87,6 +87,120 @@
             return triggerDownload(url, fileName, true);
         };
 
+        // ==================== V11.26：本地存储的形态守卫 ====================
+        //
+        // 背景（这是真实浏览器验收挖出来、当时没修的第二个断层）：
+        // 这些键以前一律是「JSON.parse 完直接塞进状态」，没有任何形态校验。
+        // 一旦存进去的是数组（`[]` 恰好是「空单词本」最容易被写成的东西），
+        // 后果全程**不报错**：
+        //   ① 所有 `Object.keys(vocabWords.value)` 拿到空列表 -> 今日复习 / 曲线 / 报告全空；
+        //   ② 写词是 `vocabWords.value['port'] = {...}`，落在数组的**非索引属性**上，
+        //      JSON.stringify 不会带上它们 -> 「加词成功、刷新就没了」。
+        // 也就是「数组形态会让复习静默失效」。更糟的是 `vue_demo_history`：
+        // 那处 JSON.parse 连 try/catch 都没有，存坏一次就是 **setup 期抛错 = 整站白屏**，
+        // 用户除了自己去清站点数据没有任何自救路径。
+        //
+        // 所以规矩是：**凡把外部数据整块塞进状态，先验形态**。
+        // 形态不对 ⇒ 不塞（返回空值，应用照常启动）+ 原文备份到 `<key>__bak` + console.warn，
+        // 并由调用方把这件事实摆到界面上 —— 静默重置等于替用户销毁了他自己攒的数据。
+        var isPlainObject = function(v) {
+            return !!v && typeof v === 'object' && !Array.isArray(v);
+        };
+
+        // 给用户看的形态名（`typeof []` 是 'object'，直接报给用户等于没说）
+        var storeShapeName = function(v) {
+            if (v === null) return 'null';
+            if (Array.isArray(v)) return '数组';
+            if (typeof v === 'string') return '字符串';
+            if (typeof v === 'number') return '数字';
+            if (typeof v === 'boolean') return '布尔值';
+            if (v === undefined) return 'undefined';
+            return typeof v;
+        };
+
+        var backupCorruptStore = function(backupKey, raw, key, why) {
+            try { localStorage.setItem(backupKey, raw); } catch (e) {}
+            // 备份键也要能看见：用户数据没被删，只是换了地方
+            console.warn('[store] ' + key + ' 读不出来（' + why + '），已忽略；原文备份在 ' + backupKey);
+        };
+
+        // 读一个 JSON 键，按期望形态校验后返回。
+        //   readStoreJson('vue_vocab_words')            期望 {} 字典
+        //   readStoreJson('vue_demo_history', 'array')  期望 [] 数组
+        // 返回 { status, value, raw }
+        //   status: 'ok' | 'missing' | 'bad-json' | 'bad-shape'
+        //   value : 可安全使用的值（非 ok 时是空字典 / 空数组）
+        //   raw   : 原始字符串（备份与提示用）
+        var readStoreJson = function(key, kind, backupKey) {
+            var wantArray = kind === 'array';
+            var emptyValue = wantArray ? [] : {};
+            var bak = backupKey || (key + '__bak');
+            var raw;
+            try { raw = localStorage.getItem(key); }
+            catch (e) { return { status: 'missing', value: emptyValue, raw: null }; }
+            if (raw === null || raw === undefined || raw === '') {
+                return { status: 'missing', value: emptyValue, raw: null };
+            }
+            var parsed;
+            try { parsed = JSON.parse(raw); }
+            catch (e) {
+                backupCorruptStore(bak, raw, key, '不是合法 JSON');
+                return { status: 'bad-json', value: emptyValue, raw: raw };
+            }
+            if (wantArray) {
+                if (!Array.isArray(parsed)) {
+                    backupCorruptStore(bak, raw, key, '期望数组，实际是' + storeShapeName(parsed));
+                    return { status: 'bad-shape', value: [], raw: raw };
+                }
+                // 元素也得是能直接渲染的东西：历史记录只接受非空字符串
+                // （对象元素会被模板渲染成 "[object Object]"，比没有更糟）
+                var cleaned = parsed.filter(function(x) {
+                    return typeof x === 'string' && x.trim() !== '';
+                });
+                return { status: 'ok', value: cleaned, raw: raw };
+            }
+            if (!isPlainObject(parsed)) {
+                backupCorruptStore(bak, raw, key, '期望字典，实际是' + storeShapeName(parsed));
+                return { status: 'bad-shape', value: {}, raw: raw };
+            }
+            return { status: 'ok', value: parsed, raw: raw };
+        };
+
+        // 写 JSON。返回是否成功。
+        // setItem 在两种正常使用下会抛：隐私模式禁写、配额满（QuotaExceededError）。
+        // 以前这里裸调用 —— 抛出去就是「点一下按钮页面炸了」。
+        // 现在吞掉异常并返回 false，由调用方决定怎么提示（但**不许当成功**）。
+        var writeStoreJson = function(key, value) {
+            try {
+                localStorage.setItem(key, JSON.stringify(value));
+                return true;
+            } catch (e) {
+                console.warn('[store] 写入 ' + key + ' 失败（' + ((e && e.name) || '未知') + '）：' +
+                    ((e && e.message) || ''));
+                return false;
+            }
+        };
+
+        // 把若干次 readStoreJson 的结果里「读不出来」的那些拼成一句给用户看的话。
+        //   items: [{ name: '单词本', status, backup }]
+        // 返回 '' 表示一切正常。出现非空字符串就必须显示 —— 别静默重置。
+        //
+        // 文案刻意写得**短**：同一个页面可能有两处都读不出来（搜索历史 + 单词本），
+        // 两句话会被拼在一起，长文案拼起来就成了啰嗦的复读机。
+        // 也不写「有 N 处」—— 每个调用点只知道自己这组里有几处，写出来会互相矛盾。
+        var storeProblemText = function(items) {
+            var bad = (items || []).filter(function(it) {
+                return it && (it.status === 'bad-json' || it.status === 'bad-shape');
+            });
+            if (!bad.length) return '';
+            var names = bad.map(function(it) {
+                return it.name + '（' + (it.status === 'bad-json' ? 'JSON 解析失败' : '形态不对') + '）';
+            });
+            var baks = bad.map(function(it) { return it.backup; }).filter(Boolean);
+            return '⚠️ 本地数据读不出来：' + names.join('、') +
+                '。已按空数据启动，内容没删，原文存在 ' + baks.join('、') + '。';
+        };
+
         var fallbackCopy = function(text) {
             var textarea = document.createElement('textarea');
             textarea.value = text;

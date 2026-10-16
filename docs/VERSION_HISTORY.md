@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.25
+> 最新版本：V11.26
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,7 +10,7 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21 ── V11.22 ── V11.23 ── V11.24 ── V11.25
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21 ── V11.22 ── V11.23 ── V11.24 ── V11.25 ── V11.26
   │        │         │         │         │          │         │         │         │         │         │         │         │
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 前端模块化拆分（app.js 3343→1468 行）
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 艾宾浩斯学习曲线可视化
@@ -1105,6 +1105,85 @@ port	/pɔːrt/ n. 港口，港口城市
 
 ---
 
+### 🛡️ V11.26 - 本地存储形态加固（不让一份坏数据把整个单词本变成空的）
+
+**这一版修的是 2026-10-16 16:45 浏览器全量验收挖出来的第二个断层**（第一个是 V11.24 的
+「⭐ 收藏与单词本两套存储」）。当时的记录只有一句话：「localStorage 数据形态不校验，
+数组形态会让复习静默失效」—— 这一版把它落成代码。
+
+**故障长什么样（关键是：全程不报错）**
+
+`vue_vocab_words` 里躺着一个 `[]`（「空单词本」最容易被写成的东西）时，旧代码是
+`vocabWords.value = JSON.parse('[]')` —— 直接塞。于是：
+
+1. 所有 `Object.keys(vocabWords.value)` 拿到**空列表** → 今日复习 / 学习曲线 / 报告全空；
+2. 加词是 `vocabWords.value['port'] = {...}`，落在数组的**非索引属性**上，
+   `JSON.stringify([])` 不会带上它们 → **「加词成功、刷新就没了」**，
+   而且 `addToVocabBook` 老老实实返回 `true`。
+
+`vue_demo_history` 更严重：那处是裸的 `JSON.parse(localStorage.getItem(...) || '[]')`，
+**连 try/catch 都没有** —— 存坏一次就是 setup 期抛错 = **整站白屏**，
+用户根本不知道是搜索历史把它搞崩的，除了自己去清站点数据没有别的自救路径。
+
+**改法：凡把外部数据整块塞进状态，先验形态**
+
+范围就是三个入口，一个不多一个不少：`loadVocab`（localStorage 三键）、
+`syncPull`（后端响应 —— 它的形态同样不归前端管）、`searchHistory`（同样是 localStorage）。
+
+- 形态不对 ⇒ **不塞**（返回空值，应用照常启动）+ 原文备份到 `<key>__bak` + `console.warn`；
+- 并且**必须把这件事显示出来**：顶部横幅 `storageNotice`（不自动消失、点击可关）。
+  理由很直白 —— 静默重置等于替用户销毁了他自己攒的数据，他连「东西去哪了」都不知道。
+- 好数据**不许被连坐**：合法值要原样保住，只有脏值才回落到默认。
+  这条同样重要，一刀切清空和静默污染一样是丢数据。
+
+**两处「值级」校验**（顶层形态对，里面照样能坏）
+
+- `sanitizeVocabSettings`：`wordsPerDay` 存成 `'abc'` 会让计划页一路算出 NaN（不报错，数字全乱）。
+  现在数字键必须是有限数字才认，`stage` 必须是非空字符串，`lastStudyDate` 只接受 `null` 或字符串，
+  其余落回 `VOCAB_SETTINGS_DEFAULTS`（默认值也因此从 app.js 提到 constants.js，只留一份）。
+- `ensureSm2Fields`：补 `history` 必须数组（否则 `markWordReviewed` 在 `w.history.push` 上直接抛错，
+  「记得」按钮点了没反应）、`reviewCount` 必须能当数字（`++` 得到 NaN 会让统计静默变空）、
+  `mastered` 必须布尔。
+  ⚠️ **`mastered` 不能用 `!!` 一刀切** —— 字符串 `'false'` 和 `'0'` 都是真值，
+  会把「没掌握」算成「已掌握」，而掌握率又直接喂给报告页。
+
+**改动**
+
+| 文件 | 改动 |
+|---|---|
+| `frontend/vue_latest/js/utils.js` | 新增 `isPlainObject` / `storeShapeName` / `readStoreJson(key, kind, backupKey)` / `writeStoreJson` / `storeProblemText` / `backupCorruptStore` |
+| `frontend/vue_latest/js/constants.js` | 新增 `VOCAB_SETTINGS_DEFAULTS`（默认值从此只有一份） |
+| `frontend/vue_latest/js/vocab-module-v2.js` | `loadVocab` / `saveVocab` 走形态守卫；新增 `STORE_KEYS`（键名只写一份）与 `sanitizeVocabSettings`；`ensureSm2Fields` 补字段归一 |
+| `frontend/vue_latest/js/vocab-sync.js` | `syncPull` 先验云端响应形态（`words`/`decks` 不是字典就保留本地数据并报错）；本地缓存改写走 `writeStoreJson` |
+| `frontend/vue_latest/js/app.js` | `searchHistory` 改走形态守卫（消掉白屏）；新增 `storageNotice` / `addStorageNotice` / `dismissStorageNotice`；`vocabSettings` 默认值引自 constants；历史写入走 `writeStoreJson`；`APP_VERSION → V11.26` |
+| `frontend/vue_latest/index.html` | 顶部横幅 `v-if="storageNotice"`（放在最外层 —— 用户可能停在任何一个标签页） |
+| `frontend/vue_latest/css/style.css` | `.storage-notice` / `.storage-notice-close` |
+| `tests/verify_frontend_headless.js` | 新增**第 18 节**（18.1～18.11）；`need` 名单 +2（`storageNotice` / `dismissStorageNotice`），另把**云同步面板的 15 个名字**也点名（它们靠 `...spread` 进 return，光读 app.js 看不出缺没缺） |
+| `tests/_falsify_v1126.py` | **新增**：假绿检验脚本（把每处修复逐个改坏、确认断言变红、再按 md5 还原），本轮 6 项 |
+
+**验证**：无头 harness **18 节 exit 0**，暴露名字 321 → **323**，关键接口 85 → **102** 项全暴露。
+**假绿检验 6 次全命中**（`python tests/_falsify_v1126.py`）：
+
+| # | 撤掉什么 | 立刻变红的断言 |
+|---|---|---|
+| A | `readStoreJson` 的「字典」形态判断 | 18.2（数组被原样当单词本 → 加的词重启后丢） |
+| B | 搜索历史改回裸 `JSON.parse` | 18.6（setup 抛错 —— 真实浏览器里就是整站白屏） |
+| C | 单条记录的字段归一 | 18.9（`history` 为 null → 复习直接抛错） |
+| D | `settings` 的值级校验 | 18.5（`wordsPerDay` 为 `'abc'` 没落回 30） |
+| E | 「写不进去」的界面提示 | 18.10（配额满却一声不吭） |
+| F | `syncPull` 的云端形态校验（**第三个入口**） | 18.11（服务端返回 `[]` 就把本地单词本覆盖成数组） |
+
+六次撤改后 `md5sum -c` **逐字还原**。
+其余全绿：翻译契约 14/14、词族 49/49、同步 16/16、编码安全 6/6、启动冒烟通过、
+**16 个** JS `node --check`、HTML 标签平衡 div 351/351 / button 91/91 / span 191/191。
+
+**这一版唯一的「非前端」改动**是 `tests/_falsify_v1126.py`（152 行）。
+服务端代码**一行未动**：`web_service` 4,055 / `data_processing` 7,282 /
+`morpheme_processing` 1,954 / `tools` 527 —— 与 V11.22～V11.25 完全一致，
+所以 `API_VERSION` 仍停在 V11.19（递增规则见 `AGENTS.md` §1）。
+
+---
+
 ### 📒 V11.24 - 「⭐ 收藏」并入单词本（同一个概念不再有两套存储）
 
 **怎么发现的**：V11.23 之后的**真实浏览器全量验收**（agent-browser 走完曲线 / 测验 / 报告 / 词族 /
@@ -1617,6 +1696,7 @@ logs/app_20261016.log
 | **V11.23** | **修「下拉框切词表 → 保存」写坏词表**（真实浏览器验收发现） | ⭐⭐⭐ 一条静默的数据破坏路径（词表被写成每天 30 个、目标日在过去）；同时修好无头桩吞 watch 导致机验全盲 |
 | **V11.24** | **「⭐ 收藏」并入单词本**（真实浏览器全量验收发现） | ⭐⭐⭐ 消掉「一个概念两套存储」：点收藏角标会变、单词本却不涨；旧收藏数据迁入不丢弃。新增「加入单词本」按钮入口 |
 | **V11.25** | **词表导入导出 Anki / CSV**（T5，队列里最后一项成体系功能） | ⭐⭐⭐ 单词本能进能出：导出直接拖进 Anki（两列，无需改模板映射）、CSV 给 Excel 用；导入认 Anki 文件头 / 标签列 / 引号字段 / HTML。测试钉住「导出→导回逐字一致」 |
+| **V11.26** | **本地存储形态加固**（真实浏览器全量验收挖出的第二个断层） | ⭐⭐⭐ 外部数据整块进状态前先验形态：存成数组会让复习静默失效、加的词刷新就没；搜索历史存坏会让整站白屏。坏数据不静默（备份 + 横幅）、好数据不连坐 |
 
 ---
 
@@ -1680,19 +1760,24 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 
 ## 📅 版本统计
 
-- **版本数量**：本文档出现过的唯一版本号 **82 个**，其中带独立章节的 **62 个**
-  （2026-10-16 实测：`grep -oE "V1[01]\.[0-9]+(\.[0-9]+)?" | sort -u | wc -l`）
-- **大版本迭代**：V10.1 → V11.25
-- **代码行数**（2026-10-16 V11.25 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
+- **版本数量**：本文档出现过的唯一版本号 **91 个**，其中带独立 `###` 章节的 **34 个**
+  （2026-10-16 V11.26 实测）
+- **大版本迭代**：V10.1 → V11.26
+- **代码行数**（2026-10-16 V11.26 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
   **含 `tests/` 与 `tools/`，不含 `archive/`、`data/`、`logs/`、`venv_rag/`**）：
-  后端 `.py` 15,915 行（web_service 4,055 + data_processing 7,282 + morpheme_processing 1,954
-  + tests 2,097 + tools 527）、
-  前端 `.js` 6,852 行（`frontend/` 递归，**16 个文件** = 15 个模块 + `app.js`）、
-  `css` 4,092 行、`html` 1,891 行，
-  合计 **28,750 行**（清理归档前为 39,970 行）
+  后端 `.py` 16,080 行（web_service 4,055 + data_processing 7,282 + morpheme_processing 1,954
+  + tests 2,262 + tools 527）、
+  前端 `.js` 7,084 行（`frontend/` 递归，**16 个文件** = 15 个模块 + `app.js`）、
+  `css` 4,116 行、`html` 1,899 行，
+  合计 **29,179 行**（清理归档前为 39,970 行）
 
-  > 后端 `.py` 与 V11.22 那版**一模一样（15,915）** —— V11.20～V11.25 全是纯前端改动，
-  > 这也是「`API_VERSION` 为什么一直停在 V11.19」的同一个原因。
+  > ⚠️ **本版后端 `.py` 变了（15,915 → 16,080），但服务端代码一行未动** ——
+  > 增量全在 `tests/`（2,097 → 2,262，+165 = 新增的 `tests/_falsify_v1126.py`）。
+  > `web_service` / `data_processing` / `morpheme_processing` / `tools` 四个数字与 V11.22 起完全一致，
+  > 所以 `API_VERSION` 仍停在 V11.19。
+  > ⚠️ **上一版写的「唯一版本号 82 个 / 带独立章节 62 个」不可复核**：
+  > 按同一命令实测是 **91 / 34**（口径差异在于「带独立章节」到底算什么 ——
+  > 早期 `V10.x` 区段是按范围成节的，不逐个版本开节）。本版把两个数字都改成本次实测值。
   > ⚠️ 上一版（V11.16）写的「前端 .js 5,362 行」是错的：按同一口径实测当时是 **5,066**。
   > 本版把口径写全，避免再出现无法复核的数字。
   > ⚠️ V11.17 那一版写的是「前端 .js 5,366 行（13 个模块）」—— 同样不可复核（口径没写递归与否）。
@@ -1702,5 +1787,5 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-16（V11.25 - 词表导入导出 Anki / CSV：T5 收尾，单词本能进能出；往返不变量钉住导入导出的转义配对）*
-*项目版本：V11.25*
+*最近更新：2026-10-16（V11.26 - 本地存储形态加固：外部数据先验形态；坏数据不静默、好数据不连坐）*
+*项目版本：V11.26*

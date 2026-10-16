@@ -199,7 +199,15 @@ if (!captured || typeof captured.setup !== 'function') {
             // V11.25 词表导入导出（模板里绑了 click / v-if，漏一个整站白屏）
             'exportVocab', 'ankiExportMsg', 'ankiExportErr',
             'parseVocabText', 'buildAnkiTsv', 'buildCsv', 'describeVocabFile',
-            'wordsInActiveDeck'];
+            'wordsInActiveDeck',
+            // V11.26 本地存储形态加固（顶部横幅绑了 v-if / click，漏一个整站白屏）
+            'storageNotice', 'dismissStorageNotice',
+            // 云同步面板（V11.11）绑定的名字：模块用 ...spread 进 return，
+            // **光读 app.js 看不出来缺没缺** —— 必须靠运行期点名，否则按钮会变成静默失效的死按钮。
+            // （V11.26 加进来时先验了一遍，11 个名字当时都在；列出来是防以后被删。）
+            'syncInit', 'syncRegister', 'syncLogin', 'syncLogout', 'syncPull', 'syncPush',
+            'syncNow', 'scheduleSync', 'isLoggedIn', 'syncUser', 'syncPass', 'syncStatus',
+            'syncMessage', 'syncLastAt', 'syncPanelOpen'];
         const miss = need.filter(k => ex[k] === undefined);
         if (miss.length) { say('  !! 模板需要但未暴露: ' + miss.join(', ')); ok = false; }
         else say('  OK   ' + need.length + ' 项关键接口全部暴露');
@@ -1775,8 +1783,280 @@ function checkVocabIO() {
     }
 }
 
+// ==================== V11.26：本地存储形态加固 ====================
+// 钉的是「**外部数据不许直接塞进状态**」：localStorage 三键 + 搜索历史 + 云端响应。
+//
+// 为什么值得单独成节：这类故障不报错、不白屏（只有搜索历史那一处会白屏）、机验也不会喊，
+// 表现只是「我的单词本空了」或「加的词刷新就没了」，用户根本不会想到是数据形态问题。
+// 两个方向都要测，缺一个都会写出错误的修法：
+//   ① 坏数据不许进状态（数组 / 字符串 / 数字 / null / 坏 JSON）；
+//   ② 好数据不许被连坐 —— 合法值要原样保住，脏值才回落到默认（一刀切清空同样是丢数据）。
+async function checkStoreShape() {
+    say('\n=== 18) 本地存储形态加固（V11.26）===');    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const appSrc = fs.readFileSync(path.join(D, 'app.js'), 'utf8');
+    const realWarn = console.warn;
+    const realSetItem = localStorage.setItem;
+    const warns = [];
+    console.warn = (...a) => { warns.push(a.join(' ')); };
+
+    // 用真实入口重启一次应用：app.js 顶层用的是 var，同一 context 里可以重复执行，
+    // createApp 会把新的 options 重新交给 captured。
+    // 走这条路才能真正证明「坏数据下应用还能起来」——
+    // 而不是绕过 setup 直接调 loadVocab（那恰好会漏掉搜索历史那处白屏）。
+    const bootWith = (store) => {
+        localStorage._d = {};
+        Object.keys(store || {}).forEach((k) => { localStorage._d[k] = String(store[k]); });
+        vm.runInThisContext(appSrc, { filename: 'app.js' });
+        return captured.setup();
+    };
+
+    try {
+        // ---- 18.1 形态表：只有「字典」算 ok，别的全不许进状态 ----
+        const cases = [
+            ['{"a":1}', 'ok', '合法字典'],
+            ['[]', 'bad-shape', '空数组'],
+            ['["a"]', 'bad-shape', '非空数组'],
+            ['"hi"', 'bad-shape', '字符串'],
+            ['7', 'bad-shape', '数字'],
+            ['true', 'bad-shape', '布尔'],
+            ['null', 'bad-shape', 'null'],
+            ['{坏', 'bad-json', '坏 JSON'],
+            ['', 'missing', '空串（等于没存过）']
+        ];
+        const got = [];
+        cases.forEach(([raw, want, label]) => {
+            localStorage._d = {};
+            if (raw !== '') localStorage._d['probe'] = raw;
+            const r = global.readStoreJson('probe');
+            got.push(label + '=' + r.status);
+            if (r.status !== want) { say('  FAIL 形态表 ' + label + ' 应为 ' + want + '，实际 ' + r.status); ok = false; }
+            if (r.status !== 'ok' && r.value && typeof r.value === 'object' &&
+                Object.keys(r.value).length) {
+                say('  FAIL 形态表 ' + label + ' 不该塞进任何数据'); ok = false;
+            }
+        });
+        say('  形态表: ' + got.join(' | '));
+        if (typeof global.readStoreJson('不存在') !== 'object' ||
+            global.readStoreJson('不存在').status !== 'missing') {
+            say('  FAIL 缺键应报 missing'); ok = false;
+        }
+
+        // ---- 18.2 数组形态的单词本：加词 -> 重启 -> 词还在 ----
+        // 这是本次要修的那个真 bug：「数组形态会让复习静默失效」。
+        // 旧行为下 addToVocabBook 看着成功（返回 true），实际写在了数组的非索引属性上，
+        // JSON.stringify 直接丢掉 —— 刷新就没了，而且全程不报错。
+        try {
+            const ex1 = bootWith({ vue_vocab_words: '[]' });
+            const shapeAfterBoot = Array.isArray(ex1.vocabWords.value) ? '数组' : typeof ex1.vocabWords.value;
+            const added = ex1.addToVocabBook('port', 'pɔːrt', 'n. 港口');
+            const rawStored = localStorage.getItem('vue_vocab_words');
+            const ex2 = bootWith({ vue_vocab_words: rawStored });
+            const survived = !!(ex2.vocabWords.value && ex2.vocabWords.value.port);
+            say('  数组形态单词本: 启动后形态=' + shapeAfterBoot + '，加词返回=' + added +
+                '，落盘=' + rawStored + '，重启后还在=' + survived);
+            if (shapeAfterBoot !== 'object') { say('  FAIL 数组形态应被换成空字典再启动'); ok = false; }
+            if (added !== true) { say('  FAIL 加词应成功'); ok = false; }
+            if (!survived) { say('  FAIL 加的词重启后丢了（这就是「刷新就没了」）'); ok = false; }
+            if (ex2.vocabWords.value.port.meaning !== 'n. 港口') { say('  FAIL 词的释义没留住'); ok = false; }
+        } catch (e) { say('  FAIL 18.2 抛错: ' + e.message); ok = false; }
+
+        // ---- 18.3 词表（decks）数组形态 ----
+        try {
+            const ex3 = bootWith({ vue_vocab_decks: '[]', vue_vocab_words: '{"port":{"word":"port"}}' });
+            let listErr = '';
+            let list = null;
+            try { list = ex3.getDeckList(); } catch (e) { listErr = e.message; }
+            say('  词表数组形态: 启动后形态=' + (Array.isArray(ex3.vocabDecks.value) ? '数组' : '字典') +
+                '，词表数=' + (list ? list.length : '抛错:' + listErr));
+            if (Array.isArray(ex3.vocabDecks.value)) { say('  FAIL 数组不该被当成词表集合'); ok = false; }
+            if (listErr) { say('  FAIL getDeckList 不该抛错'); ok = false; }
+        } catch (e) { say('  FAIL 18.3 抛错: ' + e.message); ok = false; }
+
+        // ---- 18.4 settings 数组形态：下标键不许灌进设置 ----
+        // 旧行为是 Object.assign(settings, ["a","b"]) -> 设置里多出 0/1 两个键。
+        try {
+            const ex4 = bootWith({ vue_vocab_settings: '["senior","cet6"]' });
+            const s = ex4.vocabSettings.value;
+            const keys = Object.keys(s).sort().join(',');
+            say('  settings 数组形态: stage=' + s.stage + '，键=[' + keys + ']');
+            if (s['0'] !== undefined || s['1'] !== undefined) {
+                say('  FAIL 数组下标被灌进了设置'); ok = false;
+            }
+            if (s.stage !== 'senior' || s.wordsPerDay !== 30) { say('  FAIL 应回落到默认设置'); ok = false; }
+            if (keys !== 'lastStudyDate,stage,streak,totalReviews,wordsPerDay') {
+                say('  FAIL 设置的键集合不对'); ok = false;
+            }
+        } catch (e) { say('  FAIL 18.4 抛错: ' + e.message); ok = false; }
+
+        // ---- 18.5 值级脏值：只落到默认，合法值一个都不许动 ----
+        try {
+            const ex5 = bootWith({ vue_vocab_settings: JSON.stringify({
+                stage: 'cet6', wordsPerDay: 'abc', totalReviews: null, streak: 7, lastStudyDate: 123
+            }) });
+            const s = ex5.vocabSettings.value;
+            say('  脏值设置: stage=' + s.stage + ' wordsPerDay=' + s.wordsPerDay +
+                ' totalReviews=' + s.totalReviews + ' streak=' + s.streak +
+                ' lastStudyDate=' + JSON.stringify(s.lastStudyDate));
+            if (s.stage !== 'cet6') { say('  FAIL 合法的 stage 不该被重置（一刀切同样是丢数据）'); ok = false; }
+            if (s.wordsPerDay !== 30) { say('  FAIL wordsPerDay 是字符串应落回默认 30'); ok = false; }
+            if (s.totalReviews !== 0) { say('  FAIL totalReviews 为 null 应落回默认 0'); ok = false; }
+            if (s.streak !== 7) { say('  FAIL streak 是合法数字应原样保住'); ok = false; }
+            if (s.lastStudyDate !== null) { say('  FAIL lastStudyDate 是数字应落回 null'); ok = false; }
+        } catch (e) { say('  FAIL 18.5 抛错: ' + e.message); ok = false; }
+
+        // ---- 18.6 搜索历史坏 JSON：应用必须还能起来（旧行为是 setup 期抛错 = 整站白屏）----
+        try {
+            let ex6 = null, threw = '';
+            try { ex6 = bootWith({ vue_demo_history: '{坏 JSON' }); } catch (e) { threw = e.message; }
+            if (threw) {
+                say('  FAIL 历史坏 JSON 让 setup 抛错（真实浏览器里就是整站白屏）: ' + threw); ok = false;
+            } else {
+                const h = ex6.searchHistory.value;
+                const notice = ex6.storageNotice.value;
+                say('  历史坏 JSON: 启动成功，历史=' + JSON.stringify(h) +
+                    '，提示=' + JSON.stringify(notice.slice(0, 40) + '…'));
+                if (!Array.isArray(h) || h.length) { say('  FAIL 坏历史应退化成空数组'); ok = false; }
+                if (!notice) { say('  FAIL 静默重置了历史却没提示用户'); ok = false; }
+                if (notice.indexOf('搜索历史') < 0) { say('  FAIL 提示里没说清是哪一份数据'); ok = false; }
+                if (notice.indexOf('vue_demo_history__bak') < 0) {
+                    say('  FAIL 提示里没告诉用户备份在哪'); ok = false;
+                }
+                if (localStorage.getItem('vue_demo_history__bak') !== '{坏 JSON') {
+                    say('  FAIL 坏数据没有备份（等于把用户的东西删了）'); ok = false;
+                }
+            }
+
+            // 两处同时坏：提示必须**累加**而不是互相覆盖 ——
+            // 后一条盖掉前一条，等于把一半事实藏起来（用户以为只有一处有问题）
+            const ex6b = bootWith({ vue_demo_history: '{坏', vue_vocab_words: '[]' });
+            const both = ex6b.storageNotice.value;
+            say('  两处同时坏: ' + JSON.stringify(both));
+            if (both.indexOf('搜索历史') < 0 || both.indexOf('单词本') < 0) {
+                say('  FAIL 两处都坏却只报了一处（提示被覆盖）'); ok = false;
+            }
+        } catch (e) { say('  FAIL 18.6 抛错: ' + e.message); ok = false; }
+
+        // ---- 18.7 历史数组里混进非字符串：过滤掉（渲染成 [object Object] 比没有更糟）----
+        try {
+            const ex7 = bootWith({ vue_demo_history: JSON.stringify(['port', 7, '', '  ', { a: 1 }, 'view']) });
+            const h = ex7.searchHistory.value;
+            say('  历史清洗: ' + JSON.stringify(h));
+            if (h.join(',') !== 'port,view') { say('  FAIL 应只留下非空字符串'); ok = false; }
+        } catch (e) { say('  FAIL 18.7 抛错: ' + e.message); ok = false; }
+
+        // ---- 18.8 合法数据照旧读：别把好数据也当坏的清掉 ----
+        try {
+            const store = {
+                vue_vocab_words: JSON.stringify({ port: { word: 'port', meaning: '港口', reviewCount: 2, history: [] } }),
+                vue_vocab_decks: JSON.stringify({ d1: { id: 'd1', name: '我的词表', planDays: 10, wordsPerDay: 1, createdAt: '2026-10-01' } }),
+                vue_vocab_settings: JSON.stringify({ stage: 'ielts', wordsPerDay: 60, streak: 3, totalReviews: 99, lastStudyDate: '2026-10-15' }),
+                vue_demo_history: JSON.stringify(['port', 'view'])
+            };
+            const ex8 = bootWith(store);
+            const w = ex8.vocabWords.value, d = ex8.vocabDecks.value, s = ex8.vocabSettings.value;
+            say('  合法数据: 词=' + Object.keys(w).join(',') + ' 词表=' + Object.keys(d).join(',') +
+                ' stage=' + s.stage + ' wordsPerDay=' + s.wordsPerDay + ' streak=' + s.streak +
+                ' 历史=' + JSON.stringify(ex8.searchHistory.value) + ' 提示=' + JSON.stringify(ex8.storageNotice.value));
+            if (!w.port || w.port.meaning !== '港口') { say('  FAIL 合法单词丢了'); ok = false; }
+            if (!d.d1 || d.d1.name !== '我的词表') { say('  FAIL 合法词表丢了'); ok = false; }
+            if (s.stage !== 'ielts' || s.wordsPerDay !== 60 || s.streak !== 3 || s.totalReviews !== 99) {
+                say('  FAIL 合法设置被改动'); ok = false;
+            }
+            if (s.lastStudyDate !== '2026-10-15') { say('  FAIL 合法日期被改动'); ok = false; }
+            if (ex8.searchHistory.value.join(',') !== 'port,view') { say('  FAIL 合法历史丢了'); ok = false; }
+            if (ex8.storageNotice.value) { say('  FAIL 数据全好却弹了告警（狼来了会让人忽略真告警）'); ok = false; }
+        } catch (e) { say('  FAIL 18.8 抛错: ' + e.message); ok = false; }
+
+        // ---- 18.9 单条记录的脏字段：复习流程必须自愈而不是抛错 ----
+        try {
+            const ex9 = bootWith({});
+            ex9.vocabWords.value = {
+                port: { word: 'port', meaning: '港口', reviewCount: '3', history: null, mastered: 'false' }
+            };
+            let err = '';
+            try { ex9.markWordReviewed('port', 'good'); } catch (e) { err = e.message; }
+            const w = ex9.vocabWords.value.port;
+            say('  脏字段复习: 抛错=' + JSON.stringify(err) + ' reviewCount=' + w.reviewCount +
+                ' history是数组=' + Array.isArray(w.history) + ' 条数=' + (w.history || []).length +
+                ' mastered=' + w.mastered + ' interval=' + w.interval);
+            if (err) { say('  FAIL history 不是数组时复习直接抛错（按钮点了没反应）'); ok = false; }
+            if (w.reviewCount !== 4) { say("  FAIL 字符串 '3' 应被当成 3，复习后为 4"); ok = false; }
+            if (!Array.isArray(w.history) || w.history.length !== 1) { say('  FAIL 历史没被补成数组并记下这次复习'); ok = false; }
+            if (w.mastered !== false) { say("  FAIL 字符串 'false' 被当成了已掌握（不能拿 !! 一刀切）"); ok = false; }
+            if (typeof w.interval !== 'number' || !isFinite(w.interval)) { say('  FAIL 间隔该被补成数字'); ok = false; }
+        } catch (e) { say('  FAIL 18.9 抛错: ' + e.message); ok = false; }
+
+        // ---- 18.10 写不进去（配额满 / 隐私模式）：不许抛，且必须让人看见 ----
+        try {
+            const ex10 = bootWith({});
+            localStorage.setItem = function() {
+                const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e;
+            };
+            let threw = '';
+            let ret = null;
+            try { ret = global.writeStoreJson('whatever', { a: 1 }); } catch (e) { threw = e.message; }
+            ex10.addToVocabBook('zzz', '', '释义');
+            const notice = ex10.storageNotice.value;
+            say('  写入失败: 抛错=' + JSON.stringify(threw) + ' 返回=' + ret +
+                '，界面提示=' + JSON.stringify(notice.slice(0, 30) + '…'));
+            if (threw) { say('  FAIL 存储写满不该把异常抛给调用方'); ok = false; }
+            if (ret !== false) { say('  FAIL 写失败应返回 false，不许当成功'); ok = false; }
+            if (!notice || notice.indexOf('保存失败') < 0) {
+                say('  FAIL 没存住却没有任何提示（用户以为存住了，刷新才发现白学）'); ok = false;
+            }
+        } catch (e) { say('  FAIL 18.10 抛错: ' + e.message); ok = false; }
+        finally {
+            localStorage.setItem = realSetItem;
+        }
+
+        // ---- 18.11 云端响应的形态：数组不许覆盖本地（第三个入口）----
+        // 「外部数据」不只是 localStorage —— 后端返回的形态同样不归前端管。
+        // 旧代码是 `vocabWords.value = data.words || {}`：服务端给个 `[]` 就把本地好数据覆盖成数组，
+        // 而且云端同步是「服务端为准」，覆盖后连恢复的机会都没有。
+        try {
+            const ex11 = bootWith({
+                vue_vocab_words: JSON.stringify({ port: { word: 'port', meaning: '港口' } })
+            });
+            localStorage._d['vue_vocab_token'] = 'tk';   // 有 token 才算已登录，syncPull 才会真发请求
+            const realFetch = global.fetch;
+            let r = null;
+            try {
+                global.fetch = () => Promise.resolve({
+                    ok: true, status: 200,
+                    json: () => Promise.resolve({ ok: true, words: [], decks: [], settings: [] })
+                });
+                r = await ex11.syncPull();
+            } finally {
+                global.fetch = realFetch;
+            }
+            const w = ex11.vocabWords.value;
+            say('  云端数组形态: 返回=' + r + ' 本地词数=' + Object.keys(w).length +
+                ' 形态=' + (Array.isArray(w) ? '数组' : typeof w) +
+                ' 消息=' + JSON.stringify(ex11.syncMessage.value));
+            if (Array.isArray(w)) { say('  FAIL 云端返回数组，把本地单词本覆盖成了数组'); ok = false; }
+            if (!w.port) { say('  FAIL 云端坏数据覆盖了本地数据（应原样保留）'); ok = false; }
+            if (r !== false) { say('  FAIL 云端形态不对应算失败'); ok = false; }
+            if (!/形态不对/.test(ex11.syncMessage.value)) { say('  FAIL 应说明是形态问题'); ok = false; }
+        } catch (e) { say('  FAIL 18.11 抛错: ' + e.message); ok = false; }
+
+        // 故障是否留下了日志痕迹（出问题时得能在控制台查）
+        const shapeWarns = warns.filter((w) => w.indexOf('[store]') === 0).length;
+        say('  console.warn 的 [store] 记录数 = ' + shapeWarns + '（' + warns.length + ' 条 warn 总计）');
+        if (shapeWarns < 5) { say('  FAIL 形态问题应留下日志痕迹，便于排查'); ok = false; }
+    } finally {
+        // 恢复现场：后续/终端逻辑不该受本节影响
+        console.warn = realWarn;
+        localStorage.setItem = realSetItem;
+        localStorage._d = {};
+        global.__EX = ex;
+    }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
-    .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(() => {
+    .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
+    .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
 }).catch(e => {

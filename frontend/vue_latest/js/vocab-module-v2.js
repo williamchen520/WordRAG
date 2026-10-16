@@ -9,24 +9,78 @@ window.createVocabModule = function(ctx) {
     var vocabWords = ctx.vocabWords;
     var vocabDecks = ctx.vocabDecks;          // V11.10：词表 { [id]: deck }
     var activeDeckId = ctx.activeDeckId;      // V11.10：当前词表（'' 表示全部）
+    var addStorageNotice = ctx.addStorageNotice;
     var DECK_UNSORTED = '__unsorted__';       // 历史数据（无 deckId 的词）归到「未分类」
 
-        var loadVocab = function() {
-            try {
-                var savedWords = localStorage.getItem('vue_vocab_words');
-                if (savedWords) vocabWords.value = JSON.parse(savedWords);
-                var savedSettings = localStorage.getItem('vue_vocab_settings');
-                if (savedSettings) vocabSettings.value = Object.assign(vocabSettings.value, JSON.parse(savedSettings));
-                var savedDecks = localStorage.getItem('vue_vocab_decks');
-                if (savedDecks) vocabDecks.value = JSON.parse(savedDecks);
-            } catch (e) {
-                console.warn('加载单词本失败', e);
-            }
+        // V11.26：三个存储键的名字只在这里写一份（读一处、写一处，抄错一个字符就会
+        // 「读的是 A 键、写的是 B 键」——数据看着在，实际两套）
+        var STORE_KEYS = {
+            words: 'vue_vocab_words',
+            decks: 'vue_vocab_decks',
+            settings: 'vue_vocab_settings'
         };
+
+        // 提示要**累加**而不是覆盖：搜索历史和单词本可能同时出问题，
+        // 后一条盖掉前一条就等于把一半事实藏起来（app.js 的 addStorageNotice 负责拼接）。
+        var addNotice = function(text) {
+            if (!text) return;
+            if (typeof addStorageNotice === 'function') addStorageNotice(text);
+            else console.warn(text);
+        };
+
+        // settings 是「有已知键的小配置」：顶层形态对还不够，值本身也得是能算的类型。
+        // 比如 wordsPerDay 被存成 'abc'，计划页会一路算出 NaN —— 不报错，但数字全乱。
+        // 认不出的键一律落回默认值（默认值只有 VOCAB_SETTINGS_DEFAULTS 一份）。
+        var sanitizeVocabSettings = function(raw) {
+            var out = Object.assign({}, VOCAB_SETTINGS_DEFAULTS);
+            if (!isPlainObject(raw)) return out;
+            if (typeof raw.stage === 'string' && raw.stage.trim()) out.stage = raw.stage;
+            ['wordsPerDay', 'streak', 'totalReviews'].forEach(function(k) {
+                if (typeof raw[k] === 'number' && isFinite(raw[k])) out[k] = raw[k];
+            });
+            // lastStudyDate 允许 null（从没学过）或日期字符串，别的形态不要
+            if (raw.lastStudyDate === null || typeof raw.lastStudyDate === 'string') {
+                out.lastStudyDate = raw.lastStudyDate;
+            }
+            return out;
+        };
+
+        // 读 localStorage -> 状态。
+        // V11.26 起**任何一处形态不对都不塞进状态**（旧行为是 JSON.parse 完直接塞，
+        // 「存成数组 -> 复习静默失效 / 加的词刷新就没」就是这么来的），
+        // 并且必须留下一句看得见的提示：静默重置等于替用户销毁了数据。
+        // 返回 problems 数组，便于调用方或测试核对到底哪一处在报。
+        var loadVocab = function() {
+            var rw = readStoreJson(STORE_KEYS.words, 'object');
+            var rd = readStoreJson(STORE_KEYS.decks, 'object');
+            var rs = readStoreJson(STORE_KEYS.settings, 'object');
+            vocabWords.value = rw.value;
+            vocabDecks.value = rd.value;
+            vocabSettings.value = sanitizeVocabSettings(rs.value);
+
+            // 键名与备份键名成对写；备份键由 readStoreJson 负责写入
+            var problems = [
+                { name: '单词本', status: rw.status, backup: STORE_KEYS.words + '__bak' },
+                { name: '词表', status: rd.status, backup: STORE_KEYS.decks + '__bak' },
+                { name: '学习设置', status: rs.status, backup: STORE_KEYS.settings + '__bak' }
+            ];
+            var text = storeProblemText(problems);
+            if (text) addNotice(text);
+            return problems;
+        };
+
+        // 返回是否**三条都**写成功。写失败（配额满 / 隐私模式）要立刻让人知道，
+        // 否则用户以为存住了，刷新才发现白学。
         var saveVocab = function() {
-            localStorage.setItem('vue_vocab_words', JSON.stringify(vocabWords.value));
-            localStorage.setItem('vue_vocab_settings', JSON.stringify(vocabSettings.value));
-            localStorage.setItem('vue_vocab_decks', JSON.stringify(vocabDecks.value));
+            var okWords = writeStoreJson(STORE_KEYS.words, vocabWords.value);
+            var okDecks = writeStoreJson(STORE_KEYS.decks, vocabDecks.value);
+            var okSettings = writeStoreJson(STORE_KEYS.settings, vocabSettings.value);
+            if (!okWords || !okDecks || !okSettings) {
+                addNotice('⚠️ 本地保存失败（浏览器存储空间已满或被禁用）。' +
+                    '刚做的改动只在这个页面里有效，刷新就会丢 —— 建议先导出词表备份。');
+                return false;
+            }
+            return true;
         };
 
         // ==================== V11.10：词表（Deck）管理 ====================
@@ -339,14 +393,28 @@ window.createVocabModule = function(ctx) {
 
         // 老数据兼容：历史单词只有 reviewCount，补上 ef / interval / repetition
         var ensureSm2Fields = function(w) {
-            if (typeof w.ef !== 'number') {
+            // V11.26：先把基础字段的形态修好，再谈 SM-2。
+            // 这些以前都没管，而每一条都有「不报错但结果不对」的路径：
+            //   reviewCount 是 undefined/'abc' -> ++ 得 NaN -> 「今天该复习几个」静默变空；
+            //   history 不是数组 -> markWordReviewed 在 w.history.push 上直接抛错，复习卡住；
+            //   mastered 是字符串 'false' -> 真值判断恒真，没掌握的词被算成已掌握。
+            var rc = Number(w.reviewCount);
+            w.reviewCount = (isFinite(rc) && rc >= 0) ? rc : 0;
+            if (!Array.isArray(w.history)) w.history = [];
+            // 注意不能用 !!/Boolean 一刀切：字符串 'false' 和 '0' 都是真值，
+            // 会把「没掌握」算成「已掌握」，而掌握率又直接喂给报告页。
+            if (typeof w.mastered !== 'boolean') {
+                w.mastered = (w.mastered === true || w.mastered === 1 || w.mastered === 'true');
+            }
+            // NaN 也是 number，光看 typeof 会漏掉它 —— 而 NaN 会让间隔越算越乱
+            if (typeof w.ef !== 'number' || !isFinite(w.ef)) {
                 w.ef = EF_INIT;
                 var idx = Math.max(0, Math.min((w.reviewCount || 0) - 1, REVIEW_INTERVALS.length - 1));
                 w.interval = REVIEW_INTERVALS[idx];
                 w.repetition = w.reviewCount || 0;
             }
-            if (typeof w.interval !== 'number') w.interval = REVIEW_INTERVALS[0];
-            if (typeof w.repetition !== 'number') w.repetition = 0;
+            if (typeof w.interval !== 'number' || !isFinite(w.interval)) w.interval = REVIEW_INTERVALS[0];
+            if (typeof w.repetition !== 'number' || !isFinite(w.repetition)) w.repetition = 0;
         };
 
         // 预览：某个单词今天复习后，下一次间隔会是多少天（用于 UI 提示）

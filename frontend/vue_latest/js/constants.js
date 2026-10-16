@@ -61,6 +61,18 @@ var EDGE_COLORS = {
 
         var REVIEW_INTERVALS = [1, 2, 4, 7, 15, 30];
 
+        // V11.26：学习设置的默认值。
+        // 以前这份默认值只写在 app.js 的 vocabSettings 初值里，而 vocab-module-v2 的
+        // sanitizeVocabSettings 也需要一份「落回默认」的目标 —— 两处各写一份必然漂移，
+        // 所以提到这里，两边都引这一份。
+        var VOCAB_SETTINGS_DEFAULTS = {
+            stage: 'senior',
+            wordsPerDay: 30,
+            lastStudyDate: null,
+            streak: 0,
+            totalReviews: 0
+        };
+
         var STAGE_CONFIG = {
             junior:  { name: '初中',     wordsPerDay: 20, totalWords: 1600 },
             senior:  { name: '高中',     wordsPerDay: 30, totalWords: 3500 },
