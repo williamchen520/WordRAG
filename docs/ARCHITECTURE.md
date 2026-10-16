@@ -13,10 +13,11 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **2.5 万行**（frontend 10.0k / data_processing 7.3k / web_service 3.6k /
-  morpheme_processing 2.0k / tests 1.6k / tools 0.5k）
+- **规模**：约 **2.56 万行**（frontend 10.0k / data_processing 7.3k / web_service 3.8k /
+  morpheme_processing 2.0k / tests 2.0k / tools 0.5k）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
-  旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在）
+  旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
+  V11.16 补了两个测试文件与 `console_io.py`，tests 由 1.6k 涨到 2.0k）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -33,6 +34,7 @@
 ├─ 服务层 web_service/ ────────────────────── Flask，1 个主入口 + 2 个蓝图
 │    web_api.py（主入口，直接写 SQL 查库）  vocab_sync.py（单词本）  word_family.py（词族）
 │    ai_helper.py（LLM）
+│    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
 │
 ├─ 构建期工具（离线跑，不在线上服务里）─────
 │    data_processing/（建库流水线）  morpheme_processing/（生成 rules/ 的规则与标注）

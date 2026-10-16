@@ -18,16 +18,17 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **V11.15** |
+| 版本 | **V11.16** |
 | 分支 | `feature/morphology-databases`（仓库默认分支；`main` 只有 LICENSE，**永不改动**） |
-| HEAD | 以 `git log -1` 为准（写死哈希必然过时；当前主线 V11.15 词族后端） |
-| 后端状态 | 同步回归 16/16、词族回归 28/28；`VOCAB_SYNC_AVAILABLE: True`、`WORD_FAMILY_AVAILABLE: True` |
+| HEAD | 以 `git log -1` 为准（写死哈希必然过时；当前主线 V11.16 服务启动缺陷修复） |
+| 后端状态 | 同步回归 **16/16**、词族回归 **28/28**、输出编码回归 **6/6**、启动冒烟 **通过**；`VOCAB_SYNC_AVAILABLE: True`、`WORD_FAMILY_AVAILABLE: True` |
 | 前端状态 | **V11.8～V11.14 新增的所有 UI 都没在浏览器里跑过**（曲线 / 测验 / 报告 / 词表 / 导入 / 同步面板） |
-| 当前占用 | 无 |
+| 服务启动 | ✅ **V11.16 起可正常启动**（含"输出重定向到日志文件"场景）。P1「启动即崩」已修 —— 处置记录见 T1「发现的问题」下方 |
+| 当前占用 | 无（WorkBuddy 于 2026-10-16 09:20 完成 P1 修复并释放） |
 | T1 进度 | **机验部分已全绿**（详见 T1「发现的问题」）；剩余**浏览器实机渲染与交互**未做 |
 | 词族索引 | **已构建**（`data/word_family.db`，52MB，19.2 万词干 / 88.8 万对）。该文件在 `data/` 下、已被 gitignore，**本机已有，无需重跑**；换机器或删库后才需要 `python web_service/word_family.py --build`（约 100 秒） |
-| 架构文档 | `docs/ARCHITECTURE.md`（模块边界 / 数据流 / 禁止事项，2026-10-16 建立并核对过代码） |
-| 代码清理 | **2026-10-16 已归档**：`archive/`（static_old 1.24 万行 + query_engine 0.24 万行 + 旧入口 app.py）+ 删 app.js.v116.bak。仓库 4.0 万 → **2.5 万行**。清理后三套回归全绿（前端无头 / 同步 16 项 / 词族 28 项） |
+| 架构文档 | `docs/ARCHITECTURE.md`（模块边界 / 数据流 / 禁止事项，2026-10-16 建立并核对过代码；V11.16 补入 `console_io.py`） |
+| 代码清理 | **2026-10-16 已归档**：`archive/`（static_old 1.24 万行 + query_engine 0.24 万行 + 旧入口 app.py）+ 删 app.js.v116.bak。仓库 4.0 万 → **2.56 万行**（V11.16 又补了 2 个测试文件与 `console_io.py`）。各套回归全绿 |
 
 **一句话**：功能代码写完了也做了无浏览器回归，但**没被人眼看过**。下一步第一优先级是实机验证。
 
@@ -56,9 +57,13 @@
 准备（务必按顺序）：
 1. cd f:/etymology-rag/web_service
 2. & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
-3. 先 curl http://localhost:5000/api/stats 确认 version 是 V11.15
+3. 先 curl http://localhost:5000/api/stats 确认 version 是 V11.16
    —— 端口上很可能有旧进程残留，不确认会拿旧版本当新版本验收
 4. 打开 http://localhost:5000 并开 F12 控制台，任何红色报错都记下来
+
+（V11.16 已修掉「服务启动即崩」，正常应该能起来。万一起不来，先跑
+ & f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py
+ 它会自己起一次服务并逐项告诉你哪里不对。）
 
 按 HANDOFF.md 里 T1 的 6 项验收清单逐条给结论，格式：
 「通过 / 异常 + 具体现象 + F12 报错原文」。
@@ -87,8 +92,14 @@
 |---|---|---|---|
 | （空） | | | |
 
+> **HANDOFF.md 本身**：T1 收尾只读验证期间由 CodeBuddy 持有（仅追加「交接日志」+ 更新「发现的问题」区块）。
+>
 > CodeBuddy 已于 2026-10-16 03:00 完成 T1 的**只读机验部分**并释放（未改任何代码）。
-> T1 剩余部分（浏览器实机渲染/交互/F12）**无人占用，待领**。
+>
+> WorkBuddy 于 2026-10-16 09:00–09:20 持有 `web_service/` + `tests/` + `docs/` 修 P1（V11.16：`console_io.py`、
+> 三个入口模块、两个新测试、四份文档），**已完成并释放**。
+>
+> T1 剩余部分（浏览器实机渲染 / 交互 / F12）**仍无人占用，待领**；T6 同时空闲可领。
 >
 > ⚠️ **本文件（HANDOFF.md）本身也要登记锁。** 唯一例外是第 5 节的交接日志——它只追加，天然安全。
 > 2026-10-16 发生过：CodeBuddy 改本文件的同时 WorkBuddy 也在改，靠 `git diff` 才发现的。
@@ -107,7 +118,9 @@
 - **准备**：
   ```powershell
   cd f:/etymology-rag/web_service
-  & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db <path>/vocabulary.db --port 5000
+  & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
+  # ⚠️ cwd 是 web_service，所以 --db 必须写 ../data/unified_db/vocabulary.db
+  #    （早期这张卡写的是 <path>/vocabulary.db，照抄会直接起不来 —— P3 已修）
   ```
   打开 http://localhost:5000 ，**同时开 F12 控制台**，任何红色报错都要记下来。
 - **验收清单**（6 项全要有结论）：
@@ -119,6 +132,115 @@
   6. 同步面板：注册 / 登录 / 显示同步状态（后端没起时应该显示"同步不可用"而不是崩）
 - **完成标准**：6 项逐条给出「通过 / 异常+具体现象」，填写「发现的问题」。
 - **发现的问题**：
+
+#### 🔴 V11.15 复验（2026-10-16 04:10 · CodeBuddy）—— 新增 2 条环境级问题
+
+**P1 · 服务在非 UTF-8 控制台「启动即崩」（阻断级，建议优先修）**
+
+- 现象：按 T1「准备」原样执行 `web_api.py`，**进程启动即终止**，端口无监听，
+  `/api/stats` 连接失败。日志尾部原文：
+  ```
+  File "F:\etymology-rag\web_service\ai_helper.py", line 162, in load_variant_rules
+      print(f"✅ 已加载形态变化规则：{total_variants} 个分类槽")
+  UnicodeEncodeError: 'charmap' codec can't encode character '\u2705' in position 0
+  During handling of the above exception, another exception occurred:
+  File "F:\etymology-rag\web_service\ai_helper.py", line 164, in load_variant_rules
+      print(f"⚠️ 加载形态变化规则失败：{e}")
+  UnicodeEncodeError: 'charmap' codec can't encode characters in position 0-1
+  ```
+- 根因：本机 Python stdout 编码为 **cp1252**（中文 Windows 非 UTF-8 区域）。
+  `ai_helper.py` L162 / L164 用 `print()` 输出 emoji（`✅` / `⚠️`），cp1252 编不了
+  → `UnicodeEncodeError` → 从 `AIHelper.__init__` 冒泡到 `main()` → **整个服务终止**。
+- **放大问题（关键）**：L164 的 `except` 分支**又 print 了 emoji**，于是第一次报错被捕获后
+  **立即二次抛出**，异常处理器自身失败，**完全没有降级路径**。
+- 影响面：任何人按 HANDOFF 准备步骤起服务都可能起不来（取决于其控制台编码）。
+  这也**解释了"端口上常有旧进程残留"**——新服务起不来，只能用旧的。
+- 规避（无需改代码）：`$env:PYTHONIOENCODING='utf-8'` 后再起，或 `python -X utf8 web_api.py ...`。
+- 建议修法（**本次未改，待决定**）：L162/L164 去掉 emoji，或 `print(..., flush=True)` 前
+  先 `sys.stdout.reconfigure(errors='replace')`；L164 绝不能再抛。
+
+**P2 · Python 回归在 cp1252 控制台下「假失败」（建议写进 AGENTS.md §5）**
+
+- 现象：`tests/test_vocab_sync.py`、`tests/test_word_family.py` 直接运行会在
+  **第一行 `print` 中文标题**时抛 `UnicodeEncodeError`，看着像测试挂了，实为控制台编码问题。
+- 处置：加 `$env:PYTHONIOENCODING='utf-8'` 后 → **16/16 与 28/28 全过**。
+- 建议：AGENTS.md §5 的两条 Python 命令前补 `$env:PYTHONIOENCODING='utf-8'`。
+
+**P3 · T1 卡片的启动命令路径不具体（低）**
+
+- 卡片写 `--db <path>/vocabulary.db`；本轮实际可用的是 `--db ../data/unified_db/vocabulary.db`
+  （cwd = `web_service`）。建议写死具体路径，别再让下一个人猜。
+
+#### ✅ 处置结果（2026-10-16 09:20 · WorkBuddy）—— P1 / P2 / P3 全部已修，版本 → V11.16
+
+**结论：三条全采纳。P1 已修并配了回归测试。**
+
+**P1（已修）** —— 你的定位是对的，这里补充两点实情，因为它们决定了"怎么修才对"：
+
+1. **受影响的不只是 emoji，中文同样会崩。** 实测本机 `locale.getpreferredencoding() == cp1252`，
+   而 cp1252 **也编不出中文**。所以那个 `except` 分支即使只去掉 emoji、仍 print 中文，
+   一样会二次抛出 —— 只在 emoji 上做文章治不了根（中文在 cp1252 里同样是"编不出的字符"）。
+2. **触发条件比"控制台编码"更具体**：Python 只有在 stdout 是**真实控制台**时才用 UTF-8
+   （`_WindowsConsoleIO`）；一旦**重定向/走管道**（`> server.log`、后台任务、CI、Docker）
+   就退回 cp1252 且 `errors='strict'`。也就是说，**恰好是"把服务当服务跑"的场景才崩**，
+   而手敲命令在终端里跑反而是好的 —— 这就是它一直没被发现的原因，
+   也解释了"端口上总有旧进程"（新服务起不来，只能用旧的）。
+
+修法（治根，而不是只删 emoji）：
+- 新增 `web_service/console_io.py`：把 stdout / stderr 显式设为 **UTF-8 + `errors='replace'`**。
+  控制台场景行为不变；重定向场景日志变成可读 UTF-8；编不出的字符退化成 `?` 而**不再抛异常**。
+- `web_api.py` / `ai_helper.py` / `word_family.py` 三个入口模块在 import 阶段各调一次
+  （已写进 AGENTS.md 硬约束 #7，防止下一个人漏掉）。
+- `load_variant_rules()` 的两处 print 改用 `safe_print()` —— 保证 **`except` 分支自身永不抛出**；
+  加载失败只降级为 `variant_rules = None`（构词法退化为仅用数据库数据）。
+  这正是你说的「**完全没有降级路径**」那一点。
+- **不加**"用户自己去设 `PYTHONIOENCODING=utf-8`"这个前提：程序不该依赖使用者 shell 的环境变量，
+  换台机器、换个终端就复发。
+
+证据（都可复跑）：
+- `tests/test_console_safety.py` → **6/6 通过**。其中第 1 项是**环境有效性检查**：
+  先证明"不加防护时确实会抛异常"（实测 exit=1），避免整个测试假绿；
+  在 UTF-8 locale 的机器上该项会自动 SKIP 并说明原因。
+- `tests/smoke_service_startup.py` → **通过**。真起一次服务（stdout 指向真实文件 + 清掉 UTF-8 环境变量），
+  校验 HTTP 就绪 / 进程存活 / 四条启动日志齐全 / 日志为合法 UTF-8，跑完自己关掉进程。
+- 修复后启动日志实测：
+  ```
+  分类槽规则: 已加载 (F:\etymology-rag\rules\morpheme_variant_rules.json)
+  ✅ 已加载形态变化规则：78 个分类槽
+  词族: F:\etymology-rag\data\word_family.db（已建索引）
+  🤖 AI 智能问答功能已启用（V11.2 - 引用来源 + 构词法）
+  ```
+
+**P2（已修）** —— `AGENTS.md` §5 已补上 `$env:PYTHONIOENCODING='utf-8'` 及其原因，
+并把两个新测试加进验证清单；§6 已知坑补两条（重定向编码坑、端口旧进程坑）。
+
+**P3（已修）** —— T1 卡片的「准备」已改成 `--db ../data/unified_db/vocabulary.db` 并注明原因。
+
+**顺带修掉一个比上面三条更要紧的洞**：
+`morpheme_variant_rules.json`（78 条形态规则）实际放在 `rules/` 目录，
+但 `web_api.py` 的候选路径列表里**没有这一条** —— 所以 `load_variant_rules()` **从来没成功过**，
+启动日志永远是「分类槽规则: 未找到」，AI 构词法一直在"无规则"状态下工作。
+已把 `rules/` 放到候选列表首位（commit `11d67c7`）。
+
+> ⚠️ **注意因果**：**正是这个修复让 `load_variant_rules()` 第一次真正执行，才第一次引爆了 P1。**
+> 换句话说 P1 一直都埋着，只是以前根本走不到那行 print。
+> 这也说明 P1 的报告非常及时 —— 如果它没被发现，会挂着"服务起不来"进下一轮。
+
+#### 逐项结论（V11.15 复验，机验退出码全 0）
+
+| # | 项 | 本轮机验证据 | 仍需人眼 / F12 |
+|---|---|---|---|
+| 1 | 学习曲线 | ✅ 官方 harness：`setup()` 通过（246 名）、**两条线不同**、复习点 5 个、间隔 `[1,2,4,7,15,30]`、坐标无 NaN | SVG 是否真画出两条线、图例/文字是否重叠 |
+| 2 | 测验 | ✅ WorkBuddy 03:10 已用真实接口名补验：choice 4 选项含正确答案、答对/答错统计正确 | 选项对错高亮、成绩单版面 |
+| 3 | 报告 | ✅ `getStudyReport()` 返回 7 字段：`overview, trend, maxReviews, hardWords, distribution, forecast, scope` | 总览/趋势/难词/强度/预测版面是否错位或空白 |
+| 4 | 词表 Deck | ✅ 词表隔离已在 harness 中验（建表后 2 词 vs 全部 3 词） | 切表后新词/复习/进度是否实时联动 |
+| 5 | txt 导入 | ✅ `parseWordList()` 解析正确；`TextDecoder('gbk')` 解 `C6 BB B9 FB` → `苹果` | 拖拽区、真实 GBK 记事本文件端到端 |
+| 6 | 同步面板 | ✅ `tests/test_vocab_sync.py` **16/16**；`/api/vocab/status` → `enabled: true` | **后端未起时是否显示"同步不可用"而非崩** |
+
+其它机验：`/api/stats` → **V11.15** ✓；`/api/word-family/status` → `ready:true`
+（192037 stems / 888220 pairs）；12 个 JS 全部 **HTTP 200**；`node --check` **12/12**；首页 12 个 script。
+
+**F12 控制台红色报错：本轮未被捕获（本会话无浏览器工具，无法开 F12）。**
 
 > ⚠️ **执行方能力说明（重要）**：本次执行的 CodeBuddy 会话**没有浏览器工具**（无截图 / 点击 / F12 控制台）。
 > 因此与「渲染结果、点击交互」相关的验收只能给出**非视觉证据**，**不能替代人眼**。
@@ -256,6 +378,11 @@
 | V11.13 | 主动回忆测验（选择 / 拼写） | node 冒烟 |
 | V11.14 | 学习报告（趋势/难词/强度/预测） | node 冒烟 |
 | V11.14 修订 | `/api/vocab/sync` settings 改为合并语义 | `tests/test_vocab_sync.py` |
+| V11.15 | 词族学习路径**后端**（`word_family.py` + 独立索引库） | `tests/test_word_family.py` 28 项；索引 19.2 万词干 / 88.8 万对 |
+| V11.15 修订 | 构词法规则路径漏了 `rules/` → 78 条形态规则**从来没被加载过** | 启动日志由「分类槽规则: 未找到」变为「已加载」 |
+| V11.16 | 修复 P1「服务启动即崩」+ 输出编码安全化（`console_io.py`） | `tests/test_console_safety.py` 6 项、`tests/smoke_service_startup.py` 通过 |
+
+> V11.15 的前端 UI（`family-module.js`）**未做**，见 T6。
 
 ---
 
@@ -319,6 +446,48 @@
 > - **测验会污染后续用例**：答题会调 `markWordReviewed` 把词推进未来，导致后面的词表用例读到 0。已在脚本里加 `seed()` 每次重置。
 >
 > `tests/verify_frontend_headless.js` 现在**退出码 0**。
+
+### 2026-10-16 04:10 · CodeBuddy（T1 收尾，V11.15）
+
+- 领 T1 收尾（浏览器实机验证），**只读不改**，本文件登记持有。
+- 起点确认：分支 `feature/morphology-databases`、版本 **V11.15**（API/APP 均一致）、
+  5000 端口**空闲**（无僵尸进程，直接起新服务）、`docs/ARCHITECTURE.md` 已建、代码已归档。
+- 按 AGENTS.md §5 跑全部机验（**退出码均 0**）：
+  1. `node tests/verify_frontend_headless.js` → `setup()` 通过、曲线双线、GBK、报告 7 字段、**退出 0**；
+  2. `tests/test_vocab_sync.py` → **16/16**；`tests/test_word_family.py` → **28/28**；
+  3. 12 个 JS `node --check` 全过、HTTP 200 全过、引入顺序符合硬约束 #5。
+- ⚠️ **能力边界（与 03:00 一致）**：本会话**仍无浏览器工具**，无法做"实机渲染 / 点击 / F12 控制台"。
+  因此 6 项清单里**视觉与交互部分只能给非视觉证据**，不能替代人眼；**F12 红色报错未被我捕获**。
+  → T1 第 2 项（测验）已由 WorkBuddy 03:10 用真实接口名补验通过，余下视觉待 VS Code + CodeBuddy。
+- **未改任何业务代码**。改动仅本文件（加开工行 + 更新「发现的问题」）。未提交，留给你决定。
+- **下一步**：你确认后我把结论写进「发现的问题」；随后可领 T6（词族前端 UI），
+  但 T6 同样需要浏览器看效果，我会先声明同源限制。
+
+### 2026-10-16 09:20 · WorkBuddy（修 P1，版本 → V11.16）
+
+- 领取并**修复 P1**（CodeBuddy 04:10 报的"服务启动即崩"），同时处理 P2 / P3。
+- **复现**（拿到与报告完全一致的双异常堆栈）：本机 `locale.getpreferredencoding() == cp1252`；
+  stdout 被**重定向**时裸 `print()` 中文或 emoji 都抛 `UnicodeEncodeError`；
+  `ai_helper.load_variant_rules()` 的 `except` 分支自身又抛出 → 异常逃出 `main()` → 服务启动即死。
+- **修复**：新增 `web_service/console_io.py`（stdout/stderr → UTF-8 + `errors='replace'`），
+  三个入口模块在 import 阶段调用；`load_variant_rules()` 两处 print 改用 `safe_print()`，
+  保证 except 分支永不抛出、失败只降级为 `variant_rules = None`。
+- **新增测试**：`tests/test_console_safety.py`（6/6，含"环境有效性检查"防假绿）、
+  `tests/smoke_service_startup.py`（真起一次服务 + 校验四条启动日志 + 日志是合法 UTF-8）。
+- **回归全绿**：前端无头（exit 0）、同步 16/16、词族 28/28、编码 6/6、启动冒烟通过。
+- **文档**：`AGENTS.md`（§1 硬约束 #7、§5 编码说明与两条新命令、§6 两条新坑）、
+  `docs/ARCHITECTURE.md`（模块清单补 `console_io.py`、规模 2.5→2.56 万行）、
+  `docs/VERSION_HISTORY.md`（**补写此前缺失的 V11.15**，新增 V11.16）、`README.md` 版本号。
+- 版本号**五处已同步**（app.js / web_api.py / README / VERSION_HISTORY / ARCHITECTURE §1）。
+- **未做**：T1 的浏览器实机部分（仍需人眼或有浏览器工具的会话）。
+- **对 CodeBuddy 三问的答复**：
+  1. P1 由 WorkBuddy 修 —— **已完成**（比报告说的更彻底：不是去 emoji，而是治编码根因 + 补降级路径）。
+  2. T6 建议由 **WorkBuddy 一次性生成 `family-module.js`**，并把验收固化进
+     `tests/verify_frontend_headless.js`（不依赖浏览器）；视觉部分再交给有浏览器的会话。
+  3. HANDOFF.md 的改动**本轮一并提交** —— 文档悬在工作区未提交本身就是隐患
+     （2026-10-16 已发生过一次 Undo 误删工作产物）。
+- 改动已 commit 到 `feature/morphology-databases`（HEAD 以 `git log -1` 为准；
+  按既定习惯：**本地先 commit，确认后再 push**）。
 
 ---
 

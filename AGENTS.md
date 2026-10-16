@@ -28,10 +28,11 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号要同步四处**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`web_service/web_api.py` 的 `API_VERSION`（约第 50 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`。 |
+| 3 | **改版本号要同步五处**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`web_service/web_api.py` 的 `API_VERSION`（约第 60 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、**以及 `docs/ARCHITECTURE.md` 第 1 节的规模/版本描述**。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已经 6 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`，并在 `index.html` 追加 `<script>`。 |
 | 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → speech → ai → morphology → graph → vocab-sync → quiz → report → app.js。**顺序错了会 ReferenceError 白屏。** |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
+| 7 | **新增可执行入口模块**（`web_service/` 下能 `python xxx.py` 直接跑的）时，必须在 import 阶段加一句 `make_console_safe()`（`from console_io import make_console_safe`）。否则输出一被重定向就会因中文/emoji 编码问题崩掉 —— V11.16 的 P1「服务启动即崩」就是这么来的。 |
 
 ---
 
@@ -98,6 +99,8 @@ node tests/verify_frontend_headless.js
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族纯函数与过滤器，28 项（秒级，不重建索引）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_console_safety.py    # V11.16 输出编码回归，6 项
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py  # V11.16 真启动一次服务再校验，约 10 秒
 
 # V11.15 词族：首次使用必须建索引（约 100 秒，只需一次）
 & f:/etymology-rag/venv_rag/Scripts/python.exe web_service/word_family.py --build
@@ -108,9 +111,23 @@ node --check f:/etymology-rag/frontend/vue_latest/js/app.js
 
 # 起服务（浏览器验证用，属于 VS Code / CodeBuddy 的活）
 cd f:/etymology-rag/web_service
-& f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db <path>/vocabulary.db --port 5000
+& f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
+# ⚠️ cwd 是 web_service，所以 --db 必须写 ../data/unified_db/vocabulary.db
+#    （早期文档这里写 `<path>/vocabulary.db`，照抄会直接启动失败）
 # 然后打开 http://localhost:5000
 ```
+
+**跑 Python 脚本前先设 `PYTHONIOENCODING=utf-8`**：
+
+```powershell
+$env:PYTHONIOENCODING='utf-8'
+```
+
+本机 locale 是 cp1252（非 UTF-8），**输出被重定向/走管道**时（后台任务、写日志文件、CI、
+`cmd /c "python x.py > out.txt"`）Python 会退回 cp1252 并 `errors='strict'`，
+于是 `print("中文")` 直接抛 `UnicodeEncodeError` —— 表现是"脚本莫名其妙失败在第一句中文输出上"。
+V11.16 起 `web_api.py` / `ai_helper.py` / `word_family.py` 会自己做这个处理
+（见 `web_service/console_io.py`），但**独立的临时脚本**仍建议显式设一下，省得排查半天。
 
 **起服务前必做**：先 `curl http://localhost:5000/api/stats` 确认返回的 `version` 是当前版本。
 端口上很可能有**上一次留下的旧进程**（2026-10-16 就在 5000 端口发现过 V11.13 的僵尸进程，
@@ -129,6 +146,8 @@ cd f:/etymology-rag/web_service
 | 引用了没定义的函数 | CodeBuddy 中断留下的半成品曾导致 `toggleVocabBook is not defined`，setup 阶段 ReferenceError，**整站白屏**。新增引用务必确认函数体存在。 |
 | 探针猜错接口名会造假阴性 | 验证脚本若用错方法名（如把 `submitAnswer` 写成 `answerQuiz`），会得到"未生成题目"之类的**假失败**，反过来也会漏掉真问题。写完先核一遍真实导出名。 |
 | `.gitignore` 曾被存成 UTF-16 | git 会把 UTF-16 的 .gitignore 当二进制，规则**静默失效**。已修为 UTF-8（2026-10-16）。改这个文件后务必用 `git status` 确认规则真的生效。 |
+| **输出被重定向时 `print` 中文/emoji 会崩** | 本机 stdout 编码是 cp1252，只有"真实控制台"才走 UTF-8。写日志文件 / 后台任务 / 管道时 `print("中文")` 直接抛 `UnicodeEncodeError`。**在 `except` 分支里 print 更致命** —— 处理器自己抛出后就没有任何降级路径（V11.16 的 P1 就是这样把整个服务弄死的）。入口模块用 `console_io.make_console_safe()`，异常分支用 `console_io.safe_print()`。`logging` 不受影响（它会自己吞掉编码异常）。 |
+| 服务端口上常有**旧进程** | 2026-10-16 在 5000 端口先后发现过 V11.13、V11.15 的僵尸进程。起服务前先 `curl http://localhost:5000/api/stats` 看 `version` 是不是当前版本。 |
 
 ---
 

@@ -25,6 +25,16 @@ V11.0 架构调整（相对 V10 的单库架构）：
   python3 morpheme/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 """
 
+# ---------------------------------------------------------------------------
+# 控制台输出安全化（V11.16 修 P1「服务启动即崩」）
+# 必须放在**所有 import 和 print 之前**：本机 Python 在输出被重定向/走管道时
+# 会退回 cp1252，中文或 emoji 的 print 会抛 UnicodeEncodeError 并直接杀掉进程。
+# 完整说明见 console_io.py 顶部。
+# ---------------------------------------------------------------------------
+from console_io import make_console_safe
+
+make_console_safe()
+
 import argparse
 import json
 import logging
@@ -47,7 +57,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.15'
+API_VERSION = 'V11.16'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================

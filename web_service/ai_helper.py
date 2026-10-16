@@ -15,6 +15,15 @@ AI 智能问答辅助模块（V11.6 - 构词法分析接入统一严格性 promp
   answer = ai.ask("happy 和 glad 有什么区别？")
 """
 
+# ---------------------------------------------------------------------------
+# 控制台输出安全化（V11.16 修 P1「服务启动即崩」）
+# 本模块可以被单独运行（python ai_helper.py --db ... --question ...），
+# 所以自己要保证输出安全，不能指望调用方。详见 console_io.py 顶部。
+# ---------------------------------------------------------------------------
+from console_io import make_console_safe, safe_print
+
+make_console_safe()
+
 import json
 import re
 import sqlite3
@@ -147,6 +156,14 @@ class AIHelper:
         """
         加载形态变化规则（分类槽）
 
+        V11.16 修复：这里曾经是「服务启动即崩」的案发现场 ——
+        两处 print 都带 emoji，在输出被重定向（stdout=cp1252）时会抛
+        UnicodeEncodeError；**except 分支自己也 print emoji**，第一次报错被
+        捕获后处理器立刻二次抛出，完全没有降级路径，异常最终杀掉整个服务。
+        现在两处都改用 safe_print()，保证「无论输出编码如何都能降级」：
+        规则加载失败只会让 self.variant_rules = None（构词法分析退化为
+        仅使用数据库数据），绝不会中断服务启动。
+
         Args:
             rules_path: 规则文件路径
         """
@@ -159,9 +176,9 @@ class AIHelper:
             for cat_name, cat in self.variant_rules.get('categories', {}).items():
                 for rule_name, rule in cat.get('rules', {}).items():
                     total_variants += len(rule.get('variants', {}))
-            print(f"✅ 已加载形态变化规则：{total_variants} 个分类槽")
+            safe_print(f"✅ 已加载形态变化规则：{total_variants} 个分类槽")
         except Exception as e:
-            print(f"⚠️ 加载形态变化规则失败：{e}")
+            safe_print(f"⚠️ 加载形态变化规则失败：{e}")
             self.variant_rules = None
 
     def identify_morphology_slots(self, word):

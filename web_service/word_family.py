@@ -26,6 +26,16 @@ word_family.py（V11.15）—— 词族学习路径：学会一个词根，一�
     GET /api/word-family/<word>/roots            -> 该词自己的词干列表（调试用）
 """
 
+# ---------------------------------------------------------------------------
+# 控制台输出安全化（V11.16 修 P1「服务启动即崩」）
+# 本模块既被 web_api 导入，也可单独跑（python word_family.py --build），
+# 建索引时会把中文进度打到 stdout —— 一旦输出被重定向就会崩，所以自己保证安全。
+# 详见 console_io.py 顶部。
+# ---------------------------------------------------------------------------
+from console_io import make_console_safe
+
+make_console_safe()
+
 import argparse
 import json
 import logging
