@@ -357,8 +357,8 @@
                                             这不代表它没有词族 —— 只是词源数据里没有能和它共享词根、
                                             且词根本身字面出现在词里的其它词。
                                             <span v-if="familyRoots.length === 0">
-                                                另外：请确认你查的是<b>完整单词</b>（如 inspect）而不是<b>词根</b>
-                                                （如 spect）—— 词根本身通常不是独立词条，直接查会一无所获。
+                                                也可能是这个词在词源库里没有可用的词根记录。
+                                                换个更常见的词试试（如 port / act / spect）。
                                             </span>
                                         </div>
 
@@ -429,8 +429,8 @@
                                     <div v-else class="family-idle">
                                         点「查找同族词」，按词源关系反查与
                                         <b>{{ wordInfo ? wordInfo.word : searchWord }}</b>
-                                        共享词根的其它单词（如 port 会带出 import / export / transport）。
-                                        勾选后可一键加入当前词表。
+                                        共享词根的其它单词（如 port 会带出 import / transport / report / portable）。
+                                        按常用度排序，越常用的越靠前。勾选后可一键加入当前词表。
                                     </div>
                                 </template>
                             </div>

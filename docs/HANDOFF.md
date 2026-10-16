@@ -18,21 +18,25 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **V11.17** |
+| 版本 | **V11.18** |
 | 分支 | `feature/morphology-databases`（仓库默认分支；`main` 只有 LICENSE，**永不改动**） |
-| HEAD | 以 `git log -1` 为准（写死哈希必然过时；当前主线 V11.17 词族前端） |
+| HEAD | 以 `git log -1` 为准（写死哈希必然过时；当前主线 V11.18 词族排序修复） |
 | 远端状态 | ✅ **本地与远端完全同步**（`83e1d03`，未推送提交数 0）。分支 `feature/morphology-databases` |
-| 后端状态 | 同步回归 **16/16**、词族回归 **28/28**、输出编码回归 **6/6**、启动冒烟 **通过**；`VOCAB_SYNC_AVAILABLE: True`、`WORD_FAMILY_AVAILABLE: True` |
+| 后端状态 | 同步回归 **16/16**、词族回归 **49/49**、输出编码回归 **6/6**、启动冒烟 **通过**；`VOCAB_SYNC_AVAILABLE: True`、`WORD_FAMILY_AVAILABLE: True` |
 | 前端状态 | 机验全绿（无头 harness 11 节 exit 0，暴露 266 个名字）。但**V11.8 之后新增的所有 UI 都没在浏览器里跑过**（曲线 / 测验 / 报告 / 词表 / 导入 / 同步面板 / **词族**） |
 | 服务启动 | ✅ **V11.16 起可正常启动**（含"输出重定向到日志文件"场景）。P1「启动即崩」已修 —— 处置记录见 T1「发现的问题」下方 |
-| 当前占用 | 无（WorkBuddy 于 2026-10-16 09:50 完成 T6 词族前端并释放） |
+| 当前占用 | 无（WorkBuddy 于 2026-10-16 10:20 完成 V11.18 词族排序修复并释放） |
 | T1 进度 | **机验部分已全绿**（详见 T1「发现的问题」）；剩余**浏览器实机渲染与交互**未做 |
-| T6 进度 | ✅ **已完成**（V11.17：`family-module.js` + 模板面板 + 样式 + 无头回归 11.1～11.6）。剩余**浏览器实机看一眼** |
-| 词族索引 | **已构建**（`data/word_family.db`，52MB，19.2 万词干 / 88.8 万对）。该文件在 `data/` 下、已被 gitignore，**本机已有，无需重跑**；换机器或删库后才需要 `python web_service/word_family.py --build`（约 100 秒） |
-| 架构文档 | `docs/ARCHITECTURE.md`（模块边界 / 数据流 / 禁止事项，2026-10-16 建立并核对过代码；V11.16 补 `console_io.py`，V11.17 补 `family-module.js` 与词族降级规则） |
+| T6 进度 | ✅ **已完成并修过一轮**（V11.17 前端 + V11.18 后端排序修复）。剩余**浏览器实机看一眼** |
+| 词族索引 | **已构建**（`data/word_family.db`，19.2 万词干 / 88.8 万对 + **词频表 21,435 词**）。在 `data/` 下、已被 gitignore，**本机已有，无需重跑**；换机器或删库后才需要 `python web_service/word_family.py --build`（约 65 秒）。⚠️ **换机器后 `data/sources/brown.zip` 也不存在** → 词频表为空、排序退化为「义项数优先」（仍可用）；要恢复词频把 brown.zip 放回 `data/sources/` 再 `--freq-only`（约 5 秒） |
+| 架构文档 | `docs/ARCHITECTURE.md`（模块边界 / 数据流 / 禁止事项，2026-10-16 建立并核对过代码；V11.16 补 `console_io.py`，V11.17 补 `family-module.js` 与词族降级规则，V11.18 补词族排序规则与词频表） |
 | 代码清理 | **2026-10-16 已归档**：`archive/`（static_old 1.24 万行 + query_engine 0.24 万行 + 旧入口 app.py）+ 删 app.js.v116.bak。仓库 4.0 万 → **2.60 万行**（口径与精确数字见 ARCHITECTURE §1 / VERSION_HISTORY 版本统计）。各套回归全绿 |
 
-**一句话**：功能代码写完了、做了无浏览器回归、也 push 了，但**没被人眼看过**。下一步第一优先级是实机验证（T1 + T6 一起看）。
+**一句话**：功能代码写完了、做了无浏览器回归、也 push 了，但**没被人眼看过**。下一步第一优先级是实机验证（T1 的 7 项）。
+
+> ⚠️ **V11.18 的教训**：词族排序的缺陷是**肉眼一看就发现的**（`aport` 排在 `transport` 前面），
+> 而 11 节无头回归全绿、49 项测试全过都**没抓到** —— 因为机验只能验"跑不跑得通"，
+> 验不了"结果好不好用"。**这就是为什么人眼实机验证不可替代。**
 
 ### 处理顺序（用户 2026-10-16 04:10 定）
 
@@ -60,15 +64,15 @@
 准备（务必按顺序）：
 1. cd f:/etymology-rag/web_service
 2. & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
-3. 先 curl http://localhost:5000/api/stats 确认 version 是 V11.17
+3. 先 curl http://localhost:5000/api/stats 确认 version 是 V11.18
    —— 端口上很可能有旧进程残留，不确认会拿旧版本当新版本验收
 4. 打开 http://localhost:5000 并开 F12 控制台，任何红色报错都记下来
 
-（V11.16 已修掉「服务启动即崩」，正常应该能起来。万一起不来，先跑
+（V11.16 已修掉「服务启动即崩」、V11.18 修掉词族排序，正常应该能起来。万一起不来，先跑
  & f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py
  它会自己起一次服务并逐项告诉你哪里不对。）
 
-按 HANDOFF.md 里 T1 的 6 项验收清单逐条给结论，格式：
+按 HANDOFF.md 里 T1 的 8 项验收清单逐条给结论，格式：
 「通过 / 异常 + 具体现象 + F12 报错原文」。
 T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一起看：
 查 port → 点「查找同族词」→ 看词根标签、同族词列表、勾选、加入当前词表。
@@ -114,7 +118,7 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
 - **归属**：VS Code + CodeBuddy
 - **状态**：待领
 - **涉及文件**：**只读，不要改**。发现问题只记录到本节下方「发现的问题」。
-- **目标**：确认 V11.8～V11.17 新增的 7 处 UI 真的能渲染、能交互。
+- **目标**：确认 V11.8～V11.18 新增的 7 处 UI + 1 项接口自查真的能渲染、能交互。
 - **准备**：
   ```powershell
   cd f:/etymology-rag/web_service
@@ -123,7 +127,7 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
   #    （早期这张卡写的是 <path>/vocabulary.db，照抄会直接起不来 —— P3 已修）
   ```
   打开 http://localhost:5000 ，**同时开 F12 控制台**，任何红色报错都要记下来。
-- **验收清单**（7 项全要有结论）：
+- **验收清单**（8 项全要有结论）：
   1. 单词本 → 📈 学习曲线：SVG 是否真的画出两条线（不复习 / 间隔复习），X 轴刻度、复习点标记是否正常
   2. 单词本 → 🎯 测验：能否出题、选项对错高亮、成绩单统计是否正确
   3. 单词本 → 报告：总览 / 近 7 天趋势 / 难词 TOP10 / 记忆强度分布 / 进度预测，有没有错位或空白
@@ -132,8 +136,14 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
   6. 同步面板：注册 / 登录 / 显示同步状态（后端没起时应该显示"同步不可用"而不是崩）
   7. **V11.17 词族**（原 T6 验收项 4，一并看）：搜索 `port` → 点「🌳 词族」的「查找同族词」，
      看词根标签、同族词列表（音标/释义/共享词干）、勾选状态；点任一词是否跳转查询；
-     「加入当前词表」后切到「我的收藏」看词是否真进去了
-- **完成标准**：7 项逐条给出「通过 / 异常+具体现象」，填写「发现的问题」。
+     「加入当前词表」后切到「我的收藏」看词是否真进去了。
+     ✅ **V11.18 起，前几名应该是** `report` `portion` `sports` `transportation` `proportion`
+     `sport` `transport` `import` `portable` `airport` —— **若又看到 `aport` / `porta` /
+     `porty` 排在最前，说明排序版本不对**（那是 V11.17 的缺陷，见 VERSION_HISTORY V11.18）。
+     另可顺手试 `spect`（应能查出 respect / prospect / spectacle / inspect）
+  8. **（新增）**接口自查：`curl http://localhost:5000/api/word-family/status` 应返回
+     `"ranking":"corpus-freq"`；若返回 `senses-only`，说明词频表不在（排序会退化但功能正常）
+- **完成标准**：8 项逐条给出「通过 / 异常+具体现象」，填写「发现的问题」。
 - **发现的问题**：
 
 #### 🔴 V11.15 复验（2026-10-16 04:10 · CodeBuddy）—— 新增 2 条环境级问题
@@ -329,13 +339,17 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
 - **前端接线后新测到的数据质量问题**（2026-10-16 09:45，详见 T6 卡的「数据质量」小节）：
   同形异义（`port` 混进 aport / porta / porty / oporto）、屈折变位表（`actest` / `acteth`）、
   专有名词漏网（`oporto` 的 `pos_list` 没有 `name`）。
-  **这是 T3 后续可改进的地方**，一个低成本方向：要求"共享词干 ≥2 个"再入选。
+- ✅ **2026-10-16 10:20 处置（V11.18）**：上面三条里**前两条的可见症状已解除** ——
+  根因不是数据脏，而是**排序把冷僻词排到了前面**（`aport` 词频 0，却因"词短"排在 import 前面）。
+  改用语料词频排序后，它们自然沉底；`newport` / `portland` 这类地名改用「只统计小写形式」挡住。
+  **仍留 T3 的**：`export` / `support` 在索引里没有 `port` 词干（数据缺口，不是排序问题）。
+  详见 `VERSION_HISTORY.md` 的 V11.18 段。
 
 ---
 
-### T6 · 词族前端 UI（family-module.js）— ✅ **已完成（V11.17）**，仅剩浏览器实机看一眼
+### T6 · 词族前端 UI（family-module.js）— ✅ **已完成（V11.17 前端 + V11.18 后端排序修复）**，仅剩浏览器实机看一眼
 
-- **归属**：WorkBuddy（2026-10-16 09:24–09:50 领取并完成）
+- **归属**：WorkBuddy（2026-10-16 09:24–09:50 领 V11.17 前端；10:00–10:20 补 V11.18 排序修复）
 - **状态**：**完成**（浏览器实机部分并入 T1 验收项 7）
 - **实际涉及文件**：新建 `frontend/vue_latest/js/family-module.js`（252 行）；
   `index.html` 追加 `<script>`（放在 `report-module.js` 之后、`app.js` 之前）
@@ -345,14 +359,23 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
   理由：词族的价值在于"正在看这个词，顺手把它的一族都拿下"，单独开标签页会把上下文割断。
 - **后端接口**（⚠️ **此处已按代码订正** —— 原卡片写错了）：
   ```
-  GET /api/word-family/status          -> 200 {ok:true, ready:bool, db, stems?, pairs?}
+  GET /api/word-family/status          -> 200 {ok:true, ready:bool, db, stems?, pairs?,
+                                               freq_words?, ranking?}   ← V11.18 起
   GET /api/word-family/<word>?limit=20 -> 200 {ok:true, data:{word, roots:[...],
-                                                 members:[{word,phonetic,meaning,shared,score}]}}
+                                                 members:[{word,phonetic,meaning,shared,score,
+                                                           freq,senses}]}}   ← V11.18 加 freq/senses
   索引未建时                            -> 503 {ok:false, error, hint}
   GET /api/word-family/<word>/roots    -> 200 {ok:true, word, roots:[...]}
   ```
   > 原卡片写成扁平的 `{word, roots, members}`，实际**外层有 `{ok, data}` 包装**；
   > 未建索引是 **503**（不是 200）。按 `ARCHITECTURE.md` §6「以代码为准并立刻改文档」订正。
+  > V11.18 加的两个字段是纯增字段，`family-module.js` 不引用它们，前端无需改动。
+- **⚠️ V11.18 的关键修正（排序）**：V11.17 交付后**肉眼一看就发现排序是坏的** ——
+  `port` 前几名是 `aport / porta / porth / porty`，而 `transport` 在第 122 名、`portable` 第 67 名，
+  全被 `limit=20` 截掉。原因：所有候选只共享一个词干（`score` 恒为 1），排序退化成「词短优先」。
+  修法是引入 `data/sources/brown.zip`（**仓库里下载了却从未被引用过**）的词频，并按
+  **词频 → 义项数 → 共享词干数 → 词长** 排序；另修了「先截断后滤专有名词」的顺序错误
+  （它导致 `limit=20` 只返回 17 条）。同时加了**黏着词根退路**，`spect` 这类词根现在能查了。
 - **验收结果**：
   | 项 | 结果 |
   |---|---|
@@ -363,18 +386,26 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
 - **附带做的**：`resetWordFamily()` 挂在换词链路上（`handleSearch → resetDetailTranslation`），
   避免上一个词的词族留在界面上；同族词超过 20 个时可「显示更多」（服务端上限 100）。
 
-#### ⚠️ 数据质量：今天用真库抽查的结果（**不是 bug，是已知局限，写下来免得下一班误以为坏了**）
+#### ⚠️ 数据质量：真库抽查的结果（**V11.18 已修大半，剩下的写下来免得下一班误以为坏了**）
 
-本轮起真服务查了 4 个词（`word_family.py --query`），结果分三档：
+2026-10-16 09:45 起真服务抽查了 4 个词（`word_family.py --query`）。
+
+**V11.18 修好之后的现状**（这一段是**当前事实**，上面那批抱怨已作废）：
 
 | 词 | 结果 | 评价 |
 |---|---|---|
-| `dictionary` | dictum / indict / dictate / diction / dictator / malediction / dictatorship / dict | ✅ **正是想要的学习路径**（共享 `dic,dict`） |
-| `act` | actor / enact / action / actual / acting / coact | ✅ 好 |
-| `port` | import / deport / sport / portal / porter / apport | ⚠️ 同时混进 aport(左舷) / porta(肝门) / porty(波特酒) / **oporto(波尔图，地名)** |
-| `spect` | **0 个** | ⚠️ 这是**预期行为**：`spect` 不是独立词条，`get_roots('spect')` 查不到关系 →
+| `port` | report / portion / sports / transportation / proportion / sport / transport / import / portable / airport / porter / passport | ✅ **修好了**。旧版前几名是 aport/porta/porty，现已沉底 |
+| `dictionary` | indicate / dictatorship / predict / diction / dictum / dictator / dictate / vindication | ✅ **正是想要的学习路径** |
+| `act` | action / actual / acting / actor / enact / counteract / interact | ✅ 好 |
+| `spect` | respect / prospect / spectacle / inspect / spectator / retrospect | ✅ **已修**（V11.18 加了黏着词根退路，之前返回 0 个） |
 
-模板已改为提示"请查完整单词而不是词根" |
+**仍然存在的（属 T3 数据层，别当成排序 bug）**：
+
+| 现象 | 根因 | 归谁 |
+|---|---|---|
+| `export` / `support` 查不到 | `family_stems` 里这两词**没有 `port` 词干**（词源关系没归到 `portō`） | T3 数据层 |
+| `expect` 查不到 | **子串过滤器的既定取舍**：`expect` 字面不含 `spect`（e-**x**pect） | 设计取舍，见代码注释 |
+| 尾巴上仍有 `disport` / `spectatrix` 等冷僻词 | 词频为 0 就排最后，但 limit 拉到 100 时仍会出现 | 可接受 |
 
 **四类噪音（根因都在数据/词干归一，不在前端）**：
 
@@ -426,9 +457,14 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
 | V11.15 修订 | 构词法规则路径漏了 `rules/` → 78 条形态规则**从来没被加载过** | 启动日志由「分类槽规则: 未找到」变为「已加载」 |
 | V11.16 | 修复 P1「服务启动即崩」+ 输出编码安全化（`console_io.py`） | `tests/test_console_safety.py` 6 项、`tests/smoke_service_startup.py` 通过 |
 | **V11.17** | **词族学习路径前端**（`family-module.js` + 详情页面板 + 样式） | `tests/verify_frontend_headless.js` 第 11 节（11.1～11.6）；暴露名字 246 → **266**，exit 0 |
+| **V11.18** | **词族排序修复**（Brown 语料词频）+ 修复「先截断后滤专有名词」+ 黏着词根退路 | `tests/test_word_family.py` 28 → **49** 项；退回旧排序键时其中 4 项立即失败（已验证非假绿） |
 
 > 至此 V11.8 之后新增的前端功能**全部有了无浏览器回归**，
 > 但它们**仍然没有一个人眼看过的界面** —— 那是 T1 唯一剩下的事。
+>
+> 📌 **V11.18 值得记住的一课**：V11.17 交付时 11 节无头回归全绿、28 项测试全过，
+> 但 `port` 的词族前几名是 `aport / porta / porty` —— **肉眼 5 秒就能发现的缺陷，测试全没抓到**。
+> 机验能验"跑不跑得通"，验不了"结果好不好用"。所以 T1 的实机验证不是走流程，是**必须**。
 
 ---
 
@@ -566,6 +602,46 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
 - **未做**：浏览器实机看一眼（并入 T1 验收项 7）。这是**唯一**剩下的收尾工作。
 - **用户已确认要自己实机验证**（09:48）：预览服务起在 **5099**（V11.17），
   `5000` 上的旧进程（PID 20748）服务的是 V11.15，**落后两个版本** —— 别拿它验收。
+- **用户回话「我去看验证一下有没有问题，我们推过去吧」→ 已 push**（09:52）。
+
+---
+
+### 2026-10-16 09:50–10:25 · WorkBuddy（V11.17 已推送后，自查发现排序缺陷 → V11.18 修复）
+
+- **触发**：用户说"我去看验证一下"，我在交付前**自己先模拟了一遍他会看到什么** ——
+  于是**立刻发现排序是坏的**：`port` 前几名是 `aport / porta / porth / porty`，
+  而 `transport` 在第 **122** 名、`portable` 第 **67** 名，全被 `limit=20` 截掉。
+- **这件事的教训**：V11.17 交付时 11 节无头回归**全绿**、28 项测试**全过**，却完全没抓到 ——
+  机验只能验"跑不跑得通"，验不了"结果好不好用"。**实机验证不可替代。**
+- **两个根因（都写进了 VERSION_HISTORY V11.18）**：
+  1. **排序退化**：所有候选只共享一个词干（`score` 恒为 1），于是退化成「词短优先」——
+     `aport`(5 字母) 赢过 `transport`(9 字母)。冷僻词挤掉常用词，功能等于废掉。
+  2. **顺序错误**：`picked = ranked[:limit]` 写在「取元数据 / 滤专有名词」**之前**，
+     `porth` / `oporto` 先占名额又被丢掉 → `limit=20` 实际只返回 **17** 条。
+- **修法**：
+  - 引入 `data/sources/brown.zip` 的词频（**这份语料在仓库里躺了很久，从未被任何代码引用过**），
+    建索引时同批灌进 `word_family.db` 的 `word_freq` 表（21,435 词），
+    排序键改成 `_rank_key` = 词频 → 义项数 → 共享词干数 → 词长 → 词形。
+  - **只统计小写形式**：语料里地名只会大写出现（`Newport` / `Portland`），
+    于是"出现过小写形式"成了「这不是专有名词」的证据 —— 补上主库 `pos_list`
+    只标 `noun` 漏标 `name` 的缺口（`oporto` 标了 name，`newport` 没标）。
+  - 把「取元数据 + 滤专有名词」提到**截断之前**（修 17 条那个 bug）。
+  - **黏着词根退路**：`spect` / `ject` / `scrib` 这类词根不是独立词条，`get_roots()` 拿不到
+    可用词干 → 直接查返回 0。现在退一步拿查询词自己当词干再试一次：
+    `spect` → respect / prospect / spectacle / inspect / spectator / retrospect。
+  - 新增 `--freq-only`（约 5 秒）便于单独重建词频表。
+- **顺带订正前端两处过时文案**（否则会误导用户）：
+  - 词族空状态的提示原本写着"别查词根（如 spect），查了会一无所获" ——
+    加了退路后这话**不成立了**，已改成"换个更常见的词试试（如 port / act / spect）"。
+  - 空闲态举例原写"port 会带出 import / export / transport"，但 **`export` 根本没有 `port` 词干**
+    （数据缺口），换成实际有的例子并补一句"按常用度排序"。
+- **回归**：`tests/test_word_family.py` 28 → **49** 项（新增第 7～10 节：词频计数 / 义项数 /
+  排序键 / 端到端排序与黏着词根退路）。
+  **做了假绿检验**：把 `_rank_key` 退回旧逻辑跑一次，其中 4 项立刻失败并打印出
+  `['aport', 'porta', 'porty']` —— 证明测试真的能抓到这个 bug，不是摆设。
+- **仍未做**：浏览器实机看一眼（T1 的 8 项）。这依然是**唯一**剩下的收尾工作。
+- **仍未做（属 T3）**：`export` / `support` 在 `family_stems` 里没有 `port` 词干，查不到 ——
+  数据缺口，不是排序问题，**没有假装修好**。
 
 ---
 

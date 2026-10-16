@@ -45,6 +45,8 @@ import sqlite3
 import sys
 import time
 import unicodedata
+import zipfile
+from collections import Counter
 
 from flask import Blueprint, jsonify, request
 
@@ -52,6 +54,7 @@ LOG = logging.getLogger(__name__)
 
 _MAIN_DB = None      # 主库（大，只读）
 _FAMILY_DB = None    # 派生反查库（小，可重建）
+_BROWN_ZIP = None    # 词频语料（可选；缺失时排序退化为「义项数优先」）
 _READY = None
 
 # ---------------------------------------------------------------- 词干归一
@@ -108,6 +111,17 @@ def set_family_db(path):
     global _FAMILY_DB, _READY
     _FAMILY_DB = path
     _READY = None
+
+
+def set_brown_zip(path):
+    """词频语料（Brown 语料 zip）。不设则用仓库自带路径；文件缺失时自动降级。"""
+    global _BROWN_ZIP
+    _BROWN_ZIP = path
+
+
+def _default_brown_zip():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, 'data', 'sources', 'brown.zip')
 
 
 def _main_conn():
@@ -194,6 +208,9 @@ def build_index(batch=50000, verbose=True):
     conn.execute('CREATE INDEX IF NOT EXISTS idx_family_word ON family_stems(word)')
     conn.commit()
     n_stems = conn.execute('SELECT COUNT(DISTINCT stem) FROM family_stems').fetchone()[0]
+
+    # 词频表是排序信号，和反查表同批建；语料缺失只会降级，不会让建索引失败
+    n_freq = build_freq_table(conn, verbose=verbose)
     conn.close()
 
     global _READY
@@ -220,6 +237,149 @@ def is_ready():
     except Exception:
         _READY = False
     return _READY
+
+
+# ---------------------------------------------------------------- 词频表（排序信号）
+
+_TOKEN_RE = re.compile(r"[A-Za-z]+(?:'[a-z]+)?")
+
+
+def count_words(text):
+    """把一段英文文本切成词形并计数 —— **只算小写形式**。
+
+    为什么只算小写：语料里地名/人名只会以大写出现（Newport、Portland、Brown），
+    而普通名词在句中必然有小写形式（"the port of Boston"）。所以「出现过全小写形式」
+    本身就是一条便宜又有效的「这不是专有名词」证据 —— 补上了主库 pos_list 只标 `noun`
+    而漏标 `name` 的那个缺口（oporto 被标了 name，newport 却没标）。"""
+    cnt = Counter()
+    for tok in _TOKEN_RE.findall(text or ''):
+        if tok.islower():
+            cnt[tok] += 1
+    return cnt
+
+
+def _brown_zip_path(zip_path=None):
+    return zip_path or _BROWN_ZIP or _default_brown_zip()
+
+
+def build_freq_table(conn, zip_path=None, verbose=True):
+    """把语料词频灌进 `word_freq` 表 —— 词族排序的主信号。
+
+    为什么需要它：没有词频时只能靠「词短优先」当次序，结果 `port` 的词族排在最前的是
+    aport / porta / porty（冷僻、单义项），而 transport 掉到第 122 名、portable 第 67 名，
+    全被 limit 截掉 —— 学习者要的恰好是那批常用词。
+
+    语料缺失不算错误：建一张空表，排序自动退化为「义项数优先」。
+    返回写入的词条数。
+    """
+    conn.execute('DROP TABLE IF EXISTS word_freq')
+    conn.execute('CREATE TABLE word_freq (word TEXT PRIMARY KEY, freq INTEGER NOT NULL)')
+    conn.commit()
+
+    path = _brown_zip_path(zip_path)
+    if not path or not os.path.exists(path):
+        if verbose:
+            print('词频语料不存在（%s）——排序退化为「义项数优先」' % path)
+        return 0
+
+    cnt = Counter()
+    with zipfile.ZipFile(path) as z:
+        for name in z.namelist():
+            if name.endswith('/'):
+                continue
+            cnt.update(count_words(z.read(name).decode('latin-1', 'ignore')))
+
+    # 只留出现 >= 2 次的词：语料里一次性出现的多半是拼写变体，噪声不值得占表
+    rows = [(w, c) for w, c in cnt.items() if len(w) >= 2 and c >= 2]
+    conn.executemany('INSERT OR REPLACE INTO word_freq (word, freq) VALUES (?, ?)', rows)
+    conn.commit()
+    if verbose:
+        print('词频表已建：%d 个词（语料 %s）' % (len(rows), os.path.basename(path)))
+    return len(rows)
+
+
+def _freq_map(words):
+    """批量取词频。老库没有 word_freq 表时返回空 dict（调用方自动降级）。"""
+    out = {}
+    if not words:
+        return out
+    conn = _family_conn()
+    try:
+        for i in range(0, len(words), 500):
+            chunk = words[i:i + 500]
+            marks = ','.join('?' * len(chunk))
+            try:
+                cur = conn.execute('SELECT word, freq FROM word_freq WHERE word IN (%s)' % marks,
+                                   chunk)
+            except sqlite3.OperationalError:
+                return {}          # 表不存在 = 索引是旧版建的，降级
+            for r in cur.fetchall():
+                out[r['word']] = r['freq']
+    finally:
+        conn.close()
+    return out
+
+
+def _count_senses(raw):
+    """义项数。definitions 列是 JSON 数组，元素数即义项数 —— 词频缺位时的第二信号。"""
+    if not raw:
+        return 0
+    try:
+        arr = json.loads(raw)
+        return len(arr) if isinstance(arr, list) else 1
+    except Exception:
+        return 1
+
+
+def _rank_key(cand, shared_stems, freq=0, senses=0):
+    """排序键（越小越靠前）：**常用词优先**。
+
+    依次比：语料词频 -> 义项数 -> 共享词干数 -> 词长 -> 词形（保证确定性）。
+    前两项是「这个词有多常用」的两个独立证据；第三项是「它有多像同族」。
+    """
+    return (-freq, -senses, -len(shared_stems), len(cand), cand)
+
+
+def _candidate_meta(words):
+    """批量取候选词的音标 / 首条释义 / 义项数 / 是否专有名词（按词聚合多行）。
+
+    一个词在主库里可能有多行（来自 kaikki / wordnet / unimorph 等不同源），
+    义项数取各源最大值而不是累加 —— 否则多源词会被自己的重复计数抬高。
+    """
+    out = {}
+    proper_only = set()
+    if not words:
+        return out
+    src = _main_conn()
+    try:
+        for i in range(0, len(words), 400):
+            chunk = words[i:i + 400]
+            marks = ','.join('?' * len(chunk))
+            rows = src.execute(
+                "SELECT word, pronunciation, definitions, pos_list FROM words "
+                "WHERE word IN (%s) AND definitions IS NOT NULL AND definitions != ''" % marks,
+                chunk).fetchall()
+            for r in rows:
+                w = r['word']
+                if _is_proper_noun(r['pos_list']):
+                    proper_only.add(w)          # 只要还有一行非专有，这个词就留下
+                    continue
+                proper_only.discard(w)
+                n = _count_senses(r['definitions'])
+                cur = out.get(w)
+                if cur is None:
+                    out[w] = {
+                        'phonetic': _first_phonetic(r['pronunciation']),
+                        'meaning': _first_definition(r['definitions']),
+                        'senses': n,
+                    }
+                else:
+                    cur['senses'] = max(cur['senses'], n)
+    finally:
+        src.close()
+    for w in proper_only - set(out):
+        out[w] = {'proper': True, 'phonetic': '', 'meaning': '', 'senses': 0}
+    return out
 
 
 # ---------------------------------------------------------------- 查询
@@ -276,19 +436,27 @@ def get_roots(word):
 
 
 def get_family(word, limit=20):
-    """返回同族词。members 按「共享词干数」降序，其次按词长升序（短词更核心）。"""
+    """返回同族词。members 按「常用度」降序：语料词频 -> 义项数 -> 共享词干数 -> 词长。"""
     w = (word or '').strip().lower()
     if not w:
         return {'word': w, 'roots': [], 'members': []}
 
     roots = get_roots(w)
-    if not roots:
-        return {'word': w, 'roots': [], 'members': []}
 
     # 【关键过滤 2】只保留"字面出现在查询词里"的词根再去匹配。
     # 不加这条时 dictionary 会带出 aria / arian / aries —— 因为它的词源里有个 ari 词干，
     # 而 "dictionary" 本身并不含 ari。要求词根必须是查询词的子串，这类噪音就断了根。
     roots = [s for s in roots if s in w]
+
+    if not roots:
+        # 【黏着词根退路】spect / ject / scrib 这类词根本身不是常用词，词源关系里
+        # 拿不到可用词干，直接查会返回 0 个同族词 —— 可这恰恰是"学会一个词根拿下一串词"
+        # 最该支持的场景（索引里 stem='spect' 有 30 个词：expect / inspect / prospect /
+        # respect / retrospect / spectacle…）。所以退一步：把查询词自己当词干试一次。
+        s = stem_of(w)
+        if s and s in w:
+            roots = [s]
+
     if not roots:
         return {'word': w, 'roots': [], 'members': []}
 
@@ -319,40 +487,32 @@ def get_family(word, limit=20):
     if not shared:
         return {'word': w, 'roots': roots, 'members': []}
 
-    # 排序：共享词干多的优先，其次词短者优先
-    ranked = sorted(shared.items(), key=lambda kv: (-len(kv[1]), len(kv[0])))
-    picked = ranked[:max(1, min(int(limit), 100))]
-    picked_words = [p[0] for p in picked]
+    # 先取元数据、先滤专有名词，**最后才截断**。
+    # 历史教训（V11.17 修）：早先的顺序是「先排序截断、再取元数据、再滤专有名词」，
+    # 于是 porth / oporto 这类地名先占掉名额、随后又被丢掉 —— limit=20 实际只返回 17 条，
+    # 而且真正该出现的常用词根本挤不进候选。顺序错了，两个毛病一起犯。
+    cands = sorted(shared)
+    meta = _candidate_meta(cands)
+    freq = _freq_map(cands)
 
-    # 批量取音标与释义（主库 words 按 word 有索引）
-    meta = {}
-    src = _main_conn()
-    try:
-        marks = ','.join('?' * len(picked_words))
-        rows = src.execute(
-            "SELECT word, pronunciation, definitions, pos_list FROM words "
-            "WHERE word IN (%s) AND definitions IS NOT NULL AND definitions != ''" % marks,
-            picked_words
-        ).fetchall()
-        for r in rows:
-            if _is_proper_noun(r['pos_list']):
-                continue          # 丢掉地名 / 人名（malta、porth 之类）
-            meta.setdefault(r['word'], (_first_phonetic(r['pronunciation']),
-                                        _first_definition(r['definitions'])))
-    finally:
-        src.close()
+    ranked = [(c, s) for c, s in shared.items()
+              if meta.get(c) and not meta[c].get('proper')]
+    ranked.sort(key=lambda kv: _rank_key(kv[0], kv[1],
+                                         freq.get(kv[0], 0),
+                                         meta[kv[0]]['senses']))
+    picked = ranked[:max(1, min(int(limit), 100))]
 
     members = []
     for cand, stems in picked:
-        if cand not in meta:
-            continue
-        ph, df = meta[cand]
+        m = meta[cand]
         members.append({
             'word': cand,
-            'phonetic': ph,
-            'meaning': df,
+            'phonetic': m['phonetic'],
+            'meaning': m['meaning'],
             'shared': sorted(stems),
             'score': len(stems),
+            'freq': freq.get(cand, 0),
+            'senses': m['senses'],
         })
     return {'word': w, 'roots': roots, 'members': members}
 
@@ -377,7 +537,7 @@ def _not_ready():
     return jsonify({
         'ok': False,
         'error': '词族索引尚未构建',
-        'hint': '运行：python web_service/word_family.py --build（约 20-30 秒，只需一次）',
+        'hint': '运行：python web_service/word_family.py --build（约 100 秒，只需一次）',
     }), 503
 
 
@@ -390,6 +550,15 @@ def api_family_status():
         try:
             info['stems'] = conn.execute('SELECT COUNT(DISTINCT stem) FROM family_stems').fetchone()[0]
             info['pairs'] = conn.execute('SELECT COUNT(*) FROM family_stems').fetchone()[0]
+            # 排序信号是否在位。语料缺失时排序退化为「义项数优先」，接口照常工作，
+            # 所以这个字段只是让前端/运维一眼看出「排出来的顺序凭什么」
+            try:
+                n = conn.execute('SELECT COUNT(*) FROM word_freq').fetchone()[0]
+                info['freq_words'] = n
+                info['ranking'] = 'corpus-freq' if n else 'senses-only'
+            except sqlite3.OperationalError:
+                info['freq_words'] = 0
+                info['ranking'] = 'senses-only'
         finally:
             conn.close()
     return jsonify(info)
@@ -417,8 +586,12 @@ def main(argv=None):
     argv = argv or sys.argv[1:]
     ap = argparse.ArgumentParser(description='词族索引构建与查询')
     ap.add_argument('--build', action='store_true', help='构建 / 重建词族反查表')
+    ap.add_argument('--freq-only', action='store_true',
+                    help='只重建词频表（约 5 秒），不动反查表')
     ap.add_argument('--main-db', default=None, help='主库路径（默认 data/unified_db/vocabulary.db）')
     ap.add_argument('--family-db', default=None, help='词族库路径（默认 data/word_family.db）')
+    ap.add_argument('--brown', default=None,
+                    help='词频语料 zip（默认 data/sources/brown.zip；缺失则退化为义项数排序）')
     ap.add_argument('--query', default=None, help='建完顺手查一个词，例如 --query portable')
     a = ap.parse_args(argv)
 
@@ -427,11 +600,24 @@ def main(argv=None):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     set_main_db(a.main_db or os.path.join(root, 'data', 'unified_db', 'vocabulary.db'))
     set_family_db(a.family_db or os.path.join(root, 'data', 'word_family.db'))
+    set_brown_zip(a.brown or _default_brown_zip())
 
     if a.build:
         print('主库: %s' % _MAIN_DB)
         print('词族库: %s' % _FAMILY_DB)
+        print('词频语料: %s' % _brown_zip_path())
         build_index()
+
+    if a.freq_only:
+        if not _FAMILY_DB or not os.path.exists(_FAMILY_DB):
+            print('词族库不存在，请先 --build：%s' % _FAMILY_DB)
+            return 1
+        conn = _family_conn()
+        try:
+            print('词频语料: %s' % _brown_zip_path())
+            build_freq_table(conn)
+        finally:
+            conn.close()
 
     if a.query:
         if not is_ready():
@@ -440,9 +626,11 @@ def main(argv=None):
         d = get_family(a.query)
         print('\n%s 的词根: %s' % (d['word'], ', '.join(d['roots'])))
         print('%s 的同族词（共 %d）:' % (d['word'], len(d['members'])))
+        print('   %-18s %-7s %-6s %-18s %s' % ('word', 'freq', '义项', '音标', '释义'))
         for m in d['members'][:20]:
-            print('   %-18s %-18s %s   [共享 %s]' %
-                  (m['word'], m['phonetic'][:16], m['meaning'][:44], ','.join(m['shared'])))
+            print('   %-18s %-7d %-6d %-18s %s   [共享 %s]' %
+                  (m['word'], m.get('freq', 0), m.get('senses', 0), m['phonetic'][:16],
+                   m['meaning'][:40], ','.join(m['shared'])))
     return 0
 
 

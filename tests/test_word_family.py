@@ -81,6 +81,85 @@ def main():
         print('  [跳过] 词族库未建（%s）' % fam_db)
         print('         建索引：python web_service/word_family.py --build')
 
+    # --- 7 词频：只在排序信号里用得上 ---
+    print('\n7) 语料词频（排序主信号）')
+    c = wf.count_words('The port is Port. port PORT New port. Newport')
+    check("只数小写：3 个 'port'（句首 Port / 全大写 PORT 都不算）",
+          c['port'] == 3, dict(c))
+    check("地名 'Newport' 不计入（补上 pos_list 漏标 name 的缺口）",
+          'newport' not in c, dict(c))
+    check("句首 'The' / 'New' 不计入", 'the' not in c and 'new' not in c)
+    check('空文本不报错', len(wf.count_words('')) == 0)
+    check('None 不报错', len(wf.count_words(None)) == 0)
+
+    # --- 8 义项数（排序第二信号）---
+    print('\n8) 义项数（词频缺位时的第二信号）')
+    check('两条义项 -> 2', wf._count_senses('[{"text":"a"},{"text":"b"}]') == 2)
+    check('一条义项 -> 1', wf._count_senses('[{"text":"a"}]') == 1)
+    check('空数组 -> 0', wf._count_senses('[]') == 0)
+    check('空值 -> 0', wf._count_senses(None) == 0)
+    check('坏 JSON 不抛异常', wf._count_senses('not json') == 1)
+
+    # --- 9 排序键：常用词优先（V11.18 修的核心缺陷）---
+    print('\n9) 排序键：常用词优先')
+    # 词频高的必须排在前面，哪怕它更长
+    check('report(freq=153) 排在 aport(freq=0) 前面',
+          wf._rank_key('report', {'port'}, 153, 13) < wf._rank_key('aport', {'port'}, 0, 1))
+    # 词频相同比义项数
+    check('同词频时义项多的靠前',
+          wf._rank_key('aaa', {'s'}, 0, 9) < wf._rank_key('bbb', {'s'}, 0, 1))
+    # 词频与义项都相同，比共享词干数
+    check('同词频同义项时共享词干多的靠前',
+          wf._rank_key('aaa', {'p', 'o'}, 0, 1) < wf._rank_key('bbb', {'p'}, 0, 1))
+    # 前三项全同才比长度（旧的错误实现把长度当主要依据）
+    check('全同时短词靠前',
+          wf._rank_key('ab', {'s'}, 0, 1) < wf._rank_key('abcd', {'s'}, 0, 1))
+    check('完全同分时按词形稳定排序（保证结果确定）',
+          wf._rank_key('abc', {'s'}, 0, 1) < wf._rank_key('abd', {'s'}, 0, 1))
+
+    # --- 10 端到端排序（需要索引 + 词频表，缺则跳过）---
+    print('\n10) 端到端排序与黏着词根退路')
+    has_freq = False
+    if exists:
+        import sqlite3
+        try:
+            cc = sqlite3.connect(fam_db)
+            has_freq = cc.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='word_freq'"
+            ).fetchone()[0] > 0
+            cc.close()
+        except Exception:
+            has_freq = False
+
+    if not exists:
+        print('  [跳过] 词族库未建')
+    elif not has_freq:
+        print('  [跳过] 词频表未建（python web_service/word_family.py --freq-only）')
+    else:
+        wf.set_main_db(os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db'))
+        d = wf.get_family('port', limit=20)
+        words = [m['word'] for m in d['members']]
+        check('limit=20 真的返回 20 条（专有名词不再白占名额）',
+              len(words) == 20, '实际 %d：%s' % (len(words), words))
+        # 这 4 个是旧实现的惨案：它们的词频为 0，却因为"词短"排在 import/report 前面
+        noise = [w for w in ('aport', 'porta', 'porty', 'sporto', 'oporto', 'porth',
+                             'newport', 'portland') if w in words[:10]]
+        check('前 10 名不含冷僻词/地名', not noise, noise)
+        want = {'report', 'portion', 'sport', 'transport', 'import', 'support',
+                'portable', 'porter', 'airport', 'proportion', 'transportation'}
+        hit = len(want & set(words[:10]))
+        check('前 10 名里 >= 6 个是常用词', hit >= 6,
+              '命中 %d 个：%s' % (hit, sorted(want & set(words[:10]))))
+        check('report 排在第一（语料词频最高）', words and words[0] == 'report',
+              words[:3])
+
+        # 黏着词根退路：spect 不是独立词条，退一步拿它自己当词干
+        ds = wf.get_family('spect', limit=10)
+        sw = [m['word'] for m in ds['members']]
+        check('spect（黏着词根）能查到同族词', len(sw) >= 5, sw)
+        check('spect 的常见成员在前（respect / prospect / inspect / spectacle）',
+              len({'respect', 'prospect', 'inspect', 'spectacle'} & set(sw)) >= 3, sw[:6])
+
     failed = [r for r in _RESULTS if not r[0]]
     print('\n' + '-' * 60)
     print('共 %d 项，通过 %d，失败 %d' % (len(_RESULTS), len(_RESULTS) - len(failed), len(failed)))

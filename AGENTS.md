@@ -101,12 +101,15 @@ node tests/verify_frontend_headless.js
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族纯函数与过滤器，28 项（秒级，不重建索引）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，49 项（秒级；含端到端排序断言，需索引已建）
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_console_safety.py    # V11.16 输出编码回归，6 项
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py  # V11.16 真启动一次服务再校验，约 10 秒
 
-# V11.15 词族：首次使用必须建索引（约 100 秒，只需一次）
+# V11.15 词族：首次使用必须建索引（约 65 秒，只需一次）
 & f:/etymology-rag/venv_rag/Scripts/python.exe web_service/word_family.py --build
+#   --build 会同时建两张表：family_stems（词干反查）+ word_freq（语料词频，排序用）
+#   词频来自 data/sources/brown.zip —— 它在 data/ 下、不进版本库，换机器后不存在，
+#   排序会自动退化为「义项数优先」（仍可用）。补词频：--freq-only（约 5 秒）
 # 建完可自查：--query portable
 
 # 前端语法（node 需要盘符路径，不能用 /f/...）
@@ -151,6 +154,8 @@ V11.16 起 `web_api.py` / `ai_helper.py` / `word_family.py` 会自己做这个�
 | `.gitignore` 曾被存成 UTF-16 | git 会把 UTF-16 的 .gitignore 当二进制，规则**静默失效**。已修为 UTF-8（2026-10-16）。改这个文件后务必用 `git status` 确认规则真的生效。 |
 | **输出被重定向时 `print` 中文/emoji 会崩** | 本机 stdout 编码是 cp1252，只有"真实控制台"才走 UTF-8。写日志文件 / 后台任务 / 管道时 `print("中文")` 直接抛 `UnicodeEncodeError`。**在 `except` 分支里 print 更致命** —— 处理器自己抛出后就没有任何降级路径（V11.16 的 P1 就是这样把整个服务弄死的）。入口模块用 `console_io.make_console_safe()`，异常分支用 `console_io.safe_print()`。`logging` 不受影响（它会自己吞掉编码异常）。 |
 | 服务端口上常有**旧进程** | 2026-10-16 在 5000 端口先后发现过 V11.13、V11.15 的僵尸进程。起服务前先 `curl http://localhost:5000/api/stats` 看 `version` 是不是当前版本。 |
+| **测试全绿 ≠ 结果能用** | V11.17 的词族功能：11 节无头回归全绿、28 项测试全过，但返回的 `port` 词族前几名是 `aport / porta / porty`（冷僻词），真正该学的 `transport` 掉到第 122 名。**机验只能验"跑不跑得通"，验不了"结果好不好用"** —— 交付前一定要自己先看一眼真实输出，别只看退出码。 |
+| **列表类接口要盯排序** | 排序是"可用"与"不可用"的分水岭。同分时若拿词长当次序，冷僻短词必定挤掉常用长词。要给排序一个**真实的质量信号**（本项目用 Brown 语料词频），并且**先过滤再截断** —— 反过来会让被过滤掉的条目白占名额（V11.18 前 `limit=20` 只返回 17 条）。 |
 
 ---
 

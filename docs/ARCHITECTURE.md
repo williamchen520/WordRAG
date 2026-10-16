@@ -17,7 +17,8 @@
   morpheme_processing 2.0k / tests 2.2k / tools 0.5k）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
-  V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`）
+  V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
+  V11.18 给词族加了语料词频表与排序规则）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -107,8 +108,10 @@
 ```
 family-module.js → GET /api/word-family/status        ← 先问索引建没建（V11.17 起）
                  → GET /api/word-family/<w>?limit=20  → word_family.py
-                 → word_family.db（词干反查索引，52MB）
-                 → vocabulary.db（取音标/释义，只读）
+                 → word_family.db
+                     ├─ family_stems（词干反查索引，19.2 万词干 / 88.8 万对）
+                     └─ word_freq（语料词频，21,435 词，排序主信号 —— V11.18 起）
+                 → vocabulary.db（取音标 / 释义 / 义项数，只读）
      一键加入词表 → addToVocabBook() → 流 2（单词本）→ 自动同步
 ```
 
@@ -120,6 +123,14 @@ family-module.js → GET /api/word-family/status        ← 先问索引建没�
 （`family-module.js` 的 `ensureIndexChecked`；`tests/verify_frontend_headless.js` 第 11.3 节
 用请求计数把这条钉住了）。
 
+**词族的排序规则（V11.18 定）**：members 的顺序是
+**语料词频 → 义项数 → 共享词干数 → 词长 → 词形**（`_rank_key`）。
+排序是**这个功能的成败所在**：只共享一个词干时所有候选同分，若拿"词短优先"当次序，
+`aport` 会赢过 `transport` —— 冷僻词挤掉常用词，功能就废了。
+词频来自 `data/sources/brown.zip`（Brown 语料），**只统计小写形式**，
+这顺带补上了主库 `pos_list` 漏标专有名词的缺口（`newport` 标的是 `noun` 而非 `name`）。
+语料缺失（换机器后 `data/` 不在版本库里）时排序退化为「义项数优先」，仍远好于旧行为。
+
 ---
 
 ## 4. 数据层（三个库，职责绝对不混）
@@ -128,7 +139,7 @@ family-module.js → GET /api/word-family/status        ← 先问索引建没�
 |---|---|---|---|
 | `data/unified_db/vocabulary.db`（4GB） | 主数据，139 万词 | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
-| `data/word_family.db`（52MB） | 词干反查派生索引 | `word_family.py --build` | 可随时重建 |
+| `data/word_family.db`（52MB） | 词干反查派生索引 + 语料词频 | `word_family.py --build`（词频表可 `--freq-only` 单独重建） | 可随时重建 |
 
 ⚠️ `words.morphemes` 这一列**名不副实**：存的是屈折变位表（forms），不是词素切分。
 真正有用的同根关系在 `relations` 表的 `etymology_relation` 类型里，
