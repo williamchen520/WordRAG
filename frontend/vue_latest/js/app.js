@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.32';
+var APP_VERSION = 'V11.33';
 
 // ==================== 图谱配置常量 ====================
 
@@ -514,6 +514,14 @@ createApp({
             return tags;
         };
 
+        // V11.33：反义里有一类「结构上不是词形」的条目（Wiki 模板/义项注解泄漏，
+        // 如 `absolute -> antonym(s) of “independent of references`）。它们不展示，
+        // 但**不许静默消失** —— 隐藏了多少条由 hiddenRelationCount 报给界面。
+        // 名单只有一份，在 constants.js 的 HIDDEN_RELATION_SUB_CATEGORIES。
+        var isHiddenRelationSub = function(sub) {
+            return HIDDEN_RELATION_SUB_CATEGORIES.indexOf(sub) !== -1;
+        };
+
         // 扁平关系项：每条关系带 数据源 / 分类槽 / 标签（各源独立，不合并）
         var relationItems = computed(function() {
             var info = wordInfo.value;
@@ -545,6 +553,8 @@ createApp({
                                         target: it.target,
                                         relation_type: it.relation_type,
                                         source: src,
+                                        sub_category: sub,
+                                        hidden: isHiddenRelationSub(sub),
                                         detail_category: det,
                                         slot: src + ' / ' + cat + ' / ' + sub + ' / ' + det,
                                         tags: collectRelationTags(it, src)
@@ -572,6 +582,8 @@ createApp({
                             target: target,
                             relation_type: types[t],
                             source: srcList.length ? srcList.join(' + ') : '未知数据源',
+                            sub_category: '未分类',
+                            hidden: false,
                             detail_category: '未分类',
                             slot: '未分类',
                             tags: collectRelationTags(it2 || {}, '未知数据源')
@@ -651,11 +663,14 @@ createApp({
             var srcSel = sourceFilter.value;
             var slotSel = slotFilter.value;
             var tagSel = tagFilter.value;
-            if (!srcSel.length && !slotSel.length && !tagSel.length) return items;
 
+            // V11.33：这里**不再**写「没有任何筛选就直接 return items」的捷径。
+            // 那条路会绕过下面所有过滤条件（包括 hidden），是埋着的坑 ——
+            // 只要以后再加一个过滤维度，很容易只顾循环、漏了捷径。
             var out = [];
             for (var i = 0; i < items.length; i++) {
                 var it = items[i];
+                if (it.hidden) continue;
                 if (srcSel.length && srcSel.indexOf(it.source) === -1) continue;
                 if (slotSel.length && slotSel.indexOf(it.slot) === -1) continue;
                 if (tagSel.length) {
@@ -753,6 +768,17 @@ createApp({
                 total += counts[keys[i]];
             }
             return total;
+        });
+
+        // V11.33：被隐藏的无效条目数（反义里那些模板/注解泄漏）。
+        // 界面上要显示这个数 —— 「结果变少了」必须说清楚少了什么、为什么。
+        var hiddenRelationCount = computed(function() {
+            var items = relationItems.value;
+            var n = 0;
+            for (var i = 0; i < items.length; i++) {
+                if (items[i].hidden) n++;
+            }
+            return n;
         });
 
         // V11.24：是否已在单词本（详情页「📒 加入单词本」按钮的状态）
@@ -1371,6 +1397,7 @@ createApp({
             relationsBySourceView: relationsBySourceView,
             relationsByType: relationsByType,
             relationsCount: relationsCount,
+            hiddenRelationCount: hiddenRelationCount,
             relationsViewMode: relationsViewMode,
             resetDetailTranslation: resetDetailTranslation,
             searchHistory: searchHistory,
@@ -1844,6 +1871,7 @@ createApp({
             etymologyText: etymologyText,
             relationsByType: relationsByType,
             relationsCount: relationsCount,
+            hiddenRelationCount: hiddenRelationCount,
             relationItems: relationItems,
             filteredRelationItems: filteredRelationItems,
             relationsBySourceView: relationsBySourceView,

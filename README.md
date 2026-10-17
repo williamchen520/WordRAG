@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.32**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.33**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -84,7 +84,7 @@ cd web_service
 ### 1.6 无浏览器也能验（回归命令）
 
 ```bash
-node tests/verify_frontend_headless.js          # 前端无头运行时验证（20 节，能抓整站白屏）
+node tests/verify_frontend_headless.js          # 前端无头运行时验证（21 节，能抓整站白屏）
 node tests/measure_cloze_coverage.js            # 例句挖空的「例句可用率」测量（可复现，见第 6.5 节）
 python tests/_falsify_v1126.py                  # 假绿检验 V11.26 的 6 项：改坏 → 断言必须红 → md5 还原
 python tests/_falsify_v1127.py                  # 假绿检验 V11.27 的 8 项（例句挖空），复用 v1126 的驱动
@@ -92,11 +92,15 @@ python tests/_falsify_v1128.py                  # 假绿检验 V11.28 的 7 项�
 python tests/_falsify_v1130.py                  # 假绿检验 V11.30 的 7 项（拉丁前缀归一，含 2 项反向约束）
 python tests/_falsify_v1131.py                  # 假绿检验 V11.31 的 6 项（图谱样式表守卫，含 3 项反向约束）
 python tests/_falsify_v1132.py                  # 假绿检验 V11.32 的 9 项（WordNet 字段映射/回填守卫，含 2 项反向约束）
+python tests/_falsify_v1133.py                  # 假绿检验 V11.33 的 10 项（反义分类/隐藏守卫，含 2 项反向约束）
 ./venv_rag/Scripts/python.exe tests/check_wordnet_backfill.py      # 回填逻辑小库守卫，17 项（用真库 DDL 建临时库）
 ./venv_rag/Scripts/python.exe tests/check_wordnet_field_map.py     # WordNet 字段映射守卫：权威表 / 消费方不许抄 / 源→映射 / 前端覆盖（见第 6.9 节）
 ./venv_rag/Scripts/python.exe data_processing/backfill_wordnet_relations.py --help  # 增量回填（默认干跑，--apply 才写库）
 ./venv_rag/Scripts/python.exe tests/measure_family_quality.py      # 词族质量测量：写死 40 个词，前后对照
 ./venv_rag/Scripts/python.exe tests/measure_relation_gap.py        # 词汇关系扩展的「数据可行性」测量（只读，8 节，见 docs/RELATION_ROADMAP.md）
+./venv_rag/Scripts/python.exe tests/measure_antonym_quality.py     # 反义纯度测量（只读，8 节，见第 6.10 节）
+./venv_rag/Scripts/python.exe tests/check_antonym_taxonomy.py      # 反义分类守卫：规则↔库逐行重算 / 前端隐藏名单对账
+./venv_rag/Scripts/python.exe tests/check_antonym_backfill.py      # 反义回填小库守卫（用真库 DDL 建临时库）
 ./venv_rag/Scripts/python.exe tests/check_ctx_contract.py           # ctx 契约：模块↔模块依赖漂移 + 悬空读必须为空
 ./venv_rag/Scripts/python.exe tests/measure_ctx_surface.py          # ctx 表面测量（--freeze 重建契约快照）
 ./venv_rag/Scripts/python.exe tests/test_translate_contract.py     # 翻译接口契约，14 项
@@ -503,7 +507,57 @@ python data_processing/build_unified_db.py \
 ② `related`（兼容字段，= `similar_to` ∪ `also_see`）与新导入的两个类型有 **53,547 对重复**，
 删它要动 145k 行既有数据，与「旧数据一条没变」冲突，因此**故意保留**。
 
-### 6.10 其他
+### 6.10 反义关系分层：先订正自己的基线，再决定「清什么」「不做什么」（V11.33）
+
+这一节记的是一次**结论被数据推翻**的过程 —— 路线图最初写「23,689 条反义里 13% 是噪声」，
+实测发现那个口径把**构词方式当成了噪声标签**。
+
+**错在哪**：「带否定前缀」被直接当成「脏」。可 `happy → unhappy`、`possible → impossible`、
+`regular → irregular` 全都带否定前缀 —— 那是最该教的反义词。原文档举的四个噪声样例里，
+`abled → disabled` 本身就是完全正常的反义。按那个口径清洗，等于**把最好的反义词删掉**。
+
+**重新量（判据落在数据侧：这个词在不在 WordNet 的 147,306 条人工编目里）**：
+
+| 情形 | 条数 | 占全部 | 处理 |
+|---|---:|---:|---|
+| 结构非法（`antonym(s) of “independent of references`、`by choice`） | 535 | 2.26% | 前端**隐藏**，并显示隐藏了多少条 |
+| 生造/冷僻否定形（`nonabhorrent`，带前缀侧不是词条） | 1,717 | 7.25% | 单列一格「生造形」，**仍然展示** |
+| 否定派生但两侧都是词（`happy/unhappy`） | 4,037 | 17.04% | 单列一格「否定派生」 |
+| 两侧都可分级（`hot/cold`） | 4,807 | 20.29% | 细类记 `等级反义` |
+| 其余词级反义 | 12,593 | 53.16% | 正常 |
+
+真噪声 **9.5%**，而不是 13%。
+
+**三条规矩**：
+
+1. **判据的方向就是设计。** 该看的是「**带前缀那一侧**是不是词条」，不是基形。
+   看反了会误杀 `finity/infinity`、`abled/disabled`、`scathed/unscathed` —— 它们的基形
+   都不是独立词条（逆构/黏着形），但派生形是，这 58 条全是真反义。
+2. **判据要落在数据侧，不能落在字符串上。** 「带否定前缀」是字符串特征，会同时命中
+   `unhappy`（要留）和 `nonabhorrent`（要标）。真正分得开它们的是词表 membership。
+   ⚠️ 也**不能拿 kaikki 当词表**：它 1.36M 条，连 `nonabhorrent` 都收，等于判不出来。
+3. **能标就不删。** `unbiblical`、`hittable/unhittable` 在 WordNet 里没有但确实是词，
+   删错不可逆；所以「生造形」只单列、不隐藏。只有**结构上不可能是词形**的才隐藏，
+   且隐藏数必须显示出来（降级不许静默）。
+
+**明确不做的**：「互补 / 等级 / 关系」三分。实测有 POS 的只有 30%，两侧都可分级的只有 29%，
+而「互补 vs 关系」**没有任何数据源**（WordNet 的 antonym 指针不分类型）。
+硬做三分就是把猜测写成事实。只输出有证据的标签（两侧都有比较级 → `等级反义`，其余记 `词汇反义`）。
+
+**落地结果**：25,365 条分类槽改写，`relations` **4,940,254 条一条没变**、
+`relation_categories` **5,156,540 条一条没变**、非反义分类行签名未变、重算 **0 行不一致**；
+`sub_category` 从 2 种（kaikki 英文 `antonym` / wordnet 中文 `反义关系`）变成 4 种中文子类。
+守卫 `check_antonym_taxonomy.py`（规则↔库逐行重算）+ `check_antonym_backfill.py`（小库 9 组断言）
++ `_falsify_v1133.py` **10 项**（含 2 项反向约束：把守卫自己的判据放水，必须变红）。
+
+⚠️ **两个如实记下的**（详见 `docs/RELATION_ROADMAP.md` §10.4 / §10.5）：
+① **义项级反义被拍平成词级**（`buy → cheap`、`free → literal`），全部来自 kaikki；
+库里没有义项 id 可引用，**清不掉**，只能记录。
+② kaikki 侧**其余 6 个语义关系**的 `sub_category` 仍是英文字段名（`related` 92,805 /
+`synonym` 41,816 / `hyponym` 34,735 / … 合计 **183,041 行**）—— 纯展示命名缺陷，
+单独一项做，不混进这次提交。
+
+### 6.11 其他
 
 - 语音输入（手动控制启停）、单词发音（浏览器原生 speechSynthesis）
 - 双语翻译（英→中）、意见反馈
@@ -607,48 +661,59 @@ archive/                    遗留快照，不参与链路，勿引用
 | **V11.30** | **词族前缀归一**：词源只给带前缀拉丁形态的词（`export` / `support`）接回已知词根；三条**量出来的**判据（语料承认的形态 + 正字法对齐 + 词根不许是前缀形体）；索引 88.8 万 → **89.3 万**对；**后端第二次递增**（`API_VERSION` → V11.30） |
 | **V11.29** | **验证层加固**（外部架构评审的可采取项）：加载顺序单一来源 + 孤儿检测；新增 ctx 契约检查（42 个模块↔模块依赖点冻结）；关键接口 124 → 128 项；`ai-module.js` 局部 `ctx` 改名；README 补「主库怎么来」。**界面行为零变化，`API_VERSION` 仍 V11.28** |
 | **V11.32** | **补导入 WordNet 的 11 个关系字段**（词汇关系扩展第 1 项）：**不是"漏了 11 项"，是同一张字段清单手抄在五处、两份只有 6 项** → 301,412 条关系**静默消失**。抽成唯一权威 `data_processing/wordnet_fields.py` + 增量回填（备份 → 单事务 → 按类型对账）；`relations` 464 万 → **494 万**、类型 11 → **21**、**旧类型行数一条没变**；前端补齐全部 21 个类型名与颜色。**`web_service/` 未动，`API_VERSION` 仍 V11.30** |
+| **V11.33** | **反义关系分层**（词汇关系扩展第 2 项）：**先订正路线图自己的基线** —— 「13% 是噪声」把构词方式当成了噪声，其中大部分是 `happy/unhappy` 这类真反义。重新量出真噪声 **9.5%**（结构非法 2.26% + 生造形 7.25%）。新增唯一权威 `data_processing/antonym_taxonomy.py`（5 类互斥判据，判据落在 **WordNet 词条库**这个数据侧）+ 只改分类槽的回填（**25,365 行**，`relations`/`relation_categories` 行数一条没变）；前端隐藏结构非法的 535 条并**报出隐藏条数**。「互补/等级/关系」三分**明确不做**（POS 只有 30%、无数据源）。守卫 2 个 + 假绿检验 **10 项**全 HIT。**`API_VERSION` 仍 V11.30** |
 
 > 完整版本历史（含 V10 早期逐版记录、每次事故的根因分析、代码行数统计）见 `docs/VERSION_HISTORY.md`。
 
-### 8.3 当前最新版本：V11.32
+### 8.3 当前最新版本：V11.33
 
-- **修的是一个"错得不响"的导入缺陷（词汇关系扩展第 1 项）**：`data/sources/wordnet/wordnet.jsonl`
-  里一直有 11 个关系字段、约 30 万条关系，主库**一条都没有**。根因**不是漏了 11 项**，
-  而是同一张字段清单被**手抄在五处**（提取脚本的清单、两个 `field_mapping`、
-  `classify_relation` 的 `relation_map`、连测量脚本自带的字段表），其中**两份只有 6 项** ——
-  于是**改哪一份都不会变红**，关系静默消失、**没有任何一步报错**。
-- **修法**：字段 → `relation_type` → 分类槽这条链抽进唯一权威
-  `data_processing/wordnet_fields.py`，五个消费方全部 import；**import 失败要炸，不许退回旧表**。
-- **为什么不是"重跑管线"**：全量管线有 1.66 GB 中间产物 + 4.26 GB 主库，而且**端到端从没复跑过**。
-  所以只做**增量回填**：备份 → 单事务 → 按类型逐个对账，**不碰 `build_unified_db.py`**。
-- **实测**：干跑 301,412 条 → 计划 301,195 插入 + 217 合并 + 0 跳过；真写 51.6 s 备份 + 215.1 s 单事务，
-  **结果与计划逐项相等**。`relations` 4,639,059 → **4,940,254**、`relation_categories`
-  4,855,128 → **5,156,540**、`relation_type` 11 → **21**，**12 个旧类型行数一个没变**
-  （变了 `diff_snapshot` 直接报错，不接受"总数看起来差不多"）。
-- **前端一并补齐**：`relationTypeName` / `NODE_COLORS` / `EDGE_COLORS` 各加 15 个 key。
-  顺带发现库里 `etymology_relation`（153 万行）与 `morphophonology`（30.4 万行）
-  **前端一直没有中文名**；现在三张表覆盖库里**全部 21 个**类型（守卫从源码解析表格后与库对账，不靠人看）。
-- **补三个守卫**：`check_wordnet_backfill.py`（17/17，用真库 DDL 建临时库验合并/幂等）、
-  `check_wordnet_field_map.py`（5 节：权威表自洽 / 消费方不许再自带字面量 /
-  **读源的 key 要求都在映射里** / 新类型真有行 / 前端覆盖全库类型）、
-  `_falsify_v1132.py`（9 项含 2 项反向约束，全部 md5 逐字还原）。
-- ⚠️ **「A 表 == B 表」查不出这种病**：两份都缺同样的 11 项，比对自然通过。
-  所以必须补一条**反方向**的检查（源 → 映射），两个方向合起来才闭环。
-- ⚠️ **挖出但没修的两件事**（已记进 `docs/RELATION_ROADMAP.md` §9.4 / §9.5，别当成已完成）：
-  ① `/api/word/<w>/network` 的 `LIMIT` **没有 `ORDER BY`** → SQLite 按 rowid 取，
-  新行 rowid 在末尾、**系统性落在截断线外**（实测 `tree` 只返回 `{derivation: 60}`，
-  而库里明明有 holonym 3 / meronym 13）；同一批数据在 `/api/word/<w>/relations` 里**完整可见**。
-  ② `related`（145,132 行）与新导入的 `similar_to`/`also_see` 有 **53,547 对重复** ——
-  删它要动 145k 行既有数据，与「旧数据一条没变」直接冲突，故意保留。
+- **做的是「先订正自己的结论，再动数据」**（词汇关系扩展第 2 项）。路线图原本写
+  「23,689 条反义里 **13%** 是『给原词加否定词缀』的噪声，要先清掉」。实测发现**这个结论是错的**：
+  它把**构词方式当成了噪声标签**。`happy → unhappy`、`possible → impossible`、
+  `regular → irregular` 全都带否定前缀 —— 按那个口径清洗，等于**把最该教的反义词删掉**。
+  原文举的噪声样例里，`abled → disabled` 本身就是完全正常的反义。
+- **重新量，判据落在数据侧**（这个词在不在 WordNet 的 147,306 条人工编目里，而不是字符串像不像）：
+
+  | 情形 | 条数 | 占全部 | 处理 |
+  |---|---:|---:|---|
+  | 结构非法（`antonym(s) of “independent of references`、`by choice`） | 535 | 2.26% | 前端隐藏 + 报出隐藏数 |
+  | 生造/冷僻否定形（`nonabhorrent`，带前缀侧不是词条） | 1,717 | 7.25% | 单列「生造形」，仍然展示 |
+  | 否定派生但两侧都是词（`happy/unhappy`） | 4,037 | 17.04% | 单列「否定派生」 |
+  | 两侧都可分级（`hot/cold`） | 4,807 | 20.29% | 细类记「等级反义」 |
+  | 其余词级反义 | 12,593 | 53.16% | 正常 |
+
+  真噪声 **9.5%**，而不是 13%。
+- **判据的方向就是设计**：该看的是「**带前缀那一侧**是不是词条」，不是基形。看反了会误杀
+  `finity/infinity`、`abled/disabled`、`scathed/unscathed`（基形是逆构/黏着形，派生形才是词）。
+  也**不能拿 kaikki 当词表** —— 它 1.36M 条，连 `nonabhorrent` 都收，等于判不出来。
+- **明确不做的事**：「互补 / 等级 / 关系」三分。有 POS 的只有 30%，两侧都可分级的只有 29%，
+  而「互补 vs 关系」**没有数据源**（WordNet 的 antonym 指针不分类型）。硬做 = 把猜测写成事实。
+- **实测**：干跑 25,365 条分类行全要改；真写 **56.3 s 备份 + 16.2 s 单事务**，改 **25,365 行**。
+  `relations` **4,940,254 一条没变**、`relation_categories` **5,156,540 一条没变**、
+  **非反义分类行签名未变**（行数 + id 和 + 三列长度和）、重算一遍 **0 行待更新**（幂等自证）。
+  `sub_category` 从 2 种（kaikki 英文 `antonym` / wordnet 中文 `反义关系`）变成 4 种中文子类。
+- **能标就不删**：`unbiblical`、`hittable/unhittable` 在 WordNet 里没有但确实是词，
+  删错不可逆 → 「生造形」只单列、不隐藏；只有**结构上不可能是词形**的才隐藏，
+  且隐藏数必须显示（降级不许静默）。
+- **补三个守卫**：`check_antonym_backfill.py`（小库 9 组断言，用真库 DDL 建临时库）、
+  `check_antonym_taxonomy.py`（5 节：权威自洽 / 覆盖合法 / **规则↔库逐行重算 0 不一致** /
+  证据与 POS / **前端隐藏名单与库对账**，§3 与 §5 各有内建自测）、
+  `_falsify_v1133.py`（**10 项含 2 项反向约束**，全部 md5 逐字还原）。
+- ⚠️ **挖出但没修 / 清不掉的两件事**（已记进 `docs/RELATION_ROADMAP.md` §10.4 / §10.5）：
+  ① **义项级反义被拍平成词级**（`buy → cheap`、`free → literal`），全部来自 kaikki；
+  库里**没有义项 id 可引用**，机械上区分不了，只能如实记录。
+  ② kaikki 侧**其余 6 个语义关系**的 `sub_category` 仍是英文字段名
+  （`related` 92,805 / `synonym` 41,816 / `hyponym` 34,735 / … 合计 **183,041 行**）——
+  纯展示命名缺陷，单独一项做，不混进这次提交（混进来会让「只有反义行变了」这个结论变浑）。
 - **本轮没动 `web_service/`**（`git status` 可证），**`API_VERSION` 仍 V11.30**。
 - 复现：
   ```bash
-  ./venv_rag/Scripts/python.exe data_processing/backfill_wordnet_relations.py        # 干跑（不写库）
-  ./venv_rag/Scripts/python.exe tests/check_wordnet_backfill.py                       # 17/17
-  ./venv_rag/Scripts/python.exe tests/check_wordnet_field_map.py                      # 5 节
-  ./venv_rag/Scripts/python.exe tests/_falsify_v1132.py                               # 9 项，md5 还原
+  ./venv_rag/Scripts/python.exe tests/measure_antonym_quality.py                   # 8 节纯度测量（只读）
+  ./venv_rag/Scripts/python.exe data_processing/backfill_antonym_taxonomy.py       # 干跑（不写库）
+  ./venv_rag/Scripts/python.exe tests/check_antonym_backfill.py                    # 小库 9 组
+  ./venv_rag/Scripts/python.exe tests/check_antonym_taxonomy.py                    # 5 节 + 2 处自测
+  ./venv_rag/Scripts/python.exe tests/_falsify_v1133.py                            # 10 项，md5 还原
   ```
-
 
 ---
 
@@ -677,7 +742,7 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | 测试 | 内容 |
 |---|---|
-| `tests/verify_frontend_headless.js` | **前端无头运行时验证（20 节）**：VM 里加载全部 17 个 JS 文件（16 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **352 个名字 / 128 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性
+| `tests/verify_frontend_headless.js` | **前端无头运行时验证（21 节）**：VM 里加载全部 17 个 JS 文件（16 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **352 个名字 / 128 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性；**V11.33 起新增第 21 节**：反义无效条目的隐藏与告知（含反向约束：同样的目标改成正常子类必须全部可见）
 （属性名 + 伪类白名单 —— cytoscape 会把非法选择器**静默降级**，只有这一节能抓住） |
 | `tests/check_ctx_contract.py` | **ctx 契约检查（回归第 7 项，V11.29）**：把 42 个「模块↔模块」依赖点冻结成 `tests/ctx_peer_contract.json`，提供方改名/删导出、或依赖面悄悄扩大都要变红；并要求「悬空读」为空（防同名局部变量遮蔽）。分析与 `measure_ctx_surface.py` **共用同一份实现** |
 | `tests/measure_ctx_surface.py` | **ctx 表面测量（V11.29）**：量出耦合的真实形状 —— 读 app.js 核心 ref 的 **149 个点 / 13 个模块** vs 模块↔模块 **42 个点 / 8 个模块**；`--freeze` 重建契约快照 |
@@ -694,6 +759,10 @@ archive/                    遗留快照，不参与链路，勿引用
 | `tests/check_wordnet_backfill.py` | **增量回填的小库守卫（V11.32，17 项）**：用**真库的 DDL**（`SELECT sql FROM sqlite_master`）建临时库，塞 kaikki 的 `meronym` + 5 条合成记录（覆盖 11 个字段 + 一个 `related_words` 对照），验合并保 id / `sources==["kaikki","wordnet"]` / refs 追加 pos / 第二条 category 行的分类与 `extra` / 新行来源 / 全局不变量 / **幂等**。**先在 100 MB 的临时库上证明逻辑对，才敢碰 4.26 GB 真库** |
 | `tests/check_wordnet_field_map.py` | **WordNet 字段映射守卫（V11.32，5 节）**：① 权威表自洽 ② 三个消费方**不许再自带清单字面量** ③ **读源的 key，要求都在映射里**（行等距抽 1,000 条真实记录）④ 11 个新类型真有行且行行有 category ⑤ **前端三张表覆盖库里全部 `relation_type`**（从源码解析，不手抄）。§3/§4/§5 带**内建自检**（把判据放水必须变红） |
 | `tests/_falsify_v1132.py` | **假绿检验（V11.32 的 9 项）**：删 `holonyms` 映射 / 改旧映射 / 删分类槽 / 删 `verb_groups` / 重新抄一份 `RELATION_FIELDS` / 删前端的 `meronym` 名字 / 删前端颜色 / **反向约束（§4 判据放水）** / **反向约束（§5 判据放水）** |
+| `tests/measure_antonym_quality.py` | **反义纯度测量（V11.33，只读 8 节）**：总量与镜像行 / 结构非法 / **否定词缀四桶**（两侧皆词条 vs 带前缀侧非词条）/ 语义三分可判定性 / 义项拍平 / 与 derivation 重叠 / 前端消费层 / 五类汇总。**它 import 权威模块，不另写一套规则** —— 所以这里报的分布就是回填会写进库的那五类 |
+| `tests/check_antonym_backfill.py` | **反义回填的小库守卫（V11.33，9 组）**：用**真库 DDL** 建临时库，塞 8 组对照（含一条两来源行），验五种 kind 判对 / 多词词条**不许**被判无效（反向约束）/ `extra` 合并后 `pos` 不丢 / 两来源行判定一致 / 行数前后一样 / 非反义行一个字没动 / **幂等** / `diff_snapshot` 真能抓到误改（反向约束）/ 覆盖率 |
+| `tests/check_antonym_taxonomy.py` | **反义分类守卫（V11.33，5 节）**：① 权威自洽（含前缀长度降序、`ant` 优先于 `an`）② 覆盖与取值合法（老值 `antonym`/`antonyms` 必须已消失）③ **规则↔库逐行重算必须 0 不一致** ④ `extra` 证据齐全、wordnet 的 `pos` 一条不丢 ⑤ **前端隐藏名单 == 库里取值 == 权威常量**（解析 `constants.js` 与 `app.js` 源码，不手抄）。§3/§5 各带**内建自测**（把比对放水必须变红） |
+| `tests/_falsify_v1133.py` | **假绿检验（V11.33 的 10 项）**：生造形判据失效 / 撤掉多词判据 / 前缀表改回短优先 / 可分级判据放水 / 改子类常量 / 清空前端隐藏名单 / 去掉 `if (it.hidden) continue` / 不打 `hidden` 标记 / **反向约束（§3 重算比对放水）** / **反向约束（§5 名单比对放水）** |
 | `tests/test_translate_contract.py` | 翻译接口契约（14 项）：失败绝不能把英文原文当译文返回 |
 | `tests/test_word_family.py` | 词族回归（**101 项**）：排序 + **词根/词缀判定** + **拉丁前缀归一** + 端到端断言 + 反向约束 |
 | `tests/test_vocab_sync.py` | 单词本同步后端回归（16 项） |
@@ -775,7 +844,7 @@ V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，
 | `docs/HANDOFF.md` | 交接板（状态 / 锁 / 任务卡 / 日志）★ |
 | `docs/ARCHITECTURE.md` | 显式架构（模块边界 / 十条数据流 / 禁止事项） |
 | `docs/VERSION_HISTORY.md` | 版本历史 + 上下文地图 |
-| `docs/RELATION_ROADMAP.md` | **词汇关系扩展路线图（2026-10-17）**：源里有、库里 0 条的 11 个字段、丢在哪一层、逐条可行性判定与优先级；**第 1 项已落地（V11.32）**，其余未开工；所有数字由 `tests/measure_relation_gap.py` 复核；另有 §9.4 / §9.5 两条**已知未修**（`network` 的 `LIMIT` 无 `ORDER BY`、`related` 53,547 对重复） |
+| `docs/RELATION_ROADMAP.md` | **词汇关系扩展路线图（2026-10-17）**：源里有、库里 0 条的 11 个字段、丢在哪一层、逐条可行性判定与优先级；**第 1 项已落地（V11.32）、第 2 项已落地（V11.33）**，其余未开工；所有数字由 `tests/measure_relation_gap.py` 与 `tests/measure_antonym_quality.py` 复核；已知未修：§9.4 `network` 的 `LIMIT` 无 `ORDER BY`、§9.5 `related` 53,547 对重复、§10.4 义项拍平、§10.5 kaikki 子类名 18.3 万行是英文 |
 | `docs/V10_LOST_FUNCTIONS.md` | V10 丢失功能盘点（补功能前必读） |
 | `docs/POSTGRESQL_SETUP.md` | PostgreSQL 迁移说明（SQLite 重度使用时的退路） |
 | `docs/README_full_project.md` | 完整项目介绍（早期的详细介绍文档） |

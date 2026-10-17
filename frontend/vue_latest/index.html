@@ -492,7 +492,7 @@
 
                             <!-- 关系词（可展开） -->
                             <div v-if="relationsCount > 0" class="section">
-                                <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span></h3>
+                                <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span><span v-if="hiddenRelationCount > 0" class="relation-hidden-note" title="这些条目的“反义词”是 Wiki 模板或义项注解被误当成词（例如 antonym(s) of …、by choice），不是词形，故不展示。数据仍在库里，只是不显示。">另有 {{ hiddenRelationCount }} 条无效条目已隐藏</span></h3>
 
                                 <!-- 筛选面板：数据源 / 分类槽 / 标签 -->
                                 <div class="relation-tag-filter">

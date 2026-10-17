@@ -1,13 +1,17 @@
 # 词汇关系扩展路线图（RELATION_ROADMAP）
 
-> **状态**：调研完毕；**第 1 项「补导入 11 个字段」已落地（V11.32）**，其余仍未开工。
-> 第 1 项只动数据层与导入层（`data_processing/`）与前端展示表，**没有动 `web_service/`**，
-> 所以 `APP_VERSION` → V11.32 而 **`API_VERSION` 仍为 V11.30**（本项目的规矩：只有后端真改动才递增）。
+> **状态**：调研完毕；**第 1 项「补导入 11 个字段」已落地（V11.32）**，
+> **第 2 项「反义清洗 + 细分」已落地（V11.33）**，其余仍未开工。
+> 两项都只动数据层（`data_processing/`）与前端展示，**没有动 `web_service/`**，
+> 所以 `APP_VERSION` → V11.33 而 **`API_VERSION` 仍为 V11.30**（本项目的规矩：只有后端真改动才递增）。
 > **结论一句话**：清单里被判定为「缺数据」的那一大半，**不是缺数据，是源里有、没导入**。
 > **所有数字的复核命令**：`./venv_rag/Scripts/python.exe tests/measure_relation_gap.py`
 > —— 本文出现的每个数字都由它一条命令产出；**引用数字请引用脚本名，不要手抄**。
 > 第 1 项还有两个专用命令：`tests/check_wordnet_field_map.py`（映射/前端覆盖守卫）、
 > `tests/check_wordnet_backfill.py`（回填逻辑小库守卫）。
+> 第 2 项的命令：`tests/measure_antonym_quality.py`（8 节纯度测量）、
+> `tests/check_antonym_taxonomy.py`（规则↔数据一致性守卫）、
+> `tests/check_antonym_backfill.py`（回填小库守卫）、`tests/_falsify_v1133.py`（10 项假绿检验）。
 
 ---
 
@@ -213,19 +217,48 @@ V11.32 补进来的 11 个类型补的是「**词与词之间的语义结构**�
 
 ## 5. 三个必须先知道的坑
 
-### 5.1 ⚠️ 已有的反义数据是脏的
+### 5.1 ⚠️ 已有的反义数据是脏的 —— **但「脏」比这里原来写的少得多**（V11.33 订正）
 
-23,689 条 `antonym` 里，**13.0% 是"给原词加否定词缀"**（严格判据：`target` = 否定前缀 + 原词）：
+> **本节最初（V11.32 建档时）写的是**：23,689 条 `antonym` 里「13.0% 是给原词加否定词缀」
+> （严格判据 `target` = 否定前缀 + 原词），加上更宽的判据共 **15.2%**，并列出
+> `abandoned → unabandoned`、`ability → unability`、`book → antibook`、`abled → disabled` 当噪声样例。
+>
+> **这个结论是错的，而且错得典型：把「构词方式」当成了「噪声标签」。**
+> 上面那四个样例里 `abled → disabled` 是**完全正常的反义词**，`abandoned → unabandoned`
+> 只是那个派生形没人用。按「带否定前缀」一刀切，会把
+> `happy → unhappy`、`possible → impossible`、`regular → irregular` 一起清掉 ——
+> 那恰好是学生最需要的那批反义词。
 
-```
-abandoned → unabandoned      ability → unability
-abhorrent → nonabhorrent     abled   → disabled
-book      → antibook / nonbook
-```
+**V11.33 重新量过（`tests/measure_antonym_quality.py` §3）**：
+单向命中否定前缀的是 **3,174 条 = 13.40%**（就是原来那个 13.0% 的口径，数字能对上），
+但**这 13.40% 里绝大多数是货真价实的反义**：
 
-这些不是反义，是**构词**。另外还有更宽的噪声（`actinal → abactinal`、`agonist → antagonist`、
-`aerobic → anaerobic`）——加起来宽判据 **15.2%**。**任何新关系进来都得先量纯度**，
-反义这项要**先清洗再细分**（互补 / 等级 / 关系三类，规则不同）。
+| 情形（判据落在数据侧：这个词在不在 WordNet 词条库） | 条数 | 占全部 |
+|---|---:|---:|
+| 两侧都是词条 → 真反义（`happy/unhappy`） | 4,001 | 16.89% |
+| **带前缀侧不在词条库 → 才是噪声**（`nonabhorrent`） | 967 | 4.08% |
+| 两侧都不在词条库 → 冷僻（`unhittable`） | 760 | 3.21% |
+| 基形不是词条、前缀侧是 → **仍是真反义**（`finity/infinity`、`abled/disabled`） | 61 | 0.26% |
+
+> 分母是全部 23,689 条；上表按**双向**前缀对统计（库里 A→B 与 B→A 各存一行），
+> 所以合计 24.44% 比 13.40% 大 —— 不是矛盾，是口径不同。这两个口径都要写清楚，
+> 否则「13%」和「24%」会互相打架。
+
+**所以真正的脏只有两处**（V11.33 实测，见 §10）：
+
+| 脏在哪 | 条数 | 占比 | 判据 |
+|---|---:|---:|---|
+| 结构非法：目标根本不是词形 | 535 | 2.26% | `antonym(s) of “independent of references`、`by choice`、`lose → gain, put on` |
+| 生造/冷僻否定形 | 1,717 | 7.25% | 带否定前缀，且**带前缀那一侧不在 WordNet 词条库** |
+
+还有一类**量得出来但清不掉**的：义项级反义被拍平成词级（`buy → cheap`、`buy → disbelieve`、
+`free → literal`）。全来自 kaikki 的义项级数据，而库里**没有义项 id 可引用**，
+无法机械区分「词级反义」与「某个罕见义项的反义」—— 只能如实留着（§10.4）。
+
+**「互补 / 等级 / 关系」三分：做不了。** 实测（同脚本 §4）：有 POS 的只有 **29.99%**，
+两侧都有比较级/最高级（可分级）的只有 **28.98%**，而「互补 vs 关系」**没有任何数据源**
+（WordNet 的 antonym 指针不分类型）。硬做三分 = 把猜测写成事实（铁律 2 / 15）。
+V11.33 因此只输出**有证据**的标签，做法见 §10.2。
 
 ### 5.2 ⚠️ `words.cognates` 字段名骗人
 
@@ -314,8 +347,8 @@ book      → antibook / nonbook
 | # | 项 | 难度 | 价值 | 一句话理由 | 状态 |
 |---:|---|---|---|---|---|
 | **1** | **补导入 11 个字段** | 低 | **高** | 唯一"源里躺着 30 万条、库里 0 条"的项，且是别项的地基 | ✅ **V11.32 完成** |
-| **2** | 反义清洗 + 细分 | 低-中 | 中-高 | 已有数据，13% 噪声要先清；分类是规则驱动 | 下一项候选 |
-| **3** | 多义拆分（同形异义） | 低 | 中 | `definitions` 本就逐义项，只需在查询/展示层拆 | 未开工 |
+| **2** | 反义清洗 + 细分 | 低-中 | 中-高 | 已有数据；但「13% 噪声」是**错的**（见 §5.1 订正），真噪声只有 9.5% | ✅ **V11.33 完成**（§10） |
+| **3** | 多义拆分（同形异义） | 低 | 中 | `definitions` 本就逐义项，只需在查询/展示层拆 | 下一项候选 |
 | **4** | 语域 + 主题打标 | 中 | 中-高 | 数据在（topics 13.2% / 语域 14.7% 上界），但**标签词表要收敛** | 未开工 |
 | **5** | 搭配网络 | 中 | **高** | 最直接改善"这个词怎么用"；Brown 已就位 | 未开工 |
 | **6** | 语义韵 | 中 | 中 | 建立在 #5 之上，边际成本低 | 未开工 |
@@ -482,9 +515,111 @@ rowid 全在末尾，**系统性排在截断线之外**。
 
 ---
 
-## 10. 更新记录
+## 10. 第 2 项落地记录（V11.33，2026-10-17）
+
+### 10.1 改了哪几个文件
+
+| 文件 | 性质 | 内容 |
+|---|---|---|
+| `data_processing/antonym_taxonomy.py` | **新增** | 唯一权威：否定前缀表（严格 13 + 同化 11）、结构非法判据、`Lexicon` / `build_lexicon` / `classify()` / `_self_test()` |
+| `data_processing/backfill_antonym_taxonomy.py` | **新增** | 只 UPDATE 分类槽：`load_rows` / `plan` / `apply_updates` / `snapshot` / `diff_snapshot`，默认干跑 |
+| `frontend/vue_latest/js/constants.js` | 改（仅新增） | `HIDDEN_RELATION_SUB_CATEGORIES`（跨语言常量，守卫会对账） |
+| `frontend/vue_latest/js/app.js` | 改 | `relationItems` 打 `hidden` 标记；`filteredRelationItems` 跳过；新增 `hiddenRelationCount`；`APP_VERSION = 'V11.33'` |
+| `frontend/vue_latest/index.html` | 改 | 标题旁显示「另有 N 条无效条目已隐藏」 |
+| `frontend/vue_latest/css/style.css` | 改（仅新增） | `.relation-hidden-note` |
+| `tests/measure_antonym_quality.py` | **新增** | 8 节纯度测量（只读） |
+| `tests/check_antonym_taxonomy.py` | **新增** | 守卫（5 节，含 2 处内建自测） |
+| `tests/check_antonym_backfill.py` | **新增** | 小库守卫（用真库 DDL 建临时库，9 组断言） |
+| `tests/_falsify_v1133.py` | **新增** | 假绿检验（10 项，含 2 项反向约束） |
+
+**没有动 `web_service/`** —— `query_relations_by_source` 只是把 `sub_category` / `detail_category`
+当分组键透传，改值不需要改代码。所以 **`API_VERSION` 仍为 V11.30**。
+
+### 10.2 五类判据（互斥、有优先级，写进 `sub_category` 的就是这五个）
+
+| 优先级 | kind | 写进 `sub_category`（用户可见） | 判据 | 条数 |
+|---:|---|---|---|---:|
+| 1 | `inval` | `反义关系·无效条目` | 含非词字符 / 多词且不是词条 / 已知模板片段 | 535 |
+| 2 | `coined` | `反义关系·生造形` | 带否定前缀，且**带前缀那一侧不在 WordNet 词条库** | 1,717 |
+| 3 | `derived` | `反义关系·否定派生` | 带否定前缀，且带前缀那一侧**是**词条（`happy/unhappy`） | 4,037 |
+| 4 | `gradable` | `反义关系` | 两侧都有比较级/最高级屈折（等级反义，细节进 `detail_category`） | 4,807 |
+| 5 | `lexical` | `反义关系` | 其余 | 12,593 |
+
+三条设计要点，每条都是踩出来的：
+
+1. **判据只看「带前缀那一侧是不是词条」，不看基形。** 看反了就误杀——`finity/infinity`、
+   `abled/disabled`、`scathed/unscathed` 的基形都不是独立词条（逆构/黏着形），
+   但派生形是，这 58 条全是真反义。**判据的方向本身是设计。**
+2. **不能用 kaikki 当词表判据。** kaikki 有 1.36M 词条，连 `nonabhorrent` 都收；
+   实测 5,789 个前缀形里只有 80 个不在 kaikki 里 —— 等于判不出来。
+   WordNet 是 147,306 条人工编目，才分得开。
+3. **只标不删。** `unbiblical`、`hittable/unhittable` 这类在 WordNet 里没有、
+   但确实是词的也有一批；所以 `生造形` 只是**单列一格**、默认仍然展示，
+   只有结构上不可能是词形的（535 条）才由前端隐藏。**删行等于替用户做判断，且不可逆。**
+
+### 10.3 实测结果与复核命令
+
+```bash
+# 1) 先测量（只读，8 节）
+./venv_rag/Scripts/python.exe tests/measure_antonym_quality.py
+
+# 2) 回填（默认干跑；--apply 会先把 4.44 GB 备份成 *.pre_antonym_taxonomy.bak）
+./venv_rag/Scripts/python.exe data_processing/backfill_antonym_taxonomy.py
+./venv_rag/Scripts/python.exe data_processing/backfill_antonym_taxonomy.py --apply
+
+# 3) 守卫
+./venv_rag/Scripts/python.exe tests/check_antonym_backfill.py     # 9 组断言
+./venv_rag/Scripts/python.exe tests/check_antonym_taxonomy.py     # 5 节 + 2 处自测
+
+# 4) 假绿检验（10 项必须全 HIT，逐字还原后 md5 不变）
+./venv_rag/Scripts/python.exe tests/_falsify_v1133.py
+```
+
+干跑 = **25,365 条分类行全要改**。真写 **56.3 s 备份 + 16.2 s 单事务**，改 **25,365 行**。
+对账结果：`relations` **4,940,254 一条没变**、`relation_categories` **5,156,540 一条没变**、
+**非反义分类行签名未变**（行数 + id 和 + 三列长度和）、无孤儿关系、重算一遍 **0 行待更新**。
+
+写入前反义分类槽只有 2 种（kaikki `antonym/antonyms` 18,260 + wordnet `反义关系/反义词` 7,105），
+写入后是 4 个子类 × 5 个细类的组合，且 **kaikki 侧的英文字段名一并归一成中文**。
+
+### 10.4 ⚠️ 量得出来但清不掉的：义项级反义被拍平成词级
+
+`buy` 的反义词里有 `cheap`、`disbelieve`、`reject`、`pitch`、`barter`、`pay`、`steal`、`sale`；
+`free` 有 `literal`；`hot` 有 `freezing`、`glacial`、`frigid`。
+这些**单看都可能是对的**（对某个义项：`buy` 作「相信」解时反义就是 `disbelieve`），
+问题是 kaikki 的反义是**义项级**的，被拍平成了词级。
+
+**清不掉的原因**：`relations` / `relation_categories` 里**没有义项 id 可引用**
+（`refs` 只有 `line_num`）。要清就得回到源文件按 sense 重建，那是另一项工作。
+
+**所以本项不清洗它，只如实记录。** 量：全部来自 kaikki 且挂 ≥6 个反义词的词有 **434 个**
+（`measure_antonym_quality.py` §5）。
+
+### 10.5 ⚠️ 新发现的既存缺陷：kaikki 语义关系的子类名全是英文
+
+改反义时看到：`kaikki` 侧的 `relation_categories.sub_category` 是**英文字段名**
+（`antonym` / `antonyms`），而 `wordnet` 侧是中文（`反义关系` / `反义词`）——
+同一个界面里两套口径。反义这次顺手归一了，**其余 6 个类型没动**：
+
+| sub_category（英文） | 行数 |
+|---|---:|
+| `related` | 92,805 |
+| `synonym` | 41,816 |
+| `hyponym` | 34,735 |
+| `coordinate` | 5,433 |
+| `meronym` | 4,719 |
+| `hypernym` | 3,533 |
+| **合计** | **183,041** |
+
+**没在本项内修**，理由：那是纯展示命名缺陷，与反义清洗无关；混在同一次提交里
+会让「只有反义行变了」这个验证结论变浑。**单独一项、十分钟的活**，已记入待办。
+
+---
+
+## 11. 更新记录
 
 | 日期 | 内容 |
 |---|---|
 | 2026-10-17 | 建档。测量脚本 `tests/measure_relation_gap.py` 落地（8 节，只读）；本路线图所有数字由它产出。未开工。 |
 | 2026-10-17 | **第 1 项「补导入 11 个字段」落地（V11.32）**。字段映射抽成唯一权威 `data_processing/wordnet_fields.py`，三个消费方全部 import；增量回填 301,195 行（`relations` 464 万 → 494 万），旧类型行数一条没变；新增守卫 2 个 + 假绿检验 9 项（含反向约束 2 项）全 HIT。前端补齐 21 个类型名与颜色。**新发现既存缺陷 1 个（§9.4 network 的 LIMIT 无 ORDER BY），已知脏 1 处（§9.5 53,547 对重复），均未在本项内修。** |
+| 2026-10-17 | **第 2 项「反义清洗 + 细分」落地（V11.33）**。**先订正了本文自己的基线**（§5.1）：「13% 是加否定词缀」把构词方式当成了噪声，其中大部分是 `happy/unhappy` 这类真反义。重新量出真噪声 = 结构非法 2.26% + 生造形 7.25%。新增唯一权威 `antonym_taxonomy.py`（5 类互斥判据，判据落在 WordNet 词条库这一数据侧）+ 只改分类槽的回填（25,365 行，`relations`/`relation_categories` 行数一条没变）；前端隐藏结构非法的 535 条并在标题旁报数。**「互补/等级/关系」三分明确不做**（POS 30%、无数据源）。守卫 2 个 + 假绿检验 10 项全 HIT。**新发现既存缺陷 1 个（§10.5 kaikki 语义关系子类名 18.3 万行是英文），已知清不掉 1 类（§10.4 义项拍平），均未在本项内修。** |

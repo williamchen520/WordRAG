@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.32
+> 最新版本：V11.33
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -10,7 +10,7 @@
 ## 📊 版本演进总览
 
 ```
-V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21 ── V11.22 ── V11.23 ── V11.24 ── V11.25 ── V11.26 ── V11.27 ── V11.28 ── V11.29 ── V11.30 ── V11.31 ── V11.32
+V10.1 ── V10.10 ── V10.20 ── V10.30 ── V10.40 ── V10.41.0 ── V11.0 ── V11.1 ── V11.2 ── V11.3 ── V11.4 ── V11.5 ── V11.6 ── V11.7 ── V11.8 ── V11.9 ── V11.10 ── V11.11 ── V11.12 ── V11.13 ── V11.14 ── V11.15 ── V11.16 ── V11.17 ── V11.18 ── V11.19 ── V11.20 ── V11.21 ── V11.22 ── V11.23 ── V11.24 ── V11.25 ── V11.26 ── V11.27 ── V11.28 ── V11.29 ── V11.30 ── V11.31 ── V11.32 ── V11.33
   │        │         │         │         │          │         │         │         │         │         │         │         │
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 前端模块化拆分（app.js 3343→1468 行）
   │        │         │         │         │          │         │         │         │         │         │         │         ├─ 艾宾浩斯学习曲线可视化
@@ -995,6 +995,121 @@ AI 构词法分析一直在"没有规则"的状态下工作。已把 `rules/` �
 > **503**（不是 200）。按 ARCHITECTURE §6「以代码为准并立刻改文档」已订正卡片。
 
 ---
+
+### 🧭 V11.33 - 反义分层：先订正自己的基线（那 13% 不是噪声，是构词方式）
+
+**为什么做这一版**：`docs/RELATION_ROADMAP.md` 的第 2 项「反义清洗 + 细分」。
+**但开工第一件事是量它自己的前提** —— 路线图 §5.1 断言的「23,689 条反义里 13.0% 是
+给原词加否定词缀 = 噪声」**是错的**，而且错得典型：**把「构词方式」当成了「噪声标签」**。
+
+**错在哪**：那 13% 的样例里 `abled → disabled` 是**完全正常的反义词**。
+严格判据（`target = 否定前缀 + 原词`）确实命中 **3,174 条 = 13.40%**（数字能对上），
+但这 13.40% 里绝大多数是货真价实的反义：
+
+| 情形（判据落在数据侧：这个词在不在 WordNet 词条库） | 条数 |
+|---|---:|
+| 两侧都是词条 → 真反义（`happy/unhappy`、`possible/impossible`） | 4,001 |
+| **带前缀侧不在词条库 → 才是噪声**（`nonabhorrent`） | 967 |
+| 两侧都不在词条库 → 冷僻（`unhittable`） | 760 |
+| 基形不是词条、前缀侧是 → **仍是真反义**（`finity/infinity`） | 61 |
+
+按「带否定前缀」一刀切，会把 `happy → unhappy`、`possible → impossible`、
+`regular → irregular` 一起清掉 —— 那恰好是学生最需要的那批反义词。
+
+**三条判据上的教训**（每条都踩过一次）：
+
+1. **判据必须落在数据侧，不能落在字符串形状上。** 分开 `unhappy`（留）与 `nonabhorrent`（标）
+   的，是「带前缀那一侧在不在词条库」。
+   ⚠️ **不能用 kaikki 当词条判据**：它有 136 万 headword、连 `nonabhorrent` 都收，
+   5,789 个带前缀形里只有 80 个不在其中 —— 毫无区分力。WordNet 是 147,306 条人工编目。
+2. **判据的方向本身就是设计。** 我第一版看的是**基形**（"基形不是词条就算噪声"），
+   一量才发现它把 `finity/infinity`、`abled/disabled`、`scathed/unscathed`（58 条，全真）
+   判成噪声 —— 因为这些基形是**逆构形/黏着形**。改成看**带前缀的那一侧**才对。
+3. **黑名单靠"词像不像"必然误伤。** 第一版把 `'negative'` 放进黑名单想抓否定注记，
+   结果误伤真术语 `north pole → negative pole`。最后只留「结构上不可能是词形」的判据。
+
+**放弃「互补 / 等级 / 关系」三分**（这是路线图原本设计的核心）：实测有 POS 的只有 **29.99%**，
+两侧都可分级的只有 **28.98%**，而「互补 vs 关系」**没有任何数据源**（WordNet 的 antonym 指针
+不分类型）。硬做三分 = 把猜测写成事实（铁律 2 / 15）。所以只输出**有证据**的标签。
+
+**实际落的五类**（互斥、有优先级，写进 `sub_category` 的就是这五个）：
+
+| 优先级 | kind | 写进 `sub_category`（用户可见） | 判据 | 条数 | 占比 |
+|---:|---|---|---|---:|---:|
+| 1 | `inval` | `反义关系·无效条目` | 含非词字符 / 多词且不是词条 / 已知模板片段 | 535 | 2.26% |
+| 2 | `coined` | `反义关系·生造形` | 带否定前缀，且带前缀那一侧**不在**词条库 | 1,717 | 7.25% |
+| 3 | `derived` | `反义关系·否定派生` | 带否定前缀，且带前缀那一侧**是**词条 | 4,037 | 17.04% |
+| 4 | `gradable` | `反义关系` | 两侧都有比较级/最高级屈折 | 4,807 | 20.29% |
+| 5 | `lexical` | `反义关系` | 其余 | 12,593 | 53.16% |
+
+**为什么写 `sub_category` 而不是 `detail_category`**：先读了消费链才定的 ——
+`web_api.py` 的 `query_relations_by_source()` 按 `source → category → sub_category → detail_category`
+四级分组，而前端 `relationsByCategory` 只用 **category → sub_category** 建树，
+`detail_category` 只进 tooltip。**写进 detail = 用户看不见**，分层等于没做。
+
+**能标就不删，隐藏必须报数**：535 条结构非法的（`antonym(s) of “independent of references`、
+`by choice`）由前端不展示，但**库里的数据一条不删**，界面上明写「另有 N 条无效条目已隐藏」
+（`hiddenRelationCount`）—— 删行不可逆，且等于用我的判断替用户做决定。
+`生造形` 1,717 条**默认仍然展示**，只单列一格（`unbiblical`、`hittable/unhittable`
+这类在 WordNet 里没有但确实是词）。
+
+**回填结果**（只 UPDATE 分类槽，一个字都不碰 `relations`）：
+
+| 指标 | 回填前 | 回填后 |
+|---|---:|---:|
+| 反义分类行 | 25,365（2 种口径：kaikki `antonym`/`antonyms` + wordnet `反义关系`/`反义词`） | **25,365 行全改**，4 子类 × 5 细类 |
+| `relations` | 4,940,254 | **4,940,254（一条没变）** |
+| `relation_categories` | 5,156,540 | **5,156,540（一条没变）** |
+| 非反义分类行签名（行数 + Σid + Σ三列长度） | `fe73e67a964ddb99` | **同一个值** |
+| 无 category 行的 relation | 0 | **0** |
+| 重算一遍待更新 | 25,365 | **0（幂等）** |
+
+耗时 **56.3 s 备份（4,438,179,840 B → `*.pre_antonym_taxonomy.bak`）+ 16.2 s 单事务**。
+`extra` 是**合并**写入（`{"antonym_taxonomy": {...}, "pos": "adjective"}`）——
+wordnet 侧原有的 `pos` 键必须保住，被覆盖就丢证据。
+顺带把 kaikki 侧的英文字段名一并归一成中文（`antonym/antonyms` 消失）。
+
+**前端只加四行接线**（`app.js` 已 2,000 行，不许再堆功能）：
+
+1. `relationItems` 给每条打 `hidden` 标记（`isHiddenRelationSub`，名单在 `constants.js`）；
+2. `filteredRelationItems` 里 `if (it.hidden) continue;`；
+3. 新增 `hiddenRelationCount` 并显示在标题旁；
+4. **顺手删掉一个潜伏的短路** ——
+   `if (!srcSel.length && !slotSel.length && !tagSel.length) return items;`
+   会**绕过下面所有过滤**，不删的话新加的 `hidden` 过滤在没有筛选条件时会被静默跳过。
+
+**三个守卫**：
+
+| 脚本 | 验什么 |
+|---|---|
+| `tests/check_antonym_backfill.py`（9 组） | 按**真库 DDL** 建内存库，8 反义用例 + 2 等级屈折 + 1 同义对照：每种 kind 判对 / `extra` 合并后 `pos` 不丢 / 两来源判定一致 / 行数前后一致 / 非反义行一字未动 / 幂等 / `diff_snapshot` 真能抓到越界改动 |
+| `tests/check_antonym_taxonomy.py`（5 节，12.2 s） | 权威表自洽 / 无孤儿且子类 ⊆ 合法值 / **重算一遍逐行比对** / evidence 与 `pos` / 前端契约（`HIDDEN_RELATION_SUB_CATEGORIES` 必须等于 `SUB_INVALID`，且 `app.js` 四处接线都在） |
+| `tests/_falsify_v1133.py`（**10/10 HIT**） | 含 **2 项反向约束**（给 §3 的 `_mismatches`、§5 的 `_frontend_mismatch` 放水必须变红），全部 md5 逐字还原 |
+
+⚠️ 反向约束这次逼出了一个设计改动：§3 / §5 原本是**内联循环**，压根没有可放水的判据 ——
+于是把它们抽成 `_mismatches(rows, verdict)` / `_frontend_mismatch(js_list, db_invalid, sub_invalid)`
+并各配一个**自测**（注入一行错数据，必须被抓到）。**能被改成假绿的断言，才谈得上被验证过。**
+
+⚠️ 无头 harness 的 `computed` 桩会把异常**吞成 `null`** —— 第 21 节第一件事就是
+`if (!Array.isArray(items))` 显式拦，否则漏一个全局就变成"静默跳过"而不是"红"。
+
+**如实记录的已知未修**：
+
+1. **义项级反义被拍平成词级**：`buy` 的反义里有 `cheap` / `disbelieve` / `pitch`，
+   `free → literal`。单看都可能是对的（对某个义项），但 kaikki 是义项级、被拍平成了词级。
+   **清不掉**：`relations` 里没有义项 id 可引用（`refs` 只有 `line_num`），
+   要清得回源文件按 sense 重建。量：全来自 kaikki 且挂 ≥6 个反义词的词有 **434 个**。
+2. **kaikki 侧其余 6 个语义关系的子类名还是英文**（`related` 92,805 / `synonym` 41,816 /
+   `hyponym` 34,735 / `coordinate` 5,433 / `meronym` 4,719 / `hypernym` 3,533 = **183,041 行**）。
+   反义这次顺手归一了，其余**故意不混进这次提交** —— 否则「只有反义行变了」这个
+   验证结论就浑了。纯展示命名缺陷，单独一项十分钟的活。
+
+- 版本：`APP_VERSION` → **V11.33**；**`API_VERSION` 仍 V11.30**（`web_service/` 一行没动 ——
+  `query_relations_by_source` 只是把 `sub_category` / `detail_category` 当分组键透传，改值不用改代码）。
+- 验证：`measure_antonym_quality.py` 8 节、`check_antonym_backfill` 9 组、
+  `check_antonym_taxonomy` 5 节、假绿检验 **10/10**（含 2 反向）、
+  无头回归 **21 节**（新增第 21 节）、`node --check` 全部通过、
+  回填前后快照对账（行数 / 非反义签名 / 孤儿 / 幂等）。
 
 ### 🧭 V11.32 - 补导入 WordNet 的 11 个关系字段（同一张清单抄在三处，两份只有 6 项）
 
@@ -2346,14 +2461,23 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
   > 先 `grep -E '^### '` 把标题行挑出来，再管道给第二个 grep，
   > **别**把「`^### ` + `.*` + 更多字面量」写进同一条 `-E` 模式。
   > 这与 `AGENTS.md` §6 的「按行匹配前先归一换行」同属一类：**匹配工具自身的特性会伪造结论**。
-- **大版本迭代**：V10.1 → V11.32
-- **代码行数**（2026-10-17 V11.32 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
+- **大版本迭代**：V10.1 → V11.33
+- **代码行数**（2026-10-17 V11.33 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
   **含 `tests/` 与 `tools/`，不含 `archive/`、`data/`、`logs/`、`venv_rag/`**）：
-  后端 `.py` 19,657 行（web_service 4,328 + data_processing 7,737 + morpheme_processing 1,954
-  + tests 4,984 + tools 654）、
-  前端 `.js` 8,025 行（`frontend/` 递归，**17 个文件** = 16 个模块 + `app.js`）、
-  `css` 4,290 行、`html` 1,998 行，
-  合计 **33,970 行**（清理归档前为 39,970 行）
+  后端 `.py` 21,191 行（web_service 4,328 + data_processing 8,321 + morpheme_processing 1,954
+  + tests 5,934 + tools 654）、
+  前端 `.js` 8,062 行（`frontend/` 递归，**17 个文件** = 16 个模块 + `app.js`）、
+  `css` 4,304 行、`html` 1,998 行，
+  合计 **35,555 行**（清理归档前为 39,970 行）
+  > ⚠️ V11.33 的增量（合计 +1,585）：`data_processing/` **+584 行**
+  > （`antonym_taxonomy.py` 权威模块 + `backfill_antonym_taxonomy.py` 回填脚本）、
+  > `tests/` **+950 行**（`measure_antonym_quality.py` + `check_antonym_taxonomy.py` +
+  > `check_antonym_backfill.py` + `_falsify_v1133.py`）、
+  > 前端 `.js` **+37 行**（`app.js` 的 hidden 接线与 `hiddenRelationCount`、`constants.js` 的名单）、
+  > `css` **+14 行**（`.relation-hidden-note`）、`html` **+0 行**（只改了一行，行数不变）；
+  > **`web_service/` +0 行 —— 后端一行没动**，`API_VERSION` 因此仍是 V11.30。
+  > ⚠️ 注意本口径**看不见** `tests/verify_frontend_headless.js` 的 **+103 行**（第 21 节）——
+  > 它只数 `.py`，harness 是 `.js`。要看它的体量：`wc -l tests/verify_frontend_headless.js`（2,637 → 2,740）。
   > ⚠️ V11.32 的增量（合计 +1,788）：`data_processing/` **+455 行**
   > （`wordnet_fields.py` 权威模块 + `backfill_wordnet_relations.py` 回填脚本 − 三处删掉的重复清单）、
   > `tests/` **+1,281 行**（`check_wordnet_backfill.py` + `check_wordnet_field_map.py` +
@@ -2391,7 +2515,8 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 ---
 
 *文档生成时间：2026-09-11*
-*最近更新：2026-10-17（V11.32 - 补导入 WordNet 的 11 个关系字段：同一张清单手抄在三处、
-两份只有 6 项 → 30 万条关系静默丢失；抽成唯一权威模块 + 增量回填 301,195 行）*
-*（上一版：V11.31 - 图谱悬停提示与边样式：非法选择器 `:hover` 被静默降级，两个设计从 V11.7 起从未生效）*
-*项目版本：V11.32*
+*最近更新：2026-10-17（V11.33 - 反义分层：先订正自己的基线 —— 原写的「13% 是噪声」其实是构词方式，
+真噪声只有 9.51%（结构非法 2.26% + 生造形 7.25%）；五类互斥标签落库 25,365 行，`relations` 一条未动）*
+*（上一版：V11.32 - 补导入 WordNet 的 11 个关系字段：同一张清单手抄在三处、两份只有 6 项 → 30 万条关系静默丢失）*
+*（再上一版：V11.31 - 图谱悬停提示与边样式：非法选择器 `:hover` 被静默降级，两个设计从 V11.7 起从未生效）*
+*项目版本：V11.33*

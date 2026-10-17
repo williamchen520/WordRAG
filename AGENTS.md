@@ -30,7 +30,7 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**，而 `APP_VERSION` 是 V11.29 —— 两者不同步是正常的。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以 **`APP_VERSION` 已是 V11.33、`API_VERSION` 仍停在 V11.30 —— 两者相差 3 个版本是正常的**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
 | 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
@@ -168,6 +168,31 @@ node tests/measure_cloze_coverage.js
 #   ⚠️ 末段「与主库对账」用来识别**假缺口**：源里含 "ipa" 的行 139,949 vs 库内非空音标 139,948 → 1:1，不是缺口
 #   ⚠️ 同样要项目 venv（读主库 + data/word_family.db + 扫 3.3GB kaikki，整轮约 3~5 分钟）
 
+# 反义关系分层的「先量再改」（V11.33，只读，8 节）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_antonym_quality.py
+#   产出 docs/RELATION_ROADMAP.md §5.1 / §10 与 README §6.10 里的**每一个数字**（文档只引脚本名）
+#   核心结论：路线图原写的「13.0% 是噪声」不成立 —— 那 13.40% 单方向命中里绝大多数是**真反义**
+#   （happy/unhappy、possible/impossible、regular/irregular）；**构词方式 ≠ 噪声标签**
+#   ⚠️ 判据落在**数据侧**（WordNet 12,520 词条 membership），不能落在字符串上
+#     （kaikki 有 136 万 headword、连 nonabhorrent 都收，当不了词条判据）
+#   ⚠️ 判据方向：看**带前缀那一侧**是不是词条，不是看基形 —— 看反会误杀 finity/infinity
+#     /abled/disabled/scathed/unscathed（58 行，基形是逆构/黏着形）
+#   ⚠️ 别把 136 万 kaikki headword 读进 Python `set`（会 OOM 连父 shell 一起杀掉）；
+#     别对 516 万 `relation_categories` 用 `LIKE '%比较级%'`（全表子查询，同上）
+
+# 反义分层的两条守卫（V11.33，都解析来源，不手抄清单）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_antonym_backfill.py
+#   小库先行（2.5 s）：按**真库 DDL** 建内存库，8 个反义用例 + 2 个等级屈折行 + 1 个同义对照行
+#   钉住：每种 kind 判对 / extra 合并后 wordnet 的 pos 不丢 / 两侧来源判定一致 /
+#   行数前后一致 / 非反义分类行一字未动 / 幂等 / diff_snapshot 真能抓到越界改动 / 覆盖率
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_antonym_taxonomy.py
+#   真库守卫（12.2 s，5 节）：权威表自洽 / 无孤儿且子类 ⊆ 合法值 / **重算一遍逐行比对** /
+#   evidence 与 pos / 前端契约（`HIDDEN_RELATION_SUB_CATEGORIES` 与 SUB_INVALID 一致 + app.js 四处接线）
+#   ⚠️ 它 import 权威模块 `data_processing/antonym_taxonomy.py`，规则只有那一份
+
+# 放进假绿检验（V11.33，10 项，含 2 项反向约束；约 3 分钟，建议后台跑）
+python tests/_falsify_v1133.py
+
 # 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
 & f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
 #   产出 outputs/v11.26-验证证据/验证证据.html（outputs/ 已在 .gitignore 里）
@@ -276,6 +301,10 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **同一份文件，两个工具数出两个行数（第三个实例）** | V11.30：`docs/HANDOFF.md` 一个口径数成 1427 行、另一个数成 1355 —— 差的不是凭空多出来的行，是这文件**以 CRLF 为主、却混了 72 行裸 LF**（被不同工具写过）。用 `split('\r\n')` 读它只得到 **1356 段**（而非 1428 段），那 72 行**被静默并进相邻段** —— 于是锚点 `## 6. 任务卡模板` 找不到，脚本报出来的却是「锚点不存在」这种**假信息**。**做法：行尾可能混的 md 一律 `split('\n')`（保留行内 `\r`），插入行按原样补回 `\r`；改完用 `wc -l` + `git diff --stat` 双向核。** 与 V11.27「匹配工具伪造结论」、V11.29「清单写两份」同源：**计数 / 匹配工具本身会给你假信息。**（注：V11.30 收尾订正数字时已把这几份 md 统一成**纯 LF**，所以现在 `count('\r\n')` 是 0 —— 这条坑的价值在于「**行尾可能混用的文件**该怎么处理」，别因为它现在不混了就删掉。） |
 | **CSS 的直觉在 cytoscape 上不成立，而且错得不响（非法选择器被静默降级）** | 图谱（`graph-module.js`）里写了 `'tooltip'` 样式属性与 `node:hover` / `edge:hover` 选择器。两者都**不是 cytoscape 的概念** —— `tooltip` 在整个 cytoscape **3.28.1 bundle 里出现 0 次**，支持的伪类表（`:selected/:locked/:visible/:grabbed/:active/:parent/:loop` …）里**也没有 `hover`**。后果：**每次建图往控制台打 5 条**告警（`tooltip` ×2、`cursor: pointer` ×1、`node:hover` / `edge:hover` 各 1），而交接板此前只记了「两条」。⚠️ **真正危险的不是告警，是静默降级**：cytoscape 遇到非法选择器**不忽略**，而是**把它砍成只剩类型部分** —— `edge:hover` 等同 `edge`、**命中所有边**，于是排在 `edge{1.2,0.35}` / `edge.highlighted` / `edge.dimmed-edge` **之后**的 `edge:hover{width:3,opacity:1}` 把它们**全覆盖**。浏览器实测（`numericStyle`）：无边 class / `.highlighted` / `.dimmed-edge` **三态全是 width 3、opacity 1**；删掉那两块才是 `1.2/0.35`、`2.5/1`、`1.2/0.1` —— **「边默认淡化」与「点节点 → 其他边淡化」两个设计从 V11.7 起从未生效**，导出 PNG 同样受影响。**判据（不用浏览器）**：`cy.$('#a').is('node:hover') === true` —— `is()` 与样式引擎调用的是**同一个** `selector.matches()`。**做法**：hover 一律用事件切 class（`cy.on('mouseover'/'mouseout', …)` + `node.hovering` / `edge.hovering`），`cursor` 走容器 CSS（cytoscape 无此样式属性），tooltip 自己用 HTML div + `renderedPosition()`；**并注意无头回归用的是 cytoscape 桩、根本不解析样式表，19 节全绿也照不出来。**
 | **在 `bash -c "python -c \"…\""` 里写中文，正文中的反引号会被 shell 当命令替换** | 2026-10-17 收尾时用 `python -c "…"` 往工作日志追加一条中文记录，段落里带 `` `36efd1d` ``、`` `tooltip` `` 这类反引号 → **shell 先做命令替换**（回显满屏 `36efd1d: command not found`），**正文被静默掏空**：成句的中文变成空格、文件**反而变短**，而**退出码仍然是 0**、python 还照常打印 `ok`。同类还会发生在 `$`（变量展开）与 `!`（历史展开）上 —— 它们都发生在 shell 层，**python 根本看不到**。**做法：含反引号或 `$` 的中文文本一律用 Write 工具落脚本、或直接落目标文件，别塞进 `bash -c` 的双引号里**；必须走 shell 时用 `<<'MSG'`（单引号定界符）的 heredoc，它不做任何展开 —— 本项目 commit message 就是这么写的。**判据：写完用 `wc -c` 或读回文件核一遍，别信退出码**。这条与铁律「失败不许伪装成成功」同源：**shell 的静默替换正是最典型的伪装成功**，而且它伪装得比接口还彻底（连 `stderr` 都懒得报错）。 |
+| **同一份清单抄在五处，其中两份只有 6 项 —— 30 万条关系静默消失** | V11.32：WordNet 有 11 个关系字段在源里明明有（约 30 万条），主库里**一条都没有**。根因不是「漏写了这 11 项」，而是**字段清单被手抄在五处**（导入层 `field_mapping`、统一索引构建、分类槽表、前端类型名映射、测量脚本），**其中两份只列了 6 项**。改哪一份都不会变红 —— 没有任何断言比较过这几份清单，于是 301,412 条关系**静默消失且没有任何一步报错**。**做法**：① 清单类只留一份权威（现为 `data_processing/wordnet_fields.py`），所有消费方 `import`，**import 失败必须炸、不许退回旧表**；② 守卫要有**反方向**的断言 —— 不只检「映射里的键在源里存在」，还要检「源里出现的关系键都必须出现在映射里」（后者才抓得住"漏列"）；③ 别为了"少一次全量重跑"就抄一份短表，本项目为此多花了整整一轮。与 V11.29「清单写两份」同源，但危害高一个量级：那次是白屏（看得见），这次是**数据没了还不报错**。 |
+| **「构词方式」不是「噪声标签」—— 判据不能落在字符串上** | V11.33：路线图 §5.1 原本断言「23,689 条反义里 13.0% 是给原词加否定词缀 = 噪声」，还举 `abled → disabled` 当例子。**这个结论是错的**：`abled/disabled` 是**完全正常的反义词**，那 13.40% 单方向命中里绝大多数是真反义（`happy/unhappy`、`possible/impossible`、`regular/irregular`）—— 按「带否定前缀」一刀切，会把学生最需要的那批反义词全清掉。**「加否定词缀」是一种构词方式，不是一条质量判断。** 要分开 `unhappy`（留）与 `nonabhorrent`（标），唯一有效的判据是**「带前缀那一侧在不在词条库里」** —— 落在**数据侧**（WordNet 12,520 词条），不是落在字符串形状上。⚠️ **别拿 kaikki 当词条判据**：它有 136 万 headword、连 `nonabhorrent` 都收，5,789 个带前缀形里只有 80 个不在其中，毫无区分力。与 V11.30「字符串上像不算证据」同源，那次是**人**的直觉，这次是**文档里的旧结论**。 |
+| **判据的方向本身就是设计** | V11.33：同一个判据（前缀的另一侧是不是词条）**看哪一侧**会得到完全相反的结论。我第一版看的是**基形**（"基形不是词条就算噪声"），一量才发现它把 `finity/infinity`、`abled/disabled`、`scathed/unscathed`（61 条，全是真反义）判成噪声 —— 因为这些词的基形是**逆构形/黏着形**，本来就不独立成词。改成看**带前缀的那一侧**才对。**做法：写「A 相对 B 是否合法」这类判据时，先把两个方向各算一遍并对比名单，别默认其中一个是"显然"的**；两个方向都写进测量脚本，让数字自己选。 |
+| **能标就不删，隐藏必须报数** | V11.33：反义里有 535 条（2.26%）目标是 `antonym(s) of “independent of references` / `by choice` 这种东西 —— 结构上不可能是词形。**只把这 535 条在界面上隐藏，一个字都不删**：删库不可逆，而且等于用我的判断替用户做决定（他可能想看看数据到底脏成什么样）。同时**隐藏条数必须显示**（`另有 N 条无效条目已隐藏`），否则就是「降级不许静默」的反例。⚠️ 顺带一个反面教材：我第一版黑名单里加了 `'negative'` 想抓 `negative` 相关注记，结果误伤真术语 `north pole → negative pole`。**黑名单靠"词像不像"必然误伤，只能靠"结构上不可能是词形"**（含标点/含模板记号/多词且不是真词条）。 |
 
 **已修（V11.31）**：两块换成 `node.hovering` / `edge.hovering` + `mouseover`/`mouseout` 切 class；`tooltip` 用无依赖 HTML div（`renderedPosition` 定位）；`cursor` 改容器元素的 `style.cursor`。实测：样式类告警 5 → 0，边三态回到 1.2/0.35、2.5/1、1.2/0.1。⚠️ 顺带发现同一类的另一处潜伏：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件（bundle 里 0 次）—— 那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。⚠️ 还有两个自己踩的坑：① 节点悬停的 `z-index` 必须**高于中心词的 9999**（cytoscape 同特异度时**后写的规则整体获胜**，写 1000 会把中心词压下去）；② **边没有 `position()`**（只有 `midpoint()`），定位拿不到就直接 `return` 会把提示内容一起吞掉 —— 文案要先写。**守卫（否则下次谁再写个 `:hover` 还是没人知道）**：无头回归新增**第 20 节**，把真实传给 `cytoscape()` 的样式表逐条比对属性名 + 伪类白名单（白名单由 `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取，CDN 版本一变就报错提醒重提）；`tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明它真的会红。 |
 

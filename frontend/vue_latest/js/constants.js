@@ -112,3 +112,12 @@ var EDGE_COLORS = {
             cet6:    { name: '大学六级', wordsPerDay: 50, totalWords: 6000 },
             ielts:   { name: '雅思托福', wordsPerDay: 60, totalWords: 8000 }
         };
+
+// V11.33：反义关系里「结构上不是词形」的那一类（Wiki 模板/义项注解泄漏，
+// 如 `absolute -> antonym(s) of “independent of references`）在界面上不展示。
+// 但**不许静默隐藏** —— 界面上会显示「另有 N 条无效条目已隐藏」。
+//
+// ⚠️ 这一串必须与 data_processing/antonym_taxonomy.py 的 SUB_INVALID 一致。
+// 它是跨语言常量，只能各存一份；tests/check_antonym_taxonomy.py 会**解析本文件**，
+// 再与库里实际出现的 sub_category 对账 —— 改一边而不改另一边会立刻变红。
+var HIDDEN_RELATION_SUB_CATEGORIES = ['反义关系·无效条目'];

@@ -2624,10 +2624,113 @@ function checkCyStyleSheet() {
     }
     if (ok) { say('  OK   反向约束：非法属性 / 伪类样例都被拦下'); }
 }
+
+// ==== 21) 反义无效条目的隐藏与告知（V11.33）====================
+// 反义里有一类条目根本不是词形（Wiki 模板/义项注解泄漏，如 `antonym(s) of`、
+// `by choice`）。它们不该出现在关系词里，但**不许静默消失** ——
+// 隐藏了多少条要能读到（hiddenRelationCount），界面会显示出来。
+//
+// 这里的反向约束很关键：只证明「无效条目被藏了」不够，还要证明
+// 「正常条目没被一起藏掉」、以及「隐藏是由 sub_category 驱动的」。
+function checkAntonymTaxonomy() {
+    say('\n=== 21) 反义无效条目的隐藏与告知（V11.33）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    // 21.0 名单本身必须在（只在 constants.js 一份）
+    if (typeof global.HIDDEN_RELATION_SUB_CATEGORIES === 'undefined') {
+        say('  FAIL constants.js 没有导出 HIDDEN_RELATION_SUB_CATEGORIES（app.js 会整段失效）');
+        ok = false;
+    } else if (!global.HIDDEN_RELATION_SUB_CATEGORIES.length) {
+        say('  FAIL HIDDEN_RELATION_SUB_CATEGORIES 是空名单 —— 这一节会退化成什么都没测');
+        ok = false;
+    } else {
+        say('  OK   隐藏名单来自 constants.js：' + JSON.stringify(global.HIDDEN_RELATION_SUB_CATEGORIES));
+    }
+
+    const seed = (bySub) => {
+        const subs = {};
+        bySub.forEach(function (pair) {
+            const sub = pair[0], targets = pair[1];
+            if (!subs[sub]) subs[sub] = {};
+            subs[sub]['专类'] = targets.map(function (t) {
+                return { target: t, relation_type: 'antonym', sources: ['kaikki'], refs: [] };
+            });
+        });
+        return { word: 'absolute', relations_by_source: { kaikki: { '语义关系': subs } } };
+    };
+
+    // 21.1 正常 + 无效混在一起：无效的藏、正常的留
+    ex.wordInfo.value = seed([
+        ['反义关系', ['relative', 'finite']],
+        ['反义关系·无效条目', ['antonym(s) of', 'by choice']]
+    ]);
+    const items = ex.relationItems.value;
+    // ⚠️ computed 桩把异常吞成 null。若 HIDDEN_RELATION_SUB_CATEGORIES 没定义，
+    //    relationItems 会静默变 null —— 这里必须显式拦住，否则后面全是假绿。
+    if (!Array.isArray(items)) {
+        say('  FAIL relationItems 求值为 null（computed 抛错被吞了，多半是常量未定义）');
+        ok = false; return;
+    }
+    const visible = ex.filteredRelationItems.value;
+    const hiddenN = ex.hiddenRelationCount.value;
+    const total = ex.relationsCount.value;
+    const tree = ex.relationsByCategory.value;
+
+    if (items.length !== 4) { say('  FAIL 扁平项应为 4 条，实际 ' + items.length); ok = false; }
+    if (hiddenN !== 2) { say('  FAIL hiddenRelationCount 应为 2，实际 ' + hiddenN); ok = false; }
+    if (total !== 2) { say('  FAIL relationsCount 应为 2（已扣除隐藏），实际 ' + total); ok = false; }
+    if (visible.length !== 2) { say('  FAIL 可见项应为 2 条，实际 ' + visible.length); ok = false; }
+
+    const names = visible.map(function (v) { return v.target; }).join(',');
+    if (names !== 'relative,finite') {
+        say('  FAIL 留下的应该是 relative,finite，实际 ' + names); ok = false;
+    }
+    if (visible.some(function (v) { return v.hidden; })) {
+        say('  FAIL 可见列表里还混着 hidden 项'); ok = false;
+    }
+    // 树视图（用户真正看到的那一层）不能有「无效条目」这一组
+    const subKeys = (tree['语义关系'] && tree['语义关系']._sub) || {};
+    if (Object.keys(subKeys).indexOf('反义关系·无效条目') !== -1) {
+        say('  FAIL 关系树里仍然出现了「反义关系·无效条目」分组'); ok = false;
+    }
+    if (!subKeys['反义关系']) {
+        say('  FAIL 正常的那一组被一起弄没了（反向约束）'); ok = false;
+    }
+    if (ok) {
+        say('  OK   无效条目被隐藏（2 条）、正常条目保留（2 条），树里无该分组');
+    }
+
+    // 21.2 反向约束：同样的两个「怪」目标，只要子类改成正常值就必须**看得见**
+    //      —— 证明隐藏是由 sub_category 驱动的，不是「反正就少两条」。
+    ex.wordInfo.value = seed([['反义关系', ['antonym(s) of', 'by choice']]]);
+    const v2 = ex.filteredRelationItems.value;
+    const h2 = ex.hiddenRelationCount.value;
+    if (h2 !== 0 || !Array.isArray(v2) || v2.length !== 2) {
+        say('  FAIL 子类改成正常后仍被隐藏（hidden=' + h2 + '，可见='
+            + (Array.isArray(v2) ? v2.length : 'null') + '）'); ok = false;
+    } else {
+        say('  OK   反向约束：子类为「反义关系」时，同样的目标全部可见');
+    }
+
+    // 21.3 兜底路径（接口没给分类槽、退回 relations_flat）不许被误判为隐藏
+    ex.wordInfo.value = { word: 'x', relations_flat: { antonym: ['a', 'b'] } };
+    const v3 = ex.filteredRelationItems.value;
+    const h3 = ex.hiddenRelationCount.value;
+    if (h3 !== 0 || !Array.isArray(v3) || v3.length !== 2) {
+        say('  FAIL relations_flat 兜底路径被误隐藏（hidden=' + h3 + '）'); ok = false;
+    } else {
+        say('  OK   兜底路径（无分类槽）不被隐藏');
+    }
+
+    ex.wordInfo.value = null;
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
     .then(checkCyStyleSheet)
+    .then(checkAntonymTaxonomy)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

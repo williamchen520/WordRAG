@@ -736,6 +736,20 @@ body {
     font-weight: normal;
 }
 
+/* V11.33：被隐藏的无效条目数。不做成红色警示 —— 它不是错误，
+   是「这些条目本来就不该出现在关系词里」；但必须看得见（降级不许静默）。 */
+.relation-hidden-note {
+    margin-left: 8px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: normal;
+    color: #b07d2b;
+    background: #fff8e6;
+    border: 1px solid #f0dfb0;
+    border-radius: 3px;
+    cursor: help;
+}
+
 .relation-types {
     display: flex;
     flex-wrap: wrap;

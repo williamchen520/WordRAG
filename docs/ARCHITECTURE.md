@@ -13,9 +13,9 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.40 万行**（frontend 14,313 / data_processing 7,737 / web_service 4,328 /
-  morpheme_processing 1,954 / tests 4,984 / tools 654 = 33,970）
-  （2026-10-17 V11.32 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.56 万行**（frontend 14,364 / data_processing 8,321 / web_service 4,328 /
+  morpheme_processing 1,954 / tests 5,934 / tools 654 = 35,555）
+  （2026-10-17 V11.33 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
   —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
@@ -45,6 +45,12 @@
   `backfill_wordnet_relations.py`，data_processing 7.3k → 7.7k；三个守卫与假绿检验，
   tests 3.7k → 5.0k；前端只加类型名与颜色 +52 行 → 14,313）——
   WordNet 的 11 个字段 / 301,195 条关系补进主库；**`web_service/` 一行没动，
+  `API_VERSION` 仍 V11.30**；
+  **V11.33 是数据层 + 展示层的修复**（`data_processing/antonym_taxonomy.py` 权威模块 +
+  `backfill_antonym_taxonomy.py` 只改分类槽，data_processing 7.7k → 8.3k；三个守卫与
+  假绿检验，tests 5.0k → 5.9k；前端 +51 行 → 14,364）——
+  反义 23,689 条分出 5 类互斥标签（写进 `sub_category`），并订正了路线图里
+  「13% 是噪声」这个**错误基线**；`relations` 一条没动；**`web_service/` 一行没动，
   `API_VERSION` 仍 V11.30**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
@@ -520,6 +526,7 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 # relations=4,940,254      relation_categories=5,156,540
 #   （V11.32 前是 4,639,059 / 4,855,128 —— 增量回填 WordNet 11 个字段后 +301,195 / +301,412）
 #   relation_type 共 21 种；**每个 relation 都至少有一条 category 行、主键无重复**
+#   （V11.33 只改了反义那 25,365 条分类槽的 sub/detail/extra，relations 与分类槽**行数都没变**）
 # examples 非空且非 '[]' 的 = 327,172（13.7%）—— kaikki 290,038 / wordnet 37,134
 #   etymology_db / unimorph / morpholex 三个源**没有任何例句**（流 10 只能靠前两个源）
 ```
@@ -545,11 +552,15 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    合并 ctx / 展开 return 三处，没有业务逻辑。）
 2. **不要改前端模块规范**（不要引入 ES Module / 打包器）。
 3. **不要让服务往 `vocabulary.db` 写任何东西**。它是只读的构建产物。
-   ⚠️ **唯一例外**是 `data_processing/` 里的一次性迁移脚本（如 V11.32 的
-   `backfill_wordnet_relations.py`），且必须同时满足三条：① 写前 `shutil.copy2` 全库备份；
+   ⚠️ **唯一例外**是 `data_processing/` 里的一次性迁移脚本（V11.32 的
+   `backfill_wordnet_relations.py`、V11.33 的 `backfill_antonym_taxonomy.py`），且必须同时满足三条：
+   ① 写前 `shutil.copy2` 全库备份；
    ② 单事务（`conn.isolation_level = None` + 显式 `BEGIN/COMMIT/ROLLBACK`，否则默认隐式事务
-   会报 "cannot start a transaction within a transaction"）；③ 写后**证明旧数据一条没变**
-   （按类型逐个对账行数，变了就报错 —— 不能只报"总数看起来差不多"）。
+   会报 "cannot start a transaction within a transaction"）；
+   ③ 写后**证明旧数据一条没变**（按类型逐个对账行数，变了就报错 —— 不能只报"总数看起来差不多"）。
+   V11.33 起还要加第 ④ 条：**写后再算一遍，待更新数必须是 0**（幂等自证）。
+   ⚠️ 证明「没碰其他行」不要逐行 hash（516 万行太贵）：用
+   **行数 + Σid + Σ三列长度**做一个短签名，前后一比就够（`_non_antonym_signature()`）。
 4. **不要让两个蓝图共用同一个可写数据库**。一个域一个库。
 5. **不要动 `<script>` 加载顺序**，也不要在模块里互相 `import`。
 6. **不要用 `app.py` 做验收**——它是旧入口，跑出来的结果不代表当前版本。
@@ -558,6 +569,8 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    ⚠️ `web_api.py` 的 `API_VERSION` **只有后端真的改了才递增** —— V11.20～V11.27 全是纯前端迭代，
    它一直停在 V11.19；**V11.28 因 `word_family.py` 真改了而后端首次递增**（→ V11.28），
    **V11.30 同一文件再加前缀归一时第二次递增**（→ V11.30）。
+   V11.31 / V11.32 / V11.33 都没碰 `web_service/`（前者纯前端、后两者数据层 + 展示层），
+   所以现在是 **`APP_VERSION` V11.33 / `API_VERSION` V11.30，差 3 个版本是正常的**。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
@@ -589,6 +602,26 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    必须有一条**反方向**的检查 —— 读**源的 key**，要求每个都在映射表里
    （`check_wordnet_field_map.py` §3，行等距抽样 1,000 条）。映射→库、源→映射，
    两个方向都查上，闭环才算有。
+
+13. **判据要落在数据侧，而且要选对方向**（V11.33）。反义分层时，路线图原本的判据是
+   「`target` = 否定前缀 + 原词 → 噪声」，等于**把构词方式当质量标签** —— 会把
+   `happy/unhappy`、`possible/impossible`、`regular/irregular` 全清掉。真正的判据是
+   **「带前缀那一侧在不在词条库里」**（`data_processing/antonym_taxonomy.py` 的 `classify()`），
+   落在数据侧而不是字符串形状上。
+   ⚠️ **而且方向本身是设计**：看**基形**（"基形不是词条就算噪声"）会误杀
+   `finity/infinity`、`abled/disabled`、`scathed/unscathed`（61 条，全真 —— 它们的基形是
+   逆构/黏着形）；必须看**带前缀的那一侧**。写这类判据时**两个方向各算一遍再对比名单**。
+   ⚠️ **词条判据只能用 WordNet（147,306 条人工编目），不能用 kaikki**
+   （136 万 headword，连 `nonabhorrent` 都收，5,789 个前缀形里只漏 80 个 = 判不出来）。
+14. **能标就不删，隐藏必须报数**（V11.33）。反义里 535 条（2.26%）结构上不可能是词形
+   （`antonym(s) of “independent of references`、`by choice`），**只在界面上不展示，
+   库里的行一条不删**：删库不可逆，且等于用 AI 的判断替用户做决定。
+   同时**必须显示隐藏条数**（`hiddenRelationCount` → 「另有 N 条无效条目已隐藏」），
+   否则就是「降级不许静默」的反例。跨语言常量
+   `HIDDEN_RELATION_SUB_CATEGORIES`（`constants.js`）必须等于
+   `antonym_taxonomy.SUB_INVALID`，由 `check_antonym_taxonomy.py` §5 对账。
+   ⚠️ **黑名单只能靠"结构上不可能是词形"，不能靠"词像不像"** —— 曾加 `'negative'`
+   想抓否定注记，误伤真术语 `north pole → negative pole`。
 
 ---
 
