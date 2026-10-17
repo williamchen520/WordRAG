@@ -57,6 +57,7 @@ from register_taxonomy import (
 import collocation as collocation_query
 # V11.37：ECDICT 补充库（音标 / 屈折 / 中文离线兜底 / 考试标签；独立小库，不碰主库）
 import ecdict as ecdict_query
+import polarity as polarity_query   # V11.38 极性 / 语义韵（独立小库）
 
 # 导入 AI 助手
 try:
@@ -70,7 +71,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.37'
+API_VERSION = 'V11.38'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -355,7 +356,34 @@ def api_word_collocations(word):
     except (TypeError, ValueError):
         limit = 8
     limit = max(1, min(limit, 30))
-    return jsonify(collocation_query.get_collocations(word, limit))
+    data = collocation_query.get_collocations(word, limit, include_all=True)
+    # `all_content` 是给语义韵算全量用的（未截断），**不下发给前端**：
+    # 它和 `left`/`right` 里的条目重复，发出去只会让响应大一倍。
+    all_content = data.pop('all_content', [])
+
+    # 每条搭配标上极性。一次批量查完（不是 N 次建连接）。
+    shown = []
+    for side in ('left', 'right'):
+        for group in ('content', 'function'):
+            for item in data.get(side, {}).get(group, []) or []:
+                shown.append(item['word'])
+    polar = polarity_query.get_words(shown)
+    for side in ('left', 'right'):
+        for group in ('content', 'function'):
+            for item in data.get(side, {}).get(group, []) or []:
+                p = polar.get(item['word'].lower())
+                # 只下发前端需要的字段；`polarity` 为 None 时前端必须按
+                # `reason` 区分「客观 / 证据不足 / 未收录」（三件事，不许合并）。
+                item['polarity'] = None if p is None else p['polarity']
+                item['polarity_reason'] = None if p is None else p['reason']
+                item['polarity_share'] = None if p is None else p['share']
+                item['polarity_senses'] = (None if p is None
+                                           else [p['n_polar'], p['n_senses']])
+
+    # 语义韵：**只用实词**（介词/小品词没有褒贬），且用全量而不是前 8 条。
+    data['prosody'] = polarity_query.compute_prosody(
+        [(w, n) for w, n, _ in all_content])
+    return jsonify(data)
 
 
 @app.route('/api/word/<word>/reference')
@@ -365,9 +393,11 @@ def api_word_reference(word):
     数据来自独立小库 `data/ecdict.db`（`data_processing/build_ecdict.py` 构建），
     **不碰主库**。返回四类主库没有或极缺的信息：
 
-      · `phonetic` —— ⚠ 英式 **ASCII 记法**（`'dikʃәnәri`），**不是**主库
-        `words.pronunciation` 的 IPA；`phonetic_scheme` 里写明了这一点，
-        前端必须能标出来源，不许混在同一个字段里显示。
+      · `phonetic` —— ⚠ **英式混排记法**（`'dikʃənəri`：重音写作 `'`、长音写作 `:`，
+        但**混入了 IPA 专用字符** `ʃ` / `ә` / `ɑ` —— 实测 69.59% 含这类字符，
+        所以它既不是纯 ASCII 也不是标准 IPA）。**不是**主库
+        `words.pronunciation` 的真 IPA（`/ˈdɪk.ʃə.nə.ɹi/`）；`phonetic_scheme`
+        里写明了这一点，前端必须能标出来源，不许混在同一个字段里显示。
       · `infl.as_lemma` / `infl.as_form` —— 屈折变化（主库一张表都没有）：
         前者是「这个词的变形」，后者是「它是哪个词的变形」（查 `went` → `go`）。
       · `translation` —— 中文释义，翻译接口 503 时的离线兜底。
@@ -1569,6 +1599,8 @@ def main():
                         help='V11.36 搭配库路径（默认 data/collocations.db；设为 off 可关闭搭配功能）')
     parser.add_argument('--ecdict-db', default=None,
                         help='V11.37 ECDICT 补充库路径（默认 data/ecdict.db；设为 off 可关闭补充信息）')
+    parser.add_argument('--polarity-db', default=None,
+                        help='V11.38 极性库路径（默认 data/polarity.db；设为 off 可关闭语义韵）')
     args = parser.parse_args()
 
     global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
@@ -1600,6 +1632,10 @@ def main():
     if getattr(args, 'ecdict_db', None) != 'off':
         ecdict_query.set_ecdict_db(getattr(args, 'ecdict_db', None)
                                    or os.path.join(_PROJECT_ROOT, 'data', 'ecdict.db'))
+    # V11.38：极性库（独立小库，需先跑 data_processing/build_polarity.py --apply）
+    if getattr(args, 'polarity_db', None) != 'off':
+        polarity_query.set_polarity_db(getattr(args, 'polarity_db', None)
+                                       or os.path.join(_PROJECT_ROOT, 'data', 'polarity.db'))
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)

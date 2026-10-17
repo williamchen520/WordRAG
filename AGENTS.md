@@ -9,8 +9,9 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 3.1 万行，模块化单体**（不要因为规模考虑微服务）。
-（2026-10-16 清理前是 4.0 万，归档了 `static_old/` / `query_engine/` / 旧入口 `app.py`；
+**约 4.63 万行（46,290），模块化单体**（不要因为规模考虑微服务）。
+（2026-10-17 V11.38 实测，`tests/measure_code_size.py` 可复现；
+2026-10-16 清理前是 4.0 万，归档了 `static_old/` / `query_engine/` / 旧入口 `app.py`；
 精确数字与统计口径见 `docs/ARCHITECTURE.md` 第 1 节 / `docs/VERSION_HISTORY.md` 版本统计）
 
 ```
@@ -30,9 +31,9 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以那几版 `APP_VERSION` 一路往前、`API_VERSION` 一直停在 V11.30（**相差几个版本是正常的**）。**V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增 → 两者同步到 V11.34**；**V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、新建 `register_taxonomy.py` 而第四次递增 → 两者同步到 V11.35**；**V11.36 因为新接口 `/api/word/<w>/collocations`、新查询层 `collocation.py`、新建 `brown_corpus.py` 而第五次递增 → 两者同步到 V11.36**；**V11.37 因为新接口 `/api/word/<w>/reference`、新查询层 `ecdict.py` 而第六次递增 → 两者同步到 V11.37**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以那几版 `APP_VERSION` 一路往前、`API_VERSION` 一直停在 V11.30（**相差几个版本是正常的**）。**V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增 → 两者同步到 V11.34**；**V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、新建 `register_taxonomy.py` 而第四次递增 → 两者同步到 V11.35**；**V11.36 因为新接口 `/api/word/<w>/collocations`、新查询层 `collocation.py`、新建 `brown_corpus.py` 而第五次递增 → 两者同步到 V11.36**；**V11.37 因为新接口 `/api/word/<w>/reference`、新查询层 `ecdict.py` 而第六次递增 → 两者同步到 V11.37**；**V11.38 因为新查询层 `polarity.py`、`collocation.py` 加 `include_all`、`/collocations` 多出 `prosody` / `polarity*` 字段而第七次递增 → 两者同步到 V11.38**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
-| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`。） |
+| 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → **sense-tag** → **collocation** → **ecdict** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`；`sense-tag` / `collocation` / `ecdict` 只读 `ctx` 里的后端响应，排在最后是为了让新增模块的 diff 只落在末尾。**唯一来源是 `index.html`**，别抄这份清单 —— V11.29 起无头回归直接解析它。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
 | 7 | **新增可执行入口模块**（`web_service/` 下能 `python xxx.py` 直接跑的）时，必须在 import 阶段加一句 `make_console_safe()`（`from console_io import make_console_safe`）。否则输出一被重定向就会因中文/emoji 编码问题崩掉 —— V11.16 的 P1「服务启动即崩」就是这么来的。 |
 
@@ -94,7 +95,7 @@ git push origin feature/morphology-databases
 ```powershell
 # 前端无头运行时验证 —— 最重要的一条，能抓整站白屏类问题
 node tests/verify_frontend_headless.js
-#   VM 里加载全部 17 个 JS 文件（16 个模块 + app.js）+ DOM 桩，真实执行 setup()，
+#   VM 里加载全部 20 个 JS 文件（19 个模块 + app.js）+ DOM 桩，真实执行 setup()，共 26 节
 #   再注入合成数据检查 曲线 / 测验 / 报告 / 词表隔离 / txt 解析 / GBK / 词族 / 翻译失败态
 #   / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空
 #   （词族用可控 fetch 桩演了 正常 / 索引未建 / 503 三种状态，V11.28 补 11.7：
@@ -114,14 +115,14 @@ node tests/verify_frontend_headless.js
 #     空结果不许置 quizFinished / 两层空导出守卫 / 挖空卡不许被当词表导回）
 #   V11.29：加载顺序**不再手抄** —— 第 1 节直接解析 index.html（顺序的唯一来源），
 #     并检查「js/ 下有文件没被 index.html 加载」（孤儿）与「最后一个是 app.js」；
-#     第 3 节的关键接口清单 124 → 128 项（补 switchTab / getDailyQuota / saveVocab / currentScopeName）
+#     第 3 节的关键接口清单现为 149 项（V11.29 补了 switchTab / getDailyQuota / saveVocab / currentScopeName）
 #   退出码 0 = 通过；1 = 有问题
 
-# ctx 契约（V11.29）：把 42 个「模块↔模块」依赖点冻结成快照，防提供方改名导致的**静默失效**
+# ctx 契约（V11.29）：把 46 个「模块↔模块」依赖点冻结成快照，防提供方改名导致的**静默失效**
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_ctx_contract.py
 #   为什么需要它：无头那 128 项只钉「模板引用的名字」（防白屏），**盖不住跨模块调用** ——
 #   实测把 switchTab 改名后整轮回归 exit 0、全绿（消费方是 `if (ctx.switchTab)` 守卫调用，
-#   点词族里的词只是不切标签页，不报错不白屏）。本脚本 + 快照钉住 42 个点：
+#   点词族里的词只是不切标签页，不报错不白屏）。本脚本 + 快照钉住 46 个点（另有 160 个「读 app.js 核心 ref」的点由 hub 侧统计）：
 #   提供方改名/删导出 → 红；依赖面悄悄扩大 → 红；出现「悬空读」→ 红（防同名局部变量遮蔽）
 #   重建快照（先人工复核依赖面）：measure_ctx_surface.py --freeze
 
@@ -132,6 +133,13 @@ python tests/_falsify_v1127.py      # V11.27 的 8 项（例句挖空），复�
 python tests/_falsify_v1128.py      # V11.28 的 7 项（词根/词缀判定），同样复用 v1126 的驱动
 python tests/_falsify_v1130.py      # V11.30 的 7 项（词族前缀归一），同样复用 v1126 的驱动
 python tests/_falsify_v1131.py      # V11.31 的 6 项（图谱样式表守卫），同样复用 v1126 的驱动
+python tests/_falsify_v1132.py      # V11.32 的 9 项（WordNet 字段映射/回填守卫）
+python tests/_falsify_v1133.py      # V11.33 的 10 项（反义分类/隐藏守卫）
+python tests/_falsify_v1134.py      # V11.34 的 10 项（释义分组/词性归一）
+python tests/_falsify_v1135.py      # V11.35 的 10 项（语域/主题打标）
+python tests/_falsify_v1136.py      # V11.36 的 15 项（搭配网络，含 2 项数据侧）
+python tests/_falsify_v1137.py      # V11.37 的 16 项（ECDICT，含 3 项数据侧）
+python tests/_falsify_v1138.py      # V11.38 的 13 项（极性/语义韵，含 1 项反向约束 + 4 项数据侧）
 python tests/extract_cy_style_whitelist.py /tmp/cy.js  # cytoscape 样式白名单提取（别手抄）
 #   输出每项的 HIT / MISS 与还原后的 md5 是否一致；有 MISS 或还原不一致则退出码 1
 #   ⚠️ 脚本按行匹配源码，必须先归一换行 —— 工作副本里 app.js 是 CRLF、其余 JS 是 LF
@@ -248,7 +256,9 @@ python tests/_falsify_v1135.py
 & f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_collocations.py --help
 #   搭配表构建（默认干跑，`--apply` 才写 data/collocations.db；先写 .tmp 再 os.replace）
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_code_size.py
-#   代码规模口径（文档里的「约 4.44 万行」「20 个前端文件」由它复现）
+#   代码规模口径（文档里的「约 4.63 万行」「20 个前端文件」由它复现）
+#   ⚠️ 规模数字**只许这样来**：不许「上次的数 + 增量」（V11.38 开工时就把它算错过一次）。
+#   核对「上一版是多少」→ 先 `git worktree add <临时目录> <commit>` 再在里面跑本脚本。
 # —— 外部数据源对账（`docs/EXTERNAL_DATA_SOURCES.md` 里每个覆盖率都由这四条复现）——
 #   数据文件先下到临时目录，都不进仓库；命令见该文档 §7
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_external_coverage.py --ecdict <ecdict.csv>
@@ -261,7 +271,22 @@ python tests/_falsify_v1135.py
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_wordfreq_coverage.py --wordfreq-path <pip --target 目录>
 #   wordfreq：英语词表 321,180；词形覆盖 1.50% → 13.83%
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_polarity_coverage.py --vader-path <目录> --sentiwordnet <sw.txt>
-#   极性词典对搭配词覆盖率：VADER 11.28% vs SentiWordNet 69.37%（第 6 项语义韵的依据）
+#   极性词典对搭配词覆盖率：VADER 11.28% vs SentiWordNet 69.37%
+#   ⚠️ **这三个数都是虚高口径**（「词典里有这个条目就算覆盖」），V11.38 实测真实可用是
+#   **29.84% / 33.66% / 67.22%**（根因：76.33% 的 synset 是纯客观的 Pos=Neg=0）。
+#   脚本故意没改（留作对照），但**新代码不许引用 69.37% / 85.60% / 95.07%**。
+#   订正块见 docs/EXTERNAL_DATA_SOURCES.md §3.2
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_ecdict.py
+#   ECDICT 补充库守卫：232 项断言 / 6 节（§3 用**外部英语事实**当判据：
+#   go→went/gone/going/goes、child→children、good→better/best、mouse→mice；
+#   §4 带判据自检；§5 真走 Flask 路由；§6 前端契约）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_polarity.py
+#   极性 / 语义韵守卫：170 项断言 / 6 节（表结构 / 全库不变量 / 真英语事实 /
+#   判据自检 / API 端到端 / 前端契约）
+#   ⚠️ §5 的「独立复算」是**守卫自己 sqlite3 查库自己算** —— 不许调 compute_prosody，
+#   否则被测代码改坏时两边一起变、永远相等，等于拿它自证（V11.38 假绿 D 项就这么漏过一轮）
+& f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_polarity.py --help
+#   极性库构建（默认干跑报数，`--apply` 才写 data/polarity.db，约 20 秒；先写 .tmp 再 os.replace）
 python tests/_falsify_v1136.py
 #   15 项（含 1 项反向约束 + 2 项数据侧），约 120 s
 #   ⚠️ 数据侧两项要先 `cp data/collocations.db data/_bad_*.db` 再改坏（脚本自己造、自己删）
@@ -370,7 +395,7 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 | **「测试全绿」可能绿得没有意义 —— 只证明「该红的会红」还不够，还要证明「不该红的不会红」** | V11.28：词族那 **49 项回归一直全绿**，可**没有一项检查过「词根本身对不对」** —— 实测 40 个词里 **11 个（28%）** 的词族是错的（`happiness` 给出 `business / darkness / weakness`）。测试没抓到，不是因为断言写错了，而是因为**根本没往那个方向看**。补测试时顺手加了**反向约束**（`sum`/`por`/`com`/`con`/`red` 这些前缀词干**恰恰是真词根**，不许进词缀表），并把它做成假绿检验项 D：把真词根误当词缀 → 那条断言必须变红。**做法：新增一条过滤/判定规则时，同时写两类断言 —— ①该被排除的确实被排除；②不该被排除的确实留下了。** |
 | **项目里已有的清单/规则表 ≠ 能直接拿来用的清单** | V11.28：`rules/morpheme_variant_rules.json`（15 前缀组 + 10 后缀组）就在仓库里，第一反应是直接当停用表用。**一量才知道不行** —— 它列的是**前缀**变体，而 `sum`(91) / `por`(103) / `com`(68) / `con`(86) 这些前缀词干**恰恰是合法的具体词根**（assume / pore / come / cone 各一族），一刀切会**毁掉真词族**。**做法：任何"现成的清单/词表/规则表"在进代码前，先量一遍它在真实数据上的表现**（规模、命中什么、误伤什么），再决定怎么用、用哪几条。 |
 | **同一份清单写两处，谁也不校验谁** | V11.29：`index.html` 里 17 个 `<script>` 的顺序是一份，无头回归 `FILES` 数组里手抄了同样 17 个——两处**没有任何断言比较**（那个文件的注释还写着"按 index.html 顺序"）。后果：顺序错在浏览器里是 **ReferenceError 白屏**，而回归**照自己那份手抄顺序跑、照样全绿**（它压根没看 index.html）。**做法：清单类的东西一律只留一份来源，测试去解析来源本身**（现改为从 `index.html` 解析，并查「`js/` 下有文件没被加载」的孤儿）。这是本项目铁律「同一件事只许一份实现」在**测试与配置**上的版本 —— 不只是别写两份算法，**别写两份清单**。 |
-| **断言写对了 ≠ 断言盖住了那条路径** | V11.29：无头那 124 项「关键接口」清单看着挺全，但它只钉**模板引用到的名字**（目的是防白屏），**完全不覆盖模块↔模块的调用**。实测：把 `switchTab`（`ai-module.js` 提供、`family-module.js` 以 `if (ctx.switchTab)` 守卫调用）改名 → **整轮回归 exit 0、352 名、124 项全绿**，一点不报错（点词族里的词只是不切标签页）。四个漏网名字：`switchTab` / `getDailyQuota` / `saveVocab` / `currentScopeName`。**做法：清单要按「谁依赖谁」生成（`tests/check_ctx_contract.py` 钉住 42 个模块↔模块依赖点），而不是靠人回忆哪些名字重要；`if (ctx.x)` 这种守卫写法会把"改名"变成静默失效，尤其危险。** |
+| **断言写对了 ≠ 断言盖住了那条路径** | V11.29：无头那 124 项「关键接口」清单看着挺全，但它只钉**模板引用到的名字**（目的是防白屏），**完全不覆盖模块↔模块的调用**。实测：把 `switchTab`（`ai-module.js` 提供、`family-module.js` 以 `if (ctx.switchTab)` 守卫调用）改名 → **整轮回归 exit 0、352 名、124 项全绿**，一点不报错（点词族里的词只是不切标签页）。四个漏网名字：`switchTab` / `getDailyQuota` / `saveVocab` / `currentScopeName`。**做法：清单要按「谁依赖谁」生成（`tests/check_ctx_contract.py` 钉住 46 个模块↔模块依赖点 / 160 个 hub 依赖点），而不是靠人回忆哪些名字重要；`if (ctx.x)` 这种守卫写法会把"改名"变成静默失效，尤其危险。** |
 | **同名局部变量会让静态分析说谎** | V11.29：`ai-module.js` 的 `playAISound` 里写着 `var ctx = initAudioContext()` —— 与工厂参数 `ctx`（共享上下文）**同名**。同文件 L185 的注释还写着「V11.7 参数改名 `audioCtx`，避免遮蔽工厂参数 `ctx`」，**当年只修了一半**，漏了这个局部变量。后果：`ctx.currentTime` / `ctx.createGain` / `ctx.destination` 这 6 个 AudioContext 的 API 被静态分析当成「读了 ctx 的 6 个不存在的名字」，我写度量脚本时先被它骗了一轮。**做法：测量脚本一旦报出"悬空读"（读了没人提供），先怀疑同名局部变量**，并把它做成常驻断言（本版起 `check_ctx_contract.py` 要求悬空读为空）。 |
 | **字符串上「像」不算证据 —— 要数据自己承认** | V11.30：补词族缺口（`export` / `support` 找不到 `port` 族）时，第一版把词的前缀当**纯字符串**剥掉，只要「剩下的东西是库里一个已有的词干」就认。一量就废：**43,619 对 / 36,689 词（9.20%）**被牵走，凭空多出词根 `mun`（+768，如 `autoimmune` / `anticommunism`）、把 `counter*` 全吸走的 `unter`（+754）、`tomy`（+321）。加了三层护栏（只处理无族词 + 全字母 + 词根规模 ≥20）后仍然是 `adespota → spot`、`africa → ric`、`acadia → cad`。**根因：我在拿「字符串上像」当证据，而 `relations` 表里根本没有剥离出的那个父节点。** 改成硬判据后才干净 —— ① 剥的前缀必须是**数据承认的构词前缀**（17 条定表）；② **对齐**：词根必须**恰好**从被剥前缀的下一个字符开始（`word.startswith(p) and word[len(p):].startswith(stem)`）；③ **词根自身不许是前缀形式**（否则 `expert` 会被挂到 `per`）。**「像」是人的直觉；证据要让数据来投。** |
 | **一个游离的 `\r` 能让 git 放弃整文件的换行归一（diff 从 61 行变 2800 行）** | V11.30：写脚本往 CRLF 文件里插行时，有几行成了 `\r\r\n`（游离 CR + CRLF）。症状不是"多几个字符"，而是 **`git diff` 把整份 1,427 行的文件报成全改**（`1406 增 / 1357 删`），真正的改动只有 `61 / 12`。根因：本仓库 `core.autocrlf=true`，git 在转换前先 `gather_stats()` —— **文件里只要存在不成对的 CR，它就对整个文件放弃 CRLF→LF 归一**，于是工作副本里每一个 CR 都成了"内容差异"。**已用对照实验坐实**：在干净的工作副本里只注入 **1 个游离 CR**，`git diff --numstat` 立刻从 `61 / 12` 变成 `2871 / 1347`，还原后回到 `61 / 12`。**排查法：`git diff --numstat` 与 `git diff --ignore-cr-at-eol --numstat` 一比，数字差一大截就是行尾问题；再用 `b.count(b'\r') - b.count(b'\r\n')` 定位游离 CR。做法：脚本插行后按字节断言 `loneCR == 0`；别把"diff 很大"当成"改了很多"。**
@@ -406,6 +431,11 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 | **WordNet 的 offset 不是稳定 ID，是文件内字节偏移** | 2026-10-17 调研：SentiWordNet 按 WordNet 3.0 的 offset 索引，OEWN 也是 WordNet，直觉上能直接对上 —— 实测 **只命中 6 / 117,659 = 0.005%**（OEWN 重新排版，偏移变成 `1740, 2102, 2320…`，PWN 3.0 是 `1740, 2098, 2312…`）。换成「词 + 义项序号」（`index.<pos>` 的偏移顺序）才到 **80.48%**，另有 10.63% 的 lemma 在 OEWN 里不存在。**跨资源对齐要靠义项序号或 sense_key，绝不能靠 offset 数值，也绝不能因为「都叫 WordNet」就假设同一套编号。** 复现：`tests/measure_oewn_coverage.py --sentiwordnet <sw.txt>` §5。 |
 | **「覆盖率低」先看分母是不是垃圾** | 2026-10-17 调研：ECDICT 对主库全量词形的覆盖只有 **26.15%**，看着像「不划算」；但 141 万词形里 **31.18% 连纯字母都不是**（标点、带引号的短语、`aaaai` 这种字母游戏残留），换成「按义项数排序的前 2 万词」分母，覆盖率是 **93.91%**。**判断一个数据源值不值得接，要拿「用户真会查的词」当分母**；分母选错，结论会反向。 |
 | **Windows 上 `pathlib.write_text` / `open(...,'w')` 会把整份文件转成 CRLF** | 2026-10-17：用 `p.write_text(s, encoding='utf-8')` 改四份纯 LF 的文档，结果**每一行**都变成 `\r\n`（`git diff --numstat` 会显示整文件重写），而所有行尾守卫看的是**工作树**。要保留原行尾必须用 **`newline=''`** 或直接走二进制（`read_bytes()` → `replace(b'\r\n', b'\n')` → `write_bytes()`）。**这类改动不会报错，只会让 diff 变成整文件** —— 提交前先看 `--numstat`，别只看 `--stat`。 |
+| **「词典查到了」≠「它告诉了你答案」—— 用 `0` 冒充「中性」比不显示更糟** | V11.38：SentiWordNet 里 **76.33% 的 synset 是纯客观的**（`Pos=Neg=0`）。按全量平均，`kill` 从 **-0.238** 被稀释成 **+0.000** —— 数学上没错，但等于给每个词都掺了 76% 的「中性投票」。第一版覆盖率（69.37% / 85.60% / 95.07%）就是这么虚高的：**「有条目」被当成了「有答案」**，改成「有非零极性」后只剩 **29.84% / 33.66% / 67.22%**。**做法：只聚合有值的部分，并把「多少条没数据」作为 `share` 单独报出来；证据不足时给 `null`，不给 `0`。** |
+| **聚合出来的数字必须能解释自己（否则用户会读反）** | V11.38：`bad` 的语义韵 ≈ **+0.027** —— 它明明是贬义词。原因是它最高频的搭配是 **`good`（12 次，+0.649）**（`good or bad` 对举）；`enemy` +0.032、`sad` +0.249 同理，换词性组也救不了。**「语义韵」是「这个词周围常出现什么色彩」，不是「这个词自己什么色彩」** —— 只给一个分数必然被读成后者。所以分数旁边**必须**显示主导词（按 `|极性×次数|` 排序）+ 证据量，并写明「不是这个词自己的褒贬」。同类：小样本必须双门槛（`goodness` 只有 `badness`×3 就是 **-0.833**、`shock` 只有 `mild`×2 就是 **+0.850**）。 |
+| **「独立复算」不许调用被测函数 —— 否则等于拿它自证** | V11.38：守卫 §5 要独立复算语义韵分数，第一版直接调 `compute_prosody()` 再算一遍。假绿检验 D 项把**分母从「有极性的次数」改成「总次数」**，两边一起变、永远相等，**报 MISS** —— 看着像守卫漏了，其实是「独立」二字根本没做到。改成守卫自己 `sqlite3` 查库自己算，立刻红。**判据：守卫文件里不许 import 被测函数的任何聚合逻辑；凡是「复算」，都要能指出它用的是哪条独立的 SQL / 算术。** |
+| **规模数字三改：核对「上一版是多少」不能在自己的工作副本上做减法** | V11.38：`ARCHITECTURE.md` §1 的「约 X 万行」在 V11.37 记 **44,396**、同版「自查」改成 **44,414**、本版开工又凭「上次的数 + 增量」改回 44,396 —— **三次都没在被测的那个版本上跑脚本**。定案靠 `git worktree add /tmp/wt1137 HEAD` 拉一份干净的 HEAD，在里面跑同一条 `tests/measure_code_size.py`：**44,414**（`tests` = 10,827，不是 10,825）。根因不是算错，而是**工作副本里已经混进了本版的新文件**，在里面做减法得到的「上一版」是假的。**做法：任何「上一版 / 另一个分支是多少」的问题，先检出那个 commit 再跑命令；同一份文档里同一个量出现两次时，两处一起改。** |
+| **假绿 MISS 的第一嫌疑是夹具，不是脚本** | V11.38：13 项里第一轮 5 项 MISS，**全是守卫自己的缺陷**：① §3/§5 调 `polarity.get_word()` 走默认路径读**真库**，而坏库只被 §1/§2 读到 → 数据侧改坏只影响一半（修：`main()` 里先 `set_polarity_db(DB)`）；② 缺「证据不足必须 unusable」的断言（补 2 次 / 5 次必须 unusable + 12 次必须 usable）；③ 期望串选错（改坏只影响 `available`，`reason` 仍是 `db-missing`）。**做法：MISS 时先问「这条路径真的被这个夹具覆盖了吗」，别急着改被测代码。** |
 
 **已修（V11.31）**：两块换成 `node.hovering` / `edge.hovering` + `mouseover`/`mouseout` 切 class；`tooltip` 用无依赖 HTML div（`renderedPosition` 定位）；`cursor` 改容器元素的 `style.cursor`。实测：样式类告警 5 → 0，边三态回到 1.2/0.35、2.5/1、1.2/0.1。⚠️ 顺带发现同一类的另一处潜伏：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件（bundle 里 0 次）—— 那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。⚠️ 还有两个自己踩的坑：① 节点悬停的 `z-index` 必须**高于中心词的 9999**（cytoscape 同特异度时**后写的规则整体获胜**，写 1000 会把中心词压下去）；② **边没有 `position()`**（只有 `midpoint()`），定位拿不到就直接 `return` 会把提示内容一起吞掉 —— 文案要先写。**守卫（否则下次谁再写个 `:hover` 还是没人知道）**：无头回归新增**第 20 节**，把真实传给 `cytoscape()` 的样式表逐条比对属性名 + 伪类白名单（白名单由 `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取，CDN 版本一变就报错提醒重提）；`tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明它真的会红。 |
 

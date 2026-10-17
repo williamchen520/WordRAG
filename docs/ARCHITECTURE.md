@@ -13,16 +13,22 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **4.44 万行**（frontend 15,791 / data_processing 9,438 / web_service 5,750 /
-  morpheme_processing 1,954 / tests 10,827 / tools 654 = 44,414）
-  （2026-10-17 V11.37 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **4.63 万行**（frontend 16,122 = js 8,963 + css 4,840 + html 2,319 /
+  data_processing 9,759 / web_service 6,131 / tests 11,670 / morpheme_processing 1,954 /
+  tools 654 = **46,290**）
+  （2026-10-17 V11.38 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
-  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 3,300 余行的无头 harness
+  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 3,500 余行的无头 harness
   `tests/verify_frontend_headless.js` 不在其中；精确分量见 `VERSION_HISTORY.md` 版本统计）
-  （📌 上一版这里并列着「V11.36 交付时 41,717」与「调研脚本后 42,532」两个过渡数字，
-  **本版只留实测的当前值 44,414** —— 中间值不写进架构文档，否则每版都要维护三个数）
+  （📌 **这个数字连续三版没定案，V11.38 才查清**：V11.37 记的是 **44,396**，同版「自查」改成
+  **44,414**，V11.38 开工时又凭「上次的数 + 增量」改回 44,396 —— 三次都没在**那个版本上**跑脚本。
+  定案方法是 `git worktree add /tmp/wt1137 HEAD` 拉一份干净的 HEAD 再跑
+  `tests/measure_code_size.py`，输出 **44,414**（`tests` = **10,827**，不是 10,825）。
+  **做法：核对「上一版是多少」必须检出上一版再跑同一条命令，不许在自己的工作副本上做减法。**）
+  （📌 更早的一版这里并列着「V11.36 交付时 41,717」与「调研脚本后 42,532」两个过渡数字，
+  **现在只留实测的当前值** —— 中间值不写进架构文档，否则每版都要维护三个数）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
   V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
@@ -80,7 +86,16 @@
   `definition_tags` / `tag_stats`，web_service 4,567 → 5,013；`backfill_sense_tags.py`
   写新表 `word_sense_tags` **1,068,425 行**，data_processing 8,321 → 8,823；
   三个脚本，tests 6,854 → 8,032；前端 14,660 → 14,932）——
-  修的是「源里的 `tags` / `topics` 建库时整段丢掉」，`API_VERSION` V11.34 → **V11.35**）
+  修的是「源里的 `tags` / `topics` 建库时整段丢掉」，`API_VERSION` V11.34 → **V11.35**）；
+  **V11.38 是连续第五次真改后端**（新建 `web_service/polarity.py` 查询层，
+  `collocation.py` 加 `include_all`，`/collocations` 多出 `prosody` 与 `polarity*` 字段，
+  web_service 5,750 → 6,131；`data_processing/build_polarity.py` 写**独立小库**
+  `data/polarity.db`（29,721 行极性 + 53,089 客观词形 / 1,826,816 B），
+  data_processing 9,438 → 9,759；两个脚本，tests 10,827 → 11,670；
+  前端 15,791 → 16,122，其中 `collocation-module.js` 147 → 290 ——
+  修的是**自己上一轮的覆盖率口径**（69.37% 是「有条目就算覆盖」，真正能给出褒贬的只有 29.84%），
+  **主库 `vocabulary.db` 与 `word_family.db` / `collocations.db` / `ecdict.db` 一条没动**，
+  `--polarity-db off` 可整体关闭该功能，`API_VERSION` V11.37 → **V11.38**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -132,7 +147,7 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 **411** 个名字 / **149** 项关键接口）。
+  展开进 return，暴露给模板（当前 **422** 个名字 / **149** 项关键接口）。
 - ⚠️ **耦合的真实形状（2026-10-17 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
   **160 个点 / 16 个模块**，而模块↔模块只有 **46 个点 / 8 个模块**。也就是说 `ctx` 主要是
   **共享状态中心**（ref 全声明在 app.js 是刻意的约定），不是网状依赖。
@@ -143,7 +158,8 @@
   `var ctx = initAudioContext()`，让 6 个 AudioContext 的 API 被静态分析读成 ctx 依赖）。
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology →
-  graph → vocab-sync → **cloze** → quiz → report → **plan** → **ai-advice** → **family** → app
+  graph → vocab-sync → **cloze** → quiz → report → **plan** → **ai-advice** → **family** →
+  **sense-tag** → **collocation** → **ecdict** → app
   （`cloze-module.js` 要排在 `quiz-module.js` **之前**：quiz 的 `submitAnswer` / `startClozeQuiz`
   会调 `ctx.clozeAnswerMatches` / `ctx.fetchClozeSentences`；
   `plan-module.js` 要用 `vocab-module-v2` 的 `countNewLearnedToday` / `getTodayNewWords` /
@@ -171,7 +187,7 @@
 
 ---
 
-## 3. 十条数据流 + 两个子流（谁调用谁、数据怎么走）
+## 3. 十条数据流 + 三个子流（谁调用谁、数据怎么走）
 
 ### 流 1：查词（只读）
 
@@ -248,6 +264,34 @@
   前端文案必须带 `#`（`#3,332`），否则会被读成「出现 3,332 次」。
 - **`dangling` 指针不静默丢**：1,260 个 `0:` 指向的原形不在 `entries` 里（`abacuse` /
   `accustome` 这类古语条目）—— 保留入库、写进 `meta`、接口下发、界面页脚显示。
+
+### 流 1d：极性 / 语义韵（只读，独立小库，V11.38）
+
+```
+浏览器 → collocation-module.js → GET /api/word/<w>/collocations（**同一个接口，多两个字段**）
+        → web_service/polarity.py → data/polarity.db（word_polarity + objective_word + meta）
+       ← JSON ←──┘（每条搭配带 polarity；顶层多一个 prosody = 全量实词搭配的加权倾向）
+```
+
+- **不新开接口**：复用流 1b 的路由，因为语义韵本来就是「搭配的统计」，另开一个接口会让前端
+  对同一个词发两次请求、还可能拿到不一致的两份搭配列表。
+- **与主库、与 `collocations.db` 都不 JOIN**：键是**词形文本**，三个库各自独立重建。
+- **语义韵必须用全量算**，不是 `limit` 条。所以 `collocation.py` 加了 `include_all=True`
+  返回未截断的 `all_content`，**但 `CONTENT_MIN_PMI` / `CONTENT_POS` 判据仍然只有一份**
+  —— 这个参数只负责「多给一份完整列表」，不负责重新判定谁是实词。
+  `all_content` 是**内部用**的，接口层 `pop` 掉，**不下发**（无头回归第 26 节断言这一点）。
+- **`usable:false` 时 `score` 必须是 `null`，不许给 `0`**：`0` 在语义韵里是一个有意义的值
+  （「确实中性」），用 `0` 冒充「证据不足」等于**用 0 当挡箭牌**。门槛从 `meta` 读
+  （`prosody_min_tokens=10` / `prosody_min_share=0.15`），代码里不写第二份，并原样下发
+  给前端显示（「门槛 ≥10 次且 ≥15%」）。
+- **分母是「有极性的次数」，不是「总次数」**：未标注的搭配词如果进分母，会被当成
+  「极性 0」参与平均 —— 这正是 `kill` 被稀释成 +0.000 的原因。代表性另由
+  `evidence_share = evidence_tokens / total_tokens` 表达，两个数一起给。
+- **分数必须自带解释**：`drivers` 是按 `|极性 × 次数|` 排过的主导词（`bad` 的头号搭档是
+  `good`×12），界面上分数旁边必须显示它 —— 否则 `bad ≈ +0.027` 会被读成「这个词褒贬中性」。
+- 五种状态不许合并：`ok` / `low-share`（`polarity` 为 `null` 但保留 `polarity_raw`，`bank` 1/18）/
+  `objective`（词典说义项全客观）/ `not-found`（词典没收，含 `the`/`of`/`to`/`and` 这类闭类词）/
+  `db-missing`。后三者在界面上的文案**必须互不相同**。
 
 ### 流 2：单词本（读写，独立小库）
 
@@ -612,15 +656,16 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 
 ---
 
-## 4. 数据层（五个库，职责绝对不混）
+## 4. 数据层（六个库，职责绝对不混）
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
 | `data/unified_db/vocabulary.db`（约 4.5GB） | 主数据：**238 万词条 / 141 万不同词形**（**494 万关系** / **516 万分类槽**，21 种 `relation_type`；V11.32 补导入后）+ **106.8 万行义项标签**（`word_sense_tags`，V11.35） | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
-| `data/word_family.db`（52MB） | 词干反查派生索引（89.3 万对，含 V11.30 前缀归一）+ 语料词频（**21,569 词**，V11.36 重建） | `word_family.py --build`（两遍扫描，约 45 秒；词频表可 `--freq-only` 单独重建） | 可随时重建 |
+| `data/word_family.db`（**79.3MB**） | 词干反查派生索引（89.3 万对，含 V11.30 前缀归一）+ 语料词频（**21,569 词**，V11.36 重建） | `word_family.py --build`（两遍扫描，约 45 秒；词频表可 `--freq-only` 单独重建） | 可随时重建 |
 | `data/collocations.db`（6.4MB，V11.36） | **搭配网络**：149,123 行窗口共现（左 74,349 / 右 74,774）/ 10,628 个 target；另两张表 `targets`（词频+词性）与 `meta`（门槛与语料规模） | `data_processing/build_collocations.py --apply`（两遍流式，约 2 分钟） | 可随时重建（**不与主库 JOIN**） |
 | `data/ecdict.db`（71.4MB，V11.37） | **词典补充**：770,611 条目（音标 218,065 / 中文 768,739 / 考试标签 14,942）+ 81,177 条屈折边；另两张表 `inflections`（`lemma,form,kind`）与 `meta`（11 键：门槛、sha256、dangling 数） | `data_processing/build_ecdict.py --apply`（一次全量读 CSV，约 1 分钟；**默认干跑**） | 可随时重建（**不与主库 JOIN**） |
+| `data/polarity.db`（**1.8MB**，V11.38） | **极性 / 语义韵**：`word_polarity` **29,721** 行（有褒贬的词形：正 13,952 / 负 15,600 / 恰为 0 的 169）+ `objective_word` **53,089** 行（词典收录但义项全客观）+ `meta` **20** 键（三个门槛、sha256、坏行数、丢弃数） | `data_processing/build_polarity.py --apply`（流式读 13 MB 文本，约 20 秒；**默认干跑**；`--polarity-db off` 可整体关掉该功能） | 可随时重建（**不与主库 JOIN**，键是词形文本） |
 
 ⚠️ 主库规模的**复现口径**（2026-10-17 V11.32 实测，别凭记忆写）：
 ```python
@@ -660,6 +705,26 @@ sqlite3.connect('file:data/ecdict.db?mode=ro', uri=True)
 > 这张表里 **`bnc_rank` / `frq_rank` 是排名不是频次**（截断在 50,000 / 47,062，越小越常见），
 > 前端文案必须带 `#`。`meta.dangling=1,260` 是「`0:` 指向的原形不在 `entries` 里」的条数，
 > **保留入库并报数**，不是丢掉的坏数据。
+
+⚠️ 极性库的**复现口径**（2026-10-17 V11.38 实测，`data/polarity.db`，与主库、搭配库都无关）：
+```python
+sqlite3.connect('file:data/polarity.db?mode=ro', uri=True)
+# word_polarity  = 29,721 行（正 13,952 / 负 15,600 / 恰为 0 的 169）
+# objective_word = 53,089 行（词典收录、义项全为 Pos=Neg=0）
+#   两表互斥且并集完整 → 29,721 + 53,089 = 82,810 = 全部「单单词」词形
+#   多词表达 68,082 与 含数字 634 合计丢弃 68,437（有 279 重叠，所以两个数不能相加）
+# Σn_senses = 65,847 / Σn_polar = 40,669（n_polar 只数非零义项）
+# share >= 0.25 的 28,585 行（0.25–0.5: 2,595 / 0.5–0.75: 5,339 / 0.75–1: 20,651）
+# meta = 20 条：synsets=117,659 / objective_synsets=89,805 / bad_lines=1
+#               / share_min=0.25 / prosody_min_tokens=10 / prosody_min_share=0.15
+#               / multitoken_dropped / digit_dropped / unusable_terms / source_sha256 / …
+# 主键 word（WITHOUT ROWID）；**词形文本**，不是 word_id
+```
+> `bad_lines=1` 是**如实记录**：源文件末尾有一行 `\t\t\t\t#\t`（6 列但 Pos/Neg 为空），
+> 上一轮的 `measure_polarity_coverage.py` 用 `try/except ValueError` 把它**静默吞了**，
+> 现在构建脚本数出来写进 `meta`。**库里所有数字都能被 `tests/check_polarity.py` §2 独立复算。**
+> 本库**故意不做 synset 对齐**：OEWN 2025 与 SentiWordNet 按 offset 只中 **0.005%**
+> （按「词 + 义项序号」才中 80.48%），所以极性只按**词形**聚合，语义韵里也不含 PMI。
 > 本表原写「主数据，139 万词」是**过时数字**（既不是词条数也不是不同词形数）——
 > 写 README 时查库才发现与 `VERSION_HISTORY.md` 的「238 万」冲突。**两处数字冲突时，查库定真值。**
 > ⚠️ 例句那行也很重要：`examples` 是 **JSON 数组字符串**，而且**有值的只有 13.7% 的词条**。
@@ -713,12 +778,19 @@ sqlite3.connect('file:data/ecdict.db?mode=ro', uri=True)
    **V11.36 因为新接口 `/api/word/<w>/collocations`、新查询层 `collocation.py`、
    新建 `brown_corpus.py`（`word_family` 也改用它）而第五次递增**（→ **V11.36**）；
    **V11.37 因为新接口 `/api/word/<w>/reference`、新查询层 `ecdict.py` 而第六次递增**
-   （→ **V11.37**；这次是**连续第四次**真改后端，也是历史上第一次因为「接外部词典数据」而递增）。
+   （→ **V11.37**；也是历史上第一次因为「接外部词典数据」而递增）；
+   **V11.38 因为新查询层 `polarity.py`、`collocation.py` 加 `include_all`、
+   接口多出 `prosody` 与 `polarity*` 字段而第七次递增**（→ **V11.38**）。
+   📌 计数口径 = 自 V11.19 起的**第几次递增**，不是「第几个版本号」：
+   V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)。
+   （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
+   所以 V11.37 在那里写「第四次」、这里写「第六次」，两个都对，**别把两套计数混着比**。）
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
    `curl /api/word/take/collocations` 有 `stats.min_count` 即 ≥ V11.36；
    `curl /api/word/bank/metadata` 有 `definition_tags` 即 ≥ V11.35；
    `curl /api/word/take/collocations` 的 `stats.ranking == "corpus-freq"` 即 ≥ V11.36；
-   `curl /api/word/take/reference` 有 `phonetic_scheme` 即 V11.37。
+   `curl /api/word/take/reference` 有 `phonetic_scheme` 即 V11.37；
+   `curl /api/word/take/collocations` 的 `prosody.min_tokens` 存在即 V11.38。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
@@ -826,6 +898,21 @@ sqlite3.connect('file:data/ecdict.db?mode=ro', uri=True)
     `ecdictRankText()` 渲染成 `#3,332`；直接写 `3332` 会被读成 3,332 次出现。
     ⚠️ 同类错误还有：「`collins` 是 1–5 星、`oxford` 只有 `1` 一种值」——
     把 `oxford=1` 渲染成「1 星牛津」也是把编码当含义。
+24. **「查到了」不等于「它告诉了你答案」，更不许用 `0` 冒充「中性」**（V11.38）。
+    SentiWordNet 里 **76.33%** 的 synset 是 `Pos=Neg=0`（纯客观），把它们算进平均，
+    等于给每个词都掺了 76% 的「中性投票」—— `kill` 会从 **-0.238** 被稀释成 **+0.000**。
+    正确做法：**只聚合非零义项**，并且把「有多少义项没数据」作为 `share` 单独报出来；
+    证据不足时 `polarity = null`，而不是 `0`。同理，语义韵的分母是「**有极性的次数**」
+    而不是「总次数」，代表性另用 `evidence_share` 表达。
+25. **证据不足不许给分，聚合分数必须自带解释**（V11.38）。`usable:false` 时分数是
+    `null`；`goodness` 只有一个搭档 `badness`×3 就会被算成 **-0.833**、`shock` 只有
+    `mild`×2 就是 **+0.850** —— 数学没错，但那是**一个搭配词**，不是语义韵。
+    所以双门槛（`min_tokens=10` 且 `min_share=0.15`，写在 `collocations`/`polarity`
+    的 `meta` 里，代码不写第二份）+ 分数旁边必须列 `drivers`（按 `|极性×次数|` 排序）：
+    `bad` 的分数 ≈ **+0.027** 而它是贬义词 —— 因为头号搭档是 `good`×12（`good or bad` 对举），
+    这个解释**必须显示出来**，否则用户会以为「这个词中性」。
+    ⚠️ 还有一条方法论：**「独立复算」不许调用被测函数**。守卫自己 `sqlite3` 查库自己算，
+    否则被测代码改坏时两边一起变、永远相等 = **拿它自证**（V11.38 假绿检验 D 项就这么差点漏掉）。
 
 ---
 
@@ -833,6 +920,8 @@ sqlite3.connect('file:data/ecdict.db?mode=ro', uri=True)
 
 - **改架构必须改本文档**：新增/删除模块、新增/删除蓝图、新增数据流、换数据库。
 - 纯功能迭代（改 UI、加函数）不需要动它。
-- 版本号同步时顺手核对第 1 节的规模数字（用 `tools/` 里的行数统计或直接目测）。
+- 版本号同步时顺手核对第 1 节的规模数字 —— **只许跑 `tests/measure_code_size.py`，
+  不许「上次的数 + 增量」也不许目测**（V11.38 开工时就这么把 44,414 算成了 44,396）。
+  **要核对「上一版是多少」，先 `git worktree add <临时目录> <那个 commit>` 再在里面跑脚本。**
 - **发现文档与代码不符，以代码为准并立刻改文档**——过时的架构文档比没有更糟，
   因为 AI 会信它。

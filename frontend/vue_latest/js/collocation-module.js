@@ -17,6 +17,17 @@
  *
  * 降级：搭配库是可重建的派生物（`data_processing/build_collocations.py --apply`）。
  * 库没建时后端返回 `available:false`，本模块只提示一句，不报错、不影响别的面板。
+ *
+ * V11.38 加了**极性**与**语义韵**（数据来自 `data/polarity.db`，SentiWordNet 3.0）：
+ * - 每条**实词**搭配后面标它的褒贬值（`+0.65` / `-0.56`），介词/小品词不标
+ *   （它们本来没有褒贬，标一个「未收录」只是噪音）；
+ * - 底部给「语义韵」——**必须写成「搭配倾向」**。语义韵问的是「这个词喜欢
+ *   跟褒义词还是贬义词一起出现」，**不是「这个词自己是褒是贬」**：`bad` 的
+ *   语义韵 ≈ +0.03，因为它最高频的搭配是 `good`（`good or bad` 对举）。
+ *   文案写错一个词，整块信息就被读反了。
+ * - 三档分工：`polarity`（单条搭配词）/ `prosody.score`（全量汇总）/ 证据量
+ *   （`evidence_tokens` / `evidence_share`）。**分数永远和证据一起显示**，
+ *   否则用户会把「2 个搭配词算出来的数」当成「这个词的属性」。
  */
 window.createCollocationModule = function(ctx) {
     var collocations = ctx.collocations;      // 接口原样响应
@@ -130,6 +141,127 @@ window.createCollocationModule = function(ctx) {
         return 'weak';
     };
 
+    // ---------------- V11.38 极性 / 语义韵 ----------------
+
+    // 单条极性的分档：只在这里定义一次（前端不存任何「词 → 褒贬」的表，
+    // 那些中文标签与阈值全部由后端下发或在此处单点定义）。
+    var POLARITY_STRONG = 0.15;
+
+    var collocProsody = Vue.computed(function() {
+        return (collocations.value && collocations.value.prosody) || {
+            score: null, evidence_tokens: 0, total_tokens: 0, evidence_share: 0,
+            usable: false, reason: 'no-data', drivers: [],
+            min_tokens: 0, min_share: 0,
+            covered_words: 0, thin_words: 0, objective_words: 0, unknown_words: 0
+        };
+    });
+
+    var collocProsodyUsable = Vue.computed(function() {
+        var p = collocProsody.value;
+        return !!(p && p.usable === true && typeof p.score === 'number');
+    });
+
+    // 分数文字：三位小数带符号。**不可用时返回空串**，由模板走另一条分支，
+    // 不用 0 冒充（0 在语义韵里是有意义的值：「褒贬互相抵消」）。
+    var collocProsodyText = Vue.computed(function() {
+        var p = collocProsody.value;
+        if (!collocProsodyUsable.value) return '';
+        var v = p.score;
+        return (v >= 0 ? '+' : '') + v.toFixed(3);
+    });
+
+    var collocProsodyLabel = Vue.computed(function() {
+        var p = collocProsody.value;
+        if (!collocProsodyUsable.value) return '';
+        if (p.score >= POLARITY_STRONG) return '偏褒';
+        if (p.score <= -POLARITY_STRONG) return '偏贬';
+        return '接近中性';
+    });
+
+    // 不可用时**说清是哪一种**（三件事不许合并成一个「无数据」）：
+    var collocProsodyReason = Vue.computed(function() {
+        var p = collocProsody.value;
+        if (collocProsodyUsable.value) return '';
+        if (p.reason === 'db-missing') return 'db-missing';
+        if (p.reason === 'no-evidence') return 'no-evidence';
+        if (p.reason === 'thin-evidence') return 'thin-evidence';
+        return p.reason || 'no-data';
+    });
+
+    // 中文文案只在这里出现一次（模板里不再写一遍 if/else 长串）
+    var collocProsodyReasonText = Vue.computed(function() {
+        var p = collocProsody.value;
+        if (collocProsodyUsable.value) return '';
+        var r = p.reason;
+        if (r === 'db-missing') return '极性库尚未构建';
+        if (r === 'no-evidence') return '这些搭配词一个都没拿到极性，算不出语义韵';
+        if (r === 'thin-evidence') {
+            return '证据不足：只有 ' + (p.evidence_tokens || 0) + ' 次搭配带极性'
+                + '（需要 ≥' + (p.min_tokens || 0) + ' 次且占 ' + Math.round((p.min_share || 0) * 100) + '% 以上）';
+        }
+        if (r === 'meta-broken' || (r && r.indexOf('meta-broken') === 0)) {
+            return '极性库的 meta 缺门槛键，拒绝用默认值猜口径';
+        }
+        if (r === 'db-broken') return '极性库读取失败';
+        return '这个词在这个库里没有可用的语义韵数据';
+    });
+
+    var collocProsodyEvidence = Vue.computed(function() {
+        var p = collocProsody.value;
+        return {
+            tokens: p.evidence_tokens || 0,
+            total: p.total_tokens || 0,
+            share: p.evidence_share || 0,
+            minTokens: p.min_tokens || 0,
+            minShare: p.min_share || 0,
+            covered: p.covered_words || 0,
+            thin: p.thin_words || 0,
+            objective: p.objective_words || 0,
+            unknown: p.unknown_words || 0
+        };
+    });
+
+    var collocProsodyDrivers = Vue.computed(function() {
+        return _picked(collocProsody.value.drivers);
+    });
+
+    // 单条搭配词的极性 → CSS 类。`polarity` 为 null 时按 `reason` 再分三档，
+    // 因为「客观词」「证据不足」「未收录」在界面上要长得不一样。
+    var collocPolarityClass = function(item) {
+        if (!item || typeof item.polarity !== 'number') {
+            if (!item || !item.polarity_reason) return '';
+            if (item.polarity_reason === 'objective') return 'pol-none';
+            if (item.polarity_reason === 'low-share') return 'pol-thin';
+            return '';
+        }
+        if (item.polarity >= POLARITY_STRONG) return 'pol-pos';
+        if (item.polarity <= -POLARITY_STRONG) return 'pol-neg';
+        return 'pol-mid';
+    };
+
+    var collocPolarityText = function(item) {
+        if (!item || typeof item.polarity !== 'number') return '';
+        return (item.polarity >= 0 ? '+' : '') + item.polarity.toFixed(2);
+    };
+
+    // tooltip：把「为什么没有分数」说清楚（用户看得见才叫如实）
+    var collocPolarityHint = function(item) {
+        if (!item) return '';
+        if (typeof item.polarity === 'number') {
+            var s = item.polarity_senses;
+            var n = (s && s.length === 2) ? (s[0] + '/' + s[1] + ' 个义项有极性') : '';
+            return '搭配词本身的褒贬 ' + collocPolarityText(item) + (n ? '（' + n + '）' : '');
+        }
+        if (item.polarity_reason === 'objective') return '词典收录了这个词，但没给它标褒贬';
+        if (item.polarity_reason === 'low-share') {
+            var s2 = item.polarity_senses;
+            return '只有 ' + (s2 && s2[0]) + '/' + (s2 && s2[1])
+                + ' 个义项带极性，不足以代表整词';
+        }
+        if (item.polarity_reason === 'not-found') return '极性词典没有收录这个词';
+        return '';
+    };
+
     return {
         loadCollocations: loadCollocations,
         resetCollocations: resetCollocations,
@@ -143,5 +275,16 @@ window.createCollocationModule = function(ctx) {
         collocHidden: collocHidden,
         collocSideEmpty: collocSideEmpty,
         collocStrength: collocStrength,
+        collocProsody: collocProsody,
+        collocProsodyUsable: collocProsodyUsable,
+        collocProsodyText: collocProsodyText,
+        collocProsodyLabel: collocProsodyLabel,
+        collocProsodyReason: collocProsodyReason,
+        collocProsodyReasonText: collocProsodyReasonText,
+        collocProsodyEvidence: collocProsodyEvidence,
+        collocProsodyDrivers: collocProsodyDrivers,
+        collocPolarityClass: collocPolarityClass,
+        collocPolarityText: collocPolarityText,
+        collocPolarityHint: collocPolarityHint,
     };
 };

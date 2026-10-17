@@ -591,12 +591,22 @@
 
                                         <div v-if="side.data.content.length" class="colloc-group">
                                             <span class="colloc-group-label">实词</span>
+                                            <!-- 实词 chip：词 + 次数 + **极性**（V11.38）。
+                                                 `polarity` 为 null 时按 reason 分「客观 / 证据不足 / 未收录」
+                                                 三档给不同的灰色，不给数字（不许用 0 冒充中性）。 -->
                                             <span
                                                 v-for="c in side.data.content"
                                                 :key="'cc-c-' + side.key + c.word"
                                                 :class="['colloc-chip', 'colloc-chip-' + collocStrength(c.count)]"
-                                                :title="(c.pos_label || c.pos) + ' · 共现 ' + c.count + ' 次 · PMI ' + c.pmi"
-                                            >{{ c.word }}<span class="colloc-count">{{ c.count }}</span></span>
+                                                :title="(c.pos_label || c.pos) + ' · 共现 ' + c.count + ' 次 · PMI ' + c.pmi
+                                                        + (collocPolarityHint(c) ? ' · ' + collocPolarityHint(c) : '')"
+                                            >{{ c.word }}<span class="colloc-count">{{ c.count }}</span><span
+                                                v-if="collocPolarityText(c)"
+                                                :class="['colloc-pol', collocPolarityClass(c)]"
+                                            >{{ collocPolarityText(c) }}</span><span
+                                                v-else-if="collocPolarityClass(c)"
+                                                :class="['colloc-pol', collocPolarityClass(c)]"
+                                            >·</span></span>
                                             <span v-if="side.data.content_total > side.data.content.length" class="colloc-more">
                                                 另有 {{ side.data.content_total - side.data.content.length }} 个
                                             </span>
@@ -616,6 +626,54 @@
                                         </div>
                                     </div>
 
+                                    <!-- 语义韵（V11.38）：**搭配倾向**，不是这个词自身的褒贬。
+                                         分数永远和证据一起显示；不可用时说清是哪一种原因。 -->
+                                    <div class="prosody">
+                                        <div class="prosody-head">
+                                            语义韵 · 搭配倾向
+                                        </div>
+
+                                        <template v-if="collocProsodyUsable">
+                                            <div class="prosody-score-row">
+                                                <span :class="['prosody-value',
+                                                    collocProsodyLabel === '偏褒' ? 'is-pos' :
+                                                    (collocProsodyLabel === '偏贬' ? 'is-neg' : 'is-mid')]">{{ collocProsodyText }}</span>
+                                                <span class="prosody-label">{{ collocProsodyLabel }}</span>
+                                                <span class="prosody-evidence">
+                                                    证据 {{ collocProsodyEvidence.tokens }}/{{ collocProsodyEvidence.total }} 次
+                                                    （{{ (collocProsodyEvidence.share * 100).toFixed(0) }}%）
+                                                    · 门槛 ≥{{ collocProsodyEvidence.minTokens }} 次且 ≥{{ (collocProsodyEvidence.minShare * 100).toFixed(0) }}%
+                                                </span>
+                                            </div>
+                                            <div v-if="collocProsodyDrivers.length" class="prosody-drivers">
+                                                <span class="prosody-drivers-label">主导</span>
+                                                <span
+                                                    v-for="d in collocProsodyDrivers"
+                                                    :key="'pd-' + d.word"
+                                                    class="prosody-driver"
+                                                >{{ d.word }}<b :class="d.polarity >= 0 ? 'is-pos' : 'is-neg'">{{ d.polarity >= 0 ? '+' : '' }}{{ d.polarity.toFixed(2) }}</b><i>×{{ d.count }}</i></span>
+                                            </div>
+                                        </template>
+
+                                        <div v-else class="prosody-empty">{{ collocProsodyReasonText }}</div>
+
+                                        <!-- 未计入的搭配词也要报数（隐藏必须报数） -->
+                                        <div class="prosody-counts">
+                                            计入 {{ collocProsodyEvidence.covered }} 个词型 ·
+                                            义项太薄 {{ collocProsodyEvidence.thin }} ·
+                                            词典说无褒贬 {{ collocProsodyEvidence.objective }} ·
+                                            词典未收录 {{ collocProsodyEvidence.unknown }}
+                                        </div>
+
+                                        <div class="prosody-note">
+                                            ⚠ 这说的是「<b>这个词喜欢跟褒义词还是贬义词一起出现</b>」，
+                                            不是这个词自己的褒贬 ——
+                                            <code>bad</code> 的分数接近 0，因为它最常跟
+                                            <code>good</code> 一起出现（<code>good or bad</code> 对举）。
+                                            数值来源 SentiWordNet 3.0（CC BY-SA 4.0），与上面的 PMI 无关。
+                                        </div>
+                                    </div>
+
                                     <div v-if="collocHidden > 0" class="colloc-foot">
                                         本次显示 {{ collocStats.shown }} 条，另有 {{ collocHidden }} 条未显示
                                         <span v-if="collocStats.dropped_low_pmi > 0">
@@ -626,8 +684,10 @@
                             </div>
 
                             <!-- ECDICT 补充信息（V11.37）：音标 / 屈折 / 中文兜底 / 考试难度 -->
-                            <!-- ⚠ 这里的音标是 ECDICT 的英式 ASCII 记法（' 重音、: 长音），
-                                 与上方主库的 IPA 不是同一种写法，故独立一行并标出来源体系。 -->
+                            <!-- ⚠ 这里的音标是 ECDICT 的**英式混排记法**（重音 '、长音 :，
+                                 但混入 IPA 专用字符 ʃ/ə/ɑ，实测 69.59% 含这类字符）。
+                                 它既不是纯 ASCII 也不是标准 IPA，与上方主库的 IPA
+                                 不是同一种写法，故独立一行并标出来源体系。 -->
                             <div v-if="wordInfo" class="section">
                                 <div class="section-head-row">
                                     <h3>

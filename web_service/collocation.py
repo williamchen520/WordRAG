@@ -103,13 +103,18 @@ def _item(col, count, pmi_v, pos):
     }
 
 
-def get_collocations(word, limit=DEFAULT_LIMIT, path=None):
+def get_collocations(word, limit=DEFAULT_LIMIT, path=None, include_all=False):
     """取一个词的左右搭配。
 
     返回 `left` / `right`，各含 `content`（实词）与 `function`（介词 / 小品词）
     两个列表。两组都是**共现次数优先、PMI 只做并列次序** —— 实词组的可信度靠
     `CONTENT_MIN_PMI` 当门槛保证，而不是靠排序（按 PMI 排会把 count=2 的生僻词
     顶到最前：`take ← hetman`）。理由见 CONTENT_MIN_PMI 的注释。
+
+    `include_all=True` 时额外返回 `all_content`：**全部**实词搭配 `(word, count, pos)`，
+    **未截断**。语义韵（V11.38）必须用全量算 —— 只拿前 8 条算出来的分不是「这个词的
+    语义韵」，是「第一屏 8 个词的倾向」。之所以在这里给而不是让接口层自己再查一遍，
+    是为了让 `CONTENT_MIN_PMI` / `CONTENT_POS` 这套判据**只存在一份**（铁律 1）。
     """
     w = (word or '').strip().lower()
     p = path or db_path()
@@ -148,6 +153,12 @@ def get_collocations(word, limit=DEFAULT_LIMIT, path=None):
         buckets[side]['content'].sort(key=lambda x: (-x['count'], -x['pmi'], x['word']))
         buckets[side]['function'].sort(key=lambda x: (-x['count'], -x['pmi'], x['word']))
 
+    all_content = []
+    if include_all:
+        for side in ('L', 'R'):
+            for item in buckets[side]['content']:
+                all_content.append((item['word'], item['count'], item['pos']))
+
     n_content = sum(len(buckets[s]['content']) for s in ('L', 'R'))
     n_func = sum(len(buckets[s]['function']) for s in ('L', 'R'))
     shown = 0
@@ -171,7 +182,7 @@ def get_collocations(word, limit=DEFAULT_LIMIT, path=None):
         'corpus_tokens': int(meta.get('corpus_tokens', 0) or 0),
         'built_at': meta.get('built_at'),
     }
-    return {
+    out = {
         'word': w,
         'available': True,
         'found': True,
@@ -180,3 +191,6 @@ def get_collocations(word, limit=DEFAULT_LIMIT, path=None):
         'right': buckets['R'],
         'stats': stats,
     }
+    if include_all:
+        out['all_content'] = all_content
+    return out

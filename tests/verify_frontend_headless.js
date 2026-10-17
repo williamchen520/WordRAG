@@ -3365,6 +3365,171 @@ async function checkEcdict() {
     ex.searchWord.value = '';
 }
 
+
+async function checkProsody() {
+    say('\n=== 26) 极性 + 语义韵（V11.38）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    // 后端响应形状的工厂：只覆盖本段要动的字段
+    const mk = (p, o) => Object.assign({
+        word: 'good', available: true, found: true, reason: '',
+        left: { content: [], function: [], content_total: 0, function_total: 0 },
+        right: { content: [], function: [], content_total: 0, function_total: 0 },
+        stats: { pairs_total: 10, shown: 4, content_total: 4, function_total: 0,
+                 dropped_low_pmi: 0, limit: 8, window: 4, min_count: 2,
+                 corpus: 'brown', corpus_files: 500, corpus_tokens: 998360, built_at: '' },
+        prosody: Object.assign({
+            score: 0.1486, evidence_tokens: 264, total_tokens: 500, evidence_share: 0.528,
+            usable: true, reason: 'ok',
+            drivers: [{ word: 'good', polarity: 0.6485, count: 22 },
+                      { word: 'bad', polarity: -0.5556, count: 12 }],
+            min_tokens: 10, min_share: 0.15,
+            covered_words: 66, thin_words: 15, objective_words: 34, unknown_words: 30
+        }, p || {})
+    }, o || {});
+
+    // ---- 26.1 可用时：分数带符号、三位小数 ----
+    ex.collocations.value = mk();
+    ex.searchWord.value = 'good';
+    const txt = ex.collocProsodyText.value;
+    const lbl = ex.collocProsodyLabel.value;
+    if (txt === null || txt === undefined) {
+        say('  FAIL collocProsodyText 求值为 null（computed 抛错被吞了）'); ok = false; return;
+    }
+    if (txt !== '+0.149' || lbl !== '接近中性') {
+        say('  FAIL 分数/档位不对：' + JSON.stringify([txt, lbl])); ok = false;
+    } else {
+        say('  OK   语义韵分数 +0.149，档位「接近中性」（|分|<0.15）');
+    }
+
+    // ---- 26.2 负分与档位 ----
+    ex.collocations.value = mk({ score: -0.42 });
+    if (ex.collocProsodyText.value !== '-0.420'
+        || ex.collocProsodyLabel.value !== '偏贬') {
+        say('  FAIL 负分档位不对：' + JSON.stringify(
+            [ex.collocProsodyText.value, ex.collocProsodyLabel.value])); ok = false;
+    } else {
+        say('  OK   负分写成 -0.420 并标「偏贬」');
+    }
+
+    // ---- 26.3 **反向约束**：不可用时绝不给数字（不许用 0 冒充） ----
+    ex.collocations.value = mk({ usable: false, reason: 'thin-evidence',
+                                 score: 0.9, evidence_tokens: 3 });
+    const bad = ex.collocProsodyText.value;
+    if (bad !== '') {
+        say('  FAIL 不可用时 collocProsodyText 必须是空串 —— 给数字就是把「证据不足」'
+            + '读成结论，实际 ' + JSON.stringify(bad)); ok = false;
+    } else if (ex.collocProsodyLabel.value !== '') {
+        say('  FAIL 不可用时不许给档位，实际 ' + JSON.stringify(ex.collocProsodyLabel.value));
+        ok = false;
+    } else {
+        say('  OK   不可用（thin-evidence）时不给分数也不给档位，哪怕后端带了 score');
+    }
+
+    // ---- 26.4 四种不可用原因必须是四句不同的话，且 thin 要报数字 ----
+    const reasons = ['db-missing', 'no-evidence', 'thin-evidence', 'db-broken'];
+    const texts = reasons.map(function (r) {
+        ex.collocations.value = mk({ usable: false, reason: r, evidence_tokens: 4 });
+        return ex.collocProsodyReasonText.value;
+    });
+    if (texts.some(function (t) { return !t; })) {
+        say('  FAIL 有原因没给文案：' + JSON.stringify(texts)); ok = false;
+    } else if (new Set(texts).size !== reasons.length) {
+        say('  FAIL 四种原因给了重复文案（用户分不清是哪一种）：' + JSON.stringify(texts));
+        ok = false;
+    } else if (texts[2].indexOf('4') < 0) {
+        say('  FAIL thin-evidence 要报出实际证据次数，实际 ' + JSON.stringify(texts[2]));
+        ok = false;
+    } else {
+        say('  OK   四种不可用原因文案互不相同，thin-evidence 带实际次数');
+    }
+
+    // ---- 26.5 证据量随响应下发（前端不自己算） ----
+    ex.collocations.value = mk();
+    const ev = ex.collocProsodyEvidence.value;
+    if (!ev || ev.tokens !== 264 || ev.total !== 500 || ev.minTokens !== 10
+        || ev.objective !== 34 || ev.unknown !== 30) {
+        say('  FAIL 证据量没从响应取：' + JSON.stringify(ev)); ok = false;
+    } else {
+        say('  OK   证据量 / 门槛 / 未计入计数全部取自响应（前端不存阈值）');
+    }
+
+    // ---- 26.6 drivers：主导搭配词要能显示（可解释性） ----
+    const dv = ex.collocProsodyDrivers.value;
+    if (!Array.isArray(dv) || dv.length !== 2 || dv[0].word !== 'good') {
+        say('  FAIL drivers 没取到：' + JSON.stringify(dv)); ok = false;
+    } else {
+        say('  OK   主导搭配词按后端顺序下发（good +0.65 ×22 / bad -0.56 ×12）');
+    }
+
+    // ---- 26.7 单条极性分五档（pos/neg/mid/none/thin/空） ----
+    const cls = [
+        ex.collocPolarityClass({ polarity: 0.65, polarity_reason: 'ok' }),
+        ex.collocPolarityClass({ polarity: -0.56, polarity_reason: 'ok' }),
+        ex.collocPolarityClass({ polarity: 0.05, polarity_reason: 'ok' }),
+        ex.collocPolarityClass({ polarity: null, polarity_reason: 'objective' }),
+        ex.collocPolarityClass({ polarity: null, polarity_reason: 'low-share' }),
+        ex.collocPolarityClass({ polarity: null, polarity_reason: 'not-found' })
+    ];
+    if (cls.join(',') !== 'pol-pos,pol-neg,pol-mid,pol-none,pol-thin,') {
+        say('  FAIL 极性分档不对：' + cls.join(',')); ok = false;
+    } else {
+        say('  OK   极性六种档位分开（褒/贬/弱/客观/义项太薄/未收录=无类）');
+    }
+
+    // ---- 26.8 只在该给数字时给数字 ----
+    if (ex.collocPolarityText({ polarity: 0.6485 }) !== '+0.65'
+        || ex.collocPolarityText({ polarity: null, polarity_reason: 'objective' }) !== ''
+        || ex.collocPolarityText(null) !== '') {
+        say('  FAIL 单条极性文字不对：' + JSON.stringify([
+            ex.collocPolarityText({ polarity: 0.6485 }),
+            ex.collocPolarityText({ polarity: null, polarity_reason: 'objective' }),
+            ex.collocPolarityText(null)])); ok = false;
+    } else {
+        say('  OK   有极性才给 +0.65；客观/缺失一律空串（不写 0.00）');
+    }
+
+    // ---- 26.9 tooltip 要说清「为什么没数」 ----
+    const h1 = ex.collocPolarityHint({ polarity: 0.6485, polarity_senses: [23, 27] });
+    const h2 = ex.collocPolarityHint({ polarity: null, polarity_reason: 'low-share',
+                                      polarity_senses: [1, 18] });
+    const h3 = ex.collocPolarityHint({ polarity: null, polarity_reason: 'objective' });
+    if (!h1 || h1.indexOf('23/27') < 0) {
+        say('  FAIL 有极性时 tooltip 应报义项比，实际 ' + JSON.stringify(h1)); ok = false;
+    } else if (!h2 || h2.indexOf('1/18') < 0) {
+        say('  FAIL low-share 时 tooltip 应报「1/18 义项」，实际 ' + JSON.stringify(h2));
+        ok = false;
+    } else if (!h3 || h3.indexOf('没给它标') < 0) {
+        say('  FAIL objective 时 tooltip 应说「词典没标褒贬」，实际 ' + JSON.stringify(h3));
+        ok = false;
+    } else {
+        say('  OK   tooltip 三种情况各自说清原因（不是一句「无数据」了事）');
+    }
+
+    // ---- 26.10 坏响应兜底：prosody 缺失 / 是字符串 ----
+    ex.collocations.value = { word: 'x', available: true, found: true };
+    const p1 = ex.collocProsody.value;
+    const e1 = ex.collocProsodyEvidence.value;
+    const r1 = ex.collocProsodyReasonText.value;
+    const d1 = ex.collocProsodyDrivers.value;
+    ex.collocations.value = { word: 'x', prosody: 'broken' };
+    const p2 = ex.collocProsodyDrivers.value;
+    // 兜底结构里 score 本来就是 null（「算不出来」），不能要求它是 number ——
+    // 要的是「结构在、usable 是 false」，不是「有个假分数」。
+    if (!p1 || typeof p1 !== 'object' || p1.usable !== false || !e1 || !r1
+        || !Array.isArray(d1) || !Array.isArray(p2)) {
+        say('  FAIL 坏响应没被兜成空结构：' + JSON.stringify([p1, e1, r1])); ok = false;
+    } else if (ex.collocProsodyUsable.value !== false) {
+        say('  FAIL prosody 是字符串时 usable 必须是 false'); ok = false;
+    } else {
+        say('  OK   坏响应兜底：prosody 缺失 / 字符串都退回空结构，模板不炸');
+    }
+
+    ex.collocations.value = {};
+    ex.searchWord.value = '';
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -3374,6 +3539,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkSenseTags)
     .then(checkCollocations)
     .then(checkEcdict)
+    .then(checkProsody)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

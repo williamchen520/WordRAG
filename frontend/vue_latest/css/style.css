@@ -4552,6 +4552,134 @@ input, textarea, select {
     margin-top: 2px;
 }
 
+/* ===== 极性 + 语义韵（V11.38）=====
+
+   颜色语义与上面「共现次数」那套**刻意不同**：次数色阶说的是「证据多硬」，
+   这里说的是「褒 / 贬」。两套色系混在一起会看不出哪个是哪个，所以：
+     · 褒 = 蓝绿（#2f855a / #e6f6ee）
+     · 贬 = 红棕（#c05621 / #fdeee3）
+     · 「弱」与「无」一律走灰色 —— 灰色是「不该被读成结论」的那一档。
+   ⚠ 不用红/绿区分涨跌那套色谱：这里是情感极性不是行情，混用会被读反。 */
+
+.colloc-pol {
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    margin-left: 2px;
+}
+
+.colloc-pol.pol-pos { color: #2f855a; }
+.colloc-pol.pol-neg { color: #c05621; }
+.colloc-pol.pol-mid { color: #9aa1b8; }
+/* 词典说「没有褒贬」：给个灰点，表示「查过、有结论、结论是无」 */
+.colloc-pol.pol-none { color: #c8cdd8; }
+/* 有极性但义项太薄（bank 1/18）：比 none 更浅，语义是「查到了但不算数」 */
+.colloc-pol.pol-thin { color: #dde1e9; }
+
+.prosody {
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: #fafbfe;
+    border: 1px solid #e8ebf3;
+    border-radius: 6px;
+}
+
+.prosody-head {
+    font-size: 12px;
+    font-weight: 600;
+    color: #4a5169;
+    margin-bottom: 5px;
+}
+
+.prosody-score-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.prosody-value {
+    font-size: 17px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.prosody-value.is-pos { color: #2f855a; }
+.prosody-value.is-neg { color: #c05621; }
+.prosody-value.is-mid { color: #8b93a8; }
+
+.prosody-label {
+    font-size: 12px;
+    color: #6b7285;
+}
+
+.prosody-evidence {
+    font-size: 11px;
+    color: #9aa1b8;
+    font-variant-numeric: tabular-nums;
+}
+
+.prosody-drivers {
+    margin-top: 5px;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 11px;
+}
+
+.prosody-drivers-label {
+    color: #9aa1b8;
+}
+
+.prosody-driver {
+    background: #f1f3f9;
+    border-radius: 3px;
+    padding: 1px 5px;
+    color: #5a6075;
+}
+
+.prosody-driver b {
+    font-weight: 600;
+    margin-left: 3px;
+    font-variant-numeric: tabular-nums;
+}
+.prosody-driver b.is-pos { color: #2f855a; }
+.prosody-driver b.is-neg { color: #c05621; }
+
+.prosody-driver i {
+    font-style: normal;
+    color: #a8aebd;
+    margin-left: 1px;
+}
+
+.prosody-empty {
+    font-size: 12px;
+    color: #a0a6bb;
+}
+
+.prosody-counts {
+    margin-top: 5px;
+    font-size: 11px;
+    color: #b0b6c4;
+    font-variant-numeric: tabular-nums;
+}
+
+.prosody-note {
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top: 1px dashed #e8ebf3;
+    font-size: 11px;
+    line-height: 1.55;
+    color: #9aa1b8;
+}
+
+.prosody-note code {
+    background: #eef0f6;
+    border-radius: 2px;
+    padding: 0 3px;
+    font-size: 10px;
+    color: #6b7285;
+}
+
 /* ===== ECDICT 补充信息（V11.37）===== */
 .ecdict-src {
     font-size: 11px;
