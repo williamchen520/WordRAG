@@ -84,7 +84,7 @@ cd web_service
 ### 1.6 无浏览器也能验（回归命令）
 
 ```bash
-node tests/verify_frontend_headless.js          # 前端无头运行时验证（24 节，能抓整站白屏）
+node tests/verify_frontend_headless.js          # 前端无头运行时验证（25 节，能抓整站白屏）
 node tests/measure_cloze_coverage.js            # 例句挖空的「例句可用率」测量（可复现，见第 6.5 节）
 python tests/_falsify_v1126.py                  # 假绿检验 V11.26 的 6 项：改坏 → 断言必须红 → md5 还原
 python tests/_falsify_v1127.py                  # 假绿检验 V11.27 的 8 项（例句挖空），复用 v1126 的驱动
@@ -215,8 +215,8 @@ etymology-rag/
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里展开进 `return`，
   暴露给模板（当前 **411 个名字 / 149 项关键接口**）。
 - **响应式状态（ref）统一定义在 `app.js` 的 `setup()` 里**，再经 ctx 传给模块 —— 不要新建"模块自己建 ref"的路径。
-  ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **155 个点（15 个模块）**，
-  而「模块↔模块」只有 **44 个点（8 个模块）** —— 所以 ctx 更像**共享状态中心**，不是网状依赖。
+  ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **160 个点（16 个模块）**，
+  而「模块↔模块」只有 **46 个点（8 个模块）** —— 所以 ctx 更像**共享状态中心**，不是网状依赖。
   谁依赖谁已冻结成 `tests/ctx_peer_contract.json`（跑 `tests/check_ctx_contract.py` 检查漂移，
   数字可用 `tests/measure_ctx_surface.py` 复现）。
 
