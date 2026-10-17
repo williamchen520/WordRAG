@@ -13,14 +13,14 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **5.04 万行**（frontend 16,805 = js 9,235 + css 5,118 + html 2,452 /
-  data_processing 10,680 / web_service 6,918 / tests 13,433 / morpheme_processing 1,954 /
-  tools 654 = **50,444**）
-  （2026-10-17 V11.40 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **5.23 万行**（frontend 17,051 = js 9,407 + css 5,154 + html 2,490 /
+  data_processing 10,956 / web_service 7,284 / tests 14,402 / morpheme_processing 1,954 /
+  tools 654 = **52,301**）
+  （2026-10-17 V11.41 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
-  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 3,500 余行的无头 harness
+  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 3,900 余行的无头 harness
   `tests/verify_frontend_headless.js` 不在其中；精确分量见 `VERSION_HISTORY.md` 版本统计）
   （📌 **这个数字连续三版没定案，V11.38 才查清**：V11.37 记的是 **44,396**，同版「自查」改成
   **44,414**，V11.38 开工时又凭「上次的数 + 增量」改回 44,396 —— 三次都没在**那个版本上**跑脚本。
@@ -115,7 +115,17 @@
   修的是「**义项级反义被拍平成词级**」这个**主库结构上补不了**的缺口
   （`buy` 的「购买」义项 → `sell`，而主库给的是副词义项的对手 `cheap`；`relations` 里没有义项 id），
   **主库与另六个小库一条没动**，`--oewn-db off` 可整体关闭，
-  `API_VERSION` V11.39 → **V11.40**）
+  `API_VERSION` V11.39 → **V11.40**）；
+  **V11.41 是连续第八次真改后端**（新建 `web_service/us_pron.py` 查询层 —— **故意不叫
+  `cmudict.py`**，PyPI 上有同名包且它就是数据源，同 V11.39 的 `zipf.py`；
+  两个新接口 `/api/word/<w>/pron-us` 与 `/api/pron-us/status`，web_service 6,918 → 7,284；
+  `data_processing/build_cmudict.py` 写**独立小库** `data/cmudict.db`
+  （135,166 条读音 / 126,052 词形 / 9,114 变体 / 5,197,824 B），data_processing 10,680 → 10,956；
+  三个脚本，tests 13,433 → 14,402；前端 16,805 → 17,051，其中新增
+  `frontend/vue_latest/js/uspron-module.js` 151 行、`app.js` 2,373 → 2,394）——
+  修的是「**主库音标只有 6.99%，且 ECDICT 那份是英式、两份只重合 23.13%**」，
+  **主库与另七个小库一条没动**，`--cmudict-db off` 可整体关闭，
+  `API_VERSION` V11.40 → **V11.41**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -125,10 +135,10 @@
 ## 2. 分层与模块边界
 
 ```
-┌─ 前端 frontend/vue_latest/ ──────────────── 20 个模块 + app.js，全局挂载，无构建
+┌─ 前端 frontend/vue_latest/ ──────────────── 21 个模块 + app.js，全局挂载，无构建
 │    constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
 │    → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family
-│    → sense-tag → collocation → ecdict → wordnet → app
+│    → sense-tag → collocation → ecdict → wordnet → uspron → app
 │    末尾几个的顺序有实际约束：ai-advice 要用 report 的 getStudyReport；
 │    family 必须最后创建，因为要用 vocab 的 addToVocabBook / isInVocabBook
 │    和 ai 的 switchTab；cloze 要排在 quiz 之前（quiz 会调 ctx.clozeAnswerMatches）。
@@ -138,7 +148,7 @@
 │    web_api.py（主入口，直接写 SQL 查库）  vocab_sync.py（单词本）  word_family.py（词族）
 │    ai_helper.py（LLM）  pos_norm.py（词性唯一权威）  brown_corpus.py（语料读取唯一实现）
 │    collocation.py（搭配查询层）  ecdict.py（ECDICT 补充查询层）  register_taxonomy.py（语域表）
-│    oewn.py（词网义项查询层，V11.40）
+│    oewn.py（词网义项查询层，V11.40）  us_pron.py（美式读音查询层，V11.41）
 │    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
 │
 ├─ 构建期工具（离线跑，不在线上服务里）─────
@@ -148,7 +158,7 @@
 ├─ archive/ ──────────────────────────────── 遗留代码快照，不参与任何链路，勿引用
 │    static_old/（V10 旧前端，1.24 万行）  query_engine/  app.py（旧版独立入口）
 │
-└─ 数据层 data/ ─────────────────────────── 8 个库，职责严格分开（见第 4 节）
+└─ 数据层 data/ ─────────────────────────── 9 个库，职责严格分开（见第 4 节）
 ```
 
 ### ⚠️ 查询层的真相（曾经最容易猜错的地方，2026-10-16 已归档）
@@ -168,9 +178,9 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 **454** 个名字 / **149** 项关键接口）。
+  展开进 return，暴露给模板（当前 **472** 个名字 / **149** 项关键接口）。
 - ⚠️ **耦合的真实形状（2026-10-17 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
-  **166 个点 / 17 个模块**，而模块↔模块只有 **47 个点 / 8 个模块**。也就是说 `ctx` 主要是
+  **171 个点 / 18 个模块**，而模块↔模块只有 **48 个点 / 8 个模块**。也就是说 `ctx` 主要是
   **共享状态中心**（ref 全声明在 app.js 是刻意的约定），不是网状依赖。
   （复现：`tests/measure_ctx_surface.py` / 冻结契约 `tests/ctx_peer_contract.json`）
   谁依赖谁已冻结成快照 `tests/ctx_peer_contract.json`，`tests/check_ctx_contract.py` 检查漂移；
@@ -180,7 +190,7 @@
 - `index.html` 里的 **`<script>` 顺序就是依赖顺序**，不能乱动：
   constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology →
   graph → vocab-sync → **cloze** → quiz → report → **plan** → **ai-advice** → **family** →
-  **sense-tag** → **collocation** → **ecdict** → app
+  **sense-tag** → **collocation** → **ecdict** → **wordnet** → **uspron** → app
   （`cloze-module.js` 要排在 `quiz-module.js` **之前**：quiz 的 `submitAnswer` / `startClozeQuiz`
   会调 `ctx.clozeAnswerMatches` / `ctx.fetchClozeSentences`；
   `plan-module.js` 要用 `vocab-module-v2` 的 `countNewLearnedToday` / `getTodayNewWords` /
@@ -200,7 +210,7 @@
 - 每个业务域一个 Blueprint，**在 import 时注册**，失败要降级而不是让整个服务起不来
   （参考 `VOCAB_SYNC_AVAILABLE` / `WORD_FAMILY_AVAILABLE` 的写法）。
 - **每个蓝图拥有自己的数据库文件**，绝不共用可写库（见第 4 节）。
-- **查询层不是蓝图**：`collocation.py` / `ecdict.py` / `polarity.py` / `zipf.py` / `oewn.py`
+- **查询层不是蓝图**：`collocation.py` / `ecdict.py` / `polarity.py` / `zipf.py` / `oewn.py` / `us_pron.py`
   都是**只读查询层**（被 `web_api.py` 直接 import），各自只认自己的独立小库，
   启动参数 `--xxx-db off` 可整体关掉对应功能。**不许往主库写任何东西**。
 - **WordNet 的字段 → `relation_type` → 分类槽 这条链只有一处定义**：
@@ -211,7 +221,7 @@
 
 ---
 
-## 3. 十条数据流 + 四个子流（谁调用谁、数据怎么走）
+## 3. 十条数据流 + 五个子流（谁调用谁、数据怎么走）
 
 ### 流 1：查词（只读）
 
@@ -340,6 +350,30 @@
   主库给的是 `cheap`（副词义项的对手）。守卫 §3 与无头第 28 节各钉一次。
 - 缺库 → `available:false` + `reason:'db-missing'`（不是 500，也不拿空列表冒充「没有义项」）；
   查不到 → `reason:'not-found'`，文案必须写「**不等于**这个词没有词义」。
+
+### 流 1f：美式读音查询（只读，独立小库，V11.41）
+
+```
+浏览器 → uspron-module.js → GET /api/word/<w>/pron-us
+        → web_service/us_pron.py → data/cmudict.db（pron + meta）
+       ← JSON ←──┘（首读音 ipa + readings[] 全部读音 + scheme / scheme_short / stress_note）
+```
+
+- **为什么单独一条流**：它是**音标的第二套体系**（美式 vs ECDICT 的英式），两份只重合 **23.13%**
+  —— 谁也不是谁的超集。**并列显示、不做对齐**（猜出来的对齐比没有更糟）。
+- **`ARPAbet → IPA` 只在 `us_pron.py` 一处实现**（15 元音 + 24 辅音 + 68 个合法音节首）：
+  接口**只出 IPA，一个 ARPAbet token 都不出**，前端一处音素表都没有。
+  守卫与无头各钉一次（无头还扫前端代码里的 IPA 字符与 ARPAbet token 必须是 0）。
+- **重音按「最大音节首」放**：从元音往左找**最长的合法音节首**再放 `ˈ`/`ˌ`
+  —— 否则 `dictionary` 会变成 `/dˈɪkʃənˌɛri/`（错），`singer` 会变成 `/ˈsɪ.ŋɚ/`（`ŋ` 永不做音节首）。
+- **重音只有三级，照源保留**：1,518 个复合词源里两个都是 `1` → 转写就出两个 `ˈ`（`ice-cream`）。
+  **不擅自降成 `ˌ`** —— 那是改源，不是转写。8 个成音节辅音词（`hmm`）没有任何重音数字。
+- **多读音不裁剪**：`read` 两套、`the` 三套、`either` 两套全部下发（`variant` 0..n-1），
+  前端只把**首读音**放主位，其余列在 `readings` 里 —— 裁剪 = 替用户决定哪个读音重要。
+- **不做归一化**（与流 1e 相反）：源已全小写、连字符写法与主库一致，
+  实测「连字符→空格」反而少命中 **206** 个词形。**归一化要按源的形态量，不是通则。**
+- 缺库 → `reason:'db-missing'`；查不到 → `reason:'no-entry'`；坏读音 → `reason:'bad-row'`
+  （**宁可不显示，也不显示半个音标**）。
 
 
 ### 流 2：单词本（读写，独立小库）
@@ -719,7 +753,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 
 ---
 
-## 4. 数据层（八个库，职责绝对不混）
+## 4. 数据层（九个库，职责绝对不混）
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
@@ -731,6 +765,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 | `data/polarity.db`（**1.8MB**，V11.38） | **极性 / 语义韵**：`word_polarity` **29,721** 行（有褒贬的词形：正 13,952 / 负 15,600 / 恰为 0 的 169）+ `objective_word` **53,089** 行（词典收录但义项全客观）+ `meta` **20** 键（三个门槛、sha256、坏行数、丢弃数） | `data_processing/build_polarity.py --apply`（流式读 13 MB 文本，约 20 秒；**默认干跑**；`--polarity-db off` 可整体关掉该功能） | 可随时重建（**不与主库 JOIN**，键是词形文本） |
 | `data/wordfreq.db`（**9.6MB**，V11.39） | **当代词频**：`word_zipf` **289,023** 行（`word` 主键 + `zipf` + `band`）+ `meta` **21** 键（版本、许可、分档阈值、丢弃计数、`zipf_min/max/distinct`） | `data_processing/build_wordfreq.py --apply`（读 wordfreq 3.1.1 词表，约 30 秒；**默认干跑**；`--wordfreq-db off` 可让排序退回 Brown 口径） | 可随时重建（**不与主库 JOIN / 不落进 `word_family.db`**，键是词形文本） |
 | `data/oewn.db`（**41.5MB**，V11.40） | **词网义项**：`synset` 107,519 / `sense` 185,129（对齐失败 0、重复 0）/ `synset_word` 185,129（去重后 127,311 词形）/ `antonym` 7,988 / `synset_example` 48,707 / `synset_domain` 14,699 + `meta` **27** 键。**义项级**是本库存在的唯一理由 | `data_processing/build_oewn.py --apply --oewn <解压目录>`（读 9.6 MB WNDB 文本，约 40 秒；**默认干跑**；`--oewn-db off` 可整体关掉词网义项块） | 可随时重建（**不与主库 JOIN**，键是「词 + 词性 + 义项序号」的**文本**；offset 只是内部检索列，**不是 ID**） |
+| `data/cmudict.db`（**5.2MB**，V11.41） | **美式读音**：`pron` **135,166** 行（126,052 词形 + 9,114 条 `variant` 变体；`word` + `variant` 主键，`arpabet` 与 `phones` 两列）+ `meta` **22** 键（许可、源 sha256、音素表、音节首组合、口径说明）。**源生是 ARPAbet，查询层才转成 IPA** —— 库里一个 IPA 字符都没有，这样重转写不用重建库 | `data_processing/build_cmudict.py --apply`（读 3.6 MB 文本，约 5 秒；**默认干跑**；`--cmudict-db off` 可整体关掉美式音标行） | 可随时重建（**不与主库 JOIN**，键是词形文本；**不做归一化** —— 源已全小写且连字符写法与主库一致，实测「连字符→空格」反而少命中 206 个） |
 
 ⚠️ 主库规模的**复现口径**（2026-10-17 V11.32 实测，别凭记忆写）：
 ```python
@@ -815,6 +850,27 @@ sqlite3.connect('file:data/wordfreq.db?mode=ro', uri=True)
 > 另外**故意不存 rank 列**：`zipf` 只有 562 个取值，`1.01` 上并列 3,507 个词，
 > 存名次就是**假精度**。名次只作为对照写在文档里（#1 the 7.73 / #1,000 allow 5.01 / #20,000 3.27）。
 
+⚠️ 美式读音库的**复现口径**（2026-10-17 V11.41 实测，`data/cmudict.db`，与主库、ECDICT 库都无关）：
+```python
+sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
+# pron = 135,166 行（= 126,052 词形 + 9,114 条变体行；变体编号 0..n-1 连续）
+#   源文件 3,618,488 B / 135,167 行（含 1 空行）/ 行内 `#` 注释 22 行
+#   音素 token 69 个 = 元音 15 × 重音 3 + 辅音 24；合法音节首 68 个（**NG 不在里面**）
+#   双主重音 1,518 条（复合词）/ 无任何重音数字 8 条（fs hm hmm hmmm mm sh shh ths）
+#   dropped_bad_rows = 0 / 重复 (word, variant) = 0
+# meta = 22 条：entries / words / variants / inline_comment_lines / dropped_bad_rows
+#               / dual_primary / no_stress / arpabet_tokens / onsets / scheme / stress_note
+#               / normalization_note / ipa_note / source_size=3,618,488 / source_sha256 / …
+# 主键 (word, variant)，**WITHOUT ROWID**；词形字符集 [a-z'.\-]，**允许撇号开头**（'bout / 'cause 是真条目）
+```
+> 三条边界，**都是源的事实不是 bug**：
+> ① **行内 `#` 注释必须剥掉**（22 行 `# foreign french` / `# place, danish`），
+>   不剥会把 `french` / `danish` 当音素 —— 音素表从 **69 涨到 84**，而且不会报错。
+> ② **`word(2)` 是同一个词的另一种读音，不是另一个词**（9,114 条，最多到 `(4)`）；
+>   做成「另一个词」会让 `read` 的过去式读音覆盖现在时。
+> ③ **8 条读音没有任何元音**（`hmm` = `HH M`）：成音节辅音是真实条目，
+>   判据只能是「正好是这 8 个词」，写成「每条读音必须有元音」会误杀它们。
+
 > 本表原写「主数据，139 万词」是**过时数字**（既不是词条数也不是不同词形数）——
 > 写 README 时查库才发现与 `VERSION_HISTORY.md` 的「238 万」冲突。**两处数字冲突时，查库定真值。**
 > ⚠️ 例句那行也很重要：`examples` 是 **JSON 数组字符串**，而且**有值的只有 13.7% 的词条**。
@@ -830,7 +886,7 @@ sqlite3.connect('file:data/wordfreq.db?mode=ro', uri=True)
 
 ## 5. 禁止事项（AI 绝对不能干）
 
-1. **不要把新功能写进 `app.js`**。它是调度者，已超 7.2 万字节。
+1. **不要把新功能写进 `app.js`**。它是调度者，已 **11.2 万字节 / 2,394 行**。
    新功能 = 新模块文件 + 在这里登记一行 + 在 `ctx` 里加需要共享的 ref。
    （V11.17 词族就是这么加的：新增 `family-module.js`，`app.js` 只动了声明 ref /
    合并 ctx / 展开 return 三处，没有业务逻辑。）
@@ -874,19 +930,22 @@ sqlite3.connect('file:data/wordfreq.db?mode=ro', uri=True)
    **V11.39 因为新查询层 `zipf.py`、词族响应多出 `signals` 与成员级 `zipf*` 字段、
    `status` 多出 `zipf_*` 而第八次递增**（→ **V11.39**）；
    **V11.40 因为新查询层 `oewn.py`、两个新接口 `/api/word/<w>/wordnet` 与
-   `/api/wordnet/status` 而第九次递增**（→ **V11.40**）。
+   `/api/wordnet/status` 而第九次递增**（→ **V11.40**）；
+   **V11.41 因为新查询层 `us_pron.py`、两个新接口 `/api/word/<w>/pron-us` 与
+   `/api/pron-us/status` 而第十次递增**（→ **V11.41**）。
    📌 计数口径 = 自 V11.19 起的**第几次递增**，不是「第几个版本号」：
    V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)
-   → V11.39(8) → V11.40(9)。
+   → V11.39(8) → V11.40(9) → V11.41(10)。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
-   所以 V11.40 在那里写「第七次」、这里写「第九次」，两个都对，**别把两套计数混着比**。）
+   所以 V11.41 在那里写「第八次」、这里写「第十次」，两个都对，**别把两套计数混着比**。）
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
    `curl /api/word/take/collocations` 有 `stats.min_count` 即 ≥ V11.36；
    `curl /api/word/bank/metadata` 有 `definition_tags` 即 ≥ V11.35；
    `curl /api/word/take/collocations` 的 `stats.ranking == "corpus-freq"` 即 ≥ V11.36；
    `curl /api/word/take/reference` 有 `phonetic_scheme` 即 V11.37；
    `curl /api/word/take/collocations` 的 `prosody.min_tokens` 存在即 V11.38；
-   `curl /api/wordnet/status` 有 `domain_kinds` 即 V11.40（`synsets` = 107,519 才是真连上了库）。
+   `curl /api/wordnet/status` 有 `domain_kinds` 即 V11.40（`synsets` = 107,519 才是真连上了库）；
+   `curl /api/pron-us/status` 有 `arpabet_tokens` 即 V11.41（`words` = 126,052 才是真连上了库）。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
@@ -902,7 +961,7 @@ sqlite3.connect('file:data/wordfreq.db?mode=ro', uri=True)
 11. **不要出现与共享上下文 `ctx` 同名的局部变量**（V11.29：`ai-module.js` 里
    `var ctx = initAudioContext()` 让 6 个 AudioContext 的 API 被当成 ctx 依赖，
    静态分析因此失真）。**改了任何跨模块导出名，必须跑 `tests/check_ctx_contract.py`** ——
-   它钉住 47 个「模块↔模块」依赖点：提供方改名/删导出必须变红。
+   它钉住 48 个「模块↔模块」依赖点：提供方改名/删导出必须变红。
    （那 128 项「关键接口」只钉模板引用的名字，**盖不住跨模块调用**：`switchTab` 改名后
    整轮回归 exit 0、全绿，因为消费方写的是 `if (ctx.switchTab)` —— 静默失效。）
 
@@ -1037,6 +1096,26 @@ sqlite3.connect('file:data/wordfreq.db?mode=ro', uri=True)
     进库前统一，守卫再独立断一次「两处必须是同一套」。
     同理还有**分组键**：义项序号按 `lex_id` 分组（`heavy` 排到 27、`cosy` 有三个 `sense_no=1`），
     按 `head` 分组会把 6,987 组算成「不连续」——**判据的方向本身就是设计**。
+31. **行内注释要在分词之前剥掉，别指望「解析失败会报错」**（V11.41）。CMUdict 有 **22 行**
+    带 `# foreign french` / `# place, danish` 这种行尾注记；不剥就会把 `french` / `danish`
+    当音素 —— 音素表从 **69 涨到 84**，`parse_line()` 不抛异常，坏行数还是 **0**。
+    落点：`parse_line()` 先 `split('#', 1)[0]`，再把 `commented` 计数写进 `meta.inline_comment_lines`
+    （**只报数不隐瞒**，守卫独立数一遍必须是 22）。
+32. **同一个词的第二种读音不是「另一个词」**（V11.41）。CMUdict 用 `word(2)` / `word(3)` /
+    `word(4)` 表示变体，共 **9,114** 条；当成新词会让 `read`（现在时/过去式）互相覆盖，
+    当成「去重丢掉」则会让用户以为只有一种读法。落点：`pron` 主键是 **`(word, variant)`**，
+    `variant` 从 **0 连续**（守卫断连续性），接口下发 `readings[]` 全部读音、**不裁剪**。
+33. **重音符号的位置要靠「合法音节首」算，不能靠直觉**（V11.41）。ARPAbet 只给元音编号，
+    不给音节边界：`dictionary` 若把 `ˈ` 贴在第一个辅音前就是 `/dˈɪkʃənˌɛri/`（错），
+    正确答案 `/ˈdɪkʃəˌnɛɹi/` 需要**从元音往左取最长的合法音节首**（`stɹ` 整体、`ŋ` 永不做音节首
+    → `singer` = `/ˈsɪŋɚ/` 而不是 `/ˈsɪ.ŋɚ/`）。同理**不许替源做决定**：1,518 个复合词源里
+    两个都是主重音 `1`，转写就出两个 `ˈ`，**不降成 `ˌ`** —— 那是改源。有损转写（三级重音、
+    不标闪音/长音）必须写进 `scheme` / `stress_note` 由接口下发，前端不存文案。
+34. **「归一化」不是通则，要按源的形态量出来再决定**（V11.41）。OEWN 的 lemma 用下划线，
+    不做「下划线→空格」命中率从 97.30% 掉到 **57.84%**（掉 40 个百分点）；
+    而 CMUdict 已经全小写、连字符写法与主库一致，做「连字符→空格」**反而少命中 206 个词形**
+    —— 同一件「归一化」，两个源两个相反结论。**别把上一项的结论当通则，先量再写**
+    （复现：`tests/measure_cmudict_coverage.py` 把四种归一化方案并排列出）。
 
 ---
 

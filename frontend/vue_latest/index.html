@@ -726,6 +726,9 @@
                                         <span v-if="ecdictStats.rows" class="ecdict-src">
                                             ECDICT {{ (ecdictStats.rows / 10000).toFixed(0) }} 万条
                                         </span>
+                                        <span v-if="usPronStats.words" class="ecdict-src">
+                                            CMUdict {{ (usPronStats.words / 10000).toFixed(1) }} 万词形
+                                        </span>
                                     </h3>
                                     <span v-if="ecdictLoading" class="ecdict-loading">查询中…</span>
                                 </div>
@@ -833,6 +836,39 @@
                                             · {{ ecdictStats.dangling }} 个变形指向的原形不在条目里（已保留，未丢弃）
                                         </span>
                                     </div>
+                                </div>
+
+                                <!-- 美式读音（V11.41）：CMUdict 源生 ARPAbet，接口已转写成 IPA。
+                                     ⚠ 与上面 ECDICT 那行（英式混排记法）是**两套体系**，并列显示、
+                                     不合并成一个字段 —— 合并会让人以为是同一个词的两种写法，
+                                     而它其实是两个方言的转写，谁也替代不了谁。
+                                     多读音不裁剪：read 现在时/过去式、the 三套都会列出来。 -->
+                                <div v-if="usPronError" class="ecdict-note ecdict-note-warn">{{ usPronError }}</div>
+                                <div v-else-if="usPronHasContent" class="ecdict-row uspron-row">
+                                    <span class="ecdict-label uspron-label">{{ usPronSchemeShort }}</span>
+                                    <span class="ecdict-phonetic uspron-ipa" :title="usPronStressNote">{{ usPronIpa }}</span>
+                                    <span class="ecdict-scheme">{{ usPronScheme }}</span>
+                                    <span v-if="usPronOthers.length" class="uspron-alt">
+                                        另有 <b>{{ usPronOthers.length }}</b> 种读法
+                                        <span
+                                            v-for="r in usPronOthers"
+                                            :key="'up-' + r.variant"
+                                            class="uspron-alt-ipa"
+                                        >{{ r.ipa }}</span>
+                                    </span>
+                                </div>
+                                <div v-else-if="usPronEmptyReason === 'db-missing'" class="ecdict-note">
+                                    美式读音库还没构建。运行
+                                    <code>python data_processing/build_cmudict.py --apply</code>
+                                    后刷新本页（库在 <code>data/cmudict.db</code>，约 5 MB，不进版本库）。
+                                </div>
+                                <div v-else-if="usPronEmptyReason === 'no-entry'" class="ecdict-note">
+                                    CMUdict（{{ usPronStats.words.toLocaleString('en-US') }} 个词形）里没有
+                                    <b>{{ usPronWord }}</b> —— 它收的是**词**，词组与多数派生词不收。
+                                </div>
+                                <div v-else-if="usPronEmptyReason === 'bad-row'" class="ecdict-note ecdict-note-warn">
+                                    <b>{{ usPronWord }}</b> 的读音行音素不合法，已跳过 ——
+                                    宁可不显示，也不显示半个音标。
                                 </div>
                             </div>
 
@@ -2446,6 +2482,8 @@
     <script src="js/ecdict-module.js"></script>
     <!-- V11.40：词网义项（Open English WordNet 2025，义项级反义/例句/领域） -->
     <script src="js/wordnet-module.js"></script>
+    <!-- V11.41：美式读音（CMUdict → IPA；与 ECDICT 的英式音标并列，不合并） -->
+    <script src="js/uspron-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

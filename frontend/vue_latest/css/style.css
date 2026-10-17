@@ -5116,3 +5116,39 @@ input, textarea, select {
     border-bottom: 1px dotted #c7cede;
     cursor: help;
 }
+
+/* ── 美式读音（V11.41，CMUdict）──────────────────────────────────────────────
+   与上面 ECDICT 那行（英式混排记法）**并列、不合并**：两行、两个体系标签。
+   颜色取冷青灰，与搭配橙 / 极性紫 / ECDICT 绿 / 词网蓝灰刻意区分。 */
+.uspron-row {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed #e6e9f2;
+}
+
+.uspron-label {
+    color: #4f7f86;
+    font-weight: 600;
+}
+
+.uspron-ipa {
+    color: #1f5f66;
+    background: #eef7f8;
+    cursor: help;
+}
+
+/* 其他读法（read 现在时/过去式、the 三套）：不裁剪，但收在次要位置 */
+.uspron-alt {
+    font-size: 10px;
+    color: #a0a6bb;
+}
+
+.uspron-alt-ipa {
+    font-family: Consolas, Menlo, monospace;
+    font-size: 11px;
+    color: #6b7f92;
+    background: #f3f6f8;
+    padding: 1px 4px;
+    margin-left: 4px;
+    border-radius: 3px;
+}

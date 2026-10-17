@@ -60,6 +60,7 @@ import ecdict as ecdict_query
 import polarity as polarity_query   # V11.38 极性 / 语义韵（独立小库）
 import zipf as zipf_query           # V11.39 当代词频（独立小库；模块名不叫 wordfreq，避免撞 PyPI 同名包）
 import oewn as oewn_query           # V11.40 词网义项（独立小库；义项级反义/例句/领域）
+import us_pron as us_pron_query     # V11.41 美式读音（独立小库；模块名不叫 cmudict，避免撞 PyPI 同名包）
 
 # 导入 AI 助手
 try:
@@ -73,7 +74,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.40'
+API_VERSION = 'V11.41'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -447,6 +448,44 @@ def api_word_wordnet(word):
 def api_wordnet_status():
     """词网库状态（V11.40）：判「库在不在 / 哪版 / 多大」，也供前端显示覆盖规模。"""
     return jsonify(oewn_query.get_status())
+
+
+@app.route('/api/word/<word>/pron-us')
+def api_word_pron_us(word):
+    """查询单词的**美式读音**（V11.41）
+
+    数据来自独立小库 `data/cmudict.db`（`data_processing/build_cmudict.py` 构建，
+    CMU Pronouncing Dictionary，BSD 式许可），**不碰主库**。
+
+    它补的是音标这块的**第二套体系**：主库 `words.pronunciation` 只有 **5.88%**，
+    ECDICT 那份（V11.37 `/reference`）以**英式**为主，CMUdict 是**美式**
+    （源生 ARPAbet，`D IH1 K SH AH0 N EH2 R IY0`）。
+
+    ⚠ 三条不许含糊的地方：
+
+      · **只出转写后的 IPA，不出 ARPAbet**。ARPAbet 不是 IPA（`IH1` / `DH` / `ER0`），
+        一旦进了响应，前端迟早会把它直接显示出来。转写实现在
+        `web_service/us_pron.py`（唯一一份），包括「最大音节首」重音定位。
+      · **转写是有损的**：三级重音照源、不标音节边界/闪音/浊化/长音；1,518 个复合词
+        源里两个主重音，转写就出两个 `ˈ`（`/ˈaɪˈskɹim/`），**没有擅自降级**。
+      · **一个词可能有多套读音**（`read` 现在时 `/ˈɹid/` / 过去式 `/ˈɹɛd/`，
+        `the` 三套）。**全部下发**，`ipa` 只是第一条，`readings` 是全量 ——
+        不许「只留第一条」的静默裁剪。
+
+    与 `/reference` 的 `phonetic`（ECDICT 英式混排记法）是**两套体系、并列展示**，
+    谁也不冒充谁；`scheme` 字段写明了这一点，前端必须标出来源。
+
+    库不存在时返回 `available: false` + `reason: 'db-missing'`，与搭配库 /
+    ECDICT / 极性库 / 词网库同一种降级方式。
+    """
+    word = word.lower().strip()
+    return jsonify(us_pron_query.get_word(word))
+
+
+@app.route('/api/pron-us/status')
+def api_pron_us_status():
+    """美式读音库状态（V11.41）：判「库在不在 / 多大 / 哪一版」，也供前端显示覆盖规模。"""
+    return jsonify(us_pron_query.get_status())
 
 
 @app.route('/api/word/<word>/network')
@@ -1645,6 +1684,8 @@ def main():
                         help='V11.39 当代词频库路径（默认 data/wordfreq.db；设为 off 可让词族排序退回 Brown 口径）')
     parser.add_argument('--oewn-db', default=None,
                         help='V11.40 词网义项库路径（默认 data/oewn.db；设为 off 可关闭词网义项块）')
+    parser.add_argument('--cmudict-db', default=None,
+                        help='V11.41 美式读音库路径（默认 data/cmudict.db；设为 off 可关闭美式音标行）')
     args = parser.parse_args()
 
     global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
@@ -1693,6 +1734,11 @@ def main():
     if getattr(args, 'oewn_db', None) != 'off':
         oewn_query.set_oewn_db(getattr(args, 'oewn_db', None)
                                or os.path.join(_PROJECT_ROOT, 'data', 'oewn.db'))
+    # V11.41：美式读音库（独立小库，需先跑 data_processing/build_cmudict.py --apply）。
+    # 与 ECDICT 的英式音标**并存不合并**：两个源、两套记法、两行显示。
+    if getattr(args, 'cmudict_db', None) != 'off':
+        us_pron_query.set_cmudict_db(getattr(args, 'cmudict_db', None)
+                                     or os.path.join(_PROJECT_ROOT, 'data', 'cmudict.db'))
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)

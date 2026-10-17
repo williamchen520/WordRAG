@@ -3776,6 +3776,130 @@ async function checkWordNet() {
 }
 
 
+
+async function checkUsPron() {
+    say('\n=== 29) 美式读音（CMUdict，V11.41）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const mk = (o) => Object.assign({
+        word: 'read', available: true, found: true, reason: '',
+        scheme: 'CMUdict 美式 IPA（ARPAbet 转写：三级重音，不标音节点/闪音/长音）',
+        scheme_short: '美式', ipa: '/ˈɹɛd/', stress_note: '双主重音照源保留',
+        readings: [{ variant: 0, ipa: '/ˈɹɛd/' }, { variant: 1, ipa: '/ˈɹid/' }],
+        count: 2, stats: { words: 126052 }
+    }, o || {});
+
+    // ---- 29.1 IPA 直接取接口，前端不自己拼 ----
+    ex.usPron.value = mk({});
+    if (ex.usPronIpa.value !== '/ˈɹɛd/') {
+        say('  FAIL 首读音没取接口字段：' + JSON.stringify(ex.usPronIpa.value)); ok = false;
+    } else {
+        say('  OK   首读音直接取接口 ipa（前端不做任何 ARPAbet → IPA 转写）');
+    }
+
+    // ---- 29.2 多读音：只留 variant > 0 的，顺序与内容都对 ----
+    const others = ex.usPronOthers.value.map(r => r.ipa);
+    if (JSON.stringify(others) !== JSON.stringify(['/ˈɹid/'])) {
+        say('  FAIL 其他读法不对：' + JSON.stringify(others)); ok = false;
+    } else {
+        say('  OK   read 的第二套 /ˈɹid/ 被收进「另有 1 种读法」（不裁剪成一套）');
+    }
+
+    // ---- 29.3 **反向约束**：缺 variant 时不许把首读音重复当成「另一种读法」 ----
+    ex.usPron.value = mk({ readings: [{ ipa: '/əˈbaʊt/' }, { ipa: '/əˈbaʊt/' }] });
+    const dup = ex.usPronOthers.value.length;
+    if (dup !== 0) {
+        say('  FAIL 缺 variant 时把首读音重复算成了其他读法（' + dup + ' 条）'); ok = false;
+    } else {
+        say('  OK   读数缺 variant 时不算「其他读法」（不按下标猜，按 variant > 0 判）');
+    }
+
+    // ---- 29.4 hasContent：found 但没有 ipa 不算有内容 ----
+    ex.usPron.value = mk({ ipa: '' });
+    const hc1 = ex.usPronHasContent.value;
+    ex.usPron.value = mk({});
+    if (hc1 !== false || ex.usPronHasContent.value !== true) {
+        say('  FAIL hasContent 判据不对：' + JSON.stringify([hc1, ex.usPronHasContent.value]));
+        ok = false;
+    } else {
+        say('  OK   hasContent 只在 found 且 ipa 非空时为 true（空串不冒充有读音）');
+    }
+
+    // ---- 29.5 三种空状态互不相同 ----
+    ex.usPron.value = mk({ available: false, found: false, reason: 'db-missing', ipa: '' });
+    const e1 = ex.usPronEmptyReason.value;
+    ex.usPron.value = mk({ found: false, reason: 'no-entry', ipa: '', readings: [] });
+    const e2 = ex.usPronEmptyReason.value;
+    ex.usPron.value = mk({ found: false, reason: 'bad-row', ipa: '', readings: [] });
+    const e3 = ex.usPronEmptyReason.value;
+    ex.usPron.value = mk({});
+    const e4 = ex.usPronEmptyReason.value;
+    if (e1 !== 'db-missing' || e2 !== 'no-entry' || e3 !== 'bad-row' || e4 !== '') {
+        say('  FAIL 空状态没区分：' + JSON.stringify([e1, e2, e3, e4])); ok = false;
+    } else {
+        say('  OK   库没建 / 词不在库里 / 坏行 / 正常 四种状态分开（不是一句「无数据」）');
+    }
+
+    // ---- 29.6 坏响应兜底：字符串 / readings 不是数组都不许炸 ----
+    ex.usPron.value = 'oops';
+    let bad = '';
+    try {
+        bad = JSON.stringify([ex.usPronOthers.value.length, ex.usPronCount.value,
+                              ex.usPronHasContent.value, ex.usPronEmptyReason.value]);
+    } catch (e) { bad = 'THROW:' + e.message; }
+    if (bad !== '[0,0,false,""]') {
+        say('  FAIL 字符串响应没兜住：' + bad); ok = false;
+    } else {
+        say('  OK   响应是字符串时退回空结构（others=[] count=0），模板不炸');
+    }
+    ex.usPron.value = mk({ readings: 'oops', stats: null });
+    if (ex.usPronOthers.value.length !== 0 || ex.usPronStats.value.words !== 0) {
+        say('  FAIL readings 不是数组 / stats 为空时没兜住'); ok = false;
+    } else {
+        say('  OK   readings 不是数组、stats 缺失时都兜住');
+    }
+
+    // ---- 29.7 模板锚点：与 ECDICT 那行**并列**，不合并 ----
+    const html = fs.readFileSync(INDEX_HTML, 'utf8');
+    const need = ['uspron-module.js', 'usPronIpa', 'usPronOthers.length',
+                  'usPronSchemeShort', 'usPronStressNote', 'usPronEmptyReason'];
+    const miss = need.filter(x => html.indexOf(x) < 0);
+    if (miss.length) {
+        say('  FAIL index.html 缺：' + JSON.stringify(miss)); ok = false;
+    } else if (html.split('uspron-row').length - 1 !== 1) {
+        say('  FAIL uspron-row 应只有一处'); ok = false;
+    } else {
+        say('  OK   美式读音自成一「行」，与 ECDICT 的英式音标并列、不合并成一个字段');
+    }
+
+    // ---- 29.8 前端代码里 0 个 IPA 字符 / 0 个 ARPAbet token ----
+    // 只查代码，不查注释：文件头注释举了 `/ˈɹid/` 与 `D IH1 K ...` 做例子，
+    // 连注释一起查等于「不许解释」（V11.40 假绿 E 项同款教训）
+    const mod = fs.readFileSync(path.join(D, 'uspron-module.js'), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
+    const ipaLeak = ['ɪ', 'ʃ', 'ɹ', 'ɚ', 'ʌ', 'ˈ', 'ˌ', 'ŋ', 'θ', 'ð', 'ɔ'].filter(c => mod.indexOf(c) >= 0);
+    const arpaLeak = (mod.match(/\b[A-Z]{2}[012]\b/g) || []);
+    const numLeak = ['126052', '135166'].filter(x => mod.indexOf(x) >= 0);
+    if (ipaLeak.length || arpaLeak.length || numLeak.length) {
+        say('  FAIL 前端代码里有音素表/写死的规模：'
+            + JSON.stringify([ipaLeak, arpaLeak.slice(0, 5), numLeak]));
+        ok = false;
+    } else {
+        say('  OK   前端代码里 0 个 IPA 字符 / 0 个 ARPAbet token / 0 个写死的库规模');
+    }
+
+    // ---- 29.9 中文与体系名一律由接口下发 ----
+    const lit = ["'美式'", '"美式"', "'英式'", '"英式"'].filter(x => mod.indexOf(x) >= 0);
+    if (lit.length) {
+        say('  FAIL 前端写死了体系名（应由 scheme_short 下发）：' + JSON.stringify(lit));
+        ok = false;
+    } else {
+        say('  OK   体系名（美式/英式）由接口 scheme_short 下发，前端 0 处硬编码');
+    }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -3788,6 +3912,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkProsody)
     .then(checkWordFreq)
     .then(checkWordNet)
+    .then(checkUsPron)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
