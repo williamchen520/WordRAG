@@ -159,6 +159,15 @@ node tests/measure_cloze_coverage.js
 #   ⚠️ 末段「去重后预计真实新增」读的是**当前库**：索引重建后再跑会变小（边已在库里）
 #   ⚠️ 同样要项目 venv（要读 data/word_family.db 与主库）
 
+# 词汇关系扩展的「数据可行性」测量（只读，8 节）：先量再谈能不能做
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_relation_gap.py
+#   产出 docs/RELATION_ROADMAP.md 里的**每一个数字**（该文档只引脚本名，不手抄数字）
+#   核心结论：主库里 0 条的 entailment/cause/holonym/… 其实**源里就有**（WordNet 已提取、导入层没映射）
+#   ⚠️ 抽样口径：kaikki 用**行序等距**（每 373 行取 1）。**不要**改回「读文件头切片」（字母偏置）
+#      或「按字节 seek」（长度偏置）—— 两者都把 ipa 覆盖率从 9.37% 抬到 86.3% / 35.2%
+#   ⚠️ 末段「与主库对账」用来识别**假缺口**：源里含 "ipa" 的行 139,949 vs 库内非空音标 139,948 → 1:1，不是缺口
+#   ⚠️ 同样要项目 venv（读主库 + data/word_family.db + 扫 3.3GB kaikki，整轮约 3~5 分钟）
+
 # 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
 & f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
 #   产出 outputs/v11.26-验证证据/验证证据.html（outputs/ 已在 .gitignore 里）

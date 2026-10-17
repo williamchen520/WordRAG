@@ -92,10 +92,11 @@ python tests/_falsify_v1128.py                  # 假绿检验 V11.28 的 7 项�
 python tests/_falsify_v1130.py                  # 假绿检验 V11.30 的 7 项（拉丁前缀归一，含 2 项反向约束）
 python tests/_falsify_v1131.py                  # 假绿检验 V11.31 的 6 项（图谱样式表守卫，含 3 项反向约束）
 ./venv_rag/Scripts/python.exe tests/measure_family_quality.py      # 词族质量测量：写死 40 个词，前后对照
+./venv_rag/Scripts/python.exe tests/measure_relation_gap.py        # 词汇关系扩展的「数据可行性」测量（只读，8 节，见 docs/RELATION_ROADMAP.md）
 ./venv_rag/Scripts/python.exe tests/check_ctx_contract.py           # ctx 契约：模块↔模块依赖漂移 + 悬空读必须为空
 ./venv_rag/Scripts/python.exe tests/measure_ctx_surface.py          # ctx 表面测量（--freeze 重建契约快照）
 ./venv_rag/Scripts/python.exe tests/test_translate_contract.py     # 翻译接口契约，14 项
-./venv_rag/Scripts/python.exe tests/test_word_family.py           # 词族回归，79 项
+./venv_rag/Scripts/python.exe tests/test_word_family.py           # 词族回归，101 项
 ./venv_rag/Scripts/python.exe tests/test_vocab_sync.py            # 单词本同步，16 项
 ./venv_rag/Scripts/python.exe tests/test_console_safety.py        # 输出编码，6 项
 ./venv_rag/Scripts/python.exe tests/smoke_service_startup.py      # 真启动一次服务再校验，约 10 秒
@@ -622,6 +623,7 @@ archive/                    遗留快照，不参与链路，勿引用
 | `tests/_falsify_v1128.py` | **假绿检验（V11.28 的 7 项）**：撤判定 / 上限放到无穷 / 清空词缀表 / **反向约束（真词根 `sum` 误当词缀要变红）** / 撤 `roots_ignored` / 前端不接判定 / 换词不清状态 |
 | `tests/measure_cloze_coverage.js` | 例句挖空的**可用率测量**（真库 + 真模块，固定窗口可复现）：raw vs 先切句再筛，以及后补四条过滤的取舍代价 |
 | `tests/measure_family_quality.py` | 词族质量测量：写死 40 个词，产出「可疑词干占比」，前后对照可复现（V11.28） |
+| `tests/measure_relation_gap.py` | **词汇关系扩展的「数据可行性」测量（只读，8 节）**：主库关系分布 / WordNet 源全量扫描 / **解析导入脚本自己的字段表**得出「提取 17 − 映射 6 = 丢 11」（铁律 12）/ kaikki 行序等距抽样 + 全文件标签普查 / Brown 语料规模 / 反义纯度 / 多义度 / 字段填充率。**`docs/RELATION_ROADMAP.md` 里每个数字都由它一条命令产出**；另含「与主库逐行对账」，用来识别**假缺口** |
 | `tests/measure_family_prefix_gap.py` | **前缀缺口测量（V11.30）**：`--mode strip`（已被否掉的宽口径）/ `--mode chain`（采用）两种口径的对照；打印每个前缀的样例用于逐前缀复核；算出「去重后预计真实新增」，与 `--build` 的实测增量对账 |
 | `tests/_falsify_v1130.py` | **假绿检验（V11.30 的 7 项）**：撤「语料承认」判据 / 撤正字法对齐 / **反向约束（撤「词根不许是前缀形体」守卫）** / 下限放到 0 / **反向约束（撤规模上限与词缀表）** / 不再并入索引词根 / 加回噪音前缀 |
 | `tests/_falsify_v1131.py` | **假绿检验（V11.31 的 6 项）**：`node.hovering` 改回 `node:hover` / 把 `tooltip` 属性放回去 / **反向约束（撤掉样式表捕获 —— 守卫不许空转还判绿）** / **反向约束（给属性白名单放水）** / **反向约束（给伪类白名单放水）** / CDN 版本与白名单不一致 |
@@ -701,6 +703,7 @@ V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，
 | `docs/HANDOFF.md` | 交接板（状态 / 锁 / 任务卡 / 日志）★ |
 | `docs/ARCHITECTURE.md` | 显式架构（模块边界 / 十条数据流 / 禁止事项） |
 | `docs/VERSION_HISTORY.md` | 版本历史 + 上下文地图 |
+| `docs/RELATION_ROADMAP.md` | **词汇关系扩展路线图（2026-10-17 调研，未开工）**：源里有、库里 0 条的 11 个字段、丢在哪一层、逐条可行性判定与优先级；所有数字由 `tests/measure_relation_gap.py` 复核 |
 | `docs/V10_LOST_FUNCTIONS.md` | V10 丢失功能盘点（补功能前必读） |
 | `docs/POSTGRESQL_SETUP.md` | PostgreSQL 迁移说明（SQLite 重度使用时的退路） |
 | `docs/README_full_project.md` | 完整项目介绍（早期的详细介绍文档） |
