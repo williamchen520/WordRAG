@@ -27,6 +27,17 @@ import os
 import sys
 from collections import defaultdict
 
+# wordnet 的「字段 → relation_type」与「relation_type → 分类槽」只有一份权威定义，
+# 不许在这里再抄一遍（V11.32 之前这里手抄的 6 项漏了 11 个字段，源里约 30 万条
+# 关系因此一条都没进库）。导入失败必须**响亮地报错**，不许静默退回旧表。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+from wordnet_fields import (  # noqa: E402
+    FIELD_TO_RELATION_TYPE as WORDNET_FIELD_MAPPING,
+    classify as wordnet_classify,
+)
+
 
 # ============================================================================
 # 分类器：按各自词典特点做分类
@@ -168,35 +179,16 @@ class KaikkiClassifier:
 
 
 class WordNetClassifier:
-    """WordNet 分类器：语义关系分类 + 词性 + synset"""
-    
+    """WordNet 分类器：语义关系分类 + 词性 + synset
+
+    分类槽本体不在这里 —— 在 `wordnet_fields.RELATION_CATEGORIES`（唯一权威）。
+    这里只是薄包装，免得同一张表又出现第二份实现（铁律 1）。
+    """
+
     @staticmethod
     def classify_relation(relation_type, pos=''):
-        """语义关系分类"""
-        relation_map = {
-            'synonym': {'category': '语义关系', 'sub_category': '同义关系', 'detail_category': '同义词'},
-            'antonym': {'category': '语义关系', 'sub_category': '反义关系', 'detail_category': '反义词'},
-            'hypernym': {'category': '语义关系', 'sub_category': '上下位关系', 'detail_category': '上位词（更泛的词）'},
-            'hyponym': {'category': '语义关系', 'sub_category': '上下位关系', 'detail_category': '下位词（更具体的词）'},
-            'meronym': {'category': '语义关系', 'sub_category': '部分整体关系', 'detail_category': '部分词（组成部分）'},
-            'holonym': {'category': '语义关系', 'sub_category': '部分整体关系', 'detail_category': '整体词（包含整体）'},
-            'coordinate': {'category': '语义关系', 'sub_category': '并列关系', 'detail_category': '并列词（同级词）'},
-            'related': {'category': '语义关系', 'sub_category': '相关关系', 'detail_category': '相关词'},
-            'derivation': {'category': '语义关系', 'sub_category': '派生关系', 'detail_category': '派生词'},
-        }
-        
-        result = relation_map.get(relation_type, {
-            'category': '语义关系', 'sub_category': '其他', 'detail_category': relation_type
-        })
-        
-        # 加上词性信息
-        if pos:
-            pos_map = {'n': '名词', 'v': '动词', 'a': '形容词', 'r': '副词', 's': '形容词（卫星）'}
-            pos_name = pos_map.get(pos, pos)
-            result = result.copy()
-            result['pos'] = pos_name
-        
-        return result
+        """语义关系分类（委托给 wordnet_fields.classify）"""
+        return wordnet_classify(relation_type, pos)
 
 
 class EtymologyDBClassifier:
@@ -469,8 +461,13 @@ class UnifiedIndexBuilder:
         
         print(f"    完成，处理 {count:,} 条，索引关系 {len(self.relations):,} 个")
     
-    def extract_from_wordnet(self, filepath):
-        """从 WordNet 提取关系（带分类）"""
+    def extract_from_wordnet(self, filepath, only_types=None):
+        """从 WordNet 提取关系（带分类）
+
+        only_types: 只提取这些 relation_type（None = 全部 17 种）。
+                    给增量回填用，好把内存压在「要补的那几种」上；
+                    映射与分类仍然走同一条代码路径，不另写一套。
+        """
         print(f"\n  从 WordNet 提取关系: {filepath}")
         
         count = 0
@@ -483,17 +480,10 @@ class UnifiedIndexBuilder:
                     if not word:
                         continue
                     
-                    # WordNet 关系字段映射
-                    field_mapping = {
-                        'synonyms': 'synonym',
-                        'antonyms': 'antonym',
-                        'hypernyms': 'hypernym',
-                        'hyponyms': 'hyponym',
-                        'derived_words': 'derivation',
-                        'related_words': 'related',
-                    }
-                    
-                    for field, rel_type in field_mapping.items():
+                    # WordNet 关系字段映射 —— 唯一权威在 data_processing/wordnet_fields.py
+                    for field, rel_type in WORDNET_FIELD_MAPPING.items():
+                        if only_types is not None and rel_type not in only_types:
+                            continue
                         targets = r.get(field, [])
                         if not targets:
                             continue

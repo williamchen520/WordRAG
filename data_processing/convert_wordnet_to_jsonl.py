@@ -5,25 +5,11 @@ WordNet 官方数据库 → wordnet.jsonl 转换器
 通过 NLTK 读取 WordNet，遍历所有 synset，聚合到 (word, pos) 粒度，
 每行一个 JSON 对象。
 
-字段（下游 integrate_wordnet.py / build_unified_index_v2.py 依赖前6个关系字段）：
+字段（下游 integrate_wordnet.py / build_unified_index_v2.py 依赖）：
 - word, pos(noun/verb/adjective/adverb), definition, examples
-- synonyms        同 synset 的其他 lemma
-- antonyms        反义词
-- hypernyms       上位词
-- hyponyms        下位词
-- holonyms        整体词（part/member/substance holonyms 合并）
-- meronyms        部分词（part/member/substance meronyms 合并）
-- derived_words   派生词（derivationally_related_forms）
-- entailments     蕴涵（动词）
-- causes          因果（动词）
-- verb_groups     动词组
-- similar_to      相似形容词
-- also_see        参见
-- attribute       属性
-- topic_domains   主题域
-- region_domains  地域域
-- usage_domains   用法域
-- related_words   兼容字段：also_see + similar_to 的并集（下游 field_mapping 用它生成 related 关系）
+- related_words   兼容字段：also_see + similar_to 的并集（下游映射成 related）
+- 其余 16 个关系字段见 data_processing/wordnet_fields.py 的 RELATION_FIELDS
+  （该文件是「字段 ↔ 关系类型 ↔ 分类槽」的**唯一权威**，本文件不再自列一份）
 
 用法:
   python convert_wordnet_to_jsonl.py --output ./data/sources/wordnet/wordnet.jsonl
@@ -32,10 +18,17 @@ WordNet 官方数据库 → wordnet.jsonl 转换器
 import argparse
 import json
 import os
+import sys
 import time
 from collections import defaultdict
 
 import nltk
+
+# 关系字段清单只有一份权威定义（V11.32 起）
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+from wordnet_fields import RELATION_FIELDS  # noqa: E402
 
 
 POS_MAP = {
@@ -46,12 +39,7 @@ POS_MAP = {
     'r': 'adverb',
 }
 
-# 需要单独存列表的关系字段
-RELATION_FIELDS = [
-    'synonyms', 'antonyms', 'hypernyms', 'hyponyms', 'holonyms', 'meronyms',
-    'derived_words', 'entailments', 'causes', 'verb_groups', 'similar_to',
-    'also_see', 'attribute', 'topic_domains', 'region_domains', 'usage_domains',
-]
+# 需要单独存列表的关系字段：RELATION_FIELDS 从 wordnet_fields 导入（唯一权威）
 
 
 def ensure_wordnet_downloaded():
@@ -223,7 +211,7 @@ def convert(output_file):
     print(f"  耗时: {elapsed:.1f}秒")
     print("-" * 60)
     print("  各关系类型词数统计:")
-    for field in RELATION_FIELDS + ['related_words']:
+    for field in list(RELATION_FIELDS) + ['related_words']:
         if field in stats:
             print(f"    {field:18s}: {stats[field]:,}")
     print("=" * 60)

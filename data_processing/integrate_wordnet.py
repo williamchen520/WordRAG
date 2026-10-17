@@ -12,8 +12,16 @@ WordNet 数据整合脚本
 
 import argparse
 import json
+import os
 import sys
 from collections import defaultdict
+
+# 「字段 → relation_type」只有一份权威定义，别在这里再抄一遍
+# （V11.32 之前这里手抄的 6 项漏了 11 个字段）。导入失败必须响亮报错。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+from wordnet_fields import FIELD_TO_RELATION_TYPE as WORDNET_FIELD_MAPPING  # noqa: E402
 
 
 def extract_wordnet_relations(wordnet_file):
@@ -23,15 +31,8 @@ def extract_wordnet_relations(wordnet_file):
     relations = []
     stats = defaultdict(int)
     
-    # WordNet 关系字段映射
-    field_mapping = {
-        'synonyms': 'synonym',
-        'antonyms': 'antonym',
-        'hypernyms': 'hypernym',
-        'hyponyms': 'hyponym',
-        'derived_words': 'derivation',
-        'related_words': 'related',
-    }
+    # WordNet 关系字段映射 —— 唯一权威在 data_processing/wordnet_fields.py
+    field_mapping = WORDNET_FIELD_MAPPING
     
     with open(wordnet_file, 'r', encoding='utf-8') as f:
         for line_num, line in enumerate(f, 1):

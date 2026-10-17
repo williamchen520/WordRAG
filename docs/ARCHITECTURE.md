@@ -13,9 +13,9 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.22 万行**（frontend 14.3k / data_processing 7.3k / web_service 4.3k /
-  morpheme_processing 2.0k / tests 3.7k / tools 0.7k）
-  （2026-10-17 V11.31 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.40 万行**（frontend 14,313 / data_processing 7,737 / web_service 4,328 /
+  morpheme_processing 1,954 / tests 4,984 / tools 654 = 33,970）
+  （2026-10-17 V11.32 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
   —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
@@ -40,7 +40,12 @@
   非法选择器 `:hover` 被 cytoscape **静默降级**成类型选择器，把「边默认淡化」与
   「点节点 → 其他边淡化」两个设计从 V11.7 起废掉；新增 `tests/_falsify_v1131.py` 与
   `tests/extract_cy_style_whitelist.py`（tests 3.5k → 3.7k），并给无头回归加**第 20 节**
-  （样式表属性名 + 伪类白名单守卫）；**后端未动，`API_VERSION` 仍 V11.30**）
+  （样式表属性名 + 伪类白名单守卫）；**后端未动，`API_VERSION` 仍 V11.30**；
+  **V11.32 是数据层 + 导入层的修复**（`data_processing/wordnet_fields.py` 权威模块 +
+  `backfill_wordnet_relations.py`，data_processing 7.3k → 7.7k；三个守卫与假绿检验，
+  tests 3.7k → 5.0k；前端只加类型名与颜色 +52 行 → 14,313）——
+  WordNet 的 11 个字段 / 301,195 条关系补进主库；**`web_service/` 一行没动，
+  `API_VERSION` 仍 V11.30**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -118,6 +123,11 @@
 - 每个业务域一个 Blueprint，**在 import 时注册**，失败要降级而不是让整个服务起不来
   （参考 `VOCAB_SYNC_AVAILABLE` / `WORD_FAMILY_AVAILABLE` 的写法）。
 - **每个蓝图拥有自己的数据库文件**，绝不共用可写库（见第 4 节）。
+- **WordNet 的字段 → `relation_type` → 分类槽 这条链只有一处定义**：
+  `data_processing/wordnet_fields.py`（V11.32 新增）。`convert_wordnet_to_jsonl.py` /
+  `integrate_wordnet.py` / `build_unified_index_v2.py` 以及测量脚本全部 import 它，
+  **import 失败要炸，不许退回旧表**。为什么：这张清单曾被手抄在三处、其中两份只有 6 项，
+  于是 11 个字段 / 30 万条关系**静默消失**（守卫 `tests/check_wordnet_field_map.py`）。
 
 ---
 
@@ -499,15 +509,17 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
-| `data/unified_db/vocabulary.db`（约 4.2GB） | 主数据：**238 万词条 / 141 万不同词形**（464 万关系 / 485 万分类槽） | 只有 `data_processing/` 构建流程 | 可重建 |
+| `data/unified_db/vocabulary.db`（约 4.4GB） | 主数据：**238 万词条 / 141 万不同词形**（**494 万关系** / **516 万分类槽**，21 种 `relation_type`；V11.32 补导入后） | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
 | `data/word_family.db`（52MB） | 词干反查派生索引（89.3 万对，含 V11.30 前缀归一）+ 语料词频 | `word_family.py --build`（两遍扫描，约 45 秒；词频表可 `--freq-only` 单独重建） | 可随时重建 |
 
-⚠️ 主库规模的**复现口径**（2026-10-16 V11.27 实测，别凭记忆写）：
+⚠️ 主库规模的**复现口径**（2026-10-17 V11.32 实测，别凭记忆写）：
 ```python
 sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 # words=2,380,743（词条）  count(distinct word)=1,412,855（不同词形）
-# relations=4,639,059      relation_categories=4,855,128
+# relations=4,940,254      relation_categories=5,156,540
+#   （V11.32 前是 4,639,059 / 4,855,128 —— 增量回填 WordNet 11 个字段后 +301,195 / +301,412）
+#   relation_type 共 21 种；**每个 relation 都至少有一条 category 行、主键无重复**
 # examples 非空且非 '[]' 的 = 327,172（13.7%）—— kaikki 290,038 / wordnet 37,134
 #   etymology_db / unimorph / morpholex 三个源**没有任何例句**（流 10 只能靠前两个源）
 ```
@@ -532,7 +544,12 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    （V11.17 词族就是这么加的：新增 `family-module.js`，`app.js` 只动了声明 ref /
    合并 ctx / 展开 return 三处，没有业务逻辑。）
 2. **不要改前端模块规范**（不要引入 ES Module / 打包器）。
-3. **不要往 `vocabulary.db` 写任何东西**。它是只读的构建产物。
+3. **不要让服务往 `vocabulary.db` 写任何东西**。它是只读的构建产物。
+   ⚠️ **唯一例外**是 `data_processing/` 里的一次性迁移脚本（如 V11.32 的
+   `backfill_wordnet_relations.py`），且必须同时满足三条：① 写前 `shutil.copy2` 全库备份；
+   ② 单事务（`conn.isolation_level = None` + 显式 `BEGIN/COMMIT/ROLLBACK`，否则默认隐式事务
+   会报 "cannot start a transaction within a transaction"）；③ 写后**证明旧数据一条没变**
+   （按类型逐个对账行数，变了就报错 —— 不能只报"总数看起来差不多"）。
 4. **不要让两个蓝图共用同一个可写数据库**。一个域一个库。
 5. **不要动 `<script>` 加载顺序**，也不要在模块里互相 `import`。
 6. **不要用 `app.py` 做验收**——它是旧入口，跑出来的结果不代表当前版本。
@@ -562,6 +579,16 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    整体否掉（见流 3）。
    改动后必须验**两个方向**：该接上的接上了、**不该接的没接上**（`expect` 不许接 `pect`、
    `per`/`trans` 这类前缀形体不许当词根）。
+
+12. **不要让同一份「字段/类型/分类」清单手抄在第二个地方**（V11.32）。这是规则 9 的
+   **数据管线版**：`convert_wordnet_to_jsonl.py` 的字段清单、`integrate_wordnet.py` 与
+   `build_unified_index_v2.py` 的 `field_mapping`、`classify_relation()` 的 `relation_map`、
+   连测量脚本自带的 `WORDNET_REL_FIELDS` —— 曾经是**五份**独立抄本，其中两份停在 6 项，
+   于是 **11 个字段 / 301,412 条关系静默丢失**，没有任何一步报错。
+   ⚠️ 而且这种病**用「A 表 == B 表」永远查不出来**（两份都缺同样的项，比对自然通过）：
+   必须有一条**反方向**的检查 —— 读**源的 key**，要求每个都在映射表里
+   （`check_wordnet_field_map.py` §3，行等距抽样 1,000 条）。映射→库、源→映射，
+   两个方向都查上，闭环才算有。
 
 ---
 

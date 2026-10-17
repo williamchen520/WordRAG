@@ -37,6 +37,22 @@ var NODE_COLORS = {
     suffix:     '#c56cf0',  // 后缀（浅紫，紫色系）
     morpheme:   '#55efc4',  // 词素（淡绿，绿色系）
     affix:      '#ff9ff3',  // 词缀（粉紫，紫红色系）
+    // —— V11.32：库里的真实关系类型（此前落到 default 紫，看不出区别）——
+    etymology_relation: '#2ed573',  // 词源关系（与 etymology 同色：同一概念）
+    morphophonology:    '#54a0ff',  // 形态音位（与 morph 同色：同一概念）
+    meronym:    '#00cec9',  // 组成部分（青绿，与短语拆分的 part 区分）
+    holonym:    '#0984e3',  // 整体词（深蓝）
+    coordinate: '#7f8fa6',  // 并列词（灰蓝）
+    entailment: '#e17055',  // 蕴涵词（陶土橙）
+    cause:      '#d63031',  // 致使词（朱红）
+    verb_group: '#4834d4',  // 动词组（靛蓝）
+    similar_to: '#f9ca24',  // 相似词（金黄）
+    also_see:   '#badc58',  // 参见词（黄绿）
+    attribute:  '#e84393',  // 属性值（玫红）
+    domain_topic:  '#00b894',  // 主题域（墨绿）
+    domain_region: '#74b9ff',  // 地域域（浅蓝）
+    domain_usage:  '#fd79a8',  // 用法域（粉）
+    phrase_part:   '#00d2d3',  // 短语成分（与 part 同色：同一概念）
     default:    '#a55eea'   // 默认（紫色，彩虹第七色）
 };
 
@@ -56,6 +72,22 @@ var EDGE_COLORS = {
     suffix:     '#a29bfe',
     morpheme:   '#00b894',
     affix:      '#fd79a8',
+    // —— V11.32：库里的真实关系类型 ——
+    etymology_relation: '#27ae60',
+    morphophonology:    '#0984e3',
+    meronym:    '#00cec9',
+    holonym:    '#0984e3',
+    coordinate: '#7f8fa6',
+    entailment: '#e17055',
+    cause:      '#d63031',
+    verb_group: '#4834d4',
+    similar_to: '#f9ca24',
+    also_see:   '#badc58',
+    attribute:  '#e84393',
+    domain_topic:  '#00b894',
+    domain_region: '#74b9ff',
+    domain_usage:  '#fd79a8',
+    phrase_part:   '#00cec9',
     default:    '#6c5ce7'
 };
 

@@ -1,79 +1,128 @@
 # 词汇关系扩展路线图（RELATION_ROADMAP）
 
-> **状态**：调研完毕，**未开工**（本文件不含业务代码改动，故**不递增版本号**，仍为 V11.31）。
+> **状态**：调研完毕；**第 1 项「补导入 11 个字段」已落地（V11.32）**，其余仍未开工。
+> 第 1 项只动数据层与导入层（`data_processing/`）与前端展示表，**没有动 `web_service/`**，
+> 所以 `APP_VERSION` → V11.32 而 **`API_VERSION` 仍为 V11.30**（本项目的规矩：只有后端真改动才递增）。
 > **结论一句话**：清单里被判定为「缺数据」的那一大半，**不是缺数据，是源里有、没导入**。
 > **所有数字的复核命令**：`./venv_rag/Scripts/python.exe tests/measure_relation_gap.py`
 > —— 本文出现的每个数字都由它一条命令产出；**引用数字请引用脚本名，不要手抄**。
+> 第 1 项还有两个专用命令：`tests/check_wordnet_field_map.py`（映射/前端覆盖守卫）、
+> `tests/check_wordnet_backfill.py`（回填逻辑小库守卫）。
 
 ---
 
-## 0. 先看这张表：源里有、库里 0 条
+## 0. 先看这张表：源里有、库里 0 条 → **V11.32 已补齐**
 
 `data/sources/wordnet/wordnet.jsonl`（94,537,814 B / 155,287 行）里**明明有**，而主库
-`data/unified_db/vocabulary.db` 里**一条都没有**：
+`data/unified_db/vocabulary.db` 里**一条都没有**。下表**左三列 = 调研时的源侧现状（不变）**，
+**`V11.32 前` / `V11.32 后` 两列是同一个库在回填前后的实测行数**：
 
-| WordNet 字段 | 源里非空词目 | 源里关系条数 | 库里对应类型 | 库内行数 |
-|---|---:|---:|---|---:|
-| `holonyms`（整体词） | 37,311 | **100,026** | `holonym` | **0** |
-| `meronyms`（部分词） | 18,846 | **100,026** | `meronym` | 4,719 ← **全是 kaikki 的，不是这批** |
-| `similar_to`（相似形容词） | 16,729 | 49,588 | `similar_to` | 0（被并进了 `related`） |
-| `topic_domains` | 8,900 | 21,945 | `domain_topic` | 0 |
-| `region_domains` | 2,005 | 8,470 | `domain_region` | 0 |
-| `usage_domains` | 1,633 | 4,006 | `domain_usage` | 0 |
-| `verb_groups`（动词组） | 1,593 | 7,038 | `verb_group` | 0 |
-| `also_see`（参见） | 1,497 | 3,959 | `also_see` | 0 |
-| `attribute`（属性） | 1,298 | 3,252 | `attribute` | 0 |
-| `entailments`（**蕴涵**） | 770 | 2,318 | `entailment` | 0 |
-| `causes`（**因果**） | 374 | 1,018 | `cause` | 0 |
+| WordNet 字段 | 源里非空词目 | 源里关系条数 | 库里类型 | V11.32 前 | **V11.32 后** |
+|---|---:|---:|---|---:|---:|
+| `holonyms`（整体词） | 37,311 | **100,026** | `holonym` | **0** | **100,026** |
+| `meronyms`（部分词） | 18,846 | **100,026** | `meronym` | 4,719 ← 全是 kaikki 的 | **104,528**（+99,809） |
+| `similar_to`（相似形容词） | 16,729 | 49,588 | `similar_to` | 0（被并进了 `related`） | **49,588** |
+| `topic_domains` | 8,900 | 21,945 | `domain_topic` | 0 | **21,777**（去重 −168） |
+| `region_domains` | 2,005 | 8,470 | `domain_region` | 0 | **8,424**（去重 −46） |
+| `usage_domains` | 1,633 | 4,006 | `domain_usage` | 0 | **3,986**（去重 −20） |
+| `verb_groups`（动词组） | 1,593 | 7,038 | `verb_group` | 0 | **7,038** |
+| `also_see`（参见） | 1,497 | 3,959 | `also_see` | 0 | **3,959** |
+| `attribute`（属性） | 1,298 | 3,252 | `attribute` | 0 | **3,252** |
+| `entailments`（**蕴涵**） | 770 | 2,318 | `entailment` | 0 | **2,318** |
+| `causes`（**因果**） | 374 | 1,018 | `cause` | 0 | **1,018** |
 
-> 表里「库里对应类型」一列是**提案名**（还没写进代码，所以现在当然是 0）。
+> **「后」列为什么有几项小于源条数**：源里同一 `(word, target)` 三元组会重复（同一词条多义项、
+> 多 POS 各给一次），落库按主键去重 → 少的那部分**不是丢失**。这 3 项（−168 / −46 / −20）
+> 与 `meronym` 的 217 条合并（kaikki 已有同键行，改成加一条 category 行而非新插入）
+> 合起来正好解释 `301,412`（抽取）→ `+301,195`（relations 净增）的差额。
+>
 > 判据不是"没看见"，而是逐个 `SELECT COUNT(*)` 查出来的 —— 见脚本 §1。
 
 **这一张表就是本项目最大的、最低成本的机会**：11 个字段、约 30 万条关系，全都躺在源文件里，
-不需要新语料、不需要词典、不需要模型。
+不需要新语料、不需要词典、不需要模型。**已按本文 §6.2 方案 A 落地（V11.32）。**
+
+**回填后全库口径**（`relations` / `relation_categories`）：
+
+| 指标 | V11.32 前 | **V11.32 后** | 变化 |
+|---|---:|---:|---:|
+| `relations` | 4,639,059 | **4,940,254** | +301,195 |
+| `relation_categories` | 4,855,128 | **5,156,540** | +301,412 |
+| 无 category 行的 relation | 0 | **0** | 不变量保持 |
+| 主键重复组 | 0 | **0** | 不变量保持 |
+| relation_type 种类 | 11 | **21** | +10（`meronym` 是既有的） |
 
 ---
 
 ## 1. 现状：主库里到底有什么
 
-`relations` 表 4,639,059 行 / `relation_categories` 表 4,855,128 行：
+`relations` 表 **4,940,254** 行 / `relation_categories` 表 **5,156,540** 行
+（V11.32 回填后；回填前是 4,639,059 / 4,855,128，见 §0）：
 
-| relation_type | 行数 |
-|---|---:|
-| etymology_relation | 1,530,274 |
-| inflection | 1,032,451 |
-| derivation | 510,869 |
-| hyponym | 384,395 |
-| hypernym | 356,664 |
-| synonym | 341,263 |
-| morphophonology | 304,170 |
-| related | 145,132 |
-| antonym | 23,689 |
-| coordinate | 5,433 |
-| meronym | 4,719 |
+| relation_type | 行数 | 来自 V11.32 |
+|---|---:|---|
+| etymology_relation | 1,530,274 | |
+| inflection | 1,032,451 | |
+| derivation | 510,869 | |
+| hyponym | 384,395 | |
+| hypernym | 356,664 | |
+| synonym | 341,263 | |
+| morphophonology | 304,170 | |
+| related | 145,132 | |
+| **meronym** | **104,528** | **+99,809** |
+| **holonym** | **100,026** | **+100,026** |
+| **similar_to** | **49,588** | **+49,588** |
+| antonym | 23,689 | |
+| **domain_topic** | **21,777** | **+21,777** |
+| **domain_region** | **8,424** | **+8,424** |
+| **verb_group** | **7,038** | **+7,038** |
+| coordinate | 5,433 | |
+| **domain_usage** | **3,986** | **+3,986** |
+| **also_see** | **3,959** | **+3,959** |
+| **attribute** | **3,252** | **+3,252** |
+| **entailment** | **2,318** | **+2,318** |
+| **cause** | **1,018** | **+1,018** |
 
 `words` 表按来源：kaikki 1,492,835 / etymology_db 474,228 / unimorph 189,776 / wordnet 155,287 /
 morpholex 68,617（合计 2,380,743）。
 
 **读法**：现在做的是「**词与词的静态替换/派生类关系**」（同义、反义、上下位、派生、屈折、词源）。
-「词怎么搭、词怎么变、词怎么用、词从哪来」这四层，**基本都还没有**。
+「词怎么搭、词怎么变、词怎么用、词从哪来」这四层，**基本都还没有** ——
+V11.32 补进来的 11 个类型补的是「**词与词之间的语义结构**」（整体-部分 / 蕴涵 / 因果 / 相似 /
+属性 / 域），**第 4、5 项（语域 / 搭配）仍然空着**，所以上面那句判断本身还没被推翻。
 
 ---
 
-## 2. 为什么丢了：精确到行
+## 2. 为什么丢了：精确到行（**V11.32 已修，本节保留为事故档案**）
 
 不是数据源的锅，是**下游导入层**。这就是铁律 8「库里没有 ≠ 源里没有」的教科书案例：
 
-| 层 | 文件 | 事实 |
-|---|---|---|
-| 提取层 | `data_processing/convert_wordnet_to_jsonl.py` | docstring 列了 **17 个**关系字段，**全部**都写进了 `wordnet.jsonl` ✅ |
-| 导入层 A | `data_processing/integrate_wordnet.py:27` | `field_mapping` **只有 6 项** → 丢 11 个 |
-| 导入层 B | `data_processing/build_unified_index_v2.py:487` | 同一个 `field_mapping`，**同样 6 项** → 丢 11 个 |
-| 分类层 | `build_unified_index_v2.py:174` `classify_relation()` | 已支持 **9 个**语义类型，其中 `meronym` / `holonym` / `coordinate` **没有任何 wordnet 数据源** |
+| 层 | 文件 | 调研时的（错）事实 | V11.32 处置 |
+|---|---|---|---|
+| 提取层 | `data_processing/convert_wordnet_to_jsonl.py` | docstring 列了 **17 个**关系字段，**全部**都写进了 `wordnet.jsonl` ✅ | 字段清单改成 `from wordnet_fields import RELATION_FIELDS`，不再手抄 |
+| 导入层 A | `data_processing/integrate_wordnet.py` | `field_mapping` **只有 6 项** → 丢 11 个 | 改成 `field_mapping = WORDNET_FIELD_MAPPING`（import 单一权威） |
+| 导入层 B | `data_processing/build_unified_index_v2.py` | 同一个 `field_mapping`，**同样 6 项** → 丢 11 个 | 删掉本地字面量，`extract_from_wordnet` 直接遍历权威表；`WordNetClassifier.classify_relation` 也改成薄委托 |
+| 分类层 | `build_unified_index_v2.py` `classify_relation()` | 已支持 **9 个**语义类型，其中 `meronym` / `holonym` / `coordinate` **没有任何 wordnet 数据源** | 分类表同样搬进 `wordnet_fields.RELATION_CATEGORIES`（9 旧照抄 + 9 新），分类器只做查表 |
 
-**「设计时想要、实现时漏了」的铁证**：`build_unified_index_v2.py:181-182` **早就写好了**
-`meronym` / `holonym` 的分类行（`'部分整体关系'` / `'部分词（组成部分）'`），只是从来没被喂过数据。
-分类器里那三行一直在等数据。
+**「设计时想要、实现时漏了」的铁证**：`build_unified_index_v2.py:181-182`（**V11.32 前的行号**）
+**早就写好了** `meronym` / `holonym` 的分类行（`'部分整体关系'` / `'部分词（组成部分）'`），
+只是从来没被喂过数据。分类器里那两行一直在等数据 —— 现在等到了。
+
+### 2.1 真正的根因不是「漏了 11 项」，而是「同一张清单抄在多处」
+
+三份手抄的字段映射，两份恰好都停在 6 项 —— 所以**改哪一份都不会变红**：
+下游照旧少 11 个字段，而且**没有任何一步会报错**。这是铁律 1（同一件事只许一份实现）
+在数据管线里的形态，也是本项目**唯一一次**「静默丢失 30 万条」，比任何前端 bug 都贵。
+
+所以 V11.32 的修法不是「把那两份补到 17 项」，而是**把清单抽成唯一权威模块**
+`data_processing/wordnet_fields.py`，三个消费方全部 import 它；
+**import 失败必须炸**，不许退回旧的 6 项表（退回 = 又变成静默降级，铁律 10）。
+
+### 2.2 防止再抄一遍：守卫脚本解析来源，而不是背数字
+
+`tests/check_wordnet_field_map.py` 的 §2 会去**读三个消费方的源码**，出现
+`field_mapping = {` / `RELATION_FIELDS = [` / `'holonyms': 'holonym'` 任一字面量就红。
+§3 再**按行等距抽样** 1,000 条真实 `wordnet.jsonl` 记录，要求每个非结构性 key 都在映射表里 ——
+这一条恰好是「映射表缺字段」唯一能被抓到的方向（只比对两份表是永远抓不到的，见 §6.4）。
 
 > 本节这些「6 项 / 11 个 / 9 个」都是**脚本去解析来源文件本身**得到的（铁律 12：测试要解析来源），
 > 不是手抄的。上游一改，脚本会立刻报出新的数字。
@@ -198,32 +247,35 @@ book      → antibook / nonbook
 
 ---
 
-## 6. 最小实现方案（只讲接哪里，不动代码）
+## 6. 最小实现方案（V11.32 已按方案 A 落地；本节记录「接哪里」与另外三个方案）
 
 ### 6.1 三个必须知道的入口
 
 | 入口 | 位置 | 不做的后果 |
 |---|---|---|
-| 后端关系分类表 | `data_processing/build_unified_index_v2.py:174` `WordNetClassifier.classify_relation()` | 新类型会落到「其他」分类 |
-| 前端关系名映射 | `frontend/vue_latest/js/app.js:806` `relationTypeName()` | 界面直接把英文类型名显示出来 |
+| **字段/类型/分类的唯一权威** | `data_processing/wordnet_fields.py`（V11.32 新增） | 三份手抄清单各写各的 → 就是 §2 那次 30 万条静默丢失 |
+| 后端关系分类表 | `WordNetClassifier.classify_relation()`（薄委托到 `wordnet_fields.classify`） | 新类型会落到「其他」分类 |
+| 前端关系名 / 颜色 | `frontend/vue_latest/js/app.js` 的 `relationTypeName()` + `js/constants.js` 的 `NODE_COLORS` / `EDGE_COLORS` | 界面直接把英文类型名显示出来 / 画成默认灰 |
 | 索引数据 | 表 `relations` **和** `relation_categories` | **两类表缺一不可**，只写一张就是半成品 |
 
-⚠️ 补充：`app.js` 的 `relationTypeName` 里现在**没有** `meronym` / `holonym` / `coordinate` /
-`morphophonology` 这几个 key —— 而库里已经有这些数据了（`meronym` 4,719 / `coordinate` 5,433）。
-**这是一个现存的、独立的显示缺陷**，与本路线图无关，可以顺手修。
+✅ 原本节那条 ⚠️（`relationTypeName` 缺 `meronym` / `holonym` / `coordinate` / `morphophonology`）
+**V11.32 已一并修掉** —— 顺带发现库里还有两个更大的：`etymology_relation`（153 万行）与
+`morphophonology`（30.4 万行）在前端也没有名字。现在前端 3 张表覆盖了库里**全部 21 个** `relation_type`，
+判据不是人眼看，而是 `tests/check_wordnet_field_map.py` §5 **从源码解析这三张表、再和库里的
+`SELECT DISTINCT relation_type` 对账**。
 
 ### 6.2 四个方案
 
-| 方案 | 做什么 | 关键风险 |
-|---|---|---|
-| **A｜补导入 11 个字段** | 改 2 处 `field_mapping` + 补 category 行；**只对 wordnet 关系做增量写入**，不重跑 `build_unified_db.py` | 库 4GB 且**端到端从没复跑过**（README §5.3 自认）。写前要有可回滚备份，写后要能证明「旧数据一条没变」（行数 + 抽样 md5） |
-| **B｜反义清洗 + 细分** | 不改导入，做清洗/分类层（词缀过滤 + lemma 级来源可信度 + 三类判定） | 必须先量化纯度再写规则（§5.1 已给基线 13.0%） |
-| **C｜语域/主题打标** | kaikki → `register_map.json`（Wiktionary 标签 → 我们的枚举），离线打标 | 标签词表必须收敛，别把 100+ 原始标签直接暴露；**别把语法标签算进语域** |
-| **D｜搭配网络** | Brown → 窗口共现 → `collocations` 表（带 PMI + 频次门槛） | 唯一需要新写统计管线的；小语料的 PMI 不稳，门槛要给足 |
+| 方案 | 做什么 | 关键风险 | 状态 |
+|---|---|---|---|
+| **A｜补导入 11 个字段** | 字段映射抽成唯一权威 + `classify` 查表 + **只对 wordnet 关系做增量写入**，不重跑 `build_unified_db.py` | 库 4GB 且**端到端从没复跑过**（README §5.3 自认）。写前要有可回滚备份，写后要能证明「旧数据一条没变」（行数 + 抽样 md5） | ✅ **V11.32 已完成**（详见 §9） |
+| **B｜反义清洗 + 细分** | 不改导入，做清洗/分类层（词缀过滤 + lemma 级来源可信度 + 三类判定） | 必须先量化纯度再写规则（§5.1 已给基线 13.0%） | 未开工 |
+| **C｜语域/主题打标** | kaikki → `register_map.json`（Wiktionary 标签 → 我们的枚举），离线打标 | 标签词表必须收敛，别把 100+ 原始标签直接暴露；**别把语法标签算进语域** | 未开工 |
+| **D｜搭配网络** | Brown → 窗口共现 → `collocations` 表（带 PMI + 频次门槛） | 唯一需要新写统计管线的；小语料的 PMI 不稳，门槛要给足 | 未开工 |
 
-### 6.3 建议冻结的类型名（免得实现时各写各的）
+### 6.3 建议冻结的类型名（**V11.32 已按此冻结并落库**）
 
-| WordNet 字段 | 建议 `relation_type` | `sub_category` |
+| WordNet 字段 | `relation_type` | `sub_category` |
 |---|---|---|
 | `holonyms` | `holonym` | 部分整体关系（复用现存分类行） |
 | `meronyms` | `meronym` | 部分整体关系（复用现存分类行） |
@@ -237,24 +289,43 @@ book      → antibook / nonbook
 | `region_domains` | `domain_region` | 地域域 |
 | `usage_domains` | `domain_usage` | 用法域 |
 
+### 6.4 ⚠️ 「比对两份映射表」抓不到它自己的病
+
+这次事故的本质是**映射表本身缺字段**，所以任何「A 表 == B 表」的检查都会**双双通过**：
+两份都缺同样的 11 项，比对结果当然一致。`tests/measure_relation_gap.py` 早期就是这样 ——
+它检查「映射到、但主库里 0 行」，方向是**映射 → 库**，看不见「源里有、映射里没有」。
+
+`tests/check_wordnet_field_map.py` 因此加了**反方向**的一条（§3）：**读源的 key，要求每个都在映射里**。
+这两条合起来才闭环：
+
+| 方向 | 谁在查 | 抓什么 |
+|---|---|---|
+| 源 → 映射 | 守卫 §3（行等距抽样 1,000 条真实记录） | **映射表缺字段**（本次事故） |
+| 映射 → 库 | `measure_relation_gap.py` §3 | 映射了但没导进去 / 导了但 0 行 |
+
+⚠️ 守卫 §3 是**抽样**（1,000 / 155,287 = 0.64%），理论上漏得掉极罕见字段；
+所以它同时有**内建自检**（`_self_test_missing_data`）—— 往样本里塞一个假 key，
+断言必须变红。**「断言写对 ≠ 盖住那条路径」**（铁律 13），这条自检就是为它写的。
+
 ---
 
 ## 7. 优先级排序（难度 × 对查询的价值）
 
-| # | 项 | 难度 | 价值 | 一句话理由 |
-|---:|---|---|---|---|
-| **1** | **补导入 11 个字段** | 低 | **高** | 唯一"源里躺着 30 万条、库里 0 条"的项，且是别项的地基 |
-| **2** | 反义清洗 + 细分 | 低-中 | 中-高 | 已有数据，13% 噪声要先清；分类是规则驱动 |
-| **3** | 多义拆分（同形异义） | 低 | 中 | `definitions` 本就逐义项，只需在查询/展示层拆 |
-| **4** | 语域 + 主题打标 | 中 | 中-高 | 数据在（topics 13.2% / 语域 14.7% 上界），但**标签词表要收敛** |
-| **5** | 搭配网络 | 中 | **高** | 最直接改善"这个词怎么用"；Brown 已就位 |
-| **6** | 语义韵 | 中 | 中 | 建立在 #5 之上，边际成本低 |
-| **7** | 共现网络 | 中 | 中 | 与 #5 同一条管线 |
-| **8** | 词频/难度扩容 | 低 | 中 | 现表 21,435 行且带「出现 ≥2 次」阈值（`word_family.py:533`）；Brown 词型 69,944 → 空间在放宽阈值/换语料；影响展示顺序与推荐 |
-| **9** | 程度/级阶 | 中-高 | 中 | **没有现成数据**，只能半自动 |
-| 10 | 情感极性 | 中 | 中 | 数据极稀（≤1.8% 上界）→ 须**外挂情感词典**，不是"打标" |
-| 11 | 跨语言对应 | 中 | 中 | 9.9% 覆盖，可做但薄 |
-| 12 | 整体-部分（单独看） | — | — | 已含在 #1 里，不单列 |
+| # | 项 | 难度 | 价值 | 一句话理由 | 状态 |
+|---:|---|---|---|---|---|
+| **1** | **补导入 11 个字段** | 低 | **高** | 唯一"源里躺着 30 万条、库里 0 条"的项，且是别项的地基 | ✅ **V11.32 完成** |
+| **2** | 反义清洗 + 细分 | 低-中 | 中-高 | 已有数据，13% 噪声要先清；分类是规则驱动 | 下一项候选 |
+| **3** | 多义拆分（同形异义） | 低 | 中 | `definitions` 本就逐义项，只需在查询/展示层拆 | 未开工 |
+| **4** | 语域 + 主题打标 | 中 | 中-高 | 数据在（topics 13.2% / 语域 14.7% 上界），但**标签词表要收敛** | 未开工 |
+| **5** | 搭配网络 | 中 | **高** | 最直接改善"这个词怎么用"；Brown 已就位 | 未开工 |
+| **6** | 语义韵 | 中 | 中 | 建立在 #5 之上，边际成本低 | 未开工 |
+| **7** | 共现网络 | 中 | 中 | 与 #5 同一条管线 | 未开工 |
+| **8** | 词频/难度扩容 | 低 | 中 | 现表 21,435 行且带「出现 ≥2 次」阈值（`web_service/word_family.py:533`）；Brown 词型 69,944 → 空间在放宽阈值/换语料；影响展示顺序与推荐 | 未开工 |
+| **9** | 程度/级阶 | 中-高 | 中 | **没有现成数据**，只能半自动 | 未开工 |
+| 10 | 情感极性 | 中 | 中 | 数据极稀（≤1.8% 上界）→ 须**外挂情感词典**，不是"打标" | 未开工 |
+| 11 | 跨语言对应 | 中 | 中 | 9.9% 覆盖，可做但薄 | 未开工 |
+| 12 | 整体-部分（单独看） | — | — | 已含在 #1 里，不单列 | ✅ 随 #1 完成 |
+| — | **①-遗留：`/api/word/<w>/network` 的 `LIMIT` 没有 `ORDER BY`** | 低 | **高** | **V11.32 新发现的既存缺陷**：新类型进了库，但网络视野里几乎看不见（详见 §9.4） | ⚠️ **待修** |
 
 **暂缓（同意你原判定）**：语义漂移（无历史语料）、习得顺序（无儿童语料）、押韵/头韵
 （音标 9.6% + 无 rhyme 词典，且 `hyphenations` 只 1.8%）。
@@ -315,8 +386,105 @@ book      → antibook / nonbook
 
 ---
 
-## 9. 更新记录
+## 9. 第 1 项落地记录（V11.32，2026-10-17）
+
+### 9.1 改了哪几个文件
+
+| 文件 | 性质 | 内容 |
+|---|---|---|
+| `data_processing/wordnet_fields.py` | **新增** | 唯一权威：`RELATION_FIELDS`(16) / `FIELD_TO_RELATION_TYPE`(17) / `NEW_FIELDS`(11) / `RELATION_CATEGORIES`(18) / `classify()` |
+| `data_processing/build_unified_index_v2.py` | 改 | 删掉本地 `field_mapping` 与 `classify_relation` 里的 `relation_map`，改为 import + 薄委托 |
+| `data_processing/integrate_wordnet.py` | 改 | `field_mapping = WORDNET_FIELD_MAPPING`（原为 6 项字面量） |
+| `data_processing/convert_wordnet_to_jsonl.py` | 改 | docstring 的 17 行字段清单 → 指向权威模块；`RELATION_FIELDS` 改为 import |
+| `data_processing/backfill_wordnet_relations.py` | **新增** | 增量回填：`load_new_relations` / `plan` / `apply_plan` / `snapshot` / `diff_snapshot` |
+| `frontend/vue_latest/js/constants.js` | 改（仅新增） | `NODE_COLORS` / `EDGE_COLORS` 补 15 个 key |
+| `frontend/vue_latest/js/app.js` | 改（仅新增） | `relationTypeName()` 补 15 个 key + `APP_VERSION = 'V11.32'` |
+| `tests/check_wordnet_field_map.py` | **新增** | 守卫（5 节，见 §6.4） |
+| `tests/check_wordnet_backfill.py` | **新增** | 小库守卫（17 项断言，用真库 DDL 建临时库） |
+| `tests/_falsify_v1132.py` | **新增** | 假绿检验（9 项，含 2 项反向约束） |
+| `tests/measure_relation_gap.py` | 改 | 去掉自带的 `WORDNET_REL_FIELDS`，改为 import 权威模块 + 加「映射→0 行」的反向提示 |
+
+**没有动 `web_service/`**（`git status` 可证）—— 后端 `query_relations_by_source` / `query_network` /
+`query_full_network` 都是泛型 `SELECT`，新类型自动流过。所以 **`API_VERSION` 仍是 V11.30**。
+
+### 9.2 为什么是「增量回填」而不是「重跑管线」
+
+全量管线是 `convert_wordnet_to_jsonl.py` → `wordnet.jsonl` → `build_unified_index_v2.py` →
+`unified_relations.jsonl`（1.66 GB）→ `build_unified_db.py` → `vocabulary.db`（4.26 GB），
+而 README §5.3 自认**端到端从没复跑过**。在 4GB 库上重跑 = 拿「已验证的 464 万行」
+去赌「一条没跑过的管线」。
+
+因此只写**新增的 9 个类型**，并且写法上**逐字段对齐全量管线会产出的形状**：
+
+| 细节 | 取值 | 为什么必须是它 |
+|---|---|---|
+| `sources` 顺序 | `["kaikki","wordnet"]` | 全量管线里 wordnet 扫描在 kaikki **之后**，`sources` 按追加顺序 |
+| 合并 vs 新插 | `meronym` 有 217 条与 kaikki 同键 → 合并；其余新插 | 全量管线也是「同键追加 sources/refs + 加一条 category 行」 |
+| category 行 | 合并时**再插一条** `source='wordnet'` 的行，不覆盖旧的 | 库里已有 216,069 个 relation 带 2 条以上 category 行，这是既有形态 |
+| `refs` | 追加 `{source, pos}`，不替换 | 同上 |
+
+### 9.3 实测结果与复核命令
+
+```bash
+# 1) 回填（先干跑，再真写；真写前自动备份 4.26 GB 到 vocabulary.db.pre_relations_backfill.bak）
+./venv_rag/Scripts/python.exe data_processing/backfill_wordnet_relations.py            # 干跑
+./venv_rag/Scripts/python.exe data_processing/backfill_wordnet_relations.py --apply     # 真写
+
+# 2) 守卫
+./venv_rag/Scripts/python.exe tests/check_wordnet_backfill.py      # 17/17
+./venv_rag/Scripts/python.exe tests/check_wordnet_field_map.py     # 5 节全过
+
+# 3) 假绿检验（9 项必须全 HIT，且逐字还原后 md5 不变）
+./venv_rag/Scripts/python.exe tests/_falsify_v1132.py
+
+# 4) 全库口径
+./venv_rag/Scripts/python.exe tests/measure_relation_gap.py
+```
+
+干跑 → 抽取 **301,412** 条 → 计划 = **301,195 插入 + 217 合并 + 0 跳过**。
+真写耗时 **51.6 s 备份 + 215.1 s 单事务写入**，结果与计划**逐项相等**。
+`diff_snapshot` 会**在每个非新类型行数变化时报错**——本次 12 个旧类型行数**一个没变**。
+
+### 9.4 ⚠️ 新发现的既存缺陷：`/api/word/<w>/network` 的 `LIMIT` 没有 `ORDER BY`
+
+**这不是本次引入的，是补完数据才暴露出来的。** `web_service/` 的 `query_network` 用
+`... LIMIT ?` 限制边数，但**没有 `ORDER BY`** —— SQLite 于是按 rowid 顺序取，而新回填的行
+rowid 全在末尾，**系统性排在截断线之外**。
+
+实测 6 个词的 `/api/word/<w>/network` 返回类型分布：
+
+| 词 | 返回的边类型 |
+|---|---|
+| `tree` | `{derivation: 60}` ← 库里明明有 holonym 3 / meronym 13 |
+| `buy` | `{antonym: 10, derivation: 50}` |
+| `rain` | `{derivation: 60}` |
+| `sweet` | `{also_see: 2, antonym: 17, derivation: 41}` |
+| `dictionary` | `{coordinate: 40, derivation: 11}` |
+| `dog` | `{coordinate: 6, derivation: 54}` |
+
+对照：同一批数据在 `/api/word/<w>/relations`（按来源分组、无 `LIMIT` 截断问题的路径）里
+**完整可见** —— `tree` 的 `holonym` 3 条（forest / wood / woods）、`meronym` 13 条
+（trunk / limb / bole …），分类名正确渲染成「整体词（包含整体）」「部分词（组成部分）」。
+
+**本次没修**，因为它要的是一个**策略决定**（按什么优先保留边？）而不是补一行 `ORDER BY`；
+随手指一个排序会把另外 10 个类型的可见性重新洗牌。已记入 §7 待修项。
+
+### 9.5 ⚠️ 如实记录：`related` 与 `similar_to`/`also_see` 的 53,547 条重复
+
+`related` 是**兼容字段**（`related_words` = `similar_to` ∪ `also_see`），由
+`convert_wordnet_to_jsonl.py` 生成，库里原有 145,132 行。回填后，
+它与新导入的 `similar_to` / `also_see` 在 **53,547 个 `(word, target)` 对**上重复
+（全部是 wordnet 侧）。
+
+**故意保留**：删 `related` 就动了 145,132 行既有数据 —— 与本次「旧数据一条没变」的承诺直接冲突。
+真要收口得单开一项（改 `related_words` 的产出规则 + 迁移既有行），不能混在回填里做。
+**这属于「已知的脏」，不是「没想到」。**
+
+---
+
+## 10. 更新记录
 
 | 日期 | 内容 |
 |---|---|
 | 2026-10-17 | 建档。测量脚本 `tests/measure_relation_gap.py` 落地（8 节，只读）；本路线图所有数字由它产出。未开工。 |
+| 2026-10-17 | **第 1 项「补导入 11 个字段」落地（V11.32）**。字段映射抽成唯一权威 `data_processing/wordnet_fields.py`，三个消费方全部 import；增量回填 301,195 行（`relations` 464 万 → 494 万），旧类型行数一条没变；新增守卫 2 个 + 假绿检验 9 项（含反向约束 2 项）全 HIT。前端补齐 21 个类型名与颜色。**新发现既存缺陷 1 个（§9.4 network 的 LIMIT 无 ORDER BY），已知脏 1 处（§9.5 53,547 对重复），均未在本项内修。** |

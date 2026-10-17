@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.31**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.32**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -91,6 +91,10 @@ python tests/_falsify_v1127.py                  # 假绿检验 V11.27 的 8 项�
 python tests/_falsify_v1128.py                  # 假绿检验 V11.28 的 7 项（词根/词缀判定）
 python tests/_falsify_v1130.py                  # 假绿检验 V11.30 的 7 项（拉丁前缀归一，含 2 项反向约束）
 python tests/_falsify_v1131.py                  # 假绿检验 V11.31 的 6 项（图谱样式表守卫，含 3 项反向约束）
+python tests/_falsify_v1132.py                  # 假绿检验 V11.32 的 9 项（WordNet 字段映射/回填守卫，含 2 项反向约束）
+./venv_rag/Scripts/python.exe tests/check_wordnet_backfill.py      # 回填逻辑小库守卫，17 项（用真库 DDL 建临时库）
+./venv_rag/Scripts/python.exe tests/check_wordnet_field_map.py     # WordNet 字段映射守卫：权威表 / 消费方不许抄 / 源→映射 / 前端覆盖（见第 6.9 节）
+./venv_rag/Scripts/python.exe data_processing/backfill_wordnet_relations.py --help  # 增量回填（默认干跑，--apply 才写库）
 ./venv_rag/Scripts/python.exe tests/measure_family_quality.py      # 词族质量测量：写死 40 个词，前后对照
 ./venv_rag/Scripts/python.exe tests/measure_relation_gap.py        # 词汇关系扩展的「数据可行性」测量（只读，8 节，见 docs/RELATION_ROADMAP.md）
 ./venv_rag/Scripts/python.exe tests/check_ctx_contract.py           # ctx 契约：模块↔模块依赖漂移 + 悬空读必须为空
@@ -261,7 +265,7 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
-| `data/unified_db/vocabulary.db`（约 4.2 GB） | **主数据**：238 万词条 / **141 万不同词形** / 464 万关系 / 485 万分类槽 | 只有 `data_processing/` 构建流程 | 可重建 |
+| `data/unified_db/vocabulary.db`（约 4.4 GB） | **主数据**：238 万词条 / **141 万不同词形** / **494 万关系** / **516 万分类槽**（21 种 `relation_type`，V11.32 补导入后） | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 / 词表 / 设置 | `vocab_sync.py` | 可删（**但这是用户数据！**） |
 | `data/word_family.db`（约 52 MB） | 词干反查索引（19.2 万词干 / **89.3 万对**，含 V11.30 前缀归一的 5,145 对）+ 语料词频（2.1 万词） | `word_family.py --build`（两遍扫描，约 45 秒） | 可随时重建 |
 
@@ -302,6 +306,12 @@ python data_processing/build_unified_db.py \
 
 > ⚠️ **上面这条链条是按脚本的 `argparse` 与 docstring 核对的，本次未端到端复跑**
 > （本机 `data/` 是预建数据）。真正要重建时以脚本 `--help` 为准。
+>
+> 💡 **不重建全库也能补数据**：如果只是某个源漏导了一类关系，别重跑上面三步（1.66 GB 中间产物 +
+> 4.26 GB 主库，而且这条链**从没端到端跑通过**）。V11.32 的做法是**增量回填**：
+> `data_processing/backfill_wordnet_relations.py`（默认干跑，`--apply` 才写；写前自动整库备份、
+> 单事务、写后按类型逐个对账 —— 任何**旧类型**行数变了就报错）。
+> 新源/新类型照这个套路写，不要发明第四条路。
 >
 > ⚠️ **路径别照抄旧文档**：`docs/README_full_project.md` / `docs/VERSION_HISTORY.md` 里
 > 有 V10 期的构建命令，但那里的目录名是 `morpheme/`，**现在已改名 `data_processing/`**。
@@ -455,7 +465,45 @@ python data_processing/build_unified_db.py \
   `tests/extract_cy_style_whitelist.py` 从同一版本的 bundle 里提取；CDN 版本一变就报错提醒重新提取）。
   `tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明这条守卫真的有牙。
 
-### 6.9 其他
+### 6.9 关系数据补导入：同一张清单抄在三处，两份只有 6 项（V11.32）
+
+主库的关系数据来自五个源，但**导入层比源少了 11 个字段**。这一节记的是「为什么会静默丢 30 万条」，
+以及防止它再发生的三条规矩。
+
+**事故形状**（值得记住，因为它**不报错**）：
+
+| 位置 | 当时状态 |
+|---|---|
+| `data_processing/convert_wordnet_to_jsonl.py` | docstring 列了 **17 个**关系字段，**全部**写进了 `wordnet.jsonl` ✅ |
+| `data_processing/integrate_wordnet.py` | `field_mapping` **只有 6 项** ❌ |
+| `data_processing/build_unified_index_v2.py` | 同一个 `field_mapping`，**同样 6 项** ❌ |
+
+**两份停在 6 项 → 改哪一份都不会变红。** 下游照旧少 11 个字段、**没有任何一步报错**，
+连 `classify_relation()` 里早就写好的 `meronym` / `holonym` 分类行也一直空着（设计时想做、实现时漏了）。
+
+**三条规矩**：
+
+1. **清单只有一处**。字段 → `relation_type` → 分类槽全在 `data_processing/wordnet_fields.py`；
+   三个消费方 + 测量脚本一律 import，**import 失败要炸，不许退回旧表**（退回 = 又一次静默降级）。
+2. **检查要双向**。「A 表 == B 表」这类检查对本病**完全无效**（两份都缺同样的项，比对自然通过）。
+   必须有一条**读源的 key、要求都在映射里**的反方向检查 —— 见 `check_wordnet_field_map.py` §3
+   （行等距抽样 1,000 条真实记录，且有内建自检：塞一个假 key 必须变红）。
+3. **改 4 GB 的库要能回滚、也要能证明没弄坏旧的**。三步：备份 → 单事务 → 按类型逐个对账
+   （不接受"总数看起来差不多"）。`backfill_wordnet_relations.py` 默认**干跑**，`--apply` 才写。
+
+**落地结果**：`relations` 464 万 → **494 万**（+301,195）、`relation_categories` 485 万 → **516 万**、
+`relation_type` 11 → **21** 种，**12 个旧类型行数一条没变**。前端同时补齐 21 个类型名与颜色
+（顺带修掉 `etymology_relation` 153 万行、`morphophonology` 30.4 万行**一直没有中文名**的问题）。
+
+⚠️ **两个已知未修**（详见 `docs/RELATION_ROADMAP.md` §9.4 / §9.5）：
+① `/api/word/<w>/network` 的 `LIMIT` **没有 `ORDER BY`**，SQLite 按 rowid 取，
+新回填的行 rowid 在末尾 → **系统性落在截断线外**（`tree` 只返回 `{derivation: 60}`，
+而库里明明有 holonym 3 / meronym 13）；同一批数据在 `/api/word/<w>/relations` 里**完整可见**。
+这条**不是本次引入的**，是补完数据才暴露的。
+② `related`（兼容字段，= `similar_to` ∪ `also_see`）与新导入的两个类型有 **53,547 对重复**，
+删它要动 145k 行既有数据，与「旧数据一条没变」冲突，因此**故意保留**。
+
+### 6.10 其他
 
 - 语音输入（手动控制启停）、单词发音（浏览器原生 speechSynthesis）
 - 双语翻译（英→中）、意见反馈
@@ -558,33 +606,48 @@ archive/                    遗留快照，不参与链路，勿引用
 | **V11.31** | **图谱悬停提示与边样式修好**（T2）：非法选择器 `:hover` 被 cytoscape **静默降级**成类型选择器、命中全部元素，把「边默认淡化」与「点节点 → 其他边淡化」两个设计 **从 V11.7 起废掉**；删掉 `tooltip` / `cursor` 两个假属性；tooltip 改 HTML div、hover 改事件切 class；顺手修掉「`mouseleave` 不是 cytoscape 事件」那条死代码；**新增无头回归第 20 节**（样式表属性名 + 伪类白名单守卫）+ 6 项假绿检验。纯前端，`API_VERSION` 仍 V11.30 |
 | **V11.30** | **词族前缀归一**：词源只给带前缀拉丁形态的词（`export` / `support`）接回已知词根；三条**量出来的**判据（语料承认的形态 + 正字法对齐 + 词根不许是前缀形体）；索引 88.8 万 → **89.3 万**对；**后端第二次递增**（`API_VERSION` → V11.30） |
 | **V11.29** | **验证层加固**（外部架构评审的可采取项）：加载顺序单一来源 + 孤儿检测；新增 ctx 契约检查（42 个模块↔模块依赖点冻结）；关键接口 124 → 128 项；`ai-module.js` 局部 `ctx` 改名；README 补「主库怎么来」。**界面行为零变化，`API_VERSION` 仍 V11.28** |
+| **V11.32** | **补导入 WordNet 的 11 个关系字段**（词汇关系扩展第 1 项）：**不是"漏了 11 项"，是同一张字段清单手抄在五处、两份只有 6 项** → 301,412 条关系**静默消失**。抽成唯一权威 `data_processing/wordnet_fields.py` + 增量回填（备份 → 单事务 → 按类型对账）；`relations` 464 万 → **494 万**、类型 11 → **21**、**旧类型行数一条没变**；前端补齐全部 21 个类型名与颜色。**`web_service/` 未动，`API_VERSION` 仍 V11.30** |
 
 > 完整版本历史（含 V10 早期逐版记录、每次事故的根因分析、代码行数统计）见 `docs/VERSION_HISTORY.md`。
 
-### 8.3 当前最新版本：V11.31
+### 8.3 当前最新版本：V11.32
 
-- **修的是「错得不响」的样式问题（T2）**：图谱的 `node:hover` / `edge:hover` 是**非法选择器**，
-  cytoscape 遇到它会**静默降级**成 `node` / `edge`、命中**全部**元素 —— 于是
-  `edge:hover{width:3,opacity:1}` 把 `edge{1.2,0.35}` / `.highlighted` / `.dimmed-edge` 全盖掉，
-  「边默认淡化」和「点节点 → 其他边淡化」**从 V11.7 起从未生效**。
-  另外两处死配置（`tooltip` ×2、`cursor` ×1）本来就不是 cytoscape 的样式属性。
-- **实测（真实浏览器，同一探针前后对照）**：样式类告警 **5 → 0** 条；边三态回到设计值
-  （默认 1.2 / 0.35、高亮 2.5 / 1、淡化 1.2 / **0.1**）；节点悬停给出黑边并提到最上层；
-  悬停提示（节点：单词 / 类型 / 深度；边：关系类型）与光标反馈现在**真的有**了。
-- **顺手修掉一条同类潜伏**：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件
-  （bundle 里 0 次）—— 那段鱼眼复位从来没触发过，改用容器上的 DOM `mouseleave`。
-- **补上唯一的机器防线**：机验用的是 cytoscape 桩、**从不解析样式表**，这毛病藏了几个版本、
-  19 节全绿也照不出。所以新增**第 20 节**守卫（属性名 + 伪类白名单，白名单由
-  `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取；CDN 版本一变就报错提醒重新提取），
-  并用 `tests/_falsify_v1131.py` 的 **6 项**（含 3 项反向约束）证明它真的会红。
-- **本轮是纯前端改动**（`graph-module.js` + `css/style.css`），
-  **`API_VERSION` 仍 V11.30** —— 只有后端真改动才递增它。
-- 复现：`node tests/verify_frontend_headless.js`（第 **20** 节）、
-  `python tests/_falsify_v1131.py`（6 项）、
-  `python tests/extract_cy_style_whitelist.py /tmp/cy.js`（白名单不手抄）
-- ⚠️ **留着没动的一条**：`wheelSensitivity: 0.2` 会换来 cytoscape 一句提示
-  （自定义滚轮灵敏度会让缩放手感在不同设备上不一致）。这是我们**主动设的值**、不是 bug ——
-  想要控制台彻底干净就得把缩放手感改回默认，那属于 UX 取舍，不在本轮范围。
+- **修的是一个"错得不响"的导入缺陷（词汇关系扩展第 1 项）**：`data/sources/wordnet/wordnet.jsonl`
+  里一直有 11 个关系字段、约 30 万条关系，主库**一条都没有**。根因**不是漏了 11 项**，
+  而是同一张字段清单被**手抄在五处**（提取脚本的清单、两个 `field_mapping`、
+  `classify_relation` 的 `relation_map`、连测量脚本自带的字段表），其中**两份只有 6 项** ——
+  于是**改哪一份都不会变红**，关系静默消失、**没有任何一步报错**。
+- **修法**：字段 → `relation_type` → 分类槽这条链抽进唯一权威
+  `data_processing/wordnet_fields.py`，五个消费方全部 import；**import 失败要炸，不许退回旧表**。
+- **为什么不是"重跑管线"**：全量管线有 1.66 GB 中间产物 + 4.26 GB 主库，而且**端到端从没复跑过**。
+  所以只做**增量回填**：备份 → 单事务 → 按类型逐个对账，**不碰 `build_unified_db.py`**。
+- **实测**：干跑 301,412 条 → 计划 301,195 插入 + 217 合并 + 0 跳过；真写 51.6 s 备份 + 215.1 s 单事务，
+  **结果与计划逐项相等**。`relations` 4,639,059 → **4,940,254**、`relation_categories`
+  4,855,128 → **5,156,540**、`relation_type` 11 → **21**，**12 个旧类型行数一个没变**
+  （变了 `diff_snapshot` 直接报错，不接受"总数看起来差不多"）。
+- **前端一并补齐**：`relationTypeName` / `NODE_COLORS` / `EDGE_COLORS` 各加 15 个 key。
+  顺带发现库里 `etymology_relation`（153 万行）与 `morphophonology`（30.4 万行）
+  **前端一直没有中文名**；现在三张表覆盖库里**全部 21 个**类型（守卫从源码解析表格后与库对账，不靠人看）。
+- **补三个守卫**：`check_wordnet_backfill.py`（17/17，用真库 DDL 建临时库验合并/幂等）、
+  `check_wordnet_field_map.py`（5 节：权威表自洽 / 消费方不许再自带字面量 /
+  **读源的 key 要求都在映射里** / 新类型真有行 / 前端覆盖全库类型）、
+  `_falsify_v1132.py`（9 项含 2 项反向约束，全部 md5 逐字还原）。
+- ⚠️ **「A 表 == B 表」查不出这种病**：两份都缺同样的 11 项，比对自然通过。
+  所以必须补一条**反方向**的检查（源 → 映射），两个方向合起来才闭环。
+- ⚠️ **挖出但没修的两件事**（已记进 `docs/RELATION_ROADMAP.md` §9.4 / §9.5，别当成已完成）：
+  ① `/api/word/<w>/network` 的 `LIMIT` **没有 `ORDER BY`** → SQLite 按 rowid 取，
+  新行 rowid 在末尾、**系统性落在截断线外**（实测 `tree` 只返回 `{derivation: 60}`，
+  而库里明明有 holonym 3 / meronym 13）；同一批数据在 `/api/word/<w>/relations` 里**完整可见**。
+  ② `related`（145,132 行）与新导入的 `similar_to`/`also_see` 有 **53,547 对重复** ——
+  删它要动 145k 行既有数据，与「旧数据一条没变」直接冲突，故意保留。
+- **本轮没动 `web_service/`**（`git status` 可证），**`API_VERSION` 仍 V11.30**。
+- 复现：
+  ```bash
+  ./venv_rag/Scripts/python.exe data_processing/backfill_wordnet_relations.py        # 干跑（不写库）
+  ./venv_rag/Scripts/python.exe tests/check_wordnet_backfill.py                       # 17/17
+  ./venv_rag/Scripts/python.exe tests/check_wordnet_field_map.py                      # 5 节
+  ./venv_rag/Scripts/python.exe tests/_falsify_v1132.py                               # 9 项，md5 还原
+  ```
 
 
 ---
@@ -628,6 +691,9 @@ archive/                    遗留快照，不参与链路，勿引用
 | `tests/_falsify_v1130.py` | **假绿检验（V11.30 的 7 项）**：撤「语料承认」判据 / 撤正字法对齐 / **反向约束（撤「词根不许是前缀形体」守卫）** / 下限放到 0 / **反向约束（撤规模上限与词缀表）** / 不再并入索引词根 / 加回噪音前缀 |
 | `tests/_falsify_v1131.py` | **假绿检验（V11.31 的 6 项）**：`node.hovering` 改回 `node:hover` / 把 `tooltip` 属性放回去 / **反向约束（撤掉样式表捕获 —— 守卫不许空转还判绿）** / **反向约束（给属性白名单放水）** / **反向约束（给伪类白名单放水）** / CDN 版本与白名单不一致 |
 | `tests/extract_cy_style_whitelist.py` | **cytoscape 样式白名单提取（V11.31）**：从同一版本的 bundle 里正则提取属性名（152）+ 箭头属性（16，是循环拼出来的名字，静态抓不到）+ 别名（8）+ 伪类（29），供第 20 节使用 —— 白名单**不许手抄**，升级 CDN 时重跑它 |
+| `tests/check_wordnet_backfill.py` | **增量回填的小库守卫（V11.32，17 项）**：用**真库的 DDL**（`SELECT sql FROM sqlite_master`）建临时库，塞 kaikki 的 `meronym` + 5 条合成记录（覆盖 11 个字段 + 一个 `related_words` 对照），验合并保 id / `sources==["kaikki","wordnet"]` / refs 追加 pos / 第二条 category 行的分类与 `extra` / 新行来源 / 全局不变量 / **幂等**。**先在 100 MB 的临时库上证明逻辑对，才敢碰 4.26 GB 真库** |
+| `tests/check_wordnet_field_map.py` | **WordNet 字段映射守卫（V11.32，5 节）**：① 权威表自洽 ② 三个消费方**不许再自带清单字面量** ③ **读源的 key，要求都在映射里**（行等距抽 1,000 条真实记录）④ 11 个新类型真有行且行行有 category ⑤ **前端三张表覆盖库里全部 `relation_type`**（从源码解析，不手抄）。§3/§4/§5 带**内建自检**（把判据放水必须变红） |
+| `tests/_falsify_v1132.py` | **假绿检验（V11.32 的 9 项）**：删 `holonyms` 映射 / 改旧映射 / 删分类槽 / 删 `verb_groups` / 重新抄一份 `RELATION_FIELDS` / 删前端的 `meronym` 名字 / 删前端颜色 / **反向约束（§4 判据放水）** / **反向约束（§5 判据放水）** |
 | `tests/test_translate_contract.py` | 翻译接口契约（14 项）：失败绝不能把英文原文当译文返回 |
 | `tests/test_word_family.py` | 词族回归（**101 项**）：排序 + **词根/词缀判定** + **拉丁前缀归一** + 端到端断言 + 反向约束 |
 | `tests/test_vocab_sync.py` | 单词本同步后端回归（16 项） |
@@ -638,7 +704,7 @@ archive/                    遗留快照，不参与链路，勿引用
 V11.17 / V11.22 都出现过「把被测代码改坏了、测试却还是绿的」。
 所以每处修复都要先证明**断言真的会红**。
 （V11.27 起这项检验脚本化：`tests/_falsify_v1126.py` 6 项 + `_falsify_v1127.py` 8 项
-+ `_falsify_v1128.py` 7 项 + `_falsify_v1130.py` 7 项 + `_falsify_v1131.py` 6 项，每项都是「改坏 → 断言必须红 → 按 md5 逐字还原」。
++ `_falsify_v1128.py` 7 项 + `_falsify_v1130.py` 7 项 + `_falsify_v1131.py` 6 项 + `_falsify_v1132.py` 9 项，每项都是「改坏 → 断言必须红 → 按 md5 逐字还原」。
 V11.28 的反向约束项值得单看：**把真词根 `sum` 误当词缀**，那条「不许进词缀表」的断言必须变红 ——
 否则「不许误伤真词根」这句话就只是句口号。
 V11.29 又补了一条更基础的教训：**断言写对了还不够，得先确认它覆盖了你想覆盖的那条路径** ——
@@ -661,6 +727,12 @@ V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，
 > 可没有一项检查过「词根本身对不对」—— 28% 的词词族是错的，测试全没抓到。
 > 所以 V11.28 除了补 30 项断言，还补了一条**反向约束**（真词根不许被误判为词缀），
 > 并把它做成假绿检验项：**只证明"该红的会红"还不够，还要证明"不该红的不会红"。**
+>
+> V11.32 又加了一课：**有些病，"两边比对"永远查不出来**。那 11 个字段丢了好几个版本，
+> 因为「映射表 A == 映射表 B」这类检查会**双双通过** —— 两份都缺同样的项，比对当然一致。
+> 唯一的办法是拿**源**去比映射表（源里有、映射里没有 → 红）。所以守卫里专门有一条
+> 「读 `wordnet.jsonl` 的 key，要求每个都在映射表里」。**检查的方向本身也是一种设计** ——
+> 方向选错，跑一万遍也照不出问题。
 
 **证据页**：`./venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py`
 把上述各套验证的**真实 stdout** 收成一页 HTML（不手写、不修图），产出到 `outputs/`（已 gitignore）。
@@ -703,7 +775,7 @@ V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，
 | `docs/HANDOFF.md` | 交接板（状态 / 锁 / 任务卡 / 日志）★ |
 | `docs/ARCHITECTURE.md` | 显式架构（模块边界 / 十条数据流 / 禁止事项） |
 | `docs/VERSION_HISTORY.md` | 版本历史 + 上下文地图 |
-| `docs/RELATION_ROADMAP.md` | **词汇关系扩展路线图（2026-10-17 调研，未开工）**：源里有、库里 0 条的 11 个字段、丢在哪一层、逐条可行性判定与优先级；所有数字由 `tests/measure_relation_gap.py` 复核 |
+| `docs/RELATION_ROADMAP.md` | **词汇关系扩展路线图（2026-10-17）**：源里有、库里 0 条的 11 个字段、丢在哪一层、逐条可行性判定与优先级；**第 1 项已落地（V11.32）**，其余未开工；所有数字由 `tests/measure_relation_gap.py` 复核；另有 §9.4 / §9.5 两条**已知未修**（`network` 的 `LIMIT` 无 `ORDER BY`、`related` 53,547 对重复） |
 | `docs/V10_LOST_FUNCTIONS.md` | V10 丢失功能盘点（补功能前必读） |
 | `docs/POSTGRESQL_SETUP.md` | PostgreSQL 迁移说明（SQLite 重度使用时的退路） |
 | `docs/README_full_project.md` | 完整项目介绍（早期的详细介绍文档） |

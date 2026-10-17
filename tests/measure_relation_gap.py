@@ -11,8 +11,8 @@
 它回答四个问题（逐节对应）：
     [1] 主库现在有哪些关系？（relations / relation_categories 的真实分布）
     [2] WordNet 源里有什么、有多少？（全量扫描 wordnet.jsonl）
-    [3] 丢在哪一层？（**解析导入脚本自己的字段表**，不手抄 —— 铁律 12）
-    [4] kaikki 侧的标签 / 音节 / 跨语言数据覆盖多少？（字节等距抽样，跨全文件，无字母偏置）
+    [3] 丢在哪一层？（解析**唯一权威** data_processing/wordnet_fields.py 与各消费方 —— 铁律 12）
+    [4] kaikki 侧的标签 / 音节 / 跨语言数据覆盖多少？（**按行序**等距抽样，跨全文件，无偏）
     另附 [5] Brown 语料规模 / [6] 反义纯度抽样 / [7] 多义度抽样 / [8] 字段填充率（严格口径）
 
 复现：
@@ -45,14 +45,19 @@ DP = os.path.join(ROOT, 'data_processing')
 # 会把 A/B 开头的词条当全库率，故必须换成等距抽样（详见铁律「样本不够不许下全称结论」）。
 KAIKKI_SAMPLE = 4000
 
-# WordNet 的关系字段（与 convert_wordnet_to_jsonl.py 的 docstring 对齐；脚本会去核对，
-# 对不上就报错 —— 免得上游改了字段而这里悄悄过时）。
-WORDNET_REL_FIELDS = [
-    'synonyms', 'antonyms', 'hypernyms', 'hyponyms', 'holonyms', 'meronyms',
-    'derived_words', 'entailments', 'causes', 'verb_groups', 'similar_to',
-    'also_see', 'attribute', 'topic_domains', 'region_domains', 'usage_domains',
-    'related_words',
-]
+# WordNet 的关系字段：**不许在这里再抄一份** —— 从唯一权威
+# data_processing/wordnet_fields.py 导入（V11.32 之前本文件也抄了一份，
+# 于是"同一张清单"出现在四个文件里，见 docs/RELATION_ROADMAP.md §2）。
+sys.path.insert(0, DP)
+from wordnet_fields import (  # noqa: E402
+    FIELD_TO_RELATION_TYPE, NEW_FIELDS, RELATION_CATEGORIES, RELATION_FIELDS,
+)
+
+# jsonl 里除了 16 个关系字段，还有一个兼容字段 related_words
+WORDNET_REL_FIELDS = list(RELATION_FIELDS) + ['related_words']
+if sorted(WORDNET_REL_FIELDS) != sorted(FIELD_TO_RELATION_TYPE):
+    raise SystemExit('❌ wordnet_fields.py 自相矛盾：RELATION_FIELDS + related_words '
+                     '与 FIELD_TO_RELATION_TYPE 的键集不一致')
 
 # 「库里应该有、用来判断缺口的」目标类型：relation_type → 中文名
 TARGET_TYPES = [
@@ -155,83 +160,96 @@ def sec_wordnet():
         print('   %-16s %12s %12s   %s' % (fld, fmt(cnt[fld]), fmt(items[fld]), note))
     print()
     absent = [f for f in WORDNET_REL_FIELDS if f not in keys_seen]
-    missing_doc = [f for f in WORDNET_REL_FIELDS
-                   if re.search(r'^- %s\s' % f, read_text(
-                       os.path.join(DP, 'convert_wordnet_to_jsonl.py')), re.M) is None]
+    # 文档核对：docstring 不再逐项罗列字段（那是第二份清单），改为**必须指向权威模块**
+    conv_doc = read_text(os.path.join(DP, 'convert_wordnet_to_jsonl.py'))
+    missing_doc = [] if 'wordnet_fields' in conv_doc else ['（docstring 没有指向 wordnet_fields.py）']
     print('顶层键核对：源文件 %d 个关系字段，其中不在记录顶层的 = %s'
           % (len(WORDNET_REL_FIELDS), absent or '无'))
-    print('文档核对：convert_wordnet_to_jsonl.py 的 docstring 未列出的 = %s'
-          % (missing_doc or '无'))
+    print('文档核对：convert_wordnet_to_jsonl.py 是否指向唯一权威 = %s'
+          % ('是 ✅' if not missing_doc else '否 ❌'))
     return cnt, items
 
 
 # --------------------------------------------------------- [3] 导入层缺口（解析来源）
-def _parse_keyword_map(src, key):
-    """解析 `xxx = { 'a': 'b', ... }`，返回 {key: value}（去注释与引号）。"""
-    i = src.find(key)
+def _parse_quoted_map(src, decl):
+    """解析 `DECL = { 'a': 'b', ... }`。
+
+    decl 必须带上 ` = {`，否则会先去匹配文档正文里出现的同名字样
+    （V11.30 就踩过这个：窗口开太大，把另外两张表一起吞进来）。
+    """
+    i = src.find(decl)
     if i < 0:
         return None
     j = src.find('{', i)
-    k = src.find('}', j)
+    k = src.find('\n}', j)
     if j < 0 or k < 0:
         return None
-    body = src[j + 1:k]
-    out = {}
-    for m in re.finditer(r"'([^']+)'\s*:\s*'([^']*)'", body):
-        out[m.group(1)] = m.group(2)
-    return out
+    return {m.group(1): m.group(2)
+            for m in re.finditer(r"'([^']+)'\s*:\s*'([^']*)'", src[j + 1:k])}
+
+
+def _parse_quoted_tuple(src, decl):
+    """解析 `DECL = ( 'a', 'b', ... )`。"""
+    i = src.find(decl)
+    if i < 0:
+        return None
+    j = src.find('(', i)
+    k = src.find(')', j)
+    if j < 0 or k < 0:
+        return None
+    return [m.group(1) for m in re.finditer(r"'([^']+)'", src[j + 1:k])]
 
 
 def sec_import_layer():
-    hr('[3] 丢在哪一层 —— 解析导入脚本自己的字段表（不手抄）')
-    conv = read_text(os.path.join(DP, 'convert_wordnet_to_jsonl.py'))
-    extracted = [m.group(1) for m in re.finditer(r'^- ([a-z_]+)\s', conv, re.M)]
-    print('convert_wordnet_to_jsonl.py  docstring 列出的字段（%d 个）：' % len(extracted))
-    print('   ' + ', '.join(extracted))
+    hr('[3] 丢在哪一层 —— 解析唯一权威 wordnet_fields.py 与各消费方（不手抄）')
+    wf = read_text(os.path.join(DP, 'wordnet_fields.py'))
+    jsonl_fields = _parse_quoted_tuple(wf, 'RELATION_FIELDS = (')
+    new_fields = _parse_quoted_tuple(wf, 'NEW_FIELDS = (')
+    mapping = _parse_quoted_map(wf, 'FIELD_TO_RELATION_TYPE = {')
+    cat_src = wf[wf.find('RELATION_CATEGORIES = {'):]
+    cats = [m.group(1) for m in re.finditer(r"^\s*'([a-z_]+)':\s*\{", cat_src, re.M)]
 
-    iw = read_text(os.path.join(DP, 'integrate_wordnet.py'))
-    m_iw = _parse_keyword_map(iw, 'field_mapping')
-    ln_iw = iw[:iw.find('field_mapping')].count('\n') + 1
+    print('唯一权威 data_processing/wordnet_fields.py：')
+    print('  jsonl 关系字段 RELATION_FIELDS        %d 个' % len(jsonl_fields or []))
+    print('  字段→类型映射 FIELD_TO_RELATION_TYPE  %d 项' % len(mapping or {}))
+    print('  分类槽 RELATION_CATEGORIES            %d 项' % len(cats))
+    print('  V11.32 新增字段 NEW_FIELDS            %d 个：%s'
+          % (len(new_fields or []), ', '.join(new_fields or [])))
+
     print()
-    print('integrate_wordnet.py:%d  field_mapping（%d 项）：%s'
-          % (ln_iw, len(m_iw or {}), ', '.join(sorted(m_iw or {}))))
+    print('各消费方（应只引用权威、不再自带清单）：')
+    for fname in ('build_unified_index_v2.py', 'integrate_wordnet.py',
+                  'convert_wordnet_to_jsonl.py'):
+        s = read_text(os.path.join(DP, fname))
+        refs = 'wordnet_fields' in s
+        local_map = _parse_quoted_map(s, 'field_mapping = {') or {}
+        local_tup = _parse_quoted_tuple(s, 'RELATION_FIELDS = [') or []
+        extra = ''
+        if local_map:
+            extra += '；⚠️ 仍自带 field_mapping(%d 项)' % len(local_map)
+        if local_tup:
+            extra += '；⚠️ 仍自带 RELATION_FIELDS(%d 项)' % len(local_tup)
+        print('  %-32s %s%s' % (fname, '✅ 引用权威' if refs else '❌ 未引用权威', extra))
 
-    bv = read_text(os.path.join(DP, 'build_unified_index_v2.py'))
-    # 取第一个含 'synonyms' 的 field_mapping（就是词网那段）
-    pos = bv.find("field_mapping = {")
-    while pos >= 0:
-        seg = bv[pos:pos + 400]
-        if "'synonyms'" in seg:
-            break
-        pos = bv.find("field_mapping = {", pos + 1)
-    m_bv = _parse_keyword_map(bv[pos:], 'field_mapping') if pos >= 0 else None
-    ln_bv = bv[:pos].count('\n') + 1 if pos >= 0 else -1
-    print('build_unified_index_v2.py:%d  field_mapping（%d 项）：%s'
-          % (ln_bv, len(m_bv or {}), ', '.join(sorted(m_bv or {}))))
-
-    # 分类器「已支持、却从没被喂过数据」的类型 —— 这是设计时想做、实现时漏了的铁证。
-    # ⚠️ 窗口必须**只框住 classify_relation 自己的 relation_map**：这个类下面还有
-    #    classify_morpheme / classify_etymology_relation 两张同名结构的表，窗口开大会把它们
-    #    一起吞进来（第一版就是这么错的，报出 17 个而不是 9 个）。
-    cls_pos = bv.find('def classify_relation')
-    cls_end = bv.find('result = relation_map.get', cls_pos)
-    cls_seg = bv[cls_pos:cls_end if cls_end > 0 else cls_pos + 1200]
-    supported = [m.group(1) for m in re.finditer(r"'([a-z_]+)':\s*\{\s*'category'", cls_seg)]
-    fed = set((m_bv or {}).values())
+    # 仍未映射的字段（应为 0）
+    dropped = [f for f in WORDNET_REL_FIELDS if f not in (mapping or {})]
     print()
-    print('classify_relation() 已支持的语义关系类型（%d 个）：%s'
-          % (len(supported), ', '.join(supported)))
-    starve = [t for t in supported if t not in fed]
-    print('  其中 **wordnet 映射里没有**（有分类行、无 wordnet 数据源）= %s'
-          % (', '.join(starve) or '无'))
-    print('  ※ 注意区分「无 wordnet 数据源」与「全库无数据」：后者要看 §1 的 SQL 计数')
+    print('★ 源里有、映射表里没有的字段 = %d 个：%s' % (len(dropped), ', '.join(dropped) or '无'))
 
-    dropped = [f for f in extracted if f not in (m_bv or {})]
-    print()
-    print('★ 被丢弃的字段 = 已提取(%d) − 已映射(%d) = **%d 个**：'
-          % (len(extracted), len(m_bv or {}), len(dropped)))
-    print('   ' + ', '.join(dropped))
-    return extracted, m_bv, dropped
+    # 「映射到、但库里 0 行」—— 这才是缺口的现场
+    if not os.path.exists(DB):
+        print('  （无主库，跳过「映射到但库里 0 行」的核对）')
+        return
+    conn = sqlite3.connect('file:%s?mode=ro' % DB, uri=True)
+    rows = dict(conn.execute('SELECT relation_type, COUNT(*) FROM relations GROUP BY 1'))
+    conn.close()
+    want = sorted(set((mapping or {}).values()))
+    starve = [t for t in want if rows.get(t, 0) == 0]
+    print('★ 映射到、但主库里 0 行的类型 = %d 个：%s'
+          % (len(starve), ', '.join(starve) or '无'))
+    print('  ※ 这条核对**只能照出「映射里有、库里没数据」**；V11.32 之前那 11 个字段')
+    print('    压根不在映射表里，所以当时这里也是 0 —— 一个只看映射表的检查，')
+    print('    永远看不见「没进映射表」的字段。这正是当时漏掉 30 万条关系的原因。')
 
 
 # ------------------------------------------------------ [4] kaikki 抽样覆盖率

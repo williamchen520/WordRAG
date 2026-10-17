@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.31';
+var APP_VERSION = 'V11.32';
 
 // ==================== 图谱配置常量 ====================
 
@@ -819,7 +819,27 @@ createApp({
                 prefix: '前缀',
                 suffix: '后缀',
                 morpheme: '词素',
-                affix: '词缀'
+                affix: '词缀',
+                // —— V11.32：库里**真实存在**的关系类型名。此前这些 key 缺失，
+                // 关系面板「按类型」分组与图谱悬停提示会直接把英文原名显示出来。
+                // 注意 `etymology_relation` / `morphophonology` / `meronym` 与上面的
+                // `etymology` / `morph` / `part` **不是同一个东西**：后者是前端自造的
+                // （`part` = 短语拆分出的成分），所以这里只新增、不改上面那些。
+                etymology_relation: '词源关系',
+                morphophonology: '形态音位',
+                meronym: '组成部分',
+                holonym: '整体词',
+                coordinate: '并列词',
+                entailment: '蕴涵词',
+                cause: '致使词',
+                verb_group: '动词组',
+                similar_to: '相似词',
+                also_see: '参见词',
+                attribute: '属性值',
+                domain_topic: '主题域',
+                domain_region: '地域域',
+                domain_usage: '用法域',
+                phrase_part: '短语成分'
             };
             return names[type] || type;
         };
