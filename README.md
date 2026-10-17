@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.34**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.35**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -16,7 +16,7 @@
 > AI 只负责组织语言，**不产生事实性内容**：数据库里没有的，就直说「数据库中没有相关信息」，
 > 禁止推测、禁止用通用知识补位（连标注「以下为 AI 通用知识」也不行）。
 
-规模：**约 3.70 万行**（前端 1.47 万 / 数据构建 0.83 万 / 服务层 0.46 万 / 词素 0.20 万 / 测试 0.69 万 / 工具 0.07 万，2026-10-17 V11.34 实测）。
+规模：**约 3.94 万行**（前端 1.49 万 / 数据构建 0.88 万 / 服务层 0.50 万 / 词素 0.20 万 / 测试 0.80 万 / 工具 0.07 万，2026-10-17 V11.35 实测）。
 形态：**模块化单体** —— 一个仓库、一个进程、一个前端（单人开发，不上微服务）。
 
 ---
@@ -84,7 +84,7 @@ cd web_service
 ### 1.6 无浏览器也能验（回归命令）
 
 ```bash
-node tests/verify_frontend_headless.js          # 前端无头运行时验证（22 节，能抓整站白屏）
+node tests/verify_frontend_headless.js          # 前端无头运行时验证（23 节，能抓整站白屏）
 node tests/measure_cloze_coverage.js            # 例句挖空的「例句可用率」测量（可复现，见第 6.5 节）
 python tests/_falsify_v1126.py                  # 假绿检验 V11.26 的 6 项：改坏 → 断言必须红 → md5 还原
 python tests/_falsify_v1127.py                  # 假绿检验 V11.27 的 8 项（例句挖空），复用 v1126 的驱动
@@ -94,6 +94,11 @@ python tests/_falsify_v1131.py                  # 假绿检验 V11.31 的 6 项�
 python tests/_falsify_v1132.py                  # 假绿检验 V11.32 的 9 项（WordNet 字段映射/回填守卫，含 2 项反向约束）
 python tests/_falsify_v1133.py                  # 假绿检验 V11.33 的 10 项（反义分类/隐藏守卫，含 2 项反向约束）
 python tests/_falsify_v1134.py                  # 假绿检验 V11.34 的 10 项（释义分组/词性归一，含 1 项反向约束）
+python tests/_falsify_v1135.py                  # 假绿检验 V11.35 的 10 项（语域/主题打标，含 1 项反向约束）
+./venv_rag/Scripts/python.exe tests/check_sense_tags.py            # 义项标签守卫：104 项断言（收敛表 / 表结构 / 不变量 / API 文本对账 / 缺表降级 / 前端契约）
+./venv_rag/Scripts/python.exe tests/measure_register_gap.py        # 语域与主题测量：9 节，3.3 GB 源 + 238 万行全量一遍过（见第 6.12 节）
+./venv_rag/Scripts/python.exe data_processing/backfill_sense_tags.py --help  # 义项标签回填（默认干跑，--apply 才写库）
+./venv_rag/Scripts/python.exe web_service/register_taxonomy.py     # 语域收敛表自检（14 标签 / 6 组 / 80 主题名 / 表外行为）
 ./venv_rag/Scripts/python.exe tests/check_polysemy_split.py        # 释义分组后端守卫：45 项断言（entries 契约 / 归属分区 / 词性归一 / 前端源码契约）
 ./venv_rag/Scripts/python.exe tests/measure_polysemy_gap.py        # 多义拆分测量：全量一遍过，7 节（见第 6.11 节）
 ./venv_rag/Scripts/python.exe web_service/pos_norm.py             # 词性归一自检（别名 / 标签 / 排序 / 未知值）
@@ -128,14 +133,16 @@ etymology-rag/
 │
 ├── frontend/vue_latest/      当前前端（V11.x）—— CDN Vue 3 + Cytoscape.js，无构建
 │   ├── index.html            主页面（单页，四个标签页）
-│   ├── css/style.css         样式（约 4,270 行）
+│   ├── css/style.css         样式（约 4,435 行）
 │   ├── img/ai-icon.png
-│   └── js/                   16 个模块 + app.js（见第 3 节）
+│   └── js/                   17 个模块 + app.js（见第 3 节）
 │
 ├── web_service/              Flask 服务层（线上运行的部分）
 │   ├── web_api.py            主入口：查词 / 搜索 / 翻译 / AI / 布局 / 反馈 / stats
 │   ├── vocab_sync.py         蓝图：单词本同步  /api/vocab/*
 │   ├── word_family.py        蓝图：词族        /api/word-family/*（同时是 CLI 建索引工具）
+│   ├── register_taxonomy.py  语域 / 主题**收敛表唯一权威**（14 code / 6 组 / 80 个主题中文名）
+│   ├── pos_norm.py           词性**归一唯一权威**（11 别名 / 29 标签 / 29 排序位）
 │   ├── ai_helper.py          LLM 调用封装（Ollama）
 │   └── console_io.py         输出编码安全化（所有可执行入口必须调一次）
 │
@@ -155,14 +162,14 @@ etymology-rag/
 └── data/                     数据资产（**不进版本库**，见第 5 节）
     ├── sources/              五个原始语料源 + brown.zip
     ├── unified_index_v2/     统一索引（正向 / 倒排 / 位图 / 分类）
-    ├── unified_db/           主数据 vocabulary.db（约 4.2 GB）
+    ├── unified_db/           主数据 vocabulary.db（约 4.5 GB，含义项标签表）
     ├── vocab_user.db         用户单词本
     └── word_family.db        词族派生索引 + 语料词频
 ```
 
 ---
 
-## 3. 前端：16 个模块 + `app.js`
+## 3. 前端：17 个模块 + `app.js`
 
 前端全部走 `window.*` **全局挂载**，**不用 ES Module、不用打包器**（刻意的，因为无构建）。
 
@@ -170,7 +177,7 @@ etymology-rag/
 
 | 模块 | 行数 | 职责 |
 |---|---:|---|
-| `constants.js` | 82 | 常量：复习间隔、图谱配色、关系类型、`VOCAB_SETTINGS_DEFAULTS`（默认值只留一份） |
+| `constants.js` | 123 | 常量：复习间隔、图谱配色、关系类型、`VOCAB_SETTINGS_DEFAULTS`（默认值只留一份） |
 | `utils.js` | 213 | 日期 / DOM / 颜色，以及 **文件名清洗、下载、存储形态守卫**（`readStoreJson` / `writeStoreJson`） |
 | `api.js` | 101 | 后端接口封装（`fetch`） |
 | `vocab-module-v2.js` | 773 | **单词本核心**：词表（Deck）、词条增删、复习调度（SM-2）、词表文本解析入口 |
@@ -178,7 +185,7 @@ etymology-rag/
 | `speech-module.js` | 110 | 语音输入 + 单词发音（浏览器原生 Web Speech API / speechSynthesis） |
 | `ai-module.js` | 322 | AI 问答、摩斯码音效、标签页切换（V11.29 局部变量 `ctx` 改名 `actx`，不再与全局 ctx 同名） |
 | `morphology-module.js` | 51 | 详情页「🔬 构词法分析」面板 |
-| `graph-module.js` | 1,453 | 图谱：Cytoscape 初始化、思维导图布局、碰撞、交互、**导出 PNG / JSON** |
+| `graph-module.js` | 1,568 | 图谱：Cytoscape 初始化、思维导图布局、碰撞、交互、**导出 PNG / JSON** |
 | `vocab-sync.js` | 249 | 云同步：注册 / 登录 / 推送（防抖 1.5s）/ 拉取 |
 | `cloze-module.js` | 482 | **例句挖空**：切句 / 过滤 / 确定性择优 / 出题 / 取数 / 挖空卡导出（V11.27） |
 | `quiz-module.js` | 314 | 主动回忆测验（选择题 + 拼写 + **例句挖空**三种题型，状态机在这里） |
@@ -186,16 +193,17 @@ etymology-rag/
 | `plan-module.js` | 378 | 每日学习计划（今日新词 / 复习 / 进度，口径与列表同源） |
 | `ai-advice-module.js` | 324 | AI 学习建议 / 记忆提示 / 错词分析（基于真实报告数据） |
 | `family-module.js` | 270 | 词族学习路径：同族词查询 + 一键加入词表 + 索引未建优雅降级 + **词根/词缀判定与降级说明**（V11.15 / V11.17 / V11.28） |
-| `app.js` | 2,017 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
+| `sense-tag-module.js` | 139 | 义项级**语域 / 主题标签**（V11.35）：按 `def.index` 取标签、汇总条、`topics_hidden` 报数、`tagMismatch` 渲染失败告警。**不含任何中文标签表** —— 文案全部来自后端 `register_taxonomy.py` |
+| `app.js` | 2,300 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
 
 ### 3.2 模块契约（唯一的模块间通信方式）
 
 - 每个模块定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**，所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里展开进 `return`，
-  暴露给模板（当前 **364 个名字 / 128 项关键接口**）。
+  暴露给模板（当前 **371 个名字 / 135 项关键接口**）。
 - **响应式状态（ref）统一定义在 `app.js` 的 `setup()` 里**，再经 ctx 传给模块 —— 不要新建"模块自己建 ref"的路径。
-  ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **149 个点（13 个模块）**，
+  ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **150 个点（14 个模块）**，
   而「模块↔模块」只有 **42 个点（8 个模块）** —— 所以 ctx 更像**共享状态中心**，不是网状依赖。
   谁依赖谁已冻结成 `tests/ctx_peer_contract.json`（跑 `tests/check_ctx_contract.py` 检查漂移，
   数字可用 `tests/measure_ctx_surface.py` 复现）。
@@ -204,7 +212,8 @@ etymology-rag/
 
 ```
 constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
-          → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family → app.js
+          → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family
+          → sense-tag → app.js
 ```
 
 **`index.html` 是这份顺序的唯一来源** —— 无头回归不再手抄一份，而是直接解析 `index.html`
@@ -215,7 +224,9 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 - `cloze` 要排在 `quiz` **之前**：quiz 的 `submitAnswer` / `startClozeQuiz` 会调 `ctx.clozeAnswerMatches` / `ctx.fetchClozeSentences`
 - `plan` 要用 `vocab` 的 `countNewLearnedToday` / `getTodayNewWords` / `getTodayReviewWords` / `saveVocab`
 - `ai-advice` 要用 `report` 的 `getStudyReport` 和 `ai` 的 `aiEnabled`
-- `family` **必须最后创建**：它创建时就要取 `vocab` 的 `addToVocabBook` / `isInVocabBook` 和 `ai` 的 `switchTab`
+- `family` 要用 `vocab` 的 `addToVocabBook` / `isInVocabBook` 和 `ai` 的 `switchTab`
+- `sense-tag` **目前排在最后**（V11.35）：只读 `ctx` 里的后端响应，不建 ref、不依赖别的模块；
+  排在 `family` 之后是为了让「新增模块」的 diff 只落在末尾，不搅动既有顺序
 
 ### 3.4 界面结构
 
@@ -239,7 +250,7 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 | `GET /` | 前端页面 |
 | `GET /api/search?q=` | 模糊搜索 |
 | `GET /api/word/<w>` | 单词完整信息（五源联合：`relations_by_source` / `relations_flat`） |
-| `GET /api/word/<w>/metadata` · `/relations` · `/network` · `/full_network` | 元数据 / 关系 / 1 跳探索 / 全图 BFS |
+| `GET /api/word/<w>/metadata` · `/relations` · `/network` · `/full_network` | 元数据 / 关系 / 1 跳探索 / 全图 BFS。`metadata` 含 `entries`（逐条目，V11.34）与 `definition_tags` / `tag_stats`（义项级语域/主题，V11.35） |
 | `POST /api/translate` | 双语翻译（失败返回 **503 + success:false**，绝不把英文原文当译文） |
 | `POST /api/layout` | 图谱布局计算 |
 | `POST /api/ask` | AI 问答（响应含 `citations[]` / `morphology{}`） |
@@ -251,9 +262,14 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 
 > ⚠️ **`/api/stats` 的 version 可能合法地落后于前端版本号**：`API_VERSION` 是硬编码常量，
 > 只在**后端真改了**时才递增。V11.20～V11.27 全是纯前端迭代，后端一直停在 **V11.19**；
-> **V11.28 是它第一次递增**（`web_service/word_family.py` 加了词根/词缀判定）、**V11.30 是第二次**（同一文件加了拉丁前缀归一），现在报 **V11.30**。
-> 判断服务新旧仍要看**功能探针**（如 `/api/word-family/status` 里有没有 `"ranking":"corpus-freq"`），
-> 别只看版本串 —— 它只保证「后端代码是哪一版」，不保证「端口上跑的进程已重启」。
+> **V11.28 第一次**（`word_family.py` 加词根/词缀判定）、**V11.30 第二次**（同文件加了拉丁前缀归一）、
+> **V11.34 第三次**（`query_word_metadata()` 加 `entries` + 新建 `pos_norm.py`）、
+> **V11.35 第四次**（新表 `word_sense_tags` + `definition_tags`/`tag_stats` + 新建 `register_taxonomy.py`），
+> 现在报 **V11.35**。
+> 判断服务新旧仍要看**功能探针**，别只看版本串 —— 它只保证「后端代码是哪一版」，
+> 不保证「端口上跑的进程已重启」。探针示例：
+> `curl /api/word-family/status` 里有没有 `"ranking":"corpus-freq"`（V11.18 起）、
+> `curl /api/word/bank/metadata` 里有没有 `definition_tags`（V11.35 起）。
 
 ---
 
@@ -273,12 +289,19 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
-| `data/unified_db/vocabulary.db`（约 4.4 GB） | **主数据**：238 万词条 / **141 万不同词形** / **494 万关系** / **516 万分类槽**（21 种 `relation_type`，V11.32 补导入后） | 只有 `data_processing/` 构建流程 | 可重建 |
+| `data/unified_db/vocabulary.db`（约 4.5 GB） | **主数据**：238 万词条 / **141 万不同词形** / **494 万关系** / **516 万分类槽**（21 种 `relation_type`，V11.32 补导入后）+ **106.8 万行义项标签**（`word_sense_tags`，V11.35） | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 / 词表 / 设置 | `vocab_sync.py` | 可删（**但这是用户数据！**） |
 | `data/word_family.db`（约 52 MB） | 词干反查索引（19.2 万词干 / **89.3 万对**，含 V11.30 前缀归一的 5,145 对）+ 语料词频（2.1 万词） | `word_family.py --build`（两遍扫描，约 45 秒） | 可随时重建 |
 
-> ⚠️ **`vocabulary.db` 是只读的构建产物**，**绝不允许往它写任何东西**。
-> 任何新的派生数据都建**独立小库**，不要往主库加表 / 加索引。
+> ⚠️ **`vocabulary.db` 是只读的构建产物**：**运行期（`web_service/`）绝不允许往它写任何东西**。
+> 派生数据优先建**独立小库**，不要往主库加表 / 加索引。
+>
+> **唯一的例外是「与主库同键、必须逐行 JOIN 的义项级数据」**：`word_sense_tags`（V11.35）就是这种 ——
+> 它的键是 `word_id` + `def_index`，放到独立库里每次查询都要跨库 ATTACH，反而更脆。
+> 允许它的前提是**三个条件全部满足**（缺一条就不许加表）：
+> ① 只能由 `data_processing/` 下的一次性脚本写，且**默认干跑**、`--apply` 才写；
+> ② 写前**备份 + 单事务**，写后**旧表前后签名比对**（行数 + id 和 + 列长和）；
+> ③ 附一个**守卫脚本**（`tests/check_sense_tags.py`）独立复算不变量，不复用回填脚本的判据。
 >
 > ⚠️ `words.morphemes` 这一列**名不副实**：存的是屈折变位表（forms），**不是**词素切分。
 > 真正有用的同根关系在 `relations` 表的 `etymology_relation` 类型里，
@@ -598,7 +621,55 @@ python data_processing/build_unified_db.py \
 
 ---
 
-### 6.12 其他
+### 6.12 语域 + 主题打标：源里有、库里 0 条，而且只对「那一条释义」成立（V11.35）
+
+这一节记的是**「补一个字段」为什么会变成新建一张表**。
+
+**先订正路线图的两处前提**（第三次了）：
+- 「语域覆盖 **14.7%**」→ 实为 **9.76%**。旧值拿「标签出现次数」除以「条目数」，两个分母混用。
+- 「语域标签 **15 种 / 220,099 次**」→ 实为 **14 种 / 190,878 次**。旧值是逐行子串计数：
+  `formal` 把 `informal` 数了进去，`archaic` 命中了词源正文里的「archaic」。
+
+**真正的原因不是标签稀疏**：`words` 表**根本没有 tags 列** —— 建库脚本
+（`build_unified_db.py:161-166`）只取 `sense['glosses']`，`sense['tags']` 与 `sense['topics']`
+**整段被丢掉**。所以界面上从来没人见过语域，不是因为少，是因为没导入。
+
+**为什么只能打到义项上，不能打到词上**（`tests/measure_register_gap.py` 一条命令产出）：
+
+| 实测 | 数值 |
+|---|---:|
+| 义项级语域覆盖 | **9.76%**（174,421 / 1,787,236 义项） |
+| 条目级语域覆盖 | 9.75%（145,583 / 1,492,836 条目） |
+| 带语域条目里**全部**义项都带标签 | 116,569（**80.07%**） |
+| 带语域条目里**只有部分**义项带标签 | 29,014（**19.93%**） |
+| 一个义项带几个 topic（平均） | **3.65** 个（层级累积，不是并列） |
+| topics 词表 / Top-80 累计覆盖 | **721** 种 / **90.23%** |
+
+`bank` 就是反例：第 5 条释义「Money; profit.」标了 `slang`，第 1 条「A branch office…」没标。
+按词打标会把整个 `bank` 说成「俚语」，用户会以为「银行」那个义项也是俚语。
+
+**怎么修**：
+- 新表 `word_sense_tags(word_id, def_index, kind, tag, rank)`，写入 **1,068,425 行**
+  （语域 195,854 / 主题 872,571），覆盖 317,369 个 `words` 行。**旧表一行没动**（前后签名比对）。
+- 收敛表 `web_service/register_taxonomy.py` 是**唯一权威**：14 个语域 code → 6 个组、
+  80 个主题的中文名、`primary_topic()` 判据。**前端一份表都没有**（铁律 12）。
+- **`def_index` 对齐是证出来的**：建库按 sense 顺序对每条非空 gloss 追加一条，所以
+  「第 k 条非空 gloss == 第 k 条 definition」。回填逐行断言，不符就整事务回滚；
+  干跑对全部 1,492,835 行核对，0 条不符才允许写。
+- **「最具体的那一个主题」= 全表频次最低的那个**（同频按字典序）。依据只有一条可测事实：
+  越具体的类目挂的词越少（99,022 → 78,167 → 64,201 → 38,483 → 16,299 单调递减）。
+  表外的 641 种 topic **照样入库、不显示，但报数**（`tag_stats.topics_hidden`）。
+- **态度标签故意不纳入**：`derogatory`/`vulgar`/`humorous`/… 共 **65,568** 次，
+  那是「说话人的态度」，不是「使用场合」，混进来用户没法用同一个心智模型理解 ——
+  归路线图第 10 项。
+
+**故意不做的**：不把 721 个 topic 全显示（长尾 48 种只出现 1 次，收益极低）；
+不拿 WordNet 的 836 个主题名当筛选清单 —— 按「挂了哪些词」折叠后只有 **458** 个不同词集，
+它是同义词重复计数，不是 836 个主题域。
+
+---
+
+### 6.13 其他
 
 - 语音输入（手动控制启停）、单词发音（浏览器原生 speechSynthesis）
 - 双语翻译（英→中）、意见反馈
@@ -612,7 +683,7 @@ python data_processing/build_unified_db.py \
 **分层**：
 
 ```
-前端 frontend/vue_latest/   16 个模块 + app.js，全局挂载，无构建
+前端 frontend/vue_latest/   17 个模块 + app.js，全局挂载，无构建
 服务层 web_service/         Flask，1 主入口 + 2 蓝图 + ai_helper + console_io
 构建期（离线）               data_processing/（建库流水线）  morpheme_processing/ → rules/
 archive/                    遗留快照，不参与链路，勿引用
@@ -704,43 +775,54 @@ archive/                    遗留快照，不参与链路，勿引用
 | **V11.32** | **补导入 WordNet 的 11 个关系字段**（词汇关系扩展第 1 项）：**不是"漏了 11 项"，是同一张字段清单手抄在五处、两份只有 6 项** → 301,412 条关系**静默消失**。抽成唯一权威 `data_processing/wordnet_fields.py` + 增量回填（备份 → 单事务 → 按类型对账）；`relations` 464 万 → **494 万**、类型 11 → **21**、**旧类型行数一条没变**；前端补齐全部 21 个类型名与颜色。**`web_service/` 未动，`API_VERSION` 仍 V11.30** |
 | **V11.33** | **反义关系分层**（词汇关系扩展第 2 项）：**先订正路线图自己的基线** —— 「13% 是噪声」把构词方式当成了噪声，其中大部分是 `happy/unhappy` 这类真反义。重新量出真噪声 **9.5%**（结构非法 2.26% + 生造形 7.25%）。新增唯一权威 `data_processing/antonym_taxonomy.py`（5 类互斥判据，判据落在 **WordNet 词条库**这个数据侧）+ 只改分类槽的回填（**25,365 行**，`relations`/`relation_categories` 行数一条没变）；前端隐藏结构非法的 535 条并**报出隐藏条数**。「互补/等级/关系」三分**明确不做**（POS 只有 30%、无数据源）。守卫 2 个 + 假绿检验 **10 项**全 HIT。**`API_VERSION` 仍 V11.30** |
 | **V11.34** | **释义按条目拆分**（词汇关系扩展第 3 项，多义/同形异义）：`words` 一行是「词 + 词性 + 词源组」条目（`bank` 13 行），后端按行序拍平、前端切前 5 条 → **26,097 个词超限，其中 12,732 个前 5 条全来自第一个条目**（正是 `draw/run/break/cut/take/set` 这些高频词）。后端新增 `entries`（逐条目 + **归属分区**）、新建 `pos_norm.py` 作词性唯一权威（`adjective`/`adverb` 只来自 wordnet）；前端按组分块、默认 2 组 × 2 条、其余一律报数，翻译改按可见下标补翻。**数据库一条没动**；**第一次动 `web_service/` → `API_VERSION` V11.30 → V11.34**。守卫 2 个（45 项断言）+ 假绿检验 **10 项**全 HIT |
+| **V11.35** | **语域 + 主题打标**（词汇关系扩展第 4 项）：`words` **根本没有 tags 列**（建库只取 `glosses`，`tags`/`topics` 整段丢弃）→ 不是标签稀疏，是「源里有、库里 0 条」。**先订正路线图前提**：「14.7%」实为 **9.76%**（两个分母混用）；「15 种 / 220,099 次」实为 **14 种 / 190,878 次**（逐行子串计数，`formal` 命中 `informal`）。**只能打义项级**：带语域条目里 **19.93%** 只有部分义项带标签（`bank` 第 5 条俚语、第 1 条不是）。新表 `word_sense_tags` 写入 **1,068,425 行**（语域 195,854 / 主题 872,571），覆盖 317,369 个 words 行，旧表前后签名一致；新建 `register_taxonomy.py` 作收敛表唯一权威（14 code / 6 组 / 80 主题名）；后端加 `definition_tags` + `tag_stats`（**隐藏的 topic 必须报数**）；前端每条释义挂自己的标签，**渲染不出来要报警**。`def_index` 对齐靠「干跑全量逐行硬断言，不符即整事务回滚」。**第二次连续动 `web_service/` → `API_VERSION` V11.34 → V11.35**。守卫 104 项断言 + 假绿检验 **10 项**全 HIT
 
 > 完整版本历史（含 V10 早期逐版记录、每次事故的根因分析、代码行数统计）见 `docs/VERSION_HISTORY.md`。
 
-### 8.3 当前最新版本：V11.34
+### 8.3 当前最新版本：V11.35
 
-- **做的是「修截断口径」，不是「加功能」**（词汇关系扩展第 3 项，多义/同形异义）。
-  `words` 表一行是「词 + 词性 + 词源组」条目，不是「一个词」：`bank` 13 行、`set` 13 行、
-  `run` 9 行、`draw` 7 行。后端按行序把它们拍平成一个列表，前端切前 5 条 —— 于是
-  **26,097 个词超过 5 条，其中 12,732 个（48.79%）的前 5 条全部来自第一个条目**，
-  而它们正是 `draw`（211 条 / 7 条目）、`run`（183/9）、`break`（182/8）、`cut`（155/9）、
-  `take`（149/6）、`set`（147/13）这些**最高频的词**。查 `bank` 只看到「银行」，
-  动词/河岸/堆/专名**没有任何入口**。
-- **改法**（数据库一条没动）：
-  - 后端 `query_word_metadata()` 新增 `entries`：逐条目 + `def_indices`。`def_indices` 是
-    **归属分区** —— 同一句释义被多行重复收录时只归第一个条目，因此
-    `sum(len(def_indices)) == len(merged.definitions)` 且下标正好覆盖 `0..n-1`
-    （这条不变量由守卫断言，含独立复算 + 内建自测）。释义文本仍只有一份。
-  - 词性归一抽成 `web_service/pos_norm.py`：11 条别名 + 29 个中文标签 + 29 个排序位。
-    实测 `pos_list` 里 **31 种**词性字符串，`adjective` 21,479 / `adverb` 4,481 行**全部来自
-    wordnet**（其余源写 `adj`/`adv`）—— 不归一会让同一个词出现两个「形容词」分组。
-    前端**不另写一份表**（V11.32 的事故就是同一张清单抄在多处）。
-  - 前端：默认露 2 组 × 2 条，其余一律报数；单组词保持 V11.3 的扁平样子（5 条 + 报数）。
-    释义翻译从「写死前 5 条」改成「按当前可见下标」，展开某组时补翻新露出来的那些。
-- **组标签只写「词性 + 序号」**：同源同词性多行有 29,801 组，但词源文本能区分开的只有
-  **35.14%** —— 词源印在标题上一多半是空的。
-- **故意不做**：不过滤专名（`happy` 的 `name` 组 10 条「A male given name」），只排到最后。
-- **第一次动 `web_service/`**，所以 **`API_VERSION` V11.30 → V11.34**（本项目规矩：只有后端真改动才递增）。
-- **已知未修**（记在 `docs/RELATION_ROADMAP.md` §11.5）：
-  ① `sources` 字典仍是「每源一行」的旧形状，挡住 144,884 行（6.09%）—— 要完整条目请读 `entries`；
-  ② 义项级反义仍被拍平（`buy → cheap`），`relations` 里没有义项 id，与 `entries` 解决的不是同一件事；
-  ③ 专名组只排序不过滤。
+- **做的是「把源里丢掉的两个字段接回来」，但接法只能是新建一张义项级表**（词汇关系扩展第 4 项）。
+  `words` 表**根本没有 tags 列**：建库脚本只取 `sense['glosses']`，`sense['tags']` 与
+  `sense['topics']` 整段丢弃 —— 所以「界面上没见过语域」不是标签稀疏，是**源里有、库里 0 条**。
+- **先订正路线图的两处前提**：「语域 14.7%」实为 **9.76%**（两个分母混用）；
+  「15 种标签 / 220,099 次」实为 **14 种 / 190,878 次**（逐行子串计数，`formal` 命中了 `informal`）。
+- **为什么必须是义项级**：带语域的条目里 **19.93%（29,014 条）只有部分义项带标签**。
+  `bank` 第 5 条「Money; profit.」是俚语，第 1 条「A branch office…」不是 —— 按词打标会把
+  整个 `bank` 说成「俚语」。
+- **改法**：
+  - 新表 `word_sense_tags(word_id, def_index, kind, tag, rank)`，写入 **1,068,425 行**
+    （语域 195,854 / 主题 872,571），覆盖 **317,369** 个 `words` 行。写前备份 4.46 GB、
+    单事务、写后 7 项不变量；`words` / `relations` / `relation_categories` 前后签名一致。
+  - 收敛表 `web_service/register_taxonomy.py` 是**唯一权威**：14 个语域 code → 6 个组 +
+    固定排序位、80 个主题中文名、`primary_topic()` 判据、`register_group_rank()`。
+    表外值一律返回 `None`，**绝不猜**；前端**不存任何中文标签**（铁律 12）。
+  - 后端 `query_word_metadata()` 新增 `definition_tags`（键是**释义下标**）与 `tag_stats`
+    （`available` / `register_defs` / `topic_defs` / `topics_total` / `topics_shown` /
+    `topics_hidden`）；每个 `entry` 新增 `registers`（本组义项语域并集）。
+  - 前端 `sense-tag-module.js` + 释义区顶部汇总条 + 每条释义下挂自己的标签。
+    **标签存在但渲染不出来时报警**（`tagMismatch`），不静默显示成「没有语域」。
+- **`def_index` 对齐是证出来的**：建库按 sense 顺序对每条非空 gloss 追加一条定义，所以
+  「第 k 条非空 gloss == 第 k 条 definition」。回填逐行断言 `len(defs) == cnt[line_no]`，
+  不符就整事务 `ROLLBACK`；干跑对**全部 1,492,835 行**核对，0 条不符才允许 `--apply`。
+  ⚠️ **`def_index` 不是 API 的键**：库里是「那一行里的第几条」，API 是「跨行去重后的第几条」。
+  守卫一开始拿两个下标直接比，报出假失败 —— 改成**按释义文本对账**才是能互相印证的东西。
+- **「最具体的那一个主题」= 全表频次最低的那个**（同频按字典序）。依据只有一条可测事实：
+  越具体的类目挂的词越少（99,022 → 78,167 → 64,201 → 38,483 → 16,299 单调递减），
+  不引入「哪个类目更高级」的人工先验。表外 641 种 topic **照样入库、不显示，但报数**。
+- **第二次连续动 `web_service/`**（新表 + 两个响应字段 + 新权威模块），
+  所以 **`API_VERSION` V11.34 → V11.35**。
+- **已知未修**（记在 `docs/RELATION_ROADMAP.md` §12.8）：
+  ① 641 种 topic 入库不显示（721 种里只收敛 80 个，长尾 48 种只出现 1 次）；
+  ② WordNet 的 836 个 `domain_topic` 名字按词集折叠后只有 **458** 个不同词集，
+     是同义词重复计数，**没拿它当展示清单**；
+  ③ 语域只覆盖 kaikki 一个源，另外四个源源里就没有这个字段 —— 「没有标签」不能读成「中性语域」；
+  ④ `raw_tags`（5,880 种 / 0.71% 义项）没有用。
 - 复现：
   ```bash
-  ./venv_rag/Scripts/python.exe tests/measure_polysemy_gap.py     # 7 节，全量一遍过（约 3 分钟）
-  ./venv_rag/Scripts/python.exe tests/check_polysemy_split.py     # 45 项断言（含真库实况 + 前端源码契约）
-  ./venv_rag/Scripts/python.exe tests/_falsify_v1134.py           # 10 项假绿检验，md5 逐字还原
-  ./venv_rag/Scripts/python.exe web_service/pos_norm.py           # 词性归一自检
+  ./venv_rag/Scripts/python.exe tests/measure_register_gap.py     # 9 节，3.3 GB 源 + 238 万行全量（约 4 分钟）
+  ./venv_rag/Scripts/python.exe tests/check_sense_tags.py         # 104 项断言（含内建自测 + API 文本对账）
+  ./venv_rag/Scripts/python.exe tests/_falsify_v1135.py           # 10 项假绿检验，md5 逐字还原
+  ./venv_rag/Scripts/python.exe web_service/register_taxonomy.py  # 收敛表自检
   ```
 
 ---
@@ -770,7 +852,7 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | 测试 | 内容 |
 |---|---|
-| `tests/verify_frontend_headless.js` | **前端无头运行时验证（22 节）**：VM 里加载全部 17 个 JS 文件（16 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **364 个名字 / 128 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性；**V11.33 起新增第 21 节**：反义无效条目的隐藏与告知（含反向约束：同样的目标改成正常子类必须全部可见）；**V11.34 起新增第 22 节**：释义按条目分组（多义/同形异义）—— 3 条目 → 3 组带序号、默认 2 组 × 2 条、展开/收起、**核心回归：前 5 条不许全来自第一个条目**、无 `entries` 时的兜底、展开后按原始下标补翻
+| `tests/verify_frontend_headless.js` | **前端无头运行时验证（23 节）**：VM 里加载全部 18 个 JS 文件（17 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **371 个名字 / 135 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性；**V11.33 起新增第 21 节**：反义无效条目的隐藏与告知（含反向约束：同样的目标改成正常子类必须全部可见）；**V11.34 起新增第 22 节**：释义按条目分组（多义/同形异义）—— 3 条目 → 3 组带序号、默认 2 组 × 2 条、展开/收起、**核心回归：前 5 条不许全来自第一个条目**、无 `entries` 时的兜底、展开后按原始下标补翻；**V11.35 起新增第 23 节**：义项级语域/主题标签 —— 标签挂在 `def.index` 而不是整词（0 条俚语 / 1 条空 / 第 9 条法律）、多语域顺序原样透传、汇总条计数、`topics_hidden` 与 total/shown 一致、只有隐藏标签时汇总条仍在、缺字段与坏形态兜底、`tagMismatch` 报警、数字与字符串下标都能取 |
 （属性名 + 伪类白名单 —— cytoscape 会把非法选择器**静默降级**，只有这一节能抓住） |
 | `tests/check_ctx_contract.py` | **ctx 契约检查（回归第 7 项，V11.29）**：把 42 个「模块↔模块」依赖点冻结成 `tests/ctx_peer_contract.json`，提供方改名/删导出、或依赖面悄悄扩大都要变红；并要求「悬空读」为空（防同名局部变量遮蔽）。分析与 `measure_ctx_surface.py` **共用同一份实现** |
 | `tests/measure_ctx_surface.py` | **ctx 表面测量（V11.29）**：量出耦合的真实形状 —— 读 app.js 核心 ref 的 **149 个点 / 13 个模块** vs 模块↔模块 **42 个点 / 8 个模块**；`--freeze` 重建契约快照 |
@@ -793,6 +875,9 @@ archive/                    遗留快照，不参与链路，勿引用
 | `tests/measure_polysemy_gap.py` | **多义拆分测量（V11.34，只读 7 节，全量一遍过）**：条目结构（`words` 一行 = 词+词性+词源组）/ 拍平后义项数分布 / **截断缺陷**（前 5 条是否全来自同一条目）/ 词性字符串词表（31 种）/ **同源同词性多行能不能靠词源区分**（35.14%）/ `sources` 覆盖缺陷 / 典型词实况。2,380,743 行流式扫描，只留聚合量（上一版把 136 万词条读进 `set` 被 OOM 杀过） |
 | `tests/check_polysemy_split.py` | **释义分组后端守卫（V11.34，45 项断言，7 节）**：调用**真函数** `query_word_metadata()`，喂**真库 DDL** 建的小库：条目数与顺序 / **归属分区不变量**（+ 独立复算 + 内建自测）/ 词性归一（`adjective`→`adj`、未知值不猜）/ 去重口径与旧实现逐项一致（键序不同算同一条、只差 `tags` **不算**）/ 空条目与字符串释义 / **真库实况**（`bank`/`set`/`run` 第一个条目都超 5 条）/ **前端源码契约**（12 项 token + 老写法 `slice(0, 5)` 必须消失） |
 | `tests/_falsify_v1134.py` | **假绿检验（V11.34 的 10 项）**：删 `adjective` 别名 / 标签不查表 / 归属不全局认领 / 判等键只比 `pos+text` / `pos_list` 不归一 / 展开全部失效 / 隐藏组数恒 0 / 关掉兜底分支 / 建组不看 `def_indices` / **反向约束（分区检查放水）** |
+| `tests/measure_register_gap.py` | **语域/主题测量（V11.35，只读 9 节，3.3 GB 源全量一遍过）**：源侧总览（1,492,836 行 / 1,787,236 义项）/ 标签词表（`tags` 627 种、`topics` 721 种、`raw_tags` 5,880 种，逐标签频次）/ **三个分母的语域覆盖**（义项级 9.76% / 条目级 9.75% / 词级 132,333）+ **全部义项 vs 部分义项**（80.07% / 19.93%）/ topics 现状与 Top-80 累计覆盖（90.23%）+ **层级证据**（频次单调递减）/ 与主库对账（`line_num` 重复 0）/ 同文本撞不同语域（278 条）/ **WordNet 主题域按词集折叠**（836 名 → 458 词集）/ 真实样例 / 观察名单。**收敛表 import 自 `web_service/register_taxonomy.py`，脚本里没有第二份表** |
+| `tests/check_sense_tags.py` | **义项标签守卫（V11.35，104 项断言，7 节）**：① 收敛表自洽（14 code 唯一、表外一律 `None`、态度标签不许混入、`primary_topic` 方向）② 表结构（DDL 从真库读）③ **全库不变量**（`kind` 只有两种、`tag` 全在表内、`def_index` 不越界、topic `rank` 从 0 连续且 `rank=0` 唯一、**「部分义项带语域」的行 29,012 行**）+ **内建自测**（造两个内存库，证明判据不是空转）④ 真实词（`bank` 第 5 条是俚语、第 1 条不是）⑤ **API 端到端**（键是数字串、字段形状、`topics_hidden == total - shown`、**按释义文本与库对账**）⑥ 缺表降级（`available:false`，释义不受影响）⑦ 前端契约（按 `def.index` 取、`topics_hidden` 进模板、模块里不许有中文标签、`app.js` 必须 `...senseTagModule`） |
+| `tests/_falsify_v1135.py` | **假绿检验（V11.35 的 10 项）**：删 `slang` / `registers_of_raw` 不排序 / `primary_topic` 反向 / 删 `chemistry` / 所有标签挂到 index 0 / `topics_hidden` 恒 0 / 缺表返回 `True` / 前端只取 index 0 / 前端 `topics_hidden` 写死 0 / **反向约束（把「部分义项带标签」的判据放水成恒不成立）** |
 | `tests/_falsify_v1133.py` | **假绿检验（V11.33 的 10 项）**：生造形判据失效 / 撤掉多词判据 / 前缀表改回短优先 / 可分级判据放水 / 改子类常量 / 清空前端隐藏名单 / 去掉 `if (it.hidden) continue` / 不打 `hidden` 标记 / **反向约束（§3 重算比对放水）** / **反向约束（§5 名单比对放水）** |
 | `tests/test_translate_contract.py` | 翻译接口契约（14 项）：失败绝不能把英文原文当译文返回 |
 | `tests/test_word_family.py` | 词族回归（**101 项**）：排序 + **词根/词缀判定** + **拉丁前缀归一** + 端到端断言 + 反向约束 |
@@ -875,7 +960,7 @@ V11.17 的词族功能当时 11 节无头回归全绿、28 项测试全过，
 | `docs/HANDOFF.md` | 交接板（状态 / 锁 / 任务卡 / 日志）★ |
 | `docs/ARCHITECTURE.md` | 显式架构（模块边界 / 十条数据流 / 禁止事项） |
 | `docs/VERSION_HISTORY.md` | 版本历史 + 上下文地图 |
-| `docs/RELATION_ROADMAP.md` | **词汇关系扩展路线图（2026-10-17）**：源里有、库里 0 条的 11 个字段、丢在哪一层、逐条可行性判定与优先级；**第 1 项（V11.32）、第 2 项（V11.33）、第 3 项（V11.34）均已落地**，其余未开工；所有数字由 `tests/measure_relation_gap.py` / `measure_antonym_quality.py` / `measure_polysemy_gap.py` 复核；已知未修：§9.4 `network` 的 `LIMIT` 无 `ORDER BY`、§9.5 `related` 53,547 对重复、§10.4 义项拍平、§10.5 kaikki 子类名 18.3 万行是英文、§11.5 `sources` 每源一行 |
+| `docs/RELATION_ROADMAP.md` | **词汇关系扩展路线图（2026-10-17）**：源里有、库里 0 条的 11 个字段、丢在哪一层、逐条可行性判定与优先级；**第 1 项（V11.32）、第 2 项（V11.33）、第 3 项（V11.34）、第 4 项（V11.35）均已落地**，其余未开工；所有数字由 `tests/measure_relation_gap.py` / `measure_antonym_quality.py` / `measure_polysemy_gap.py` / `measure_register_gap.py` 复核；已知未修：§9.4 `network` 的 `LIMIT` 无 `ORDER BY`、§9.5 `related` 53,547 对重复、§10.4 义项拍平、§10.5 kaikki 子类名 18.3 万行是英文、§11.5 `sources` 每源一行、§12.8 641 种 topic 入库不显示 / WordNet 836 个主题名实为 458 个词集 / 语域只覆盖 kaikki |
 | `docs/V10_LOST_FUNCTIONS.md` | V10 丢失功能盘点（补功能前必读） |
 | `docs/POSTGRESQL_SETUP.md` | PostgreSQL 迁移说明（SQLite 重度使用时的退路） |
 | `docs/README_full_project.md` | 完整项目介绍（早期的详细介绍文档） |

@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.33';
+var APP_VERSION = 'V11.35';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1740,6 +1740,10 @@ createApp({
         for (var k in aiModule) { ctx[k] = aiModule[k]; }
         var morphologyModule = window.createMorphologyModule(ctx);
         for (var k in morphologyModule) { ctx[k] = morphologyModule[k]; }
+        // V11.35：义项级语域/主题标签。只依赖 ctx.wordInfo，不依赖其他模块，
+        // 所以位置随意；放这里是为了靠近同属「词条展示」的 morphology。
+        var senseTagModule = window.createSenseTagModule(ctx);
+        for (var k in senseTagModule) { ctx[k] = senseTagModule[k]; }
         var graphModule = window.createGraphModule(ctx);
         for (var k in graphModule) { ctx[k] = graphModule[k]; }
         var syncModule = window.createVocabSyncModule(ctx);
@@ -2002,6 +2006,7 @@ createApp({
         ...speechModule,
         ...aiModule,
         ...morphologyModule,
+        ...senseTagModule,   // V11.35：义项级语域 / 主题标签
         ...graphModule,
         ...syncModule,
         ...clozeModule,

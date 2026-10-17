@@ -639,6 +639,97 @@ body {
     text-decoration: underline;
 }
 
+/* V11.35：义项级语域 / 主题标签。
+   颜色按「语域组」分：古旧=褐 / 罕见=灰 / 方言=青 / 口语=橙 / 书面=蓝紫 / 比喻=紫。
+   标签文字与顺序由后端下发（web_service/register_taxonomy.py），这里只管配色。 */
+.def-tag-summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 0 0 8px 0;
+    padding: 5px 10px;
+    background: #f8f9ff;
+    border: 1px solid #e6e8f0;
+    border-radius: 6px;
+}
+
+.def-tag-summary-label {
+    font-size: 11px;
+    color: #999;
+    flex-shrink: 0;
+}
+
+.def-tags {
+    display: inline-flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
+.def-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+.def-tag-reg {
+    background: #eef0ff;
+    color: #5a67d8;
+}
+
+.def-tag-reg-obsolete,
+.def-tag-reg-archaic,
+.def-tag-reg-historical,
+.def-tag-reg-dated {
+    background: #f6efe3;
+    color: #8a6d3b;
+}
+
+.def-tag-reg-rare,
+.def-tag-reg-nonstandard {
+    background: #f0f1f3;
+    color: #6b7280;
+}
+
+.def-tag-reg-dialectal {
+    background: #e6f4f1;
+    color: #0f766e;
+}
+
+.def-tag-reg-informal,
+.def-tag-reg-colloquial,
+.def-tag-reg-slang {
+    background: #fdeee6;
+    color: #c2410c;
+}
+
+.def-tag-reg-formal,
+.def-tag-reg-literary,
+.def-tag-reg-poetic {
+    background: #eaeafd;
+    color: #4338ca;
+}
+
+.def-tag-reg-figuratively {
+    background: #f6e9fa;
+    color: #7e22ce;
+}
+
+.def-tag-topic {
+    background: #e8f5ee;
+    color: #2d8a4e;
+}
+
+.def-tag-hidden {
+    font-size: 11px;
+    color: #999;
+}
+
 /* 例句 */
 .example-item {
     margin-bottom: 10px;

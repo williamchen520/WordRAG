@@ -49,6 +49,10 @@ from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 # V11.34：词性别名/中文标签/排序权重**唯一一份**在 pos_norm.py（前端不另留表）
 from pos_norm import normalize_pos, normalize_pos_list, pos_label, pos_rank_of_list
+# V11.35：语域/主题的收敛表**唯一一份**在 register_taxonomy.py（前端同样不另留表）
+from register_taxonomy import (
+    REGISTER_ORDER, TOPIC_DISPLAY_LIMIT, register_group_rank, register_of, topic_label,
+)
 
 # 导入 AI 助手
 try:
@@ -62,7 +66,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.34'
+API_VERSION = 'V11.35'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -465,6 +469,70 @@ def _definition_key(d):
     return repr(d)
 
 
+def _fetch_sense_tags(conn, word_ids):
+    """一次把整词的义项标签取出来。
+
+    返回 `(map, available)`：
+      map: `word_id -> {def_index: {'register': [原始标签…], 'topic': [原始 topic…]}}`
+           两个列表都已按 rank 排好（register 按展示顺序，topic 按**从具体到笼统**）。
+      available: 表在不在。**缺表不许静默** —— 由 API 报 `tag_stats.available=false`，
+                 而不是让界面「看起来没有语域」和「这个词真的没有语域」长得一样。
+    """
+    out = {}
+    if not word_ids:
+        return out, True
+    sql = ('SELECT word_id, def_index, kind, tag, rank FROM word_sense_tags '
+           'WHERE word_id IN (%s)' % ','.join('?' * len(word_ids)))
+    try:
+        rows = conn.execute(sql, list(word_ids)).fetchall()
+    except sqlite3.OperationalError:
+        return {}, False
+
+    raw = {}
+    for r in rows:
+        slot = raw.setdefault(r['word_id'], {}).setdefault(
+            r['def_index'], {'register': [], 'topic': []})
+        key = 'register' if r['kind'] == 'register' else 'topic'
+        slot[key].append((r['rank'], r['tag']))
+    for wid, defs in raw.items():
+        for di, slot in defs.items():
+            for key in ('register', 'topic'):
+                slot[key] = [t for _r, t in sorted(slot[key])]
+        out[wid] = defs
+    return out, True
+
+
+def _sort_registers(raws):
+    """原始标签 → 去重后的 `{code,label,group}` 列表，按「组 → 组内固定顺序」排。
+
+    排序位来自收敛表（`REGISTER_ORDER`），**前端不自己定顺序**。
+    """
+    got = {}
+    for r in raws:
+        info = register_of(r)
+        if info and info['code'] not in got:
+            got[info['code']] = info
+    order = {c: i for i, c in enumerate(REGISTER_ORDER)}
+    return sorted(got.values(),
+                  key=lambda x: (register_group_rank(x['group']), order.get(x['code'], 999)))
+
+
+def _merge_def_tags(store, idx, tagmap):
+    """把一行的第 j 条释义的标签并到**合并后**的释义下标 idx 上。
+
+    同一句释义可能被多行重复收录（跨源重复）。这里取**并集**：
+    只要有任何一行给这句释义标了某个标签，就保留 —— 因为「哪一行先出现」
+    是行序的偶然结果，不是判断依据。
+    """
+    slot = store.setdefault(idx, {'register': [], 'topic': []})
+    for raw in tagmap.get('register') or []:
+        if raw not in slot['register']:
+            slot['register'].append(raw)
+    for raw in tagmap.get('topic') or []:
+        if raw not in slot['topic']:
+            slot['topic'].append(raw)
+
+
 def query_word_metadata(conn, word):
     """查询单词元数据（从所有数据源取，合并去重）
 
@@ -494,13 +562,20 @@ def query_word_metadata(conn, word):
             'etymology_text': '',
         },
         'entries': [],
+        # V11.35：义项级语域 / 主题（key 是 merged.definitions 的下标字符串）
+        'definition_tags': {},
+        'tag_stats': {},
     }
 
     cursor = conn.cursor()
     cursor.execute('SELECT * FROM words WHERE word = ?', (word,))
     rows = cursor.fetchall()
 
+    # V11.35：整词一次取完，不在释义循环里逐条查（`bank` 有 13 行）
+    tags_by_row, tags_available = _fetch_sense_tags(conn, [r['id'] for r in rows])
+
     merged_defs = result['merged']['definitions']
+    def_tags = {}           # merged 下标 → {'register': [...], 'topic': [...]}
     def_index = {}          # 释义项键 → 在 merged_defs 里的下标
     claimed = set()         # 已被某个条目「认领」的下标（同一个释义只归第一个条目）
 
@@ -537,7 +612,8 @@ def query_word_metadata(conn, word):
         # 同一条目内部的重复），只算给**第一次出现**的那个条目。这样
         #   sum(len(e['def_indices'])) == len(merged['definitions'])
         #  且所有下标正好是 0..n-1 —— 前端按组渲染时不会把同一句释义印两遍。
-        for d in metadata['definitions']:
+        row_tagmap = tags_by_row.get(row['id']) or {}
+        for j, d in enumerate(metadata['definitions']):
             key = _definition_key(d)
             if key not in def_index:
                 def_index[key] = len(merged_defs)
@@ -546,6 +622,12 @@ def query_word_metadata(conn, word):
             if idx not in claimed:
                 claimed.add(idx)
                 entry['def_indices'].append(idx)
+            # V11.35：标签是**义项级**的 —— 必须挂到这一行的第 j 条释义上，
+            # 再随它映射到 merged 的下标。按词打标会把整词说成俚语（实测 19.93%
+            # 的条目只有部分义项带语域标签）。
+            tagmap = row_tagmap.get(j)
+            if tagmap:
+                _merge_def_tags(def_tags, idx, tagmap)
         result['entries'].append(entry)
 
         for pos in metadata['pos_list']:
@@ -566,7 +648,72 @@ def query_word_metadata(conn, word):
         if not result['merged']['etymology_text'] and metadata['etymology_text']:
             result['merged']['etymology_text'] = metadata['etymology_text']
 
+    _finalize_def_tags(result, def_tags, tags_available)
     return result
+
+
+def _finalize_def_tags(result, def_tags, available):
+    """把 `def_tags` 整理成对外形状，并算出**必须报出来的隐藏数**。
+
+    `topics_hidden` 是这个项目的一条硬规则（铁律 10：降级不许静默）：
+    收敛表里没有的主题**存库但不展示**，所以必须告诉前端「还有几个没显示」，
+    否则用户会以为这个词只属于显示出来的那几个领域。
+    """
+    out = {}
+    reg_defs = 0
+    topic_defs = 0
+    shown_defs = 0
+    all_topics = set()
+    shown_topics = set()
+
+    for idx in sorted(def_tags):
+        slot = def_tags[idx]
+        item = {}
+
+        regs = _sort_registers(slot['register'])
+        if regs:
+            item['registers'] = regs
+            reg_defs += 1
+
+        topics = slot['topic']          # 已按「具体 → 笼统」排好
+        if topics:
+            topic_defs += 1
+            all_topics.update(topics)
+        shown = []
+        for raw in topics:
+            label = topic_label(raw)    # 表外 → None，**不展示**
+            if not label:
+                continue
+            shown.append({'raw': raw, 'label': label})
+            if len(shown) >= TOPIC_DISPLAY_LIMIT:
+                break
+        if shown:
+            item['topics'] = shown
+            shown_defs += 1
+            for t in shown:
+                shown_topics.add(t['raw'])
+
+        if item:
+            out[str(idx)] = item
+
+    result['definition_tags'] = out
+    result['tag_stats'] = {
+        'available': bool(available),
+        'register_defs': reg_defs,
+        'topic_defs': topic_defs,
+        'topics_total': len(all_topics),
+        'topics_shown': len(shown_topics),
+        'topics_hidden': len(all_topics - shown_topics),
+    }
+
+    # 条目级：把该条目名下释义的语域并起来（组标题上显示「本组有俚语义项」）
+    for entry in result['entries']:
+        bag = []
+        for idx in entry['def_indices']:
+            bag.extend((out.get(str(idx)) or {}).get('registers') or [])
+        regs = _sort_registers([r['code'] for r in bag])
+        if regs:
+            entry['registers'] = regs
 
 
 def query_relations_flat(conn, word):

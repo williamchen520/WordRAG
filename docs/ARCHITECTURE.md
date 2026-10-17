@@ -13,9 +13,9 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.70 万行**（frontend 14,660 / data_processing 8,321 / web_service 4,567 /
-  morpheme_processing 1,954 / tests 6,854 / tools 654 = 37,010）
-  （2026-10-17 V11.34 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.94 万行**（frontend 14,932 / data_processing 8,823 / web_service 5,013 /
+  morpheme_processing 1,954 / tests 8,032 / tools 654 = 39,408）
+  （2026-10-17 V11.35 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
   —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
@@ -56,7 +56,13 @@
   `query_word_metadata()` 新增 `entries` 逐条目视图，web_service 4,328 → 4,567；
   三个守卫，tests 5.9k → 6.9k；前端分组渲染 +296 行 → 14,660）——
   修的是**展示层的截断口径**（按行序切前 5 条 = 只显示第一个条目），
-  **数据库一条没动**，`API_VERSION` V11.30 → **V11.34**）
+  **数据库一条没动**，`API_VERSION` V11.30 → **V11.34**；
+  **V11.35 是连续第二次真改后端，也是 V11.33 之后第一次真写主库**
+  （`web_service/register_taxonomy.py` 收敛表唯一权威 + `query_word_metadata()` 新增
+  `definition_tags` / `tag_stats`，web_service 4,567 → 5,013；`backfill_sense_tags.py`
+  写新表 `word_sense_tags` **1,068,425 行**，data_processing 8,321 → 8,823；
+  三个脚本，tests 6,854 → 8,032；前端 14,660 → 14,932）——
+  修的是「源里的 `tags` / `topics` 建库时整段丢掉」，`API_VERSION` V11.34 → **V11.35**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -159,6 +165,8 @@
 |---|---|---|
 | `merged` | 该词**全部行**的字段拍平去重后的结果（释义文本只有这一份） | 前端详情页、图谱 tooltip |
 | `entries` | **逐条目**视图：`source` / `pos` / `pos_labels` / `pos_rank` / `definition_count` / `def_indices` | 释义分组（V11.34） |
+| `definition_tags` | **义项级**语域 / 主题标签（V11.35），键是 **`merged.definitions` 的下标** | 每条释义下的标签 |
+| `tag_stats` | `available` / `register_defs` / `topic_defs` / `topics_total` / `topics_shown` / `topics_hidden`（V11.35） | 汇总条 + **隐藏条数必须报出来** |
 | `sources` | 每源**一个**对象 —— ⚠️ 同源多行会互相覆盖（实测挡住 144,884 行 = 6.09%），**已知缺陷**，只作兼容保留 | 无（前端只读 `merged`） |
 
 ⚠️ `words` 表**一行 = 一个「词 + 词性 + 词源组」条目**，不是「一个词」：`bank` 13 行、`set` 13 行。
@@ -166,6 +174,13 @@
 `entries[i]['def_indices']` 是**归属分区**（每句释义只归第一个收录它的条目），
 不变量：`sum(len(def_indices)) == len(merged.definitions)` 且下标正好覆盖 `0..n-1`
 （`tests/check_polysemy_split.py` §2 断言）。
+
+⚠️ **`definition_tags` 的键与库里的 `def_index` 不是一回事**（V11.35）：
+库里 `word_sense_tags.def_index` 是「**那一行**里的第几条」，API 的键是
+「**跨行去重后** `merged.definitions` 里的第几条」。两者只能**按释义文本**对账
+（`tests/check_sense_tags.py` §5），拿两个下标直接比必然假失败。
+标签只挂在义项上、不挂在词上 —— 带语域的条目里 19.93% 只有部分义项带标签
+（`bank` 第 5 条是俚语、第 1 条不是），按词打标会把整词说错。
 
 ### 流 2：单词本（读写，独立小库）
 
@@ -534,7 +549,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
-| `data/unified_db/vocabulary.db`（约 4.4GB） | 主数据：**238 万词条 / 141 万不同词形**（**494 万关系** / **516 万分类槽**，21 种 `relation_type`；V11.32 补导入后） | 只有 `data_processing/` 构建流程 | 可重建 |
+| `data/unified_db/vocabulary.db`（约 4.5GB） | 主数据：**238 万词条 / 141 万不同词形**（**494 万关系** / **516 万分类槽**，21 种 `relation_type`；V11.32 补导入后）+ **106.8 万行义项标签**（`word_sense_tags`，V11.35） | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
 | `data/word_family.db`（52MB） | 词干反查派生索引（89.3 万对，含 V11.30 前缀归一）+ 语料词频 | `word_family.py --build`（两遍扫描，约 45 秒；词频表可 `--freq-only` 单独重建） | 可随时重建 |
 
@@ -548,6 +563,8 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 #   （V11.33 只改了反义那 25,365 条分类槽的 sub/detail/extra，relations 与分类槽**行数都没变**）
 # examples 非空且非 '[]' 的 = 327,172（13.7%）—— kaikki 290,038 / wordnet 37,134
 #   etymology_db / unimorph / morpholex 三个源**没有任何例句**（流 10 只能靠前两个源）
+# word_sense_tags = 1,068,425（V11.35：register 195,854 / topic 872,571），覆盖 317,369 个 words 行
+#   主键 (word_id, def_index, kind, tag)；kind 只有 register / topic 两种
 ```
 > 本表原写「主数据，139 万词」是**过时数字**（既不是词条数也不是不同词形数）——
 > 写 README 时查库才发现与 `VERSION_HISTORY.md` 的「238 万」冲突。**两处数字冲突时，查库定真值。**
@@ -572,12 +589,19 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 2. **不要改前端模块规范**（不要引入 ES Module / 打包器）。
 3. **不要让服务往 `vocabulary.db` 写任何东西**。它是只读的构建产物。
    ⚠️ **唯一例外**是 `data_processing/` 里的一次性迁移脚本（V11.32 的
-   `backfill_wordnet_relations.py`、V11.33 的 `backfill_antonym_taxonomy.py`），且必须同时满足三条：
+   `backfill_wordnet_relations.py`、V11.33 的 `backfill_antonym_taxonomy.py`、
+   V11.35 的 `backfill_sense_tags.py`），且必须同时满足三条：
    ① 写前 `shutil.copy2` 全库备份；
    ② 单事务（`conn.isolation_level = None` + 显式 `BEGIN/COMMIT/ROLLBACK`，否则默认隐式事务
    会报 "cannot start a transaction within a transaction"）；
    ③ 写后**证明旧数据一条没变**（按类型逐个对账行数，变了就报错 —— 不能只报"总数看起来差不多"）。
    V11.33 起还要加第 ④ 条：**写后再算一遍，待更新数必须是 0**（幂等自证）。
+   V11.35 起还要加第 ⑤ 条：**要往主库加表，必须过四问** ——
+   ① 这张表的键是不是必须与主库逐行 JOIN（否则建独立小库）？
+   ② 能不能只由 `data_processing/` 的一次性脚本写？
+   ③ 写后**旧表前后签名**是否逐项一致（行数 + Σid + Σ列长度）？
+   ④ 有没有一个**独立复算**的守卫（不复用回填脚本的判据）？
+   `word_sense_tags`（键是 `word_id` + `def_index`）是第一个过这四问的表。
    ⚠️ 证明「没碰其他行」不要逐行 hash（516 万行太贵）：用
    **行数 + Σid + Σ三列长度**做一个短签名，前后一比就够（`_non_antonym_signature()`）。
 4. **不要让两个蓝图共用同一个可写数据库**。一个域一个库。
@@ -590,7 +614,9 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    **V11.30 同一文件再加前缀归一时第二次递增**（→ V11.30）。
    V11.31 / V11.32 / V11.33 都没碰 `web_service/`（前者纯前端、后两者数据层 + 展示层），
    **V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增**
-   （→ **V11.34**，与 `APP_VERSION` 同步）。
+   （→ **V11.34**，与 `APP_VERSION` 同步）；
+   **V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、
+   新建 `register_taxonomy.py` 而第四次递增**（→ **V11.35**）。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
@@ -647,6 +673,27 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    `antonym_taxonomy.SUB_INVALID`，由 `check_antonym_taxonomy.py` §5 对账。
    ⚠️ **黑名单只能靠"结构上不可能是词形"，不能靠"词像不像"** —— 曾加 `'negative'`
    想抓否定注记，误伤真术语 `north pole → negative pole`。
+
+
+16. **收敛表也只许有一份**（V11.35，规则 10 的语域版）。语域 14 个 code / 6 个组 / 固定排序位、
+    80 个主题中文名、`primary_topic()` 判据，全部在 `web_service/register_taxonomy.py`。
+    前端**一个中文标签都不许存**，脚本也不许再抄一份（`tests/measure_register_gap.py` 是
+    `import` 它的）。⚠️ **表外的值一律返回 `None`，不许猜**：`tags` 有 627 种、`topics` 有
+    721 种，凭字面猜等于把噪声当标签。⚠️ 而且**必须区分「语域」与「态度」**：
+    `derogatory` / `vulgar` / `humorous` / `usually` / `especially` 等 11 种（65,568 次）
+    是**说话人的态度**，混进语域会让用户没法用同一个心智模型理解，归第 10 项。
+17. **义项级数据的下标必须「证明」而不是「假设」**（V11.35）。`word_sense_tags.def_index`
+    指向「那一行里的第几条释义」，它成立**只因为** `build_unified_db.py:161-166` 按 sense 顺序
+    对每条非空 gloss 追加一个条目 —— 所以回填必须逐行断言
+    `len(defs) == cnt[line_no]`，不符就整事务 `ROLLBACK`（干跑对全部 1,492,835 行核对过）。
+    ⚠️ 而且**下标只在同一个空间里可比**：库的 `def_index` 是「行内序号」，
+    API 的 `definition_tags` 键是「跨行去重后的序号」，两者**只能按释义文本对账**
+    （守卫第一版拿两个下标直接比，报出 `API [5,13,30,40] / 库 [3,5,6]` 的假失败）。
+18. **词级 ≠ 义项级：有部分义项成立时，不许把结论扩展到整词**（V11.35）。
+    带语域的条目里 **19.93%（29,014 条）只有部分义项带标签** —— `bank` 第 5 条释义是俚语、
+    第 1 条不是。所以标签只能挂在义项上，界面上也得挂在对应那条释义上。
+    守卫用「部分义项带标签的行数 > 10,000」把这条钉死（`_count_partial_tagged_rows`，
+    带内建自测），因为**把标签按词平摊后界面看不出任何异常**。
 
 ---
 

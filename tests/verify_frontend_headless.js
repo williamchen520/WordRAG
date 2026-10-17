@@ -179,7 +179,7 @@ for (const f of FILES) {
 
 say('\n=== 2) 工厂函数（按 index.html 顺序）===');
 const FACTORIES = ['createVocabModule', 'createAnkiModule', 'createSpeechModule', 'createAIModule',
-    'createMorphologyModule', 'createGraphModule', 'createClozeModule', 'createQuizModule',
+    'createMorphologyModule', 'createSenseTagModule', 'createGraphModule', 'createClozeModule', 'createQuizModule',
     'createReportModule',
     'createPlanModule', 'createAIAdviceModule'];
 for (const n of FACTORIES) {
@@ -262,6 +262,9 @@ if (!captured || typeof captured.setup !== 'function') {
             // 与 tests/check_ctx_contract.py 的关系：那边管「谁依赖谁」（自动生成、防漂移），
             // 这边管「这个名字运行期真的存在」（手写、防白屏），两者互补。
             'switchTab', 'getDailyQuota', 'saveVocab',
+            // V11.35 义项级语域/主题标签（模板里绑了 v-for / v-if / {{ }}，漏一个整站白屏）
+            'definitionTags', 'tagStats', 'registerSummary', 'showTagSummary',
+            'tagMismatch', 'defRegisters', 'defTopics',
             'currentScopeName'];
         const miss = need.filter(k => ex[k] === undefined);
         const dup = need.filter((k, i) => need.indexOf(k) !== i);
@@ -2930,12 +2933,152 @@ async function checkPolysemyGroups() {
     ex.wordInfo.value = null;
 }
 
+async function checkSenseTags() {
+    say('\n=== 23) 义项级语域 / 主题标签（V11.35）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    // 造一个「第 0 条是俚语、第 5 条是商业、第 1 条什么标签都没有」的词
+    const mkMeta = (tags, stats) => ({
+        word: 'x',
+        metadata: {
+            merged: { definitions: [], pos_list: [] },
+            entries: [],
+            definition_tags: tags,
+            tag_stats: stats
+        }
+    });
+    const reg = (code, label, group) => ({ code: code, label: label, group: group });
+
+    ex.wordInfo.value = mkMeta({
+        '0': { registers: [reg('slang', '俚语', '口语')],
+               topics: [{ raw: 'business', label: '商业' }] },
+        '5': { registers: [reg('obsolete', '已废弃', '古旧'), reg('slang', '俚语', '口语')] },
+        '9': { topics: [{ raw: 'law', label: '法律' }] }
+    }, { available: true, register_defs: 2, topic_defs: 2,
+         topics_total: 9, topics_shown: 2, topics_hidden: 7 });
+
+    // ---- 23.1 标签必须挂在**那一条释义**上，不能按词平摊 ----
+    const r0 = ex.defRegisters(0);
+    const r1 = ex.defRegisters(1);
+    if (!Array.isArray(r0) || r0.length !== 1 || r0[0].code !== 'slang') {
+        say('  FAIL 第 0 条应有 1 个俚语标签，实际 ' + JSON.stringify(r0)); ok = false;
+    }
+    if (!Array.isArray(r1) || r1.length !== 0) {
+        say('  FAIL 第 1 条不该有语域标签（按词打标就会在这里露馅），实际 ' + JSON.stringify(r1));
+        ok = false;
+    }
+    const t5 = ex.defTopics(5);
+    if (!Array.isArray(t5) || t5.length !== 0) {
+        say('  FAIL 第 5 条没有主题，实际 ' + JSON.stringify(t5)); ok = false;
+    }
+    const t9 = ex.defTopics(9);
+    if (!Array.isArray(t9) || t9.length !== 1 || t9[0].label !== '法律') {
+        say('  FAIL 第 9 条应有「法律」主题，实际 ' + JSON.stringify(t9)); ok = false;
+    }
+    if (!ok) { say('  （上面失败时后面的断言仍会跑，便于一次定位）'); }
+    else { say('  OK   标签按 def.index 挂在义项上（0 俚语 / 1 空 / 9 法律），不是按词平摊'); }
+
+    // ---- 23.2 第 5 条有两个语域：顺序必须是后端给的顺序，前端不重排 ----
+    const r5 = ex.defRegisters(5).map((r) => r.code).join(',');
+    if (r5 !== 'obsolete,slang') {
+        say('  FAIL 第 5 条语域顺序应保持后端给的 obsolete,slang，实际 ' + r5); ok = false;
+    } else {
+        say('  OK   一条释义多个语域时保持后端顺序（前端不重排）');
+    }
+
+    // ---- 23.3 整词汇总：按 code 计数，次数 = 出现在几条释义上 ----
+    const sum = ex.registerSummary.value;
+    if (!Array.isArray(sum)) {
+        say('  FAIL registerSummary 求值为 null（computed 抛错被吞了）'); ok = false; return;
+    }
+    const sumMap = {};
+    sum.forEach((r) => { sumMap[r.code] = r.count; });
+    if (sum.length !== 2 || sumMap.slang !== 2 || sumMap.obsolete !== 1) {
+        say('  FAIL 汇总应为 2 个语域（slang×2 / obsolete×1），实际 ' + JSON.stringify(sumMap));
+        ok = false;
+    } else {
+        say('  OK   整词汇总：俚语 ×2（0 与 5 两条）、已废弃 ×1');
+    }
+
+    // ---- 23.4 隐藏必须报数：topics_hidden 要原样透出，不能被归零 ----
+    const st = ex.tagStats.value;
+    if (!st || st.topics_hidden !== 7 || st.topics_total !== 9 || st.topics_shown !== 2) {
+        say('  FAIL tag_stats 透传不对（应 hidden 7 / total 9 / shown 2），实际 '
+            + JSON.stringify(st)); ok = false;
+    }
+    if (ex.showTagSummary.value !== true) {
+        say('  FAIL showTagSummary 应为 true（有语域 + 有隐藏领域）'); ok = false;
+    } else {
+        say('  OK   隐藏的领域标签原样报数（9 个里只显示 2 个，报 7 个未显示）');
+    }
+
+    // ---- 23.5 只有隐藏领域、没有语域时：汇总条也要出现（否则「少了东西」没人说） ----
+    ex.wordInfo.value = mkMeta({}, { available: true, register_defs: 0, topic_defs: 3,
+                                     topics_total: 4, topics_shown: 0, topics_hidden: 4 });
+    if (ex.showTagSummary.value !== true) {
+        say('  FAIL 没有语域但有隐藏领域时，汇总条仍应出现'); ok = false;
+    }
+    if (ex.registerSummary.value.length !== 0) {
+        say('  FAIL 没有语域时 registerSummary 应为空'); ok = false;
+    }
+
+    // ---- 23.6 没有 tags 的词：一律空、且不抛 ----
+    ex.wordInfo.value = mkMeta(undefined, undefined);
+    const stEmpty = ex.tagStats.value;
+    if (!stEmpty || stEmpty.available !== false || stEmpty.topics_hidden !== 0) {
+        say('  FAIL 缺 tag_stats 时应 available=false / 全 0，实际 ' + JSON.stringify(stEmpty));
+        ok = false;
+    }
+    if (ex.defRegisters(0).length !== 0 || ex.defTopics(0).length !== 0) {
+        say('  FAIL 缺 definition_tags 时应返回空数组'); ok = false;
+    }
+    if (ex.showTagSummary.value !== false) {
+        say('  FAIL 什么都没有时汇总条不该出现'); ok = false;
+    } else {
+        say('  OK   缺字段 / 空词：全空且不抛，available=false 明确表示「没有」而不是「出错」');
+    }
+
+    // ---- 23.7 形态不对（数组 / 字符串 / 数字）不许炸，也不许当对象用 ----
+    ex.wordInfo.value = { word: 'x', metadata: { definition_tags: [1, 2, 3], tag_stats: 'oops' } };
+    if (!Array.isArray(ex.defRegisters(0)) || ex.defRegisters(0).length !== 0) {
+        say('  FAIL definition_tags 是数组时应按「没有」处理'); ok = false;
+    }
+    if (ex.tagStats.value.available !== false) {
+        say('  FAIL tag_stats 是字符串时应按「没有」处理'); ok = false;
+    }
+
+    // ---- 23.8 自相矛盾要暴露：后端说有条目带语域，前端一条都取不到 ----
+    ex.wordInfo.value = mkMeta({}, { available: true, register_defs: 4, topic_defs: 0,
+                                     topics_total: 0, topics_shown: 0, topics_hidden: 0 });
+    if (ex.tagMismatch.value !== true) {
+        say('  FAIL register_defs=4 但 definition_tags 为空时，tagMismatch 必须为 true'
+            + '（否则「数据在、渲染断了」会静默显示成「这个词没有语域」）'); ok = false;
+    } else {
+        say('  OK   数据与渲染自相矛盾时显式报警（tagMismatch）');
+    }
+
+    // ---- 23.9 下标是字符串键：模板传的是数字 def.index ----
+    ex.wordInfo.value = mkMeta({ '12': { registers: [reg('formal', '正式', '书面')] } },
+                               { available: true, register_defs: 1, topic_defs: 0,
+                                 topics_total: 0, topics_shown: 0, topics_hidden: 0 });
+    if (ex.defRegisters(12).length !== 1) {
+        say('  FAIL 数字下标 12 应能取到字符串键 "12" 的标签'); ok = false;
+    }
+    if (ex.defRegisters('12').length !== 1) {
+        say('  FAIL 字符串下标 "12" 也应能取到'); ok = false;
+    }
+
+    ex.wordInfo.value = null;
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
     .then(checkCyStyleSheet)
     .then(checkAntonymTaxonomy)
     .then(checkPolysemyGroups)
+    .then(checkSenseTags)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

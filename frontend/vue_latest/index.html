@@ -228,6 +228,23 @@
                                  不显示组标题，保持 V11.3 的扁平样子。 -->
                             <div class="section">
                                 <h3>📖 释义</h3>
+                                <!-- V11.35：整词的语域汇总。标签文字与顺序都由后端下发，
+                                     前端不保留映射表；隐藏的领域标签必须报数。 -->
+                                <div v-if="showTagSummary" class="def-tag-summary">
+                                    <span class="def-tag-summary-label">语域</span>
+                                    <span
+                                        v-for="r in registerSummary"
+                                        :key="r.code"
+                                        :class="['def-tag', 'def-tag-reg', 'def-tag-reg-' + r.code]"
+                                        :title="r.group"
+                                    >{{ r.label }}<span v-if="r.count > 1"> ×{{ r.count }}</span></span>
+                                    <span v-if="tagStats.topics_hidden > 0" class="def-tag-hidden">
+                                        另有 {{ tagStats.topics_hidden }} 个领域标签未显示
+                                    </span>
+                                    <span v-if="tagMismatch" class="def-tag-hidden">
+                                        ⚠️ 后端报了 {{ tagStats.register_defs }} 条带语域的释义，但一条都没取到
+                                    </span>
+                                </div>
                                 <div v-if="definitionsList.length > 0">
                                     <div
                                         v-for="g in visibleDefinitionGroups"
@@ -258,6 +275,24 @@
                                                     }]"
                                                     @click="retryFailedTranslations"
                                                 >{{ getDefTranslation(def.index) || (isDefTranslationPending(def.index) ? '翻译中…' : '') }}</span>
+                                                <!-- V11.35：**义项级**标签。按 def.index 取，
+                                                     绝不能按词取 —— 同一行的「银行」不是俚语。 -->
+                                                <span
+                                                    v-if="defRegisters(def.index).length > 0 || defTopics(def.index).length > 0"
+                                                    class="def-tags"
+                                                >
+                                                    <span
+                                                        v-for="r in defRegisters(def.index)"
+                                                        :key="'r' + r.code"
+                                                        :class="['def-tag', 'def-tag-reg', 'def-tag-reg-' + r.code]"
+                                                        :title="r.group"
+                                                    >{{ r.label }}</span>
+                                                    <span
+                                                        v-for="t in defTopics(def.index)"
+                                                        :key="'t' + t.raw"
+                                                        class="def-tag def-tag-topic"
+                                                    >{{ t.label }}</span>
+                                                </span>
                                             </div>
                                         </div>
                                         <div v-if="g.hidden > 0" class="more-tip">
@@ -2018,6 +2053,8 @@
          故排在其后；app.js 里也是同样顺序创建 -->
     <script src="js/ai-advice-module.js"></script>
     <script src="js/family-module.js"></script>
+    <!-- V11.35：义项级语域/主题标签（只依赖 ctx.wordInfo，排在任何位置都行） -->
+    <script src="js/sense-tag-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>
