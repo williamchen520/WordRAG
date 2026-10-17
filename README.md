@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.36**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.37**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -16,7 +16,7 @@
 > AI 只负责组织语言，**不产生事实性内容**：数据库里没有的，就直说「数据库中没有相关信息」，
 > 禁止推测、禁止用通用知识补位（连标注「以下为 AI 通用知识」也不行）。
 
-规模：**约 4.25 万行**（前端 1.53 万 / 数据构建 0.91 万 / 服务层 0.55 万 / 词素 0.20 万 / 测试 1.01 万 / 工具 0.07 万，2026-10-17 实测，`tests/measure_code_size.py` 可复现）。
+规模：**约 4.44 万行**（前端 1.58 万 / 数据构建 0.94 万 / 服务层 0.58 万 / 词素 0.20 万 / 测试 1.08 万 / 工具 0.07 万，2026-10-17 V11.37 实测，`tests/measure_code_size.py` 可复现）。
 形态：**模块化单体** —— 一个仓库、一个进程、一个前端（单人开发，不上微服务）。
 
 ---
@@ -96,11 +96,15 @@ python tests/_falsify_v1133.py                  # 假绿检验 V11.33 的 10 项
 python tests/_falsify_v1134.py                  # 假绿检验 V11.34 的 10 项（释义分组/词性归一，含 1 项反向约束）
 python tests/_falsify_v1135.py                  # 假绿检验 V11.35 的 10 项（语域/主题打标，含 1 项反向约束）
 python tests/_falsify_v1136.py                  # 假绿检验 V11.36 的 15 项（搭配网络，含 1 项反向约束 + 2 项数据侧）
+python tests/_falsify_v1137.py                  # 假绿检验 V11.37 的 16 项（ECDICT 补充库，含 1 项反向约束 + 3 项数据侧）
 ./venv_rag/Scripts/python.exe tests/check_collocations.py          # 搭配库守卫：130 项断言（词性权威 / 表结构 / 全库不变量 / 真实词 / API / 前端契约）
 ./venv_rag/Scripts/python.exe tests/measure_collocation_gap.py     # 搭配可行性测量：6 节（语料格式偏差 / 词表交集 / 门槛 / PMI 噪声 / 与 word_freq 对账 / 样例）
 ./venv_rag/Scripts/python.exe web_service/brown_corpus.py          # 语料读取自检（标注 / 纯文本 / 标签归一 / 标点 / 形态门槛 / 文件筛选）
 ./venv_rag/Scripts/python.exe data_processing/build_collocations.py --help  # 搭配表构建（默认干跑，--apply 才写 data/collocations.db）
-./venv_rag/Scripts/python.exe tests/measure_code_size.py           # 代码规模口径（文档里「约 4.25 万行」由它复现）
+./venv_rag/Scripts/python.exe tests/measure_code_size.py           # 代码规模口径（文档里「约 4.44 万行」由它复现）
+./venv_rag/Scripts/python.exe tests/check_ecdict.py                # ECDICT 补充库守卫：232 项断言（表结构 / 全库不变量 / 真英语事实 / 反向约束+判据自检 / API / 前端契约）
+./venv_rag/Scripts/python.exe data_processing/build_ecdict.py --help  # ECDICT 建库（默认干跑，--apply 才写 data/ecdict.db）
+./venv_rag/Scripts/python.exe tests/measure_external_coverage.py   # 外部数据源对账：ECDICT 覆盖（--ecdict 指定导出文件）
 ./venv_rag/Scripts/python.exe tests/check_sense_tags.py            # 义项标签守卫：104 项断言（收敛表 / 表结构 / 不变量 / API 文本对账 / 缺表降级 / 前端契约）
 ./venv_rag/Scripts/python.exe tests/measure_register_gap.py        # 语域与主题测量：9 节，3.3 GB 源 + 238 万行全量一遍过（见第 6.12 节）
 ./venv_rag/Scripts/python.exe data_processing/backfill_sense_tags.py --help  # 义项标签回填（默认干跑，--apply 才写库）
@@ -141,7 +145,7 @@ etymology-rag/
 │   ├── index.html            主页面（单页，四个标签页）
 │   ├── css/style.css         样式（约 4,435 行）
 │   ├── img/ai-icon.png
-│   └── js/                   18 个模块 + app.js（见第 3 节）
+│   └── js/                   19 个模块 + app.js（见第 3 节）
 │
 ├── web_service/              Flask 服务层（线上运行的部分）
 │   ├── web_api.py            主入口：查词 / 搜索 / 翻译 / AI / 布局 / 反馈 / stats
@@ -175,7 +179,7 @@ etymology-rag/
 
 ---
 
-## 3. 前端：18 个模块 + `app.js`
+## 3. 前端：19 个模块 + `app.js`
 
 前端全部走 `window.*` **全局挂载**，**不用 ES Module、不用打包器**（刻意的，因为无构建）。
 
@@ -201,6 +205,7 @@ etymology-rag/
 | `family-module.js` | 270 | 词族学习路径：同族词查询 + 一键加入词表 + 索引未建优雅降级 + **词根/词缀判定与降级说明**（V11.15 / V11.17 / V11.28） |
 | `sense-tag-module.js` | 139 | 义项级**语域 / 主题标签**（V11.35）：按 `def.index` 取标签、汇总条、`topics_hidden` 报数、`tagMismatch` 渲染失败告警。**不含任何中文标签表** —— 文案全部来自后端 `register_taxonomy.py` |
 | `collocation-module.js` | 147 | **搭配网络**（V11.36）：左右两侧 × 实词/介词四组、按共现次数分档配色、`collocHidden` 报数、`db-missing`/`no-data` 两种空状态、防串台（`collocMatchesWord`）。**不存任何阈值与中文词性表** —— 门槛从 `stats` 读、标签由接口下发 |
+| `ecdict-module.js` | 189 | **ECDICT 补充信息**（V11.37）：音标（**英式混排记法，与主库 IPA 分开显示**并标出体系）、屈折表（`as_lemma` 原形→变形 / `as_form` 变形→原形）、中文释义兜底、考试难度分层（八类标签 + 柯林斯星级 + 牛津 3000 + BNC/当代**排名**）。**不存任何中文标签表** —— 全部由接口下发；三种空状态（`db-missing` / `no-entry` / `inflection-only`）分别提示 |
 | `app.js` | 2,324 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
 
 ### 3.2 模块契约（唯一的模块间通信方式）
@@ -208,7 +213,7 @@ etymology-rag/
 - 每个模块定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**，所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里展开进 `return`，
-  暴露给模板（当前 **387 个名字 / 149 项关键接口**）。
+  暴露给模板（当前 **411 个名字 / 149 项关键接口**）。
 - **响应式状态（ref）统一定义在 `app.js` 的 `setup()` 里**，再经 ctx 传给模块 —— 不要新建"模块自己建 ref"的路径。
   ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **155 个点（15 个模块）**，
   而「模块↔模块」只有 **44 个点（8 个模块）** —— 所以 ctx 更像**共享状态中心**，不是网状依赖。
@@ -232,7 +237,7 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 - `plan` 要用 `vocab` 的 `countNewLearnedToday` / `getTodayNewWords` / `getTodayReviewWords` / `saveVocab`
 - `ai-advice` 要用 `report` 的 `getStudyReport` 和 `ai` 的 `aiEnabled`
 - `family` 要用 `vocab` 的 `addToVocabBook` / `isInVocabBook` 和 `ai` 的 `switchTab`
-- `collocation` **目前排在最后**（V11.36，`sense-tag` 之前）：只读 `ctx` 里的后端响应，不建 ref、
+- `collocation` 与 `ecdict` **排在最后**（V11.36 / V11.37）：只读 `ctx` 里的后端响应，不建 ref、
   不依赖别的模块；
   排在 `family` 之后是为了让「新增模块」的 diff 只落在末尾，不搅动既有顺序
 
@@ -268,19 +273,22 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 | `GET /api/vocab/status` · `POST /api/vocab/auth/register` · `/auth/login` · `GET /api/vocab/state` · `POST /api/vocab/sync` · `/logout` | 单词本同步（蓝图 `vocab_sync.py`） |
 | `GET /api/word-family/status` · `/api/word-family/<w>?limit=20` · `/api/word-family/<w>/roots` | 词族（蓝图 `word_family.py`） |
 | `GET /api/word/<w>/collocations?limit=8` | **搭配网络**（V11.36）：左右两侧各分实词/介词两组。缺库 → `available:false` + `reason:'db-missing'`（不是 500，也不拿空列表冒充「没有搭配」）；`limit` 只影响显示、不影响 `pairs_total` |
+| `GET /api/word/<w>/reference` | **ECDICT 补充信息**（V11.37）：音标 / 屈折 / 中文 / 排名 / 考试标签。音标带 `phonetic_scheme` 标明**体系**（`phonetic` 是英式混排记法，**不是** `words.pronunciation` 那套 IPA）；`phonetic_raw:true` 表示这条音标是未规范化原始串（全库 23 条）；`reason` 区分 `db-missing` / `no-entry` / `inflection-only` |
 
 > ⚠️ **`/api/stats` 的 version 可能合法地落后于前端版本号**：`API_VERSION` 是硬编码常量，
 > 只在**后端真改了**时才递增。V11.20～V11.27 全是纯前端迭代，后端一直停在 **V11.19**；
 > **V11.28 第一次**（`word_family.py` 加词根/词缀判定）、**V11.30 第二次**（同文件加了拉丁前缀归一）、
 > **V11.34 第三次**（`query_word_metadata()` 加 `entries` + 新建 `pos_norm.py`）、
 > **V11.35 第四次**（新表 `word_sense_tags` + `definition_tags`/`tag_stats` + 新建 `register_taxonomy.py`）、
-> **V11.36 第五次**（新查询层 `collocation.py` + 新接口 `/collocations` + `--colloc-db` 启动参数），
-> 现在报 **V11.36**。
+> **V11.36 第五次**（新查询层 `collocation.py` + 新接口 `/collocations` + `--colloc-db` 启动参数）、
+> **V11.37 第六次**（新查询层 `ecdict.py` + 新接口 `/reference` + `--ecdict-db` 启动参数），
+> 现在报 **V11.37**。
 > 判断服务新旧仍要看**功能探针**，别只看版本串 —— 它只保证「后端代码是哪一版」，
 > 不保证「端口上跑的进程已重启」。探针示例：
 > `curl /api/word-family/status` 里有没有 `"ranking":"corpus-freq"`（V11.18 起）、
 > `curl /api/word/bank/metadata` 里有没有 `definition_tags`（V11.35 起）、
-> `curl /api/word/take/collocations` 的 `stats` 里有没有 `min_count`（V11.36 起）。
+> `curl /api/word/take/collocations` 的 `stats` 里有没有 `min_count`（V11.36 起）、
+> `curl /api/word/go/reference` 里有没有 `phonetic_scheme` 与 `infl.as_form`（V11.37 起）。
 
 ---
 
@@ -296,7 +304,7 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 | unimorph | 19.0 万词 / 19.3 万条 | 屈折变化关系 |
 | morpholex | 6.9 万词 / 10.6 万条 | 词素切分关系 |
 
-### 5.2 三个运行期数据库
+### 5.2 五个运行期数据库
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
@@ -304,6 +312,7 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 | `data/vocab_user.db` | 用户单词本 / 词表 / 设置 | `vocab_sync.py` | 可删（**但这是用户数据！**） |
 | `data/word_family.db`（约 52 MB） | 词干反查索引（19.2 万词干 / **89.3 万对**，含 V11.30 前缀归一的 5,145 对）+ 语料词频（**21,569 词**，V11.36 重建） | `word_family.py --build`（两遍扫描，约 45 秒） | 可随时重建 |
 | `data/collocations.db`（**6.4 MB**） | **搭配网络**（V11.36）：**149,123 行**共现（左 74,349 / 右 74,774）、**10,628** 个 target、语料 998,360 真词词符 | `data_processing/build_collocations.py --apply`（两遍流式，约 2 分钟） | 可随时重建（**与主库无 JOIN**） |
+| `data/ecdict.db`（**71.4 MB**） | **ECDICT 补充库**（V11.37）：**770,611** 条词 + **81,177** 条屈折边（去重后）+ 11 条 `meta`。补音标 / 屈折 / 中文离线兜底 / 考试难度分层 | `data_processing/build_ecdict.py --apply`（读 66 MB 导出文件，约 1 分钟） | 可随时重建（**与主库无 JOIN**）；源文件 `data/sources/ecdict.csv` 不随仓库分发 |
 
 > ⚠️ **`vocabulary.db` 是只读的构建产物**：**运行期（`web_service/`）绝不允许往它写任何东西**。
 > 派生数据优先建**独立小库**，不要往主库加表 / 加索引。
@@ -726,7 +735,45 @@ target；**加上介词/小品词（`in`/`rp`/`to`）→ 94.2%**（10,628 target
 
 ---
 
-### 6.14 其他
+### 6.14 ECDICT 补充库：三个前提里有两个是错的（V11.37）
+
+**为什么接**：`docs/EXTERNAL_DATA_SOURCES.md` 把自家缺口量了一遍 —— 音标只有 **5.88%**
+（139,948 / 238 万行）、**一张屈折表都没有**（搜 `went` 落不到 `go`）、中文释义完全依赖在线翻译
+接口（503 时整块空白）、没有任何难度分层。ECDICT（MIT，770,611 条）一块数据同时补这四块。
+
+**开工前先把「里面装的是什么形状」量清**，结果三个前提里两个被推翻：
+
+| 我原来以为 | 实测 | 后果 |
+|---|---|---|
+| `exchange` 能解出 **196,391 条边** | **81,177 条**（去重后）。196,391 里含 58,625 个 `0:` 与 58,625 个 `1:` —— 那是**元数据**（`0:原形 / 1:类型`），不是边 | 若按 196,391 建表，边表会**大一倍多**，且 `go → went` 会存两遍 |
+| `1:` 的值是**单一类型** | 是**单字母类型码的拼接串**：13 种取值，`pd` / `dp`（过去式+过去分词同形，如 `cut`）、`s3` / `3s`（复数+三单同形）、`s3d`、`ip` 共 **12,006 条是复合码** | 不拆开就与「原形侧」的 `d:`/`p:` 边对不上，去重失效 → **多出 11,416 条假边** |
+| ECDICT 音标是**纯 ASCII 记法** | **混排记法**：69.59% 含 IPA 字符（`ə`/`ʊ`/`ɑ`/`ɡ`），28.28% 全 ASCII，但重音一律 `'`、长音一律 `:` | 说「ASCII 记法」是错的；正确的说法是「英式混排记法，与主库 IPA 不是一套」 |
+
+**做法**：独立小库 `data/ecdict.db`（71.4 MB，与主库无 JOIN），三张表 ——
+`entries`（770,611 行）/ `inflections`（81,177 条边，`form` 上有索引供反查）/ `meta`（11 条，
+存源文件 sha256、边数、`dangling`、`phonetic_raw`、音标体系说明）。查询层 `web_service/ecdict.py`
+只读，新接口 `/api/word/<w>/reference`。
+
+**三条不许含糊的边界**（都进了守卫）：
+
+1. **音标不许冒充**：`phonetic` 是 ECDICT 的英式写法，`words.pronunciation` 是真 IPA
+   （JSON 数组、`/ˈdɪk.ʃə.nə.ɹi/`）。字段名分开，并下发 `phonetic_scheme`；`phonetic_raw:true`
+   表示这条是**未规范化的原始串**（全库 23 条，形态是 `'/ˈkə:rmədi:/'`、`'英 [bəˈruːk] 美 [...]'`
+   —— 别的词典条目被整段抓进来）。**不清洗**：清洗规则要覆盖「斜杠是真内容」的情况，越洗越容易改错。
+2. **排名不许当频次**：`bnc_rank` / `frq_rank` 是**排名**（越小越常见，截断在 50,000 / 47,062），
+   列名就叫 `*_rank`，前端文案必须带 `#`（`#3,332`）。这是 V11.36「单位不同却直接比大小」的预防针。
+3. **查不到的要说清是哪一种查不到**：`db-missing`（库没建）/ `no-entry`（ECDICT 里没这个词）/
+   `inflection-only`（只有屈折、没有正文条目，如 `abacuse` 是 `abacus` 的古拼写）三态分开。
+
+**`dangling` 是故意保留的**：1,260 个 `0:` 指针指向的原形**不在 entries 里**（`abacuse` /
+`accustome` 这类古语条目）。不丢弃、不静默 —— 入库、写进 `meta`、接口下发 `stats.dangling`、界面显示。
+
+**验收**：`tests/check_ecdict.py` **232 项断言**，其中 §3 用**外部英语事实**当判据（`go→went/gone/
+going/goes`、`child→children`、`good→better/best`、`mouse→mice`），而不是「构建脚本这么说」；
+§4 有**判据自检**（两个内存库证明 `bad_kinds` / `bad_tag_codes` 不是恒真恒假）。
+假绿检验 `tests/_falsify_v1137.py` **16 项全 HIT**（含 1 项反向约束 + 3 项数据侧）。
+
+### 6.15 其他
 
 - 语音输入（手动控制启停）、单词发音（浏览器原生 speechSynthesis）
 - 双语翻译（英→中）、意见反馈
@@ -740,7 +787,7 @@ target；**加上介词/小品词（`in`/`rp`/`to`）→ 94.2%**（10,628 target
 **分层**：
 
 ```
-前端 frontend/vue_latest/   18 个模块 + app.js，全局挂载，无构建
+前端 frontend/vue_latest/   19 个模块 + app.js，全局挂载，无构建
 服务层 web_service/         Flask，1 主入口 + 2 蓝图 + ai_helper + console_io
 构建期（离线）               data_processing/（建库流水线）  morpheme_processing/ → rules/
 archive/                    遗留快照，不参与链路，勿引用
@@ -834,49 +881,53 @@ archive/                    遗留快照，不参与链路，勿引用
 | **V11.34** | **释义按条目拆分**（词汇关系扩展第 3 项，多义/同形异义）：`words` 一行是「词 + 词性 + 词源组」条目（`bank` 13 行），后端按行序拍平、前端切前 5 条 → **26,097 个词超限，其中 12,732 个前 5 条全来自第一个条目**（正是 `draw/run/break/cut/take/set` 这些高频词）。后端新增 `entries`（逐条目 + **归属分区**）、新建 `pos_norm.py` 作词性唯一权威（`adjective`/`adverb` 只来自 wordnet）；前端按组分块、默认 2 组 × 2 条、其余一律报数，翻译改按可见下标补翻。**数据库一条没动**；**第一次动 `web_service/` → `API_VERSION` V11.30 → V11.34**。守卫 2 个（45 项断言）+ 假绿检验 **10 项**全 HIT |
 | **V11.35** | **语域 + 主题打标**（词汇关系扩展第 4 项）：`words` **根本没有 tags 列**（建库只取 `glosses`，`tags`/`topics` 整段丢弃）→ 不是标签稀疏，是「源里有、库里 0 条」。**先订正路线图前提**：「14.7%」实为 **9.76%**（两个分母混用）；「15 种 / 220,099 次」实为 **14 种 / 190,878 次**（逐行子串计数，`formal` 命中 `informal`）。**只能打义项级**：带语域条目里 **19.93%** 只有部分义项带标签（`bank` 第 5 条俚语、第 1 条不是）。新表 `word_sense_tags` 写入 **1,068,425 行**（语域 195,854 / 主题 872,571），覆盖 317,369 个 words 行，旧表前后签名一致；新建 `register_taxonomy.py` 作收敛表唯一权威（14 code / 6 组 / 80 主题名）；后端加 `definition_tags` + `tag_stats`（**隐藏的 topic 必须报数**）；前端每条释义挂自己的标签，**渲染不出来要报警**。`def_index` 对齐靠「干跑全量逐行硬断言，不符即整事务回滚」。**第二次连续动 `web_service/` → `API_VERSION` V11.34 → V11.35**。守卫 104 项断言 + 假绿检验 **10 项**全 HIT
 | **V11.36** | **搭配网络**（词汇关系扩展第 5 项）：开工先量前提，挖出一个**既存缺陷** —— `brown.zip` 是**带词性标注**的语料，而旧分词器用 `[A-Za-z]+` 硬切，把 `np`/`tl` 当成单词，`word_freq` 频次第一成了 **`nn`（169,970 次）**（`in` 被高估 6.7 倍）。新建 `brown_corpus.py` 作**语料读取唯一实现**（标签归一 / 词形门槛 / 文件筛选，带 6 组自检）、`word_freq` 重建后纯标签串 241 → **0** 行（词族 101/101 仍全绿）；再建独立小库 `data/collocations.db`（**149,123 行 / 10,628 个词**，窗口 ±4、`count≥2`、PMI≥1 当门槛、次数当排序，两组分开）。新接口 `/api/word/<w>/collocations` + 前端搭配面板（隐藏必须报数）。**主库一条没动**；**`web_service/` 真改 → `API_VERSION` V11.35 → V11.36**。守卫 **130 项断言** + 假绿检验 **15 项**（含 1 项反向约束 + 2 项数据侧）全 HIT |
+| **V11.37** | **ECDICT 补充库**（外部数据源调研后的第 1 步，接外部数据）：一块数据补四个缺口 —— 音标（主库只有 **5.88%**）、**屈折变化（主库一张表都没有）**、中文释义离线兜底（翻译 503 时）、考试难度分层（纯新增）。开工前量「里面装的是什么形状」，**三个前提里两个被推翻**：`exchange` 的「196,391 条边」含 58,625 个 `0:` 与 58,625 个 `1:`（那是元数据），去重后真值 **81,177**；`1:` 的值是**类型码拼接串**（`pd`/`s3`/`s3d`/`ip` 共 12,006 条复合码），不拆就多出 11,416 条假边；音标**不是纯 ASCII**（69.59% 含 IPA 字符），正确说法是「英式混排记法」。新建独立小库 `data/ecdict.db`（**71.4 MB / 770,611 条 / 81,177 条边**）+ 查询层 `ecdict.py` + 接口 `/api/word/<w>/reference` + 前端「📚 词典补充」面板。三条边界：**音标不许冒充 IPA**（另一套记法、另给 `phonetic_scheme`）、**排名不许当频次**（`bnc_rank`/`frq_rank`，文案带 #）、**三种空状态分开**（`db-missing`/`no-entry`/`inflection-only`）。`dangling` 1,260 个**保留并报数**。**主库一条没动**；`web_service/` 真改（第六次）→ **`API_VERSION` V11.36 → V11.37**。守卫 **232 项断言**（§3 用外部英语事实当判据）+ 假绿检验 **16 项**（含 1 项反向约束 + 3 项数据侧）全 HIT |
 
 > 完整版本历史（含 V10 早期逐版记录、每次事故的根因分析、代码行数统计）见 `docs/VERSION_HISTORY.md`。
 
-### 8.3 当前最新版本：V11.36
+### 8.3 当前最新版本：V11.37
 
-- **做的是「两个本来就相邻的词到底怎么搭配」，但第一件事是发现语料根本没法直接用**。
-  `data/sources/brown.zip` 是**带词性标注**的 Brown（`The/at Fulton/np-tl County/nn-tl …`），
-  旧 `count_words()` 用 `[A-Za-z]+` 在整行原文硬切 → `np` / `tl` 被当成「单词」。
-- **既存缺陷的量化**（`tests/measure_collocation_gap.py`，6 节，只读全量）：
-  `word_freq` 频次第一的「词」是 **`nn`（169,970 次）**，比 `the`（62,946）还高；
-  `in` 旧算 **142,488**、真值 **21,337**；只被旧实现数出来的「小写词」**775 种 / 772,939 次**，
-  其中纯标签串 **241 行 / 772,405 次**；另有 3 个元数据文件（`CONTENTS`/`cats.txt`/`README`）
-  被当语料数了 22,012 token。**词族排序的主信号一直被污染，而界面看不出任何异常。**
+- **这一版不新增功能，先补「基础信息」的四块空白**。`docs/EXTERNAL_DATA_SOURCES.md` 量出：
+  音标只有 **5.88%**（139,948 / 238 万行）、**一张屈折表都没有**（搜 `went` 落不到 `go`）、
+  中文释义全靠在线翻译接口（503 时整块空白）、没有任何难度分层。
+- **开工前量「里面装的是什么形状」，三个前提里两个被推翻**：
+
+  | 我原来以为 | 实测 |
+  |---|---|
+  | `exchange` 能解出 **196,391 条边** | **81,177 条**。196,391 里含 58,625 个 `0:` 与 58,625 个 `1:` —— 那是**元数据**（`0:原形 / 1:类型`），不是边 |
+  | `1:` 的值是**单一类型** | 是**类型码拼接串**：13 种取值，`pd`/`dp`/`s3`/`3s`/`s3d`/`ip` 共 **12,006 条复合码**；不拆就与「原形侧」的 `d:`/`p:` 边对不上，去重失效 → **多出 11,416 条假边** |
+  | ECDICT 音标是**纯 ASCII 记法** | **混排记法**：69.59% 含 IPA 字符（`ə`/`ʊ`/`ɑ`/`ɡ`），28.28% 全 ASCII，但重音一律 `'`、长音一律 `:` |
+
 - **改法**：
-  - 新建 `web_service/brown_corpus.py` 作**语料读取的唯一实现**（249 行）：
-    `TEXT_FILE_RE`（按 `ca01` 式命名筛文件，不用黑名单）、`norm_tag`（剥 `fw-`/`a+b`/`-tl`/
-    `-hl`/`-nc`/`$`/`*`）、`POS_LABEL`（表外返回 `None`，不猜）、`is_word`
-    （`$1,000`/`b-52`/`80%` 不是词）、`iter_sentences`（≥90% token 带 `/` 才按标注拆，
-    纯文本分支保持旧语义）。带 6 组自检。
-  - `word_family.py::count_words()` 改走它，`word_freq` 重建：**21,435 → 21,569 行**，
-    纯标签串 **241 → 0 行**，`tests/test_word_family.py` **101/101 仍全绿**。
-  - `data_processing/build_collocations.py --apply` 产出独立小库 **`data/collocations.db`**
-    （6.4 MB / **149,123 行** / 覆盖 **10,628** 个 target / 语料 998,360 真词词符）。
-    默认干跑，先写 `.tmp` 再 `os.replace`；丢弃 count<2 的 1,228,788 对与词性不合格的
-    130,830 对**都报数**。
-  - 新接口 `/api/word/<w>/collocations`（`limit` 只影响显示、不改总数）+ 前端「🧩 搭配」面板
-    （左右 × 实词/介词四组，次数分档配色，**隐藏条数必须报数**，两种空状态文案不同）。
-- **门槛全是量出来的拐点**：只留实词 `count≥2` 覆盖 70.7%，加介词/小品词 → **94.2%**，
-  「全部词性」99.6% 的代价是把 `the`/`and` 写成搭配；**PMI≥1.0 当门槛**（只滤 8% 实词对）、
-  **组内按次数排序**（纯 PMI 会把 `count=2` 的生僻词顶到最前：`take ← hetman`）。
-- **第五次动 `web_service/`**（新查询层 + 新接口 + `--colloc-db` 参数），
-  所以 **`API_VERSION` V11.35 → V11.36**；**主库 `vocabulary.db` 一条没动**。
-- **已知未修**：① **97.1% 的主库词形永远没有搭配**（141 万词形里只有 41,003 在语料出现过，
-  「没搭配」不能读成「没搭配」）；② 654 个 target 所有共现都 < `min_count`，返回 `no-data`；
-  ③ 小语料 PMI 噪声压不完（`set` 左侧仍是 `hereunto(7)`）；④ 语料是 1961 年的 Brown，
-  不代表当代口语。
+  - 新建独立小库 **`data/ecdict.db`**（71.4 MB / **770,611** 条 / **81,177** 条屈折边 / 11 条 `meta`），
+    三张表：`entries` / `inflections`（`form` 上有索引，供 `went → go` 反查）/ `meta`。
+    构建脚本 `data_processing/build_ecdict.py` 默认干跑，先写 `.tmp` 再 `os.replace`。
+  - 查询层 **`web_service/ecdict.py`**（240 行，只读）+ 新接口 `/api/word/<w>/reference`
+    + 启动参数 `--ecdict-db`（`off` 可关闭）。
+  - 前端新增第 **19** 个模块 `ecdict-module.js`（189 行）+「📚 词典补充」面板：
+    音标（另标体系）、屈折表（原形→变形 + 变形→原形）、中文兜底、考试难度分层
+    （八类标签 + 柯林斯星级 + 牛津 3000 + BNC/当代**排名**）。
+  - 新无头第 **25** 节（10 条断言）：音标与体系说明分两块、查变形词要说出「go 的过去式」、
+    屈折保序、三种空状态分开、只有屈折也显示、排名文案带 `#`、原始串音标标出来、
+    难度字段各走各的、防串台、坏响应兜底。
+- **三条不许含糊的边界**（全进了守卫）：① 音标不许冒充 IPA（另一套记法，另给 `phonetic_scheme`，
+  `phonetic_raw:true` 标出 23 条未规范化原始串）；② 排名不许当频次（`bnc_rank`/`frq_rank`，
+  前端文案带 `#`）；③ 三种空状态分开（`db-missing` / `no-entry` / `inflection-only`）。
+- **`dangling` 是故意保留的**：1,260 个 `0:` 指针指向的原形不在 `entries` 里（`abacuse` / `accustome`
+  这类古语条目）—— 不丢弃、不静默，入库 + 写进 `meta` + 接口下发 + 界面显示。
+- **第六次动 `web_service/`**（新查询层 + 新接口 + `--ecdict-db` 参数），
+  所以 **`API_VERSION` V11.36 → V11.37**；**主库 `vocabulary.db` 一条没动**，
+  `data/word_family.db` 也没动（V11.36 已经重建过）。
+- **已知边界**：① ECDICT 的 `bnc`/`frq` 排名**本身准不准没交叉验证过**（只核了字段存在与非空率）；
+  ② `frq` 是「当代语料排名」但具体语料未标明；③ ECDICT 是作者多年**拼装**的
+  （`cdict` + 网友贡献 + 爬虫），MIT 覆盖的是这份整理结果，**原始出处不可逐条追溯**；
+  ④ 主库 141 万词形里 ECDICT 只覆盖 **26.15%**（但前 2 万词覆盖 **93.91%** —— 分母选对才看得见价值）。
 - 复现：
   ```bash
-  ./venv_rag/Scripts/python.exe tests/measure_collocation_gap.py   # 6 节全量两遍（约 2 分钟）
-  ./venv_rag/Scripts/python.exe tests/check_collocations.py        # 130 项断言（含内建自测 + 真走 Flask 路由）
-  ./venv_rag/Scripts/python.exe tests/_falsify_v1136.py            # 15 项假绿检验（含 2 项数据侧），md5 逐字还原
-  ./venv_rag/Scripts/python.exe data_processing/build_collocations.py           # 干跑
-  ./venv_rag/Scripts/python.exe data_processing/build_collocations.py --apply   # 真写库
+  ./venv_rag/Scripts/python.exe tests/check_ecdict.py              # 232 项断言（含判据自检 + 真走 Flask 路由）
+  ./venv_rag/Scripts/python.exe tests/_falsify_v1137.py            # 16 项假绿检验（含 3 项数据侧），md5 逐字还原
+  ./venv_rag/Scripts/python.exe data_processing/build_ecdict.py           # 干跑，只报数
+  ./venv_rag/Scripts/python.exe data_processing/build_ecdict.py --apply   # 真写库（约 1 分钟）
   ```
 
 ---
@@ -885,14 +936,14 @@ archive/                    遗留快照，不参与链路，勿引用
 
 ### 后端
 - **语言**：Python 3 / **Web 框架**：Flask
-- **数据库**：SQLite（主库约 4.2 GB）+ **三个**独立小库
+- **数据库**：SQLite（主库约 4.2 GB）+ **四个**独立小库
 - **AI 模型**：**本地 Ollama `qwen2.5`**（V11.1 起；无需 API Key，隐私本地化）
 - **索引**：统一索引 + 倒排索引 + 位图索引 + 分类槽索引 + 词族词干反查 + 语料词频
 
 ### 前端
 - **框架**：Vue 3（**CDN 方式，无构建步骤**）
 - **图谱**：Cytoscape.js + fcose 布局
-- **样式**：原生 CSS（4,553 行）
+- **样式**：原生 CSS（4,712 行）
 - **语音**：Web Speech API + speechSynthesis　|　**音效**：Web Audio API（摩斯码 + 电流声）
 
 ### 设计原则
@@ -906,10 +957,10 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | 测试 | 内容 |
 |---|---|
-| `tests/verify_frontend_headless.js` | **前端无头运行时验证（24 节）**：VM 里加载全部 19 个 JS 文件（18 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **387 个名字 / 149 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性；**V11.33 起新增第 21 节**：反义无效条目的隐藏与告知（含反向约束：同样的目标改成正常子类必须全部可见）；**V11.34 起新增第 22 节**：释义按条目分组（多义/同形异义）—— 3 条目 → 3 组带序号、默认 2 组 × 2 条、展开/收起、**核心回归：前 5 条不许全来自第一个条目**、无 `entries` 时的兜底、展开后按原始下标补翻；**V11.35 起新增第 23 节**：义项级语域/主题标签 —— 标签挂在 `def.index` 而不是整词（0 条俚语 / 1 条空 / 第 9 条法律）、多语域顺序原样透传、汇总条计数、`topics_hidden` 与 total/shown 一致、只有隐藏标签时汇总条仍在、缺字段与坏形态兜底、`tagMismatch` 报警、数字与字符串下标都能取；**V11.36 起新增第 24 节**：搭配网络 —— 两组不混排、保序（后端按次数，前端不许按 PMI 重排）、`pairs_total - shown` 报数、`db-missing` 与 `no-data` 分开、请求失败写 `collocError`、**防串台**（上一个词的搭配不许挂到新词上）、坏形态兜底、次数分档 |
+| `tests/verify_frontend_headless.js` | **前端无头运行时验证（25 节）**：VM 里加载全部 20 个 JS 文件（19 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **411 个名字 / 149 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性；**V11.33 起新增第 21 节**：反义无效条目的隐藏与告知（含反向约束：同样的目标改成正常子类必须全部可见）；**V11.34 起新增第 22 节**：释义按条目分组（多义/同形异义）—— 3 条目 → 3 组带序号、默认 2 组 × 2 条、展开/收起、**核心回归：前 5 条不许全来自第一个条目**、无 `entries` 时的兜底、展开后按原始下标补翻；**V11.35 起新增第 23 节**：义项级语域/主题标签 —— 标签挂在 `def.index` 而不是整词（0 条俚语 / 1 条空 / 第 9 条法律）、多语域顺序原样透传、汇总条计数、`topics_hidden` 与 total/shown 一致、只有隐藏标签时汇总条仍在、缺字段与坏形态兜底、`tagMismatch` 报警、数字与字符串下标都能取；**V11.36 起新增第 24 节**：搭配网络 —— 两组不混排、保序（后端按次数，前端不许按 PMI 重排）、`pairs_total - shown` 报数、`db-missing` 与 `no-data` 分开、请求失败写 `collocError`、**防串台**（上一个词的搭配不许挂到新词上）、坏形态兜底、次数分档；**V11.37 起新增第 25 节**：ECDICT 补充信息 —— 音标与体系说明分两块（不许并成 IPA）、查变形词要说出「go 的过去式」、屈折表保序、三种空状态分开、只有屈折也要显示、排名文案带 `#`、原始串音标要标出来、难度字段各走各的、防串台、坏响应兜底 |
 （属性名 + 伪类白名单 —— cytoscape 会把非法选择器**静默降级**，只有这一节能抓住） |
-| `tests/check_ctx_contract.py` | **ctx 契约检查（回归第 7 项，V11.29）**：把 **44 个**「模块↔模块」依赖点冻结成 `tests/ctx_peer_contract.json`，提供方改名/删导出、或依赖面悄悄扩大都要变红；并要求「悬空读」为空（防同名局部变量遮蔽）。分析与 `measure_ctx_surface.py` **共用同一份实现** |
-| `tests/measure_ctx_surface.py` | **ctx 表面测量（V11.29）**：量出耦合的真实形状 —— 读 app.js 核心 ref 的 **155 个点 / 15 个模块** vs 模块↔模块 **44 个点 / 8 个模块**；`--freeze` 重建契约快照 |
+| `tests/check_ctx_contract.py` | **ctx 契约检查（回归第 7 项，V11.29）**：把 **46 个**「模块↔模块」依赖点冻结成 `tests/ctx_peer_contract.json`，提供方改名/删导出、或依赖面悄悄扩大都要变红；并要求「悬空读」为空（防同名局部变量遮蔽）。分析与 `measure_ctx_surface.py` **共用同一份实现** |
+| `tests/measure_ctx_surface.py` | **ctx 表面测量（V11.29）**：量出耦合的真实形状 —— 读 app.js 核心 ref 的 **160 个点 / 16 个模块** vs 模块↔模块 **46 个点 / 8 个模块**；`--freeze` 重建契约快照 |
 | `tests/_falsify_v1126.py` | **假绿检验（V11.26 的 6 项）**：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原 |
 | `tests/_falsify_v1127.py` | **假绿检验（V11.27 的 8 项）**：缩写切句 / 整词边界 / 零题失败态 / Cloze 文件头 / 导入守卫 / 两层空导出 / 露骨内容过滤 |
 | `tests/_falsify_v1128.py` | **假绿检验（V11.28 的 7 项）**：撤判定 / 上限放到无穷 / 清空词缀表 / **反向约束（真词根 `sum` 误当词缀要变红）** / 撤 `roots_ignored` / 前端不接判定 / 换词不清状态 |
@@ -933,7 +984,13 @@ archive/                    遗留快照，不参与链路，勿引用
 | `tests/check_sense_tags.py` | **义项标签守卫（V11.35，104 项断言，7 节）**：① 收敛表自洽（14 code 唯一、表外一律 `None`、态度标签不许混入、`primary_topic` 方向）② 表结构（DDL 从真库读）③ **全库不变量**（`kind` 只有两种、`tag` 全在表内、`def_index` 不越界、topic `rank` 从 0 连续且 `rank=0` 唯一、**「部分义项带语域」的行 29,012 行**）+ **内建自测**（造两个内存库，证明判据不是空转）④ 真实词（`bank` 第 5 条是俚语、第 1 条不是）⑤ **API 端到端**（键是数字串、字段形状、`topics_hidden == total - shown`、**按释义文本与库对账**）⑥ 缺表降级（`available:false`，释义不受影响）⑦ 前端契约（按 `def.index` 取、`topics_hidden` 进模板、模块里不许有中文标签、`app.js` 必须 `...senseTagModule`） |
 | `tests/measure_collocation_gap.py` | **搭配可行性测量（V11.36，只读 6 节，500 个语料文件全量两遍）**：语料格式与旧分词器的偏差（**472 种原始标签 → 80 种基础词性**；旧实现多出 775 种 / 772,939 次「小写词」）/ 词表交集（主库 97.1% 词形在语料里没有）/ 门槛与覆盖（实词 70.7% vs 实词+介词 94.2%）/ PMI 噪声实况 / 与 `word_freq` 逐词对账 / 真实样例（**排序口径与接口一致**：次数优先） |
 | `tests/check_collocations.py` | **搭配库守卫（V11.36，130 项断言，6 节）**：① 词性权威自洽（实词与介词不重叠、标签归一、表外返回 `None`、语料 500 个文件）② 表结构（DDL 从真库读、`meta` 门槛齐全且与实表对账）③ **全库不变量**（无标签串泄漏、词形门槛、词性范围、**独立复算 PMI**、共现次数 ≤ `min(两端频次)×2W`、单侧和 ≤ 词频×2W）+ **内建自测**（两个内存库证明判据不是空转）④ 真实词正反两面（`take` 右侧必须有 place/care/advantage，`bank` 左侧必须有 export-import）⑤ **API 端到端**（真走 Flask 路由：分组与 `pos` 对得上、`pos_label` 非空、`limit` 只改显示、缺库降级 `db-missing`、大小写）⑥ 前端契约（模板引用、不存阈值/中文表、`app.js` 展开、脚本顺序） |
-| `tests/measure_code_size.py` | **代码规模口径（V11.36）**：文档里「约 4.25 万行」「19 个前端文件」这类数字由它一条命令复现（`.py` 五个目录 / `.js`·`.css`·`.html` 递归 `frontend/`，排除 `archive/`·`data/`·`venv_rag/`） |
+| `tests/check_ecdict.py` | **ECDICT 补充库守卫（V11.37，232 项断言，6 节）**：① 表结构（DDL 从真库读、`meta` 11 键、`form` 上有索引、**禁止出现 `count`/`freq` 列名**、主库里不许出现 ECDICT 的表）② **全库不变量**（行数与 `meta` 对账、词形全小写、**元数据码 `0`/`1` 与复合码 `pd`/`s3d` 不许入库**、排名落在 1..50000、音标首尾无残留包裹但**前导单引号必须保留**、`meta.phonetic_raw` 与库里重算一致、`dangling` 与独立 SQL 复算一致）③ **真英语事实当判据**（go→went/gone/going/goes、child→children、good→better/best、mouse→mice、cut 三形同形），并断言错答案（goed/childs/gooder）**绝不出现** ④ 反向约束 + **判据自检**（两个内存库：干净库不许被误报、塞 `pd` 必须被抓） ⑤ API 端到端（真走 Flask 路由：反查 went→go、`inflection-only` 单独成态、大小写、缺库降级、原始串音标） ⑥ 前端契约（脚本顺序、4 个 ref、**前端不许存任何中文标签表或标签码**、三种空状态分支、排名文案带 # ）|
+| `tests/_falsify_v1137.py` | **假绿检验（V11.37 的 16 项）**：删 `f` 类型 / 删 `cet4` 标签 / 屈折标签不返回 / 原始串判据恒假 / 音标体系说明空串 / 缺库报 `available=true` / 缺库 `infl` 给 `None` / `meta.phonetic_raw` 改假数（数据侧）/ 不展开模块 / 不调 `loadEcdict` / 前端私存中文表 / 排名不加 # / 模板不显示体系说明 / **反向约束（`bad_kinds` 放水成恒空）** / **数据侧（插复合码 `pd` + 排名越界）** / **数据侧（删 dangling 边）**。**16/16 全 HIT** |
+| `tests/measure_external_coverage.py` | **外部数据源对账（V11.37，只读）**：ECDICT 对主库各口径的覆盖率（全量 / 纯字母 / 前 2 万·5 万·10 万词）、字段非空率、屈折 `exchange` 去重后边数（**§5 复用 `build_ecdict.edges_from_exchange()`，自己不再另写一份**）、**口径订正**（141 万词形里 31.18% 连纯字母都不是） |
+| `tests/measure_oewn_coverage.py` | **OEWN 2025 对账（V11.37，只读）**：107,519 synset / 指针 / 义项级反义 / 例句 / 领域指针 / 屈折例外，以及**与 SentiWordNet 的对齐实测**（按 offset 只中 0.005%，按「词+义项序号」中 80.48%） |
+| `tests/measure_wordfreq_coverage.py` | **wordfreq 对账（V11.37，只读）**：英语词表 321,180、Zipf 与排名的对照、对主库各口径覆盖率 |
+| `tests/measure_polarity_coverage.py` | **情感极性覆盖率对账（V11.37，只读）**：VADER vs SentiWordNet 对搭配词的覆盖（**11.28% vs 69.37%**）、能算出语义韵的 target 占比（两典并集 95.07%） |
+| `tests/measure_code_size.py` | **代码规模口径（V11.37）**：文档里「约 4.44 万行」「20 个前端文件」这类数字由它一条命令复现（`.py` 五个目录 / `.js`·`.css`·`.html` 递归 `frontend/`，排除 `archive/`·`data/`·`venv_rag/`） |
 | `web_service/brown_corpus.py`（自检） | **语料读取自检（V11.36，6 组）**：标注语料识别 / 纯文本分支保持旧语义 / 标签归一（`fw-`·`a+b`·`-tl`·`-hl`·`-nc`·`$`·`*`）/ 标点判定 / **词形门槛**（`$1,000` 不是词）/ 文件筛选（`CONTENTS` 不算语料） |
 | `tests/_falsify_v1135.py` | **假绿检验（V11.35 的 10 项）**：删 `slang` / `registers_of_raw` 不排序 / `primary_topic` 反向 / 删 `chemistry` / 所有标签挂到 index 0 / `topics_hidden` 恒 0 / 缺表返回 `True` / 前端只取 index 0 / 前端 `topics_hidden` 写死 0 / **反向约束（把「部分义项带标签」的判据放水成恒不成立）** |
 | `tests/_falsify_v1133.py` | **假绿检验（V11.33 的 10 项）**：生造形判据失效 / 撤掉多词判据 / 前缀表改回短优先 / 可分级判据放水 / 改子类常量 / 清空前端隐藏名单 / 去掉 `if (it.hidden) continue` / 不打 `hidden` 标记 / **反向约束（§3 重算比对放水）** / **反向约束（§5 名单比对放水）** |

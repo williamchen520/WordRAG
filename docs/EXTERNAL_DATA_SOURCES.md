@@ -83,10 +83,21 @@
 1. **中文释义离线化** → G9。交集内 368,753 个词形有中文（99.81%）。翻译接口 503 时这是唯一兜底。
 2. **音标** → G1。能补 **125,217** 个词形的缺口（占 1,314,058 缺口的 9.53%；纯字母口径 104,210 / 884,403 = 11.78%）。
    前 2 万词里覆盖率直接到 79.09%。
-3. **屈折变化** → G4。`exchange` 可解析出 **196,391** 条边：
-   `0`原形 58,625 / `1`原形的变形类型 58,625 / `s`复数 33,581 / `i`现在分词 12,650 / `p`过去式 11,711 /
-   `d`过去分词 11,251 / `3`第三人称 8,727 / `r`比较级 713 / `t`最高级 508（无法解析 **30** 条，要报数）。
-   **这直接决定「搜 `went` 能不能落到 `go`」**，而现在主库没有这张表。
+3. **屈折变化** → G4。~~`exchange` 可解析出 196,391 条边~~ —— **这个数字算错了，已订正**。
+
+   > **订正（V11.37 接入时实测）**：`0:`（58,625）与 `1:`（58,625）不是边，是**元数据**
+   > （`0:原形 / 1:这个变形属于什么类型`）。真正可用的边两个来源、去重后 **81,177 条**：
+   > 原形侧 79,146（`p:went` 这种）+ 变形侧 70,633（`0:go/1:p` 还原出来的），两侧重复 68,602（**97.12%**）。
+   >
+   > 还有一个更隐蔽的：`1:` 的值是**类型码拼接串**（`pd`/`dp`/`s3`/`3s`/`s3d`/`ip` 共 **12,006 条复合码**）。
+   > 不拆成单类型，就与原形侧的 `d:`/`p:` 边对不上，去重失效 → **多出 11,416 条假边**。
+   >
+   > 按类型：`s`复数 34,399 / `i`现在分词 12,992 / `p`过去式 12,003 / `d`过去分词 11,537 /
+   > `3`第三人称 8,834 / `r`比较级 850 / `t`最高级 557 / `f`不规则复数 5
+   > （`f` 是第一版漏记的第 10 类，如 `DJs` / `courts-martial` / `frescos`）。
+   > 另有 **1,260 个** `0:` 指针指向**不存在**的古语条目（`abacuse` / `accustome`）—— 保留入库并报数。
+   >
+   > **这直接决定「搜 `went` 能不能落到 `go`」**，而现在主库没有这张表。
 4. **考试难度分层** → 新功能。交集内标签分布：`gre` 7,503 / `toefl` 6,974 / `cet6` 5,407 /
    `ielts` 5,038 / `ky`（考研）4,801 / `cet4` 3,848 / `gk`（高考）3,676 / `zk`（中考）1,603，
    外加 `collins` 星级与 `oxford` 3000 标记。**单词本可以按考试大纲分组、生成「四级里没被六级覆盖的」这类词表。**
@@ -100,6 +111,14 @@ entries(word TEXT PRIMARY KEY, phonetic, translation, definition,
 inflections(lemma TEXT, form TEXT, kind TEXT, PRIMARY KEY(lemma, form, kind)) WITHOUT ROWID;
 meta(key TEXT PRIMARY KEY, value TEXT);   -- 源 URL / 版本 / 构建时间 / 行数
 ```
+
+**音标记法（第一版说错了，已订正）**：第一版写成「ECDICT 音标是 ASCII 记法」。
+实测 **218,065** 条有音标的条目里，**69.59% 含 IPA 专用字符**（`ə` / `ʊ` / `ɑ` / `ɡ`），
+28.28% 全 ASCII（`twi:n` / `ɑ:k`），2.13% 是 `eid` / `si` 这种简化写法 —— 但**重音一律写作 `'`、
+长音一律写作 `:`**。所以准确说法是「**英式混排记法**」，既不是标准 IPA，也不是纯 ASCII。
+接入时字段名与体系说明必须分开下发（`phonetic` + `phonetic_scheme`），**绝不能并进主库那套 IPA**。
+另有 **23 条**是别的词典条目被整段抓进来的原始串（`'/ˈkə:rmədi:/'`、`'英 [bəˈruːk] 美 [...]'`）——
+不清洗（清洗规则要覆盖「斜杠是真内容」的情况，越洗越容易改错），改为如实标出 `phonetic_raw: true`。
 
 **风险（必须写进注释，不许含糊）**：
 - ★ 数据是作者多年**拼装**的（`cdict` + 网友贡献 + 爬虫抓的音标）。MIT 覆盖的是他放出来的这个整理结果，
@@ -249,10 +268,15 @@ meta(key TEXT PRIMARY KEY, value TEXT);   -- 源 URL / 版本 / 构建时间 / �
 
 ## 5 建议的接入顺序（一项一项来，每项独立可验收）
 
-**第 1 步：ECDICT（音标 + 中文 + 屈折 + 考试标签）**
-- 验收口径：`data/ecdict.db` 建立 + `tests/check_ecdict.py`（对账 770,611 行 / 196,391 边 / 30 条解析失败要报数）
+**第 1 步：ECDICT（音标 + 中文 + 屈折 + 考试标签）—— ✅ 已完成（V11.37）**
+- 验收口径：`data/ecdict.db` 建立 + `tests/check_ecdict.py` **232 项断言全通过**
+  （对账 770,611 行 / **81,177 条去重边** / 1,260 个 dangling 报数 / 23 条原始串音标报数）
 - 不变量：主库 `vocabulary.db` **一条不动**；`word_freq` 不动；`bnc_rank`/`frq_rank` 独立成列
 - 这一步同时把 G1（5.88%）、G4（无屈折）、G9（翻译 503）一起解决，性价比最高
+- **实际交付**：库 71.4 MB；查询层 `web_service/ecdict.py`；接口 `/api/word/<w>/reference`；
+  前端第 19 个模块 `ecdict-module.js`；假绿检验 `tests/_falsify_v1137.py` **16/16 HIT**
+- **接的时候才发现的两个坑**（见 §3.1 的订正块）：边数是 **81,177** 不是 196,391；
+  音标是**混排记法**不是 ASCII
 
 **第 2 步：SentiWordNet（语义韵）**
 - 验收口径：`data/polarity.db` + 覆盖率随接口下发（`covered / total`），算不出来的 target **不显示**
@@ -282,8 +306,8 @@ meta(key TEXT PRIMARY KEY, value TEXT);   -- 源 URL / 版本 / 构建时间 / �
 ## 7 复现命令
 
 ```bash
-# 数据先下到临时目录（都不进仓库）
-curl -L -o /tmp/ecdict.csv  https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv
+# 数据先下到临时目录（都不进仓库）；接 ECDICT 时放 data/sources/ 也可以（data/ 已 ignore）
+curl -L -o data/sources/ecdict.csv  https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv
 curl -L -o /tmp/oewn.zip    https://en-word.net/static/english-wordnet-2025.zip && unzip -q /tmp/oewn.zip -d /tmp/oewn
 curl -L -o /tmp/sw.txt      https://raw.githubusercontent.com/aesuli/SentiWordNet/master/data/SentiWordNet_3.0.0.txt
 pip install --target /tmp/wf     wordfreq==3.1.1

@@ -4551,3 +4551,162 @@ input, textarea, select {
     color: #a0a6bb;
     margin-top: 2px;
 }
+
+/* ===== ECDICT 补充信息（V11.37）===== */
+.ecdict-src {
+    font-size: 11px;
+    font-weight: 400;
+    color: #8b93a8;
+    margin-left: 6px;
+}
+
+.ecdict-loading {
+    font-size: 11px;
+    color: #8b93a8;
+}
+
+.ecdict-note {
+    background: #f6f7fb;
+    border: 1px solid #e3e6ef;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 11px;
+    color: #6b7280;
+    line-height: 1.6;
+}
+
+.ecdict-note code {
+    background: #eef0f6;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 10px;
+}
+
+.ecdict-note-warn {
+    background: #fdecea;
+    border-color: #e57373;
+    color: #a5342c;
+}
+
+.ecdict-body {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 12px;
+}
+
+/* 查的是变形词时最该看见的一条，所以给底色 */
+.ecdict-inflect-hint {
+    background: #fff7e0;
+    border-left: 3px solid #e0a63a;
+    border-radius: 3px;
+    padding: 5px 8px;
+    font-size: 12px;
+    color: #6b5320;
+}
+
+.ecdict-lemma {
+    color: #5a67d8;
+}
+
+.ecdict-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ecdict-label {
+    flex: 0 0 46px;
+    font-size: 11px;
+    color: #8b93a8;
+}
+
+.ecdict-phonetic {
+    font-family: Consolas, Menlo, monospace;
+    font-size: 13px;
+    color: #3d4358;
+    background: #f3f4f9;
+    padding: 1px 6px;
+    border-radius: 3px;
+}
+
+/* 音标体系说明：必须显眼但不要抢戏 —— 它是「这不是 IPA」的唯一提示 */
+.ecdict-scheme {
+    font-size: 10px;
+    color: #a0a6bb;
+}
+
+.ecdict-scheme-warn {
+    color: #b45309;
+}
+
+.ecdict-tag {
+    font-size: 10px;
+    color: #2f6b4f;
+    background: #e6f4ec;
+    border: 1px solid #bfe0cf;
+    padding: 1px 6px;
+    border-radius: 3px;
+}
+
+.ecdict-collins {
+    font-size: 11px;
+    color: #d69e2e;
+    letter-spacing: 1px;
+}
+
+.ecdict-oxford {
+    font-size: 10px;
+    color: #2b6cb0;
+    background: #e8f1fb;
+    border: 1px solid #c3daf2;
+    padding: 1px 6px;
+    border-radius: 3px;
+}
+
+/* 排名：与频次不同单位，所以刻意用灰色小字，不和 chip 混在一起 */
+.ecdict-rank {
+    font-size: 10px;
+    color: #8b93a8;
+    font-family: Consolas, Menlo, monospace;
+}
+
+.ecdict-infl-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ecdict-infl {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    background: #f3f4f9;
+    border: 1px solid #e3e6ef;
+    border-radius: 3px;
+    padding: 1px 6px;
+}
+
+.ecdict-infl-form {
+    font-size: 12px;
+    color: #3d4358;
+}
+
+.ecdict-infl-kind {
+    font-size: 10px;
+    color: #a0a6bb;
+}
+
+.ecdict-trans p {
+    margin: 0 0 2px 0;
+    font-size: 12px;
+    color: #4a5068;
+    line-height: 1.65;
+}
+
+.ecdict-foot {
+    font-size: 11px;
+    color: #a0a6bb;
+    margin-top: 2px;
+}

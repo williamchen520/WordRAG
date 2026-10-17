@@ -625,6 +625,126 @@
                                 </div>
                             </div>
 
+                            <!-- ECDICT 补充信息（V11.37）：音标 / 屈折 / 中文兜底 / 考试难度 -->
+                            <!-- ⚠ 这里的音标是 ECDICT 的英式 ASCII 记法（' 重音、: 长音），
+                                 与上方主库的 IPA 不是同一种写法，故独立一行并标出来源体系。 -->
+                            <div v-if="wordInfo" class="section">
+                                <div class="section-head-row">
+                                    <h3>
+                                        📚 词典补充
+                                        <span v-if="ecdictStats.rows" class="ecdict-src">
+                                            ECDICT {{ (ecdictStats.rows / 10000).toFixed(0) }} 万条
+                                        </span>
+                                    </h3>
+                                    <span v-if="ecdictLoading" class="ecdict-loading">查询中…</span>
+                                </div>
+
+                                <div v-if="ecdictError" class="ecdict-note ecdict-note-warn">{{ ecdictError }}</div>
+
+                                <!-- 库没建：说清怎么建，不留白 -->
+                                <div v-else-if="ecdictEmptyReason === 'db-missing'" class="ecdict-note">
+                                    补充库尚未构建。运行
+                                    <code>python data_processing/build_ecdict.py --apply</code>
+                                    （约 1 分钟，只读 ECDICT 导出文件，不碰主库）后刷新本页。
+                                </div>
+
+                                <!-- 词不在 ECDICT：说清这是数据源范围，不是「没有补充信息」 -->
+                                <div v-else-if="ecdictEmptyReason === 'no-entry'" class="ecdict-note">
+                                    ECDICT（77 万条）里没有 <b>{{ ecdictWord }}</b>。
+                                    主库 141 万词形里约三分之一是词组或 Wiktionary 边缘条目，
+                                    ECDICT 覆盖不到它们 —— 这是数据源范围的限制。
+                                </div>
+
+                                <!-- 只有屈折、没有正文条目（如 abacuse：是 abacus 的变形，自己没条目） -->
+                                <div v-else-if="ecdictEmptyReason === 'inflection-only'" class="ecdict-note">
+                                    <b>{{ ecdictWord }}</b> 在 ECDICT 里没有独立条目，
+                                    <span v-if="ecdictInflectedFrom">
+                                        但它是 <b>{{ ecdictInflectedFrom.lemma }}</b>
+                                        的{{ ecdictInflectedFrom.label || ecdictInflectedFrom.kind }}。
+                                    </span>
+                                    <span v-else>但收录了它的屈折变化。</span>
+                                </div>
+
+                                <div v-else-if="ecdictHasContent" class="ecdict-body">
+                                    <!-- 查的是变形词时最重要的一条：它是谁的什么形式 -->
+                                    <div v-if="ecdictInflectedFrom" class="ecdict-inflect-hint">
+                                        <b>{{ ecdictWord }}</b> 是
+                                        <b class="ecdict-lemma">{{ ecdictInflectedFrom.lemma }}</b>
+                                        的{{ ecdictInflectedFrom.label || ecdictInflectedFrom.kind }}
+                                    </div>
+
+                                    <div v-if="ecdictPhonetic" class="ecdict-row">
+                                        <span class="ecdict-label">音标</span>
+                                        <span class="ecdict-phonetic">{{ ecdictPhonetic }}</span>
+                                        <span class="ecdict-scheme">{{ ecdictPhoneticScheme }}</span>
+                                        <span v-if="ecdictRawPhonetic" class="ecdict-scheme ecdict-scheme-warn">
+                                            原始串，含未规范化标注
+                                        </span>
+                                    </div>
+
+                                    <div
+                                        v-if="ecdictTags.length || ecdictCollins || ecdictOxford || ecdictRanks.bnc || ecdictRanks.frq"
+                                        class="ecdict-row"
+                                    >
+                                        <span class="ecdict-label">难度</span>
+                                        <span
+                                            v-for="t in ecdictTags"
+                                            :key="'et-' + t.code"
+                                            class="ecdict-tag"
+                                        >{{ t.label || t.code }}</span>
+                                        <span v-if="ecdictCollins" class="ecdict-collins" :title="'柯林斯 ' + ecdictCollins + ' 星（5 星最常用）'">
+                                            <span v-for="n in ecdictCollins" :key="'st-' + n">★</span>
+                                        </span>
+                                        <span v-if="ecdictOxford" class="ecdict-oxford" title="牛津 3000 核心词">Oxford 3000</span>
+                                        <span v-if="ecdictRanks.bnc" class="ecdict-rank" title="BNC 词频排名，越小越常见（这是排名，不是出现次数）">
+                                            BNC {{ ecdictRankText(ecdictRanks.bnc) }}
+                                        </span>
+                                        <span v-if="ecdictRanks.frq" class="ecdict-rank" title="当代语料词频排名，越小越常见（这是排名，不是出现次数）">
+                                            当代 {{ ecdictRankText(ecdictRanks.frq) }}
+                                        </span>
+                                    </div>
+
+                                    <div v-if="ecdictAsLemma.length" class="ecdict-row">
+                                        <span class="ecdict-label">屈折</span>
+                                        <span class="ecdict-infl-list">
+                                            <span
+                                                v-for="f in ecdictAsLemma"
+                                                :key="'il-' + f.kind + f.form"
+                                                class="ecdict-infl"
+                                            >
+                                                <span class="ecdict-infl-form">{{ f.form }}</span>
+                                                <span class="ecdict-infl-kind">{{ f.label || f.kind }}</span>
+                                            </span>
+                                        </span>
+                                    </div>
+
+                                    <div v-if="ecdictTrans.length" class="ecdict-row">
+                                        <span class="ecdict-label">中文</span>
+                                        <div class="ecdict-trans">
+                                            <p v-for="(t, i) in ecdictTrans" :key="'etr-' + i">{{ t }}</p>
+                                        </div>
+                                    </div>
+
+                                    <!-- 中文缺口的兜底：只有 1,872 条没中文，其中一部分有英文释义 -->
+                                    <div v-else-if="ecdictDefs.length" class="ecdict-row">
+                                        <span class="ecdict-label">英文释义</span>
+                                        <div class="ecdict-trans">
+                                            <p v-for="(d, i) in ecdictDefs" :key="'edf-' + i">{{ d }}</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="ecdict-foot">
+                                        数据源 ECDICT（MIT 许可）· 屈折 {{ ecdictStats.inflections.toLocaleString('en-US') }} 条
+                                        <span v-if="ecdictStats.phonetic_raw > 0">
+                                            · {{ ecdictStats.phonetic_raw }} 条音标是未规范化原始串
+                                        </span>
+                                        <span v-if="ecdictStats.dangling > 0">
+                                            · {{ ecdictStats.dangling }} 个变形指向的原形不在条目里（已保留，未丢弃）
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- 关系词（可展开） -->
                             <div v-if="relationsCount > 0" class="section">
                                 <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span><span v-if="hiddenRelationCount > 0" class="relation-hidden-note" title="这些条目的“反义词”是 Wiki 模板或义项注解被误当成词（例如 antonym(s) of …、by choice），不是词形，故不展示。数据仍在库里，只是不显示。">另有 {{ hiddenRelationCount }} 条无效条目已隐藏</span></h3>
@@ -2131,6 +2251,8 @@
     <script src="js/sense-tag-module.js"></script>
     <!-- V11.36：搭配网络（排在最后，只读 ctx 里的接口响应，不建 ref） -->
     <script src="js/collocation-module.js"></script>
+    <!-- V11.37：ECDICT 补充信息（音标/屈折/中文兜底/考试标签，同样只读 ctx） -->
+    <script src="js/ecdict-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

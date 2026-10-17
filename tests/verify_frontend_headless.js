@@ -3218,6 +3218,153 @@ async function checkCollocations() {
     ex.searchWord.value = '';
 }
 
+
+async function checkEcdict() {
+    say('\n=== 25) ECDICT 补充信息（V11.37）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    // 后端响应形状的工厂：只覆盖本段要动的字段，其余用真接口的默认值
+    const mk = (o) => Object.assign({
+        word: 'go', available: true, found: true, reason: '',
+        phonetic: '', phonetic_raw: false,
+        phonetic_scheme: "ECDICT 英式音标（重音写作 '、长音写作 :，与主库 IPA 不同一套）",
+        translation: [], definition: [], ranks: { bnc: null, frq: null },
+        collins: null, oxford: false, tags: [],
+        infl: { as_lemma: [], as_form: [] },
+        stats: { rows: 770611, inflections: 81177, dangling: 1260, phonetic_raw: 23,
+                 source: 'ECDICT', source_sha256: '', built_at: '' }
+    }, o || {});
+
+    // ---- 25.1 音标必须单独一块，且体系说明随结果下发 ----
+    ex.ecdict.value = mk({ phonetic: 'gou' });
+    const ph = ex.ecdictPhonetic.value;
+    if (ph === null || ph === undefined) {
+        say('  FAIL ecdictPhonetic 求值为 null（computed 抛错被吞了）'); ok = false; return;
+    }
+    if (ph !== 'gou' || !ex.ecdictPhoneticScheme.value) {
+        say('  FAIL 音标/体系说明没取到：' + JSON.stringify([ph, ex.ecdictPhoneticScheme.value]));
+        ok = false;
+    } else {
+        say('  OK   音标与体系说明分成两块（不会被当成主库那套 IPA）');
+    }
+
+    // ---- 25.2 查变形词：要说出「它是谁的什么形式」 ----
+    ex.ecdict.value = mk({
+        word: 'went',
+        infl: { as_lemma: [], as_form: [{ lemma: 'go', kind: 'p', label: '过去式' }] }
+    });
+    const from = ex.ecdictInflectedFrom.value;
+    if (!from || from.lemma !== 'go' || from.label !== '过去式') {
+        say('  FAIL went 应提示「go 的过去式」，实际 ' + JSON.stringify(from)); ok = false;
+    } else if (ex.ecdictAsLemma.value.length !== 0) {
+        say('  FAIL went 自己不该有「它的变形」'); ok = false;
+    } else {
+        say('  OK   反查命中：went →「go 的过去式」，且不把 went 当成原形');
+    }
+
+    // ---- 25.3 原形词的屈折表原样透传（顺序由后端定，前端不重排） ----
+    ex.ecdict.value = mk({
+        infl: { as_lemma: [
+            { form: 'goes', kind: '3', label: '第三人称单数' },
+            { form: 'going', kind: 'i', label: '现在分词' },
+            { form: 'gone', kind: 'd', label: '过去分词' },
+            { form: 'went', kind: 'p', label: '过去式' }], as_form: [] }
+    });
+    const forms = ex.ecdictAsLemma.value.map((x) => x.form).join(',');
+    if (forms !== 'goes,going,gone,went') {
+        say('  FAIL 屈折顺序应保持后端给的顺序，实际 ' + forms); ok = false;
+    } else {
+        say('  OK   屈折表保序（goes,going,gone,went），标签全部由后端下发');
+    }
+
+    // ---- 25.4 三种空状态必须能分开（模板各有分支） ----
+    ex.ecdict.value = mk({ available: false, found: false, reason: 'db-missing' });
+    const r1 = ex.ecdictEmptyReason.value;
+    ex.ecdict.value = mk({ available: true, found: false, reason: 'no-entry' });
+    const r2 = ex.ecdictEmptyReason.value;
+    ex.ecdict.value = mk({ reason: 'inflection-only' });
+    const r3 = ex.ecdictEmptyReason.value;
+    ex.ecdict.value = mk({ phonetic: 'gou' });
+    const r4 = ex.ecdictEmptyReason.value;
+    if (r1 !== 'db-missing' || r2 !== 'no-entry' || r3 !== 'inflection-only' || r4 !== '') {
+        say('  FAIL 空状态分不清：' + JSON.stringify([r1, r2, r3, r4])); ok = false;
+    } else {
+        say('  OK   三种空状态分开（db-missing / no-entry / inflection-only），正常态为空串');
+    }
+
+    // ---- 25.5 只有屈折、没有正文：hasContent 靠自己那半也要为 true ----
+    ex.ecdict.value = mk({
+        reason: 'inflection-only',
+        infl: { as_lemma: [{ form: 'abacuses', kind: 's', label: '复数' }], as_form: [] }
+    });
+    if (ex.ecdictHasContent.value !== true) {
+        say('  FAIL 只有屈折时 ecdictHasContent 应为 true'); ok = false;
+    } else {
+        say('  OK   只有屈折没有正文时照样显示（不为空就不藏）');
+    }
+
+    // ---- 25.6 排名不是频次：文案必须带 # 且千分位，方向不能反 ----
+    ex.ecdict.value = mk({ ranks: { bnc: 3332, frq: null } });
+    const t = ex.ecdictRankText(3332);
+    const t0 = ex.ecdictRankText(null);
+    if (t !== '#3,332' || t0 !== '') {
+        say('  FAIL 排名文案应为 #3,332 / 空串，实际 ' + JSON.stringify([t, t0])); ok = false;
+    } else {
+        say('  OK   排名文案 #3,332（带 #，不会被当成出现次数），空值不出文案');
+    }
+
+    // ---- 25.7 原始串音标要能被标出来（否则用户会以为是规范音标） ----
+    ex.ecdict.value = mk({ phonetic: "/'klæsis/", phonetic_raw: true });
+    if (ex.ecdictRawPhonetic.value !== true) {
+        say('  FAIL phonetic_raw=true 时 ecdictRawPhonetic 应为 true'); ok = false;
+    } else {
+        say('  OK   未规范化音标被标出（原始串不清洗，但必须承认它是原始串）');
+    }
+
+    // ---- 25.8 难度分层：标签/星星/牛津 3000 各走各的 ----
+    ex.ecdict.value = mk({
+        tags: [{ code: 'gk', label: '高考' }, { code: 'cet4', label: '四级' }],
+        collins: 5, oxford: true
+    });
+    const tg = ex.ecdictTags.value.map((x) => x.label).join('/');
+    if (tg !== '高考/四级' || ex.ecdictCollins.value !== 5 || ex.ecdictOxford.value !== true) {
+        say('  FAIL 难度字段没取到：' + JSON.stringify([tg, ex.ecdictCollins.value, ex.ecdictOxford.value]));
+        ok = false;
+    } else {
+        say('  OK   考试标签用后端下发的中文（高考/四级），柯林斯 5 星与牛津 3000 独立');
+    }
+
+    // ---- 25.9 防串台：数据属于上一个词时不许当成本词的数据 ----
+    ex.ecdict.value = mk({ word: 'go', phonetic: 'gou' });
+    ex.searchWord.value = 'run';
+    if (ex.ecdictMatchesWord.value !== false) {
+        say('  FAIL 数据属于 go 而当前词是 run 时，ecdictMatchesWord 应为 false'); ok = false;
+    } else {
+        ex.searchWord.value = 'go';
+        if (ex.ecdictMatchesWord.value !== true) {
+            say('  FAIL 词一致时 ecdictMatchesWord 应为 true'); ok = false;
+        } else {
+            say('  OK   防串台：只有数据属于当前词时才认为匹配');
+        }
+    }
+
+    // ---- 25.10 坏形态兜底：null / 字符串不许让模板炸 ----
+    ex.ecdict.value = null;
+    const a = ex.ecdictTrans.value, b = ex.ecdictTags.value, c = ex.ecdictAsLemma.value;
+    ex.ecdict.value = 'broken';
+    const d = ex.ecdictRanks.value;
+    if (!Array.isArray(a) || !Array.isArray(b) || !Array.isArray(c)
+        || !d || typeof d !== 'object') {
+        say('  FAIL 坏响应没被兜成空结构：' + JSON.stringify([a, b, c, d])); ok = false;
+    } else {
+        say('  OK   坏响应兜底：null / 字符串都退回空数组 / 默认 ranks');
+    }
+
+    ex.ecdict.value = {};
+    ex.searchWord.value = '';
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -3226,6 +3373,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkPolysemyGroups)
     .then(checkSenseTags)
     .then(checkCollocations)
+    .then(checkEcdict)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

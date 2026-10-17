@@ -55,6 +55,8 @@ from register_taxonomy import (
 )
 # V11.36：搭配查询层（只读 data/collocations.db；门槛从库里的 meta 表读，不在代码里写死）
 import collocation as collocation_query
+# V11.37：ECDICT 补充库（音标 / 屈折 / 中文离线兜底 / 考试标签；独立小库，不碰主库）
+import ecdict as ecdict_query
 
 # 导入 AI 助手
 try:
@@ -68,7 +70,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.36'
+API_VERSION = 'V11.37'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -354,6 +356,27 @@ def api_word_collocations(word):
         limit = 8
     limit = max(1, min(limit, 30))
     return jsonify(collocation_query.get_collocations(word, limit))
+
+
+@app.route('/api/word/<word>/reference')
+def api_word_reference(word):
+    """查询单词的 ECDICT 补充信息（V11.37）
+
+    数据来自独立小库 `data/ecdict.db`（`data_processing/build_ecdict.py` 构建），
+    **不碰主库**。返回四类主库没有或极缺的信息：
+
+      · `phonetic` —— ⚠ 英式 **ASCII 记法**（`'dikʃәnәri`），**不是**主库
+        `words.pronunciation` 的 IPA；`phonetic_scheme` 里写明了这一点，
+        前端必须能标出来源，不许混在同一个字段里显示。
+      · `infl.as_lemma` / `infl.as_form` —— 屈折变化（主库一张表都没有）：
+        前者是「这个词的变形」，后者是「它是哪个词的变形」（查 `went` → `go`）。
+      · `translation` —— 中文释义，翻译接口 503 时的离线兜底。
+      · `tags` / `collins` / `oxford` / `ranks` —— 考试难度分层（纯新增）。
+
+    库不存在时返回 `available: false`，与搭配库 / 词族索引同一种降级方式。
+    """
+    word = word.lower().strip()
+    return jsonify(ecdict_query.get_reference(word))
 
 
 @app.route('/api/word/<word>/network')
@@ -1544,6 +1567,8 @@ def main():
                         help='V11.15 词族反查库路径（默认 data/word_family.db；设为 off 可关闭词族功能）')
     parser.add_argument('--colloc-db', default=None,
                         help='V11.36 搭配库路径（默认 data/collocations.db；设为 off 可关闭搭配功能）')
+    parser.add_argument('--ecdict-db', default=None,
+                        help='V11.37 ECDICT 补充库路径（默认 data/ecdict.db；设为 off 可关闭补充信息）')
     args = parser.parse_args()
 
     global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
@@ -1570,6 +1595,11 @@ def main():
     if getattr(args, 'colloc_db', None) != 'off':
         collocation_query.set_colloc_db(getattr(args, 'colloc_db', None)
                                         or os.path.join(_PROJECT_ROOT, 'data', 'collocations.db'))
+
+    # V11.37：ECDICT 补充库（独立小库，需先跑 data_processing/build_ecdict.py --apply）
+    if getattr(args, 'ecdict_db', None) != 'off':
+        ecdict_query.set_ecdict_db(getattr(args, 'ecdict_db', None)
+                                   or os.path.join(_PROJECT_ROOT, 'data', 'ecdict.db'))
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)

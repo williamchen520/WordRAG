@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.36';
+var APP_VERSION = 'V11.37';
 
 // ==================== 图谱配置常量 ====================
 
@@ -301,6 +301,11 @@ createApp({
         var collocLoading = ref(false);
         var collocError = ref('');
         var collocWord = ref('');             // 这份数据属于哪个词（防旧词数据串台）
+        // V11.37：ECDICT 补充信息（ecdict-module.js）
+        var ecdict = ref({});                 // 接口原样响应
+        var ecdictLoading = ref(false);
+        var ecdictError = ref('');
+        var ecdictWord = ref('');              // 这份数据属于哪个词（防旧词数据串台）
         // V11.13：主动回忆测验
         var quizActive = ref(false);
         var quizMode = ref('choice');       // choice / spell
@@ -1116,6 +1121,8 @@ createApp({
                     renderGraph(word, data);
                     // V11.36：搭配是「这个词怎么用」，跟词一起取（独立小库，单表单词查询）
                     if (ctx.loadCollocations) ctx.loadCollocations(word);
+                    // V11.37：ECDICT 补充信息（音标 / 屈折 / 中文离线兜底 / 考试标签）
+                    if (ctx.loadEcdict) ctx.loadEcdict(word);
                 })
                 .catch(function(err) {
                     error.value = '查询失败：' + err.message;
@@ -1347,6 +1354,8 @@ createApp({
             resetWordFamily();
             // V11.36：搭配面板同理
             if (ctx.resetCollocations) ctx.resetCollocations();
+            // V11.37：ECDICT 补充信息
+            if (ctx.resetEcdict) ctx.resetEcdict();
         }
 
         // 翻译「当前可见」的例句：折叠时只翻前 2 条，展开后翻到上限
@@ -1736,6 +1745,11 @@ createApp({
             collocLoading: collocLoading,
             collocError: collocError,
             collocWord: collocWord,
+            // V11.37：ECDICT 补充信息
+            ecdict: ecdict,
+            ecdictLoading: ecdictLoading,
+            ecdictError: ecdictError,
+            ecdictWord: ecdictWord,
             wordInfo: wordInfo,
         };
 
@@ -1786,6 +1800,10 @@ createApp({
         // V11.36：搭配网络 —— 排在最后，diff 只落在末尾
         var collocationModule = window.createCollocationModule(ctx);
         for (var k in collocationModule) { ctx[k] = collocationModule[k]; }
+
+        // V11.37：ECDICT 补充信息
+        var ecdictModule = window.createEcdictModule(ctx);
+        for (var k in ecdictModule) { ctx[k] = ecdictModule[k]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2034,6 +2052,7 @@ createApp({
         ...aiAdviceModule,
         ...familyModule,
         ...collocationModule,   // V11.36：搭配网络（左/右 × 实词/介词）
+        ...ecdictModule,        // V11.37：ECDICT 补充信息（音标/屈折/中文/考试标签）
             // 版本号
             appVersion: APP_VERSION,
 
@@ -2304,6 +2323,11 @@ createApp({
             collocLoading: collocLoading,
             collocError: collocError,
             collocWord: collocWord,
+            // V11.37：ECDICT 补充信息
+            ecdict: ecdict,
+            ecdictLoading: ecdictLoading,
+            ecdictError: ecdictError,
+            ecdictWord: ecdictWord,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

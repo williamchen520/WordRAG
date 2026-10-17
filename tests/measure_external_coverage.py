@@ -210,24 +210,26 @@ def main():
     print('  两者不能直接比较大小，接进来必须单独建一列 rank，不许冒充 count（否则重演 V11.36 那类事故）。')
 
     hr('§5 屈折变化：exchange 能给出多少条 (原形 → 变形) 边')
-    code_name = {'p': '过去式', 'd': '过去分词', 'i': '现在分词', '3': '第三人称单数',
-                 'r': '比较级', 't': '最高级', 's': '复数', '0': '原形', '1': '原形的变形'}
-    edges = 0
-    per_code = Counter()
-    bad = 0
-    for w, raw in exch.items():
-        for part in raw.split('/'):
-            code, _, form = part.partition(':')
-            if code in code_name and form.strip():
-                edges += 1
-                per_code[code] += 1
-            else:
-                bad += 1
+    # ⚠️ 这里**直接复用** `data_processing/build_ecdict.py` 的实现（单一实现铁律）：
+    #    本脚本第一版自己另写了一份，把 `0:`/`1:` 当成边、还把 `pd`/`s3` 整串当类型码，
+    #    量出 196,391 条 —— 真值 81,177。（`0:`/`1:` 是元数据，`1:` 是拼接串）
+    sys.path.insert(0, os.path.join(ROOT, 'data_processing'))
+    import build_ecdict as be      # noqa: E402
+    fwd, bwd, est = be.edges_from_exchange(exch)
+    edges, gone = be.dedupe_edges(fwd, bwd, set(mask))
+    per_code = Counter(k for _lm, _fm, k in edges)
     n_exch = len(exch)
     print('带 exchange 的词形   %s  = %.2f%%' % (format(n_exch, ','), n_exch * 100.0 / n_word))
-    print('可解析的变形边       %s（无法解析 %d 条）' % (format(edges, ','), bad))
+    print('原形侧 / 变形侧       %s / %s' % (format(len(fwd), ','), format(len(bwd), ',')))
+    print('两侧重复             %s  = 两侧合计的 %.2f%%'
+          % (format(gone['两侧重复'], ','),
+             gone['两侧重复'] * 100.0 / max(1, len(fwd) + len(bwd))))
+    print('**去重后边数**       %s（这才是能入库的条数）' % format(gone['去重后'], ','))
+    print('复合类型码           %s 条（`pd`/`s3`/`3s`/`s3d`/`ip`，必须按字符拆）'
+          % format(est.get('复合类型码', 0), ','))
+    print('原形指针不存在       %s 个（保留入库并报数，不静默丢）' % format(gone['dangling'], ','))
     for c, n in per_code.most_common():
-        print('   %s %-12s %s' % (c, code_name[c], format(n, ',')))
+        print('   %-2s %-12s %s' % (c, be.ec.INFLECTION_KINDS.get(c, '?'), format(n, ',')))
 
     hr('§6 中文释义与考试标签：主库能覆盖到多少')
     n_trans = sum(1 for w in both if mask[w] & F_TRANS)

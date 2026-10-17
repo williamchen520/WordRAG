@@ -30,7 +30,7 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以那几版 `APP_VERSION` 一路往前、`API_VERSION` 一直停在 V11.30（**相差几个版本是正常的**）。**V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增 → 两者同步到 V11.34**；**V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、新建 `register_taxonomy.py` 而第四次递增 → 两者同步到 V11.35**；**V11.36 因为新接口 `/api/word/<w>/collocations`、新查询层 `collocation.py`、新建 `brown_corpus.py` 而第五次递增 → 两者同步到 V11.36**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以那几版 `APP_VERSION` 一路往前、`API_VERSION` 一直停在 V11.30（**相差几个版本是正常的**）。**V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增 → 两者同步到 V11.34**；**V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、新建 `register_taxonomy.py` 而第四次递增 → 两者同步到 V11.35**；**V11.36 因为新接口 `/api/word/<w>/collocations`、新查询层 `collocation.py`、新建 `brown_corpus.py` 而第五次递增 → 两者同步到 V11.36**；**V11.37 因为新接口 `/api/word/<w>/reference`、新查询层 `ecdict.py` 而第六次递增 → 两者同步到 V11.37**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
 | 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
@@ -248,11 +248,14 @@ python tests/_falsify_v1135.py
 & f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_collocations.py --help
 #   搭配表构建（默认干跑，`--apply` 才写 data/collocations.db；先写 .tmp 再 os.replace）
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_code_size.py
-#   代码规模口径（文档里的「约 4.25 万行」「19 个前端文件」由它复现）
+#   代码规模口径（文档里的「约 4.44 万行」「20 个前端文件」由它复现）
 # —— 外部数据源对账（`docs/EXTERNAL_DATA_SOURCES.md` 里每个覆盖率都由这四条复现）——
 #   数据文件先下到临时目录，都不进仓库；命令见该文档 §7
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_external_coverage.py --ecdict <ecdict.csv>
-#   ECDICT：770,611 行 / 前 2 万词覆盖 93.91% / 屈折 196,391 条边
+#   ECDICT：770,611 行 / 前 2 万词覆盖 93.91% / 屈折**去重后 81,177 条边**
+#   ⚠️ §5 已改成**复用** `data_processing/build_ecdict.py` 的 `edges_from_exchange()` +
+#   `dedupe_edges()`（单一实现铁律）。第一版这里自己另写了一份，把 `0:`/`1:` 当成边、
+#   把 `pd`/`s3` 整串当类型码，量出 196,391 —— 真值 81,177。
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_oewn_coverage.py --oewn <oewn2025 目录> --sentiwordnet <sw.txt>
 #   OEWN 2025：107,519 个 synset / 义项级反义 3,994 对 / **offset 对齐只命中 0.005%**（详见 §6 坑表）
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_wordfreq_coverage.py --wordfreq-path <pip --target 目录>
@@ -310,6 +313,7 @@ V11.16 起 `web_api.py` / `ai_helper.py` / `word_family.py` 会自己做这个�
 ```bash
 curl http://localhost:5000/api/stats                  # 看 version
 curl http://localhost:5000/api/word-family/status     # 看功能探针（更可靠）
+curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phonetic_scheme 才是新进程
 ```
 
 - 端口上很可能有**上一次留下的旧进程**（2026-10-16 在 5000 端口先后发现过 V11.13、V11.15 的僵尸进程，
@@ -320,6 +324,8 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
   不说明「端口上进程重启过」。
 - 所以要验的是**功能探针**：`/api/word-family/status` 的 JSON 里有没有 `"ranking":"corpus-freq"` 和 `freq_words`。
   没有 = 端口上是 **V11.18 之前的旧进程**（缺词频排序），必须重启。
+  再往后的形状：`/api/word/take/collocations` 有 `stats.min_count` = ≥ V11.36；
+  `/api/word/take/reference` 有 `phonetic_scheme` = V11.37。
 - 反过来，**前端静态文件是 Flask 按请求读盘的**，改完立刻生效，**不需要重启服务**。
 
 ---
@@ -392,6 +398,11 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **统计产物的门槛写在代码里 = 和第二份真相** | V11.36：`window` / `min_count` / `corpus_tokens` 全部存进 `data/collocations.db` 的 `meta` 表，查询层照读。若代码里再写一份「按 3 过滤」，而库里是按 2 建的，用户看到的 `pairs_total` 和 `shown` 就会自相矛盾。同理**守卫必须能独立复算**：库里另存 `targets.freq` 与 `collocations.colloc_freq`，否则只能拿生成它的代码自证（假绿检验 O 项专盯这条）。 |
 | **验证脚本的「排序口径」必须与被测接口一致** | V11.36：`measure_collocation_gap.py` §6 第一版按 PMI 列样例，于是文档里 `take` 的搭配写成 `precedence(2)`/`vows(3)`，而界面上是 `place(34)`/`care(22)` —— 同一份数据两种顺序，**看样例会得出错误结论**。这和「时间口径必须与被测代码一致（凌晨一片红先怀疑时区）」是同一类坑：口径不一致的验证，绿了也不算证据。 |
 | **`for w in keys: 内部再跑一次全表查询` = 脚本「卡住」而不是「失败」** | V11.36：守卫里写 `[w for w in tmap if w not in {r[0] for r in conn.execute('SELECT DISTINCT word ...')}]`，于是 11,282 个词各扫一遍 149,123 行（约 17 亿行次）—— 脚本不报错、只是一直转，比报错难查得多。**集合先算一次**；同类：批量循环里出现 `conn.execute`，先数一下迭代次数 × 表行数。 |
+| **`'' or X` 还是等于 `X` —— 第二次踩同一个坑** | V11.37：假绿检验 E 项想把 `PHONETIC_SCHEME` 改空，写成 `PHONETIC_SCHEME = '' or "ECDICT 英式音标…"` —— Python 里 `'' or X` 就是 `X`，**等于没改**，检验报 MISS 还以为是守卫有漏洞。V11.35 踩过 `0 or X`，这次换成空串照样中招。**「改坏」只有三种可靠形状：删掉那一行、`X if False else Y`、换成字面量假值（`None` / `0` / `"X"`）；别用 `A or B` 造句。** 判据也要能区分「值变空」与「值没变」—— 断言串写 `音标体系说明没提到体系名称` 而不是 `说明为空`。 |
+| **改构建脚本不会让守卫变红（守卫读的是已建好的那个库）** | V11.37：假绿检验 H 项去改 `build_ecdict.py` 里的 `meta.phonetic_raw`，怎么改都 MISS —— 因为 `tests/check_ecdict.py` 读的是 `data/ecdict.db` 的 `meta` 表，**不重建库就永远读到旧值**（重建要 1 分钟）。**改代码的检验只能证明「代码会打出新值」，证明不了「守卫会拦住新值」** → 改成数据侧：把坏库的 `meta.phonetic_raw` 改成 999，立刻红。**凡是「守卫读产物」的模块（任何 `data/*.db`），假绿检验一律在产物上动手。** |
+| **插一行注释不等于删掉那行代码** | V11.37：假绿检验 A 项要验「`f` 编码必须在表里」，我在 `INFLECTION_KINDS` 开头插了一行注释就去跑 —— `'f': '不规则复数',` 那行**还在表里**，守卫当然绿，报 MISS。**「改坏」必须是语义上的改坏**（删那一行 / 改值 / 改返回），并且改完 `grep` 一眼确认目标字符串真的没了。这一条和上一条是同一个病：**检验脚本自己会伪造结论**。 |
+| **编码列的值可能是「拼接串」，不是单值** | V11.37：ECDICT 的 `exchange` 里 `1:` 看着是「类型」，实测 13 种取值里有 `pd` / `dp` / `s3` / `3s` / `s3d` / `ip` —— **12,006 条是两个以上类型码拼在一起**（`cut` 的过去式与过去分词同形）。第一版探针按「值长度」统计却没打印，直接把它当成「一个不存在的类型」跳过，于是与原形侧的 `d:`/`p:` 边对不上、去重失效、多出 **11,416 条假边**。**枚举字段先 `Counter` 一遍全部取值再下结论**；出现意料外的值先想「是不是拼起来的」。 |
+| **同一套字母，可能是两套记法** | V11.37：上一轮调研把 ECDICT 的 `phonetic` 写成「纯 ASCII 记法」，实测量出来 **69.59% 含 IPA 专用字符**（`ə` / `ʊ` / `ɑ` / `ɡ`），只有 28.28% 是全 ASCII 的 `twi:n` 式写法 —— 也就是说它是**英式音标混排**（重音 `'`、长音 `:`），与主库 `words.pronunciation` 的**真 IPA**（`/ˈdɪk.ʃə.nə.ɹi/`）**不是一套**。**「看起来都是音标」不能当证据**：接外部数据时，先统计它的字符集再决定要不要拼进同一栏；拼错了用户看到的是两套记法混在一行，不会报错。 |
 | **WordNet 的 offset 不是稳定 ID，是文件内字节偏移** | 2026-10-17 调研：SentiWordNet 按 WordNet 3.0 的 offset 索引，OEWN 也是 WordNet，直觉上能直接对上 —— 实测 **只命中 6 / 117,659 = 0.005%**（OEWN 重新排版，偏移变成 `1740, 2102, 2320…`，PWN 3.0 是 `1740, 2098, 2312…`）。换成「词 + 义项序号」（`index.<pos>` 的偏移顺序）才到 **80.48%**，另有 10.63% 的 lemma 在 OEWN 里不存在。**跨资源对齐要靠义项序号或 sense_key，绝不能靠 offset 数值，也绝不能因为「都叫 WordNet」就假设同一套编号。** 复现：`tests/measure_oewn_coverage.py --sentiwordnet <sw.txt>` §5。 |
 | **「覆盖率低」先看分母是不是垃圾** | 2026-10-17 调研：ECDICT 对主库全量词形的覆盖只有 **26.15%**，看着像「不划算」；但 141 万词形里 **31.18% 连纯字母都不是**（标点、带引号的短语、`aaaai` 这种字母游戏残留），换成「按义项数排序的前 2 万词」分母，覆盖率是 **93.91%**。**判断一个数据源值不值得接，要拿「用户真会查的词」当分母**；分母选错，结论会反向。 |
 | **Windows 上 `pathlib.write_text` / `open(...,'w')` 会把整份文件转成 CRLF** | 2026-10-17：用 `p.write_text(s, encoding='utf-8')` 改四份纯 LF 的文档，结果**每一行**都变成 `\r\n`（`git diff --numstat` 会显示整文件重写），而所有行尾守卫看的是**工作树**。要保留原行尾必须用 **`newline=''`** 或直接走二进制（`read_bytes()` → `replace(b'\r\n', b'\n')` → `write_bytes()`）。**这类改动不会报错，只会让 diff 变成整文件** —— 提交前先看 `--numstat`，别只看 `--stat`。 |

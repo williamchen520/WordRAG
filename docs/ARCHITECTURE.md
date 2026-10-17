@@ -13,15 +13,16 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **4.25 万行**（frontend 15,297 / data_processing 9,076 / web_service 5,480 /
-  morpheme_processing 1,954 / tests 10,071 / tools 654 = 42,532）
-  （2026-10-17 实测：V11.36 交付时为 41,717，之后的**外部数据源调研**加了 4 个测量脚本 +815 行，
-  未改业务代码、未动版本号。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **4.44 万行**（frontend 15,791 / data_processing 9,438 / web_service 5,750 /
+  morpheme_processing 1,954 / tests 10,827 / tools 654 = 44,414）
+  （2026-10-17 V11.37 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
-  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 3,200 余行的无头 harness
+  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 3,300 余行的无头 harness
   `tests/verify_frontend_headless.js` 不在其中；精确分量见 `VERSION_HISTORY.md` 版本统计）
+  （📌 上一版这里并列着「V11.36 交付时 41,717」与「调研脚本后 42,532」两个过渡数字，
+  **本版只留实测的当前值 44,396** —— 中间值不写进架构文档，否则每版都要维护三个数）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
   V11.16 补了两个测试文件与 `console_io.py`；V11.17 补了词族前端 `family-module.js`；
@@ -59,6 +60,14 @@
   三个守卫，tests 5.9k → 6.9k；前端分组渲染 +296 行 → 14,660）——
   修的是**展示层的截断口径**（按行序切前 5 条 = 只显示第一个条目），
   **数据库一条没动**，`API_VERSION` V11.30 → **V11.34**；
+  **V11.37 是连续第四次真改后端**（新建 `web_service/ecdict.py` 查询层 + 新接口
+  `/api/word/<w>/reference`，web_service 5,480 → 5,750；`data_processing/build_ecdict.py`
+  写**另一个独立小库** `data/ecdict.db`（770,611 条目 / 81,177 条屈折边 / 74,883,072 B），
+  data_processing 9,076 → 9,438；两个脚本，tests 9,256 → 10,827 —— 含调研期 4 个测量脚本；
+  前端 15,297 → 15,791）——
+  修的是**上一轮自己写的调研文档里的两个错数**（屈折边 196,391 → 81,177、
+  音标「纯 ASCII」→ 69.59% 含 IPA 字符），**主库 `vocabulary.db` 一条没动**，
+  `--ecdict-db off` 可整体关闭该功能，`API_VERSION` V11.36 → **V11.37**；
   **V11.36 是连续第三次真改后端**（新建 `web_service/brown_corpus.py` 语料读取唯一实现 +
   `collocation.py` 查询层 + 新接口 `/api/word/<w>/collocations`，web_service 5,013 → 5,480；
   `data_processing/build_collocations.py` 写**独立小库** `data/collocations.db`
@@ -81,15 +90,19 @@
 ## 2. 分层与模块边界
 
 ```
-┌─ 前端 frontend/vue_latest/ ──────────────── 16 个模块 + app.js，全局挂载，无构建
+┌─ 前端 frontend/vue_latest/ ──────────────── 19 个模块 + app.js，全局挂载，无构建
 │    constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
-│    → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family → app
-│    末尾三个的顺序有实际约束：ai-advice 要用 report 的 getStudyReport；
+│    → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family
+│    → sense-tag → collocation → ecdict → app
+│    末尾几个的顺序有实际约束：ai-advice 要用 report 的 getStudyReport；
 │    family 必须最后创建，因为要用 vocab 的 addToVocabBook / isInVocabBook
 │    和 ai 的 switchTab；cloze 要排在 quiz 之前（quiz 会调 ctx.clozeAnswerMatches）。
+│    **唯一来源是 `frontend/vue_latest/index.html` 的 `<script>` 顺序** ——
+│    无头回归直接解析它，别在这张图里手抄第二份（抄了就会漏掉最后一个）。
 ├─ 服务层 web_service/ ────────────────────── Flask，1 个主入口 + 2 个蓝图
 │    web_api.py（主入口，直接写 SQL 查库）  vocab_sync.py（单词本）  word_family.py（词族）
-│    ai_helper.py（LLM）
+│    ai_helper.py（LLM）  pos_norm.py（词性唯一权威）  brown_corpus.py（语料读取唯一实现）
+│    collocation.py（搭配查询层）  ecdict.py（ECDICT 补充查询层）  register_taxonomy.py（语域表）
 │    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
 │
 ├─ 构建期工具（离线跑，不在线上服务里）─────
@@ -99,7 +112,7 @@
 ├─ archive/ ──────────────────────────────── 遗留代码快照，不参与任何链路，勿引用
 │    static_old/（V10 旧前端，1.24 万行）  query_engine/  app.py（旧版独立入口）
 │
-└─ 数据层 data/ ─────────────────────────── 3 个库，职责严格分开（见第 4 节）
+└─ 数据层 data/ ─────────────────────────── 5 个库，职责严格分开（见第 4 节）
 ```
 
 ### ⚠️ 查询层的真相（曾经最容易猜错的地方，2026-10-16 已归档）
@@ -119,10 +132,11 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 364 个名字 / 128 项关键接口）。
-- ⚠️ **耦合的真实形状（2026-10-16 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
-  **149 个点 / 13 个模块**，而模块↔模块只有 **42 个点 / 8 个模块**。也就是说 `ctx` 主要是
+  展开进 return，暴露给模板（当前 **411** 个名字 / **149** 项关键接口）。
+- ⚠️ **耦合的真实形状（2026-10-17 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
+  **160 个点 / 16 个模块**，而模块↔模块只有 **46 个点 / 8 个模块**。也就是说 `ctx` 主要是
   **共享状态中心**（ref 全声明在 app.js 是刻意的约定），不是网状依赖。
+  （复现：`tests/measure_ctx_surface.py` / 冻结契约 `tests/ctx_peer_contract.json`）
   谁依赖谁已冻结成快照 `tests/ctx_peer_contract.json`，`tests/check_ctx_contract.py` 检查漂移；
   数字可用 `tests/measure_ctx_surface.py` 复现（**这两个脚本共用同一份分析实现**）。
   禁止事项：**不许出现与 `ctx` 同名的局部变量**（真实事故：`ai-module.js` 里
@@ -157,7 +171,7 @@
 
 ---
 
-## 3. 十条数据流（谁调用谁、数据怎么走）
+## 3. 十条数据流 + 两个子流（谁调用谁、数据怎么走）
 
 ### 流 1：查词（只读）
 
@@ -206,6 +220,34 @@
 （`tests/check_sense_tags.py` §5），拿两个下标直接比必然假失败。
 标签只挂在义项上、不挂在词上 —— 带语域的条目里 19.93% 只有部分义项带标签
 （`bank` 第 5 条是俚语、第 1 条不是），按词打标会把整词说错。
+
+### 流 1c：词典补充信息查询（只读，独立小库，V11.37）
+
+```
+浏览器 → ecdict-module.js → GET /api/word/<w>/reference
+        → web_service/ecdict.py → data/ecdict.db（entries + inflections + meta）
+       ← JSON ←──┘（音标 / 中文与英文释义 / 考试标签 / 柯林斯星级 / BNC·COCA 排名 / 屈折双向）
+```
+
+- **同样与流 1、流 1b 完全解耦**：键是**词形文本**，不 JOIN `vocabulary.db`，也不 JOIN
+  `collocations.db`。三个派生库各自独立重建。
+- 四种空状态，前端必须分开渲染（合成一种就是把「库没建」说成「查无此词」）：
+  `db-missing`（缺库）/ `no-entry`（库里真没有）/ `inflection-only`（只有作为屈折形的记录，
+  比如 `abacuse` 只作为某古语动词的变位出现）/ 正常。
+- **`exchange` 列的 `0:` / `1:` 是元数据不是边**。`1:` 存的是**单字母类型码的拼接串**
+  （`pd` / `s3` / `3s` / `s3d` / `ip`，共 12,006 条复合码）—— 必须**按字符拆**，
+  不拆就与 `d:` / `p:` 反推出的边对不上，多出 11,416 条假边。
+- **音标是两套记法，不许混**：ECDICT 给的是「英式音标（重音 `'`、长音 `:`）」，
+  主库 `words.pronunciation` 是**真 IPA 的 JSON 数组**。所以响应里带
+  `phonetic_scheme` 说明串，前端两个块分开显示，**不许拼在一起**。
+- **原始串音标不清洗**：23 条带 `/` 或 `[]`（`'英 [bəˈruːk] 美 [...]'`、
+  `'ĭnʹkrĭməns, IPA: /ˈɪnkɹɪməns/'`）。清洗规则要覆盖「斜杠是真内容」的情况
+  （`'ɑ:md /ˈsɜːvɪsis/'` 是词组两个读音），越洗越错 → 改为标 `phonetic_raw: true`，
+  界面加警示样式，页脚报总数。
+- **`bnc_rank` / `frq_rank` 是排名不是频次**（越小越常见，截断在 50,000 / 47,062），
+  前端文案必须带 `#`（`#3,332`），否则会被读成「出现 3,332 次」。
+- **`dangling` 指针不静默丢**：1,260 个 `0:` 指向的原形不在 `entries` 里（`abacuse` /
+  `accustome` 这类古语条目）—— 保留入库、写进 `meta`、接口下发、界面页脚显示。
 
 ### 流 2：单词本（读写，独立小库）
 
@@ -570,7 +612,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 
 ---
 
-## 4. 数据层（四个库，职责绝对不混）
+## 4. 数据层（五个库，职责绝对不混）
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
@@ -578,6 +620,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
 | `data/word_family.db`（52MB） | 词干反查派生索引（89.3 万对，含 V11.30 前缀归一）+ 语料词频（**21,569 词**，V11.36 重建） | `word_family.py --build`（两遍扫描，约 45 秒；词频表可 `--freq-only` 单独重建） | 可随时重建 |
 | `data/collocations.db`（6.4MB，V11.36） | **搭配网络**：149,123 行窗口共现（左 74,349 / 右 74,774）/ 10,628 个 target；另两张表 `targets`（词频+词性）与 `meta`（门槛与语料规模） | `data_processing/build_collocations.py --apply`（两遍流式，约 2 分钟） | 可随时重建（**不与主库 JOIN**） |
+| `data/ecdict.db`（71.4MB，V11.37） | **词典补充**：770,611 条目（音标 218,065 / 中文 768,739 / 考试标签 14,942）+ 81,177 条屈折边；另两张表 `inflections`（`lemma,form,kind`）与 `meta`（11 键：门槛、sha256、dangling 数） | `data_processing/build_ecdict.py --apply`（一次全量读 CSV，约 1 分钟；**默认干跑**） | 可随时重建（**不与主库 JOIN**） |
 
 ⚠️ 主库规模的**复现口径**（2026-10-17 V11.32 实测，别凭记忆写）：
 ```python
@@ -602,9 +645,23 @@ sqlite3.connect('file:data/collocations.db?mode=ro', uri=True)
 #              / corpus_files=500 / corpus=brown.zip / targets / rows / built_at
 # 主键 (word, side, colloc)；**词形文本**，不是 word_id
 ```
+
+⚠️ ECDICT 库的**复现口径**（2026-10-17 V11.37 实测，`data/ecdict.db`，与主库、搭配库都无关）：
+```python
+sqlite3.connect('file:data/ecdict.db?mode=ro', uri=True)
+# entries = 770,611 行（有音标 218,065 / 有中文 768,739 / 有考试标签 14,942）
+# inflections = 81,177 行（s 34,399 / i 12,992 / p 12,003 / d 11,537 / 3 8,834
+#                             / r 850 / t 557 / f 5）
+# meta = 11 条：rows / inflections / dangling=1,260 / phonetic_raw=23
+#               / source / source_sha256 / built_at / license=MIT / …
+# 主键 entries(word)；inflections 主键 (lemma, form, kind)；**词形文本**，不是 word_id
+# ⚠️ 别把 `entries+inflections` 当「词条总数」—— 同形词在两个表里都出现是正常的
+```
+> 这张表里 **`bnc_rank` / `frq_rank` 是排名不是频次**（截断在 50,000 / 47,062，越小越常见），
+> 前端文案必须带 `#`。`meta.dangling=1,260` 是「`0:` 指向的原形不在 `entries` 里」的条数，
+> **保留入库并报数**，不是丢掉的坏数据。
 > 本表原写「主数据，139 万词」是**过时数字**（既不是词条数也不是不同词形数）——
 > 写 README 时查库才发现与 `VERSION_HISTORY.md` 的「238 万」冲突。**两处数字冲突时，查库定真值。**
->
 > ⚠️ 例句那行也很重要：`examples` 是 **JSON 数组字符串**，而且**有值的只有 13.7% 的词条**。
 > 所以流 10（例句挖空）天然只覆盖一小部分词 —— **这是数据事实，不是 bug**，
 > 界面必须照实说「这个词在例句库里没有可用例句」，而不是装作没这回事。
@@ -654,9 +711,14 @@ sqlite3.connect('file:data/collocations.db?mode=ro', uri=True)
    **V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、
    新建 `register_taxonomy.py` 而第四次递增**（→ **V11.35**）。
    **V11.36 因为新接口 `/api/word/<w>/collocations`、新查询层 `collocation.py`、
-   新建 `brown_corpus.py`（`word_family` 也改用它）而第五次递增**（→ **V11.36**）。
-   ⚠️ 只看 `/api/stats` 判不出进程新旧（它读的是常量）：用功能探针 ——
-   `curl /api/word/take/collocations` 有 `stats.min_count` 即 V11.36。
+   新建 `brown_corpus.py`（`word_family` 也改用它）而第五次递增**（→ **V11.36**）；
+   **V11.37 因为新接口 `/api/word/<w>/reference`、新查询层 `ecdict.py` 而第六次递增**
+   （→ **V11.37**；这次是**连续第四次**真改后端，也是历史上第一次因为「接外部词典数据」而递增）。
+   ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
+   `curl /api/word/take/collocations` 有 `stats.min_count` 即 ≥ V11.36；
+   `curl /api/word/bank/metadata` 有 `definition_tags` 即 ≥ V11.35；
+   `curl /api/word/take/collocations` 的 `stats.ranking == "corpus-freq"` 即 ≥ V11.36；
+   `curl /api/word/take/reference` 有 `phonetic_scheme` 即 V11.37。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
@@ -753,6 +815,17 @@ sqlite3.connect('file:data/collocations.db?mode=ro', uri=True)
     介词/小品词（`in`/`rp`/`to`，看出现频率、PMI 天生≈0）**可信度含义不同**，
     排在一起用户会把 `of` 读成强搭配。两组都必须「次数优先、PMI 做并列次序」——
     纯 PMI 排序会把 `count=2` 的生僻词顶到最前（`take ← hetman`）。
+22. **两套音标体系不许混成一块**（V11.37）。`data/ecdict.db` 给的是「英式音标
+    （重音 `'`、长音 `:`）」，主库 `words.pronunciation` 是**真 IPA 的 JSON 数组**；
+    两者是**不同记法**，响应里必须带 `phonetic_scheme` 说明串，界面上分两块显示。
+    ⚠️ 别以为 ECDICT 音标是纯 ASCII —— 实测 218,065 条里 **69.59% 含 IPA 专用字符**
+    （`ə` / `ʊ` / `ɑ` / `ɡ`），只有 28.28% 是全 ASCII 的 `twi:n` 式写法。
+    这条是**上一版调研文档自己写错、被守卫的 `char(712)` 统计推翻**才订正的。
+23. **排名不是频次，文案必须带 `#`**（V11.37）。`bnc_rank` / `frq_rank` 是**名次**
+    （越小越常见，截断在 50,000 / 47,062），不是「出现次数」。前端只许通过
+    `ecdictRankText()` 渲染成 `#3,332`；直接写 `3332` 会被读成 3,332 次出现。
+    ⚠️ 同类错误还有：「`collins` 是 1–5 星、`oxford` 只有 `1` 一种值」——
+    把 `oxford=1` 渲染成「1 星牛津」也是把编码当含义。
 
 ---
 
