@@ -599,6 +599,46 @@ body {
     line-height: 1.6;
 }
 
+/* V11.34：释义分组（一个「词 + 词性 + 词源组」条目一组） */
+.def-group {
+    margin-bottom: 10px;
+}
+
+.def-group-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 2px 0 6px;
+    padding-bottom: 3px;
+    border-bottom: 1px dashed #e6e8f0;
+}
+
+.def-group-pos {
+    font-size: 13px;
+    font-weight: 600;
+    color: #5a67d8;
+}
+
+.def-group-count {
+    font-size: 11px;
+    color: #999;
+}
+
+/* 「还有 N 条 / 还有 N 组 / 收起」——按钮长得像链接，不用改 .more-tip 的居中样式 */
+.def-expand-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+    font-size: 12px;
+    color: #667eea;
+    cursor: pointer;
+}
+
+.def-expand-btn:hover {
+    text-decoration: underline;
+}
+
 /* 例句 */
 .example-item {
     margin-bottom: 10px;

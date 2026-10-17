@@ -222,33 +222,59 @@
                             </div>
 
                             <!-- 释义（V11.3：默认双语，英文 + 中文并排） -->
+                            <!-- V11.34：按「条目」分组（多义 / 同形异义）。`words` 一行
+                                 是一个「词 + 词性 + 词源组」条目，过去只切前 5 条 = 只显示
+                                 第一个条目；现在每组分别露、其余一律报数。只有一个组时
+                                 不显示组标题，保持 V11.3 的扁平样子。 -->
                             <div class="section">
                                 <h3>📖 释义</h3>
                                 <div v-if="definitionsList.length > 0">
                                     <div
-                                        v-for="(def, index) in definitionsList.slice(0, 5)"
-                                        :key="index"
-                                        class="def-item"
+                                        v-for="g in visibleDefinitionGroups"
+                                        :key="g.key"
+                                        class="def-group"
                                     >
-                                        <span class="def-num">{{ index + 1 }}.</span>
-                                        <span v-if="def.pos" class="def-pos">{{ def.pos }}</span>
-                                        <div class="def-body">
-                                            <span class="def-text">{{ def.text }}</span>
-                                            <span
-                                                v-if="showBilingual"
-                                                :class="['def-translation', {
-                                                    pending: !getDefTranslation(index),
-                                                    failed: isTranslationFailed(getDefTranslation(index))
-                                                }]"
-                                                @click="retryFailedTranslations"
-                                            >{{ getDefTranslation(index) || '翻译中…' }}</span>
+                                        <div v-if="hasMultipleDefinitionGroups" class="def-group-head">
+                                            <span class="def-group-pos">{{ g.label }}</span>
+                                            <span class="def-group-count">共 {{ g.total }} 条</span>
                                         </div>
+                                        <div
+                                            v-for="(def, i) in g.items"
+                                            :key="'def' + def.index"
+                                            class="def-item"
+                                        >
+                                            <span class="def-num">{{ i + 1 }}.</span>
+                                            <span
+                                                v-if="!hasMultipleDefinitionGroups && def.pos"
+                                                class="def-pos"
+                                            >{{ def.pos }}</span>
+                                            <div class="def-body">
+                                                <span class="def-text">{{ def.text }}</span>
+                                                <span
+                                                    v-if="showBilingual"
+                                                    :class="['def-translation', {
+                                                        pending: isDefTranslationPending(def.index),
+                                                        failed: isTranslationFailed(getDefTranslation(def.index))
+                                                    }]"
+                                                    @click="retryFailedTranslations"
+                                                >{{ getDefTranslation(def.index) || (isDefTranslationPending(def.index) ? '翻译中…' : '') }}</span>
+                                            </div>
+                                        </div>
+                                        <div v-if="g.hidden > 0" class="more-tip">
+                                            <button class="def-expand-btn" @click="toggleDefinitionGroup(g.key)">还有 {{ g.hidden }} 条释义…</button>
+                                        </div>
+                                        <div v-else-if="g.collapsible" class="more-tip">
+                                            <button class="def-expand-btn" @click="toggleDefinitionGroup(g.key)">收起</button>
+                                        </div>
+                                    </div>
+                                    <div v-if="hiddenDefinitionGroupsCount > 0" class="more-tip">
+                                        <button class="def-expand-btn" @click="toggleAllDefinitionGroups">还有 {{ hiddenDefinitionGroupsCount }} 组（{{ hiddenDefinitionGroupsSenses }} 条释义）…</button>
+                                    </div>
+                                    <div v-else-if="definitionGroupsExpanded && hasMultipleDefinitionGroups" class="more-tip">
+                                        <button class="def-expand-btn" @click="toggleAllDefinitionGroups">收起其余分组</button>
                                     </div>
                                     <div v-if="showBilingual && isDetailTranslating" class="translation-loading">
                                         正在翻译中...
-                                    </div>
-                                    <div v-if="definitionsList.length > 5" class="more-tip">
-                                        还有 {{ definitionsList.length - 5 }} 条释义...
                                     </div>
                                 </div>
                                 <div v-else class="empty-tip">暂无释义数据</div>

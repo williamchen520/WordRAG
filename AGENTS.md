@@ -30,7 +30,7 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以 **`APP_VERSION` 已是 V11.33、`API_VERSION` 仍停在 V11.30 —— 两者相差 3 个版本是正常的**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以那几版 `APP_VERSION` 一路往前、`API_VERSION` 一直停在 V11.30（**相差几个版本是正常的**）。**V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增 → 两者同步到 V11.34**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
 | 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
@@ -193,6 +193,22 @@ node tests/measure_cloze_coverage.js
 # 放进假绿检验（V11.33，10 项，含 2 项反向约束；约 3 分钟，建议后台跑）
 python tests/_falsify_v1133.py
 
+# 多义拆分（V11.34）—— 先量「一行到底是什么」，再改展示
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_polysemy_gap.py
+#   7 节，2,380,743 行全量一遍过（约 3 分钟）。产出 README §6.11 / 路线图 §11 的**每一个数字**
+#   核心结论：`words` 一行 = 「词 + 词性 + 词源组」条目（bank 13 行），不是「一个词」；
+#   后端按行序拍平 = 只显示第一个条目。26,097 个词超 5 条，其中 12,732 个前 5 条全来自第一个条目
+#   ⚠️ 别把全库读进内存（攒 238 万行的 dictionaries 会 OOM），流式 + 只留聚合量
+#   ⚠️ 同形组要按「同源同词性」数，不是按「同词性」数 —— 后者会把「5 个源各收一次」当同形义
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_polysemy_split.py
+#   45 项断言 / 7 节 / 约 2 s：真库 DDL 建小库 + **调用真函数** `query_word_metadata()`
+#   钉住：entries 逐行对得上 / **归属分区**（+ 独立复算 + 内建自测）/ 词性归一 / 去重口径与旧实现一致 /
+#   空条目与字符串释义 / 真库实况 / **前端源码契约**（老的 `slice(0, 5)` 必须已消失）
+& f:/etymology-rag/venv_rag/Scripts/python.exe web_service/pos_norm.py
+#   词性归一自检（别名 / 标签 / 排序 / 未知值）：**词性表只有这一份，前端不许再写**
+python tests/_falsify_v1134.py
+#   10 项（含 1 项反向约束），约 80 s；复用 `_falsify_v1126.run_checks`
+
 # 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
 & f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
 #   产出 outputs/v11.26-验证证据/验证证据.html（outputs/ 已在 .gitignore 里）
@@ -305,6 +321,10 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **「构词方式」不是「噪声标签」—— 判据不能落在字符串上** | V11.33：路线图 §5.1 原本断言「23,689 条反义里 13.0% 是给原词加否定词缀 = 噪声」，还举 `abled → disabled` 当例子。**这个结论是错的**：`abled/disabled` 是**完全正常的反义词**，那 13.40% 单方向命中里绝大多数是真反义（`happy/unhappy`、`possible/impossible`、`regular/irregular`）—— 按「带否定前缀」一刀切，会把学生最需要的那批反义词全清掉。**「加否定词缀」是一种构词方式，不是一条质量判断。** 要分开 `unhappy`（留）与 `nonabhorrent`（标），唯一有效的判据是**「带前缀那一侧在不在词条库里」** —— 落在**数据侧**（WordNet 12,520 词条），不是落在字符串形状上。⚠️ **别拿 kaikki 当词条判据**：它有 136 万 headword、连 `nonabhorrent` 都收，5,789 个带前缀形里只有 80 个不在其中，毫无区分力。与 V11.30「字符串上像不算证据」同源，那次是**人**的直觉，这次是**文档里的旧结论**。 |
 | **判据的方向本身就是设计** | V11.33：同一个判据（前缀的另一侧是不是词条）**看哪一侧**会得到完全相反的结论。我第一版看的是**基形**（"基形不是词条就算噪声"），一量才发现它把 `finity/infinity`、`abled/disabled`、`scathed/unscathed`（61 条，全是真反义）判成噪声 —— 因为这些词的基形是**逆构形/黏着形**，本来就不独立成词。改成看**带前缀的那一侧**才对。**做法：写「A 相对 B 是否合法」这类判据时，先把两个方向各算一遍并对比名单，别默认其中一个是"显然"的**；两个方向都写进测量脚本，让数字自己选。 |
 | **能标就不删，隐藏必须报数** | V11.33：反义里有 535 条（2.26%）目标是 `antonym(s) of “independent of references` / `by choice` 这种东西 —— 结构上不可能是词形。**只把这 535 条在界面上隐藏，一个字都不删**：删库不可逆，而且等于用我的判断替用户做决定（他可能想看看数据到底脏成什么样）。同时**隐藏条数必须显示**（`另有 N 条无效条目已隐藏`），否则就是「降级不许静默」的反例。⚠️ 顺带一个反面教材：我第一版黑名单里加了 `'negative'` 想抓 `negative` 相关注记，结果误伤真术语 `north pole → negative pole`。**黑名单靠"词像不像"必然误伤，只能靠"结构上不可能是词形"**（含标点/含模板记号/多词且不是真词条）。 |
+| **「一行 = 一个词」是错觉** | V11.34：`words` 表一行是「词 + 词性 + 词源组」**条目**，`bank` **13 行**、`set` 13 行、`run` 9 行、`draw` 7 行（211 条释义）。后端 `query_word_metadata()` 按行序把各行释义拍平成一个列表，前端再 `slice(0, 5)` —— 结果 **26,097 个词超 5 条，其中 12,732 个（48.79%）的前 5 条全部来自第一个条目**，撞上的全是 `draw/run/break/cut/take/set` 这种**最高频的词**。**「按行序截断」= 只显示第一个词性 / 第一个词源组，其余在界面上没有任何入口。** 要拆就按条目拆（`entries` + `def_indices`），别按行号拆。 |
+| **词性字符串各源各写一套，归一表只许一份** | 实测 `pos_list` 里有 **31 种**词性字符串：`adjective` 21,479 行 / `adverb` 4,481 行**全部来自 wordnet**，其余源写 `adj` / `adv`。不归一就按原样分组 → 同一个词出现两个「形容词」分组（**不报错，只是看着奇怪**）。表在 `web_service/pos_norm.py` **一份**（别名 + 中文标签 + 排序位），API 直接把 `pos_labels` / `pos_rank` 发给前端，**前端不许再写一份**。 |
+| **统计口径的「单位」选错，数字会大 24 倍** | V11.34 第一版把「同形异义组」按**词性**聚合，报 **712,214 组**；按「**同源 + 同词性**」重数只有 **29,801 组** —— 差的那 702,556 组只是「同一个词被五个源各收了一次」，不是同形义。同一个动作换一个分组键，结论从「到处都是同形词」变成「3 万个，且只有 **35.14%** 能用词源区分」。**先问「一行 / 一组到底代表什么」，再聚合。** |
+| **「归属」必须全局唯一，否则同一句释义印两遍** | V11.34：一个释义可能被多行重复收录（跨源重复、同一条目内部重复）。`entries[i]['def_indices']` 用**全局 `claimed` 集合**只认第一个收录它的条目 → `sum(len(def_indices)) == len(merged.definitions)` 且下标正好 `0..n-1`。**第一版每条目各算各的**（`if idx not in entry['def_indices']`），结果同一句释义被两个条目同时认领 —— 界面上重复、而接口不报错。判等键也必须**比全部键值**（`pos+text` 不够：只差 `tags` 的两条义项会被误并）。 |
 
 **已修（V11.31）**：两块换成 `node.hovering` / `edge.hovering` + `mouseover`/`mouseout` 切 class；`tooltip` 用无依赖 HTML div（`renderedPosition` 定位）；`cursor` 改容器元素的 `style.cursor`。实测：样式类告警 5 → 0，边三态回到 1.2/0.35、2.5/1、1.2/0.1。⚠️ 顺带发现同一类的另一处潜伏：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件（bundle 里 0 次）—— 那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。⚠️ 还有两个自己踩的坑：① 节点悬停的 `z-index` 必须**高于中心词的 9999**（cytoscape 同特异度时**后写的规则整体获胜**，写 1000 会把中心词压下去）；② **边没有 `position()`**（只有 `midpoint()`），定位拿不到就直接 `return` 会把提示内容一起吞掉 —— 文案要先写。**守卫（否则下次谁再写个 `:hover` 还是没人知道）**：无头回归新增**第 20 节**，把真实传给 `cytoscape()` 的样式表逐条比对属性名 + 伪类白名单（白名单由 `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取，CDN 版本一变就报错提醒重提）；`tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明它真的会红。 |
 

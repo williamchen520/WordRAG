@@ -425,6 +425,157 @@ createApp({
             return result;
         });
 
+        // ==================== V11.34 释义按「条目」拆分（多义 / 同形异义） ====================
+        // 背景（实测，见 tests/measure_polysemy_gap.py）：
+        // `words` 表一行 = 一个「词 + 词性 + 词源组」条目，不是「一个词」——
+        // bank 13 行、set 13 行、run 9 行。后端按行序把它们拍平成**一个**列表，
+        // 而这里过去只切前 5 条 → 26,097 个词超限，其中 **12,732 个的前 5 条
+        // 全部来自第一个条目**，且它们正是 run / set / take / draw / break 这些高频词。
+        // 现在把列表拆回条目：每组默认露 DEF_GROUP_ITEM_LIMIT 条、默认露
+        // DEF_GROUP_LIMIT 组，其余一律**报数**（"还有 N 条 / 还有 N 组"）。
+        // 数据库一条都没动，这是纯展示层。
+        var DEF_FLAT_LIMIT = 5;         // 只有一组时的老口径（V11.3 的 5 条）
+        var DEF_GROUP_LIMIT = 2;        // 多组时默认露几组
+        var DEF_GROUP_ITEM_LIMIT = 2;   // 多组时每组默认露几条
+        var definitionGroupsExpanded = ref(false);   // 是否展开全部组
+        var expandedDefinitionGroups = ref([]);      // 单独展开的组 key
+
+        // 同名词性的多组要能区分（名词①②③），否则三组「名词」长得一模一样
+        var GROUP_ORDINALS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩',
+                              '⑪', '⑫', '⑬', '⑭', '⑮', '⑯', '⑰', '⑱', '⑲', '⑳'];
+
+        var definitionGroups = computed(function() {
+            var defs = definitionsList.value;
+            if (!defs.length) return [];
+            var groups = [];
+            var md = wordInfo.value && wordInfo.value.metadata;
+            var entries = (md && Array.isArray(md.entries)) ? md.entries : [];
+            var i, j, e, idxs, items, k;
+
+            // ① 首选：后端给的逐条目视图（V11.34 起 /api/word/* 才有）。
+            //    def_indices 是**归属分区**：每个释义只属于第一个收录它的条目，
+            //    所以按组渲染不会把同一句释义印两遍（后端有守卫断言这一点）。
+            for (i = 0; i < entries.length; i++) {
+                e = entries[i];
+                if (!e || !Array.isArray(e.def_indices)) continue;
+                idxs = e.def_indices;
+                items = [];
+                for (j = 0; j < idxs.length; j++) {
+                    k = idxs[j];
+                    if (!defs[k]) continue;
+                    items.push({ index: k, pos: defs[k].pos, text: defs[k].text });
+                }
+                if (!items.length) continue;
+                groups.push({
+                    key: 'e' + i,
+                    label: (e.pos_labels && e.pos_labels.length)
+                        ? e.pos_labels.join(' / ')
+                        : ((e.pos && e.pos.length) ? e.pos.join(' / ') : (e.source || '释义')),
+                    rank: typeof e.pos_rank === 'number' ? e.pos_rank : 999,
+                    seq: groups.length,
+                    items: items
+                });
+            }
+
+            // ② 兜底：后端还是老版本（响应里没有 entries）→ 按释义项自带的 pos 分组。
+            //    这一路也能拆开多词性的词，但同一词性的多个词源组会并成一组
+            //    （没有行信息，分不开）。**不许静默当成一组蒙混过去**。
+            if (!groups.length) {
+                var byPos = {}, order = [];
+                for (i = 0; i < defs.length; i++) {
+                    var p = (defs[i].pos || '').trim();
+                    if (!byPos[p]) {
+                        byPos[p] = { key: 'p' + order.length, label: p || '释义',
+                                     rank: 0, seq: order.length, items: [] };
+                        order.push(byPos[p]);
+                    }
+                    byPos[p].items.push({ index: i, pos: defs[i].pos, text: defs[i].text });
+                }
+                groups = order;
+            }
+
+            // 排序：词性优先级 → 条数多的在前 → 原始行序（第三项保证稳定）
+            groups.sort(function(a, b) {
+                if (a.rank !== b.rank) return a.rank - b.rank;
+                if (a.items.length !== b.items.length) return b.items.length - a.items.length;
+                return a.seq - b.seq;
+            });
+
+            // 同名组补序号（只在真出现重名时补，单组词因此完全不受影响）
+            var seen = {}, counter = {};
+            for (i = 0; i < groups.length; i++) {
+                var lab0 = groups[i].label;
+                seen[lab0] = (seen[lab0] || 0) + 1;
+            }
+            for (i = 0; i < groups.length; i++) {
+                var base = groups[i].label;
+                if ((seen[base] || 0) < 2) continue;
+                counter[base] = (counter[base] || 0) + 1;
+                var n = counter[base];
+                groups[i].label = base + (GROUP_ORDINALS[n - 1] || ('(' + n + ')'));
+            }
+            return groups;
+        });
+
+        // 只有一个组时界面保持 V11.3 的扁平样子（不加组标题）
+        var hasMultipleDefinitionGroups = computed(function() {
+            return definitionGroups.value.length > 1;
+        });
+
+        // 当前可见的分组（每组带 items / total / hidden / expanded）
+        var visibleDefinitionGroups = computed(function() {
+            var gs = definitionGroups.value;
+            var out = [];
+            if (!gs.length) return out;
+            var single = gs.length === 1;
+            var allExpanded = definitionGroupsExpanded.value;
+            // 展开全部时组数上限失效（否则点「展开」永远只能看到前 2 组）
+            var groupLimit = allExpanded ? gs.length : (single ? 1 : DEF_GROUP_LIMIT);
+            var itemLimit = single ? DEF_FLAT_LIMIT : DEF_GROUP_ITEM_LIMIT;
+            var expandedKeys = expandedDefinitionGroups.value || [];
+            for (var i = 0; i < gs.length && i < groupLimit; i++) {
+                var g = gs[i];
+                var expanded = !!allExpanded || expandedKeys.indexOf(g.key) !== -1;
+                var lim = expanded ? g.items.length : Math.min(itemLimit, g.items.length);
+                out.push({
+                    key: g.key,
+                    label: g.label,
+                    items: g.items.slice(0, lim),
+                    total: g.items.length,
+                    hidden: g.items.length - lim,
+                    expanded: expanded,
+                    // 展开后还有没有「收起」必要（只有真超出过默认条数才给按钮）
+                    collapsible: expanded && g.items.length > itemLimit
+                });
+            }
+            return out;
+        });
+
+        // 还没露出来的组数 / 释义条数 —— 一律报数，不许静默丢
+        var hiddenDefinitionGroupsCount = computed(function() {
+            var gs = definitionGroups.value;
+            if (gs.length <= 1 || definitionGroupsExpanded.value) return 0;
+            return Math.max(0, gs.length - DEF_GROUP_LIMIT);
+        });
+
+        var hiddenDefinitionGroupsSenses = computed(function() {
+            var gs = definitionGroups.value;
+            if (gs.length <= 1 || definitionGroupsExpanded.value) return 0;
+            var n = 0;
+            for (var i = DEF_GROUP_LIMIT; i < gs.length; i++) n += gs[i].items.length;
+            return n;
+        });
+
+        // 当前可见释义的**原始下标**（翻译按这个来，不再是「前 5 个」）
+        var visibleDefinitionIndices = computed(function() {
+            var out = [];
+            var gs = visibleDefinitionGroups.value;
+            for (var i = 0; i < gs.length; i++) {
+                for (var j = 0; j < gs[i].items.length; j++) out.push(gs[i].items[j].index);
+            }
+            return out;
+        });
+
         // 例句列表
         var examplesList = computed(function() {
             var examples = getMergedField('examples');
@@ -1120,11 +1271,13 @@ createApp({
         var showBilingual = ref(true);          // V11.3 默认双语
         var isDetailTranslating = ref(false);
         var translatedDefs = ref({});
+        // V11.34：正在翻译中的释义下标（"翻译中…"只在该显示的时候显示）
+        var pendingDefs = ref({});
         var translatedExamples = ref({});
         var translatedEtymology = ref('');
 
-        // V11.3：释义翻译条数上限（与释义区显示的 5 条保持一致）
-        var DEF_TRANSLATE_LIMIT = 5;
+        // V11.34：不再有「前 N 条释义才翻译」的上限 —— 翻哪几条由
+        // visibleDefinitionIndices 决定（展开分组后要能补翻新露出来的那些）
         // V11.3：展开例句后最多翻译多少条（避免一次打太多 /api/translate）
         var EX_TRANSLATE_LIMIT = 20;
 
@@ -1174,9 +1327,13 @@ createApp({
         // V11.3：切换单词时清空上一个词的翻译缓存，并把例句折叠状态复位
         function resetDetailTranslation() {
             translatedDefs.value = {};
+            pendingDefs.value = {};
             translatedExamples.value = {};
             translatedEtymology.value = '';
             examplesExpanded.value = false;
+            // V11.34：换词后分组展开状态复位（上一个词的组 key 对新词没有意义）
+            definitionGroupsExpanded.value = false;
+            expandedDefinitionGroups.value = [];
             // V11.6：换词后同时清空上一次的构词法分析结果
             resetMorphologyAnalysis();
             // V11.17：词族面板同理 —— 上一个词的词族挂在界面上会误导
@@ -1213,25 +1370,9 @@ createApp({
         function translateDetailContent() {
             var allPromises = [];
 
-            // 翻译释义（前 5 条，与释义区显示条数一致）
-            for (var i = 0; i < Math.min(DEF_TRANSLATE_LIMIT, definitionsList.value.length); i++) {
-                (function(index) {
-                    var def = definitionsList.value[index];
-                    var key = 'def_' + index;
-                    if (!translatedDefs.value[key]) {
-                        allPromises.push(
-                            WordAPI.translate(def.text)
-                                .then(function(result) {
-                                    translatedDefs.value[key] = result;
-                                })
-                                .catch(function() {
-                                    // V11.19：明确标成失败（可点击重试），不要留白
-                                    translatedDefs.value[key] = TRANSLATION_FAIL_TEXT;
-                                })
-                        );
-                    }
-                })(i);
-            }
+            // 翻译释义：翻**当前可见**的那些。V11.34 起可见集合由分组决定，
+            // 不再是「前 5 个」—— 展开某一组后要能补翻那组新露出来的释义。
+            allPromises = allPromises.concat(ensureDefTranslations(visibleDefinitionIndices.value));
 
             // 翻译例句（按需：折叠时只翻可见的 2 条）
             allPromises = allPromises.concat(translateVisibleExamples());
@@ -1278,6 +1419,67 @@ createApp({
             }
         }
 
+        // V11.34：翻译指定下标的释义（幂等：已翻过 / 正在翻的跳过）
+        function isDefTranslationPending(index) {
+            return !!pendingDefs.value['def_' + index];
+        }
+
+        function ensureDefTranslations(indices) {
+            var promises = [];
+            var list = definitionsList.value;
+            for (var i = 0; i < indices.length; i++) {
+                (function(index) {
+                    var def = list[index];
+                    if (!def || !def.text) return;
+                    var key = 'def_' + index;
+                    if (translatedDefs.value[key]) return;
+                    if (pendingDefs.value[key]) return;
+                    pendingDefs.value[key] = true;
+                    promises.push(
+                        WordAPI.translate(def.text)
+                            .then(function(result) {
+                                translatedDefs.value[key] = result;
+                            })
+                            .catch(function() {
+                                // V11.19：明确标成失败（可点击重试），不要留白
+                                translatedDefs.value[key] = TRANSLATION_FAIL_TEXT;
+                            })
+                            .then(function() {
+                                delete pendingDefs.value[key];
+                            })
+                    );
+                })(indices[i]);
+            }
+            return promises;
+        }
+
+        // 翻了才有东西可显示 —— 展开分组时调用
+        function translateVisibleDefinitions() {
+            var promises = ensureDefTranslations(visibleDefinitionIndices.value);
+            if (!promises.length) return;
+            isDetailTranslating.value = true;
+            Promise.all(promises).then(function() {
+                isDetailTranslating.value = false;
+            }).catch(function() {
+                isDetailTranslating.value = false;
+            });
+        }
+
+        // 展开/收起某一组
+        function toggleDefinitionGroup(key) {
+            var arr = (expandedDefinitionGroups.value || []).slice();
+            var pos = arr.indexOf(key);
+            if (pos === -1) arr.push(key); else arr.splice(pos, 1);
+            expandedDefinitionGroups.value = arr;
+            translateVisibleDefinitions();
+        }
+
+        // 展开/收起其余全部分组
+        function toggleAllDefinitionGroups() {
+            definitionGroupsExpanded.value = !definitionGroupsExpanded.value;
+            translateVisibleDefinitions();
+        }
+
         function getDefTranslation(index) {
             return translatedDefs.value['def_' + index] || '';
         }
@@ -1304,7 +1506,9 @@ createApp({
         // 所有 var 已在上面声明完毕，此处统一构建共享上下文并创建各模块。
         // ref/computed 传引用，普通变量直接挂在 ctx 上（模块内用 ctx.xxx 读写）。
         var ctx = {
-            DEF_TRANSLATE_LIMIT: DEF_TRANSLATE_LIMIT,
+            DEF_FLAT_LIMIT: DEF_FLAT_LIMIT,
+            DEF_GROUP_LIMIT: DEF_GROUP_LIMIT,
+            DEF_GROUP_ITEM_LIMIT: DEF_GROUP_ITEM_LIMIT,
             EXAMPLES_PREVIEW_COUNT: EXAMPLES_PREVIEW_COUNT,
             EX_TRANSLATE_LIMIT: EX_TRANSLATE_LIMIT,
             activeRelationFilterCount: activeRelationFilterCount,
@@ -1325,7 +1529,21 @@ createApp({
             copyWord: copyWord,
             currentCenterWord: currentCenterWord,
             cy: cy,
+            definitionGroups: definitionGroups,
+            definitionGroupsExpanded: definitionGroupsExpanded,
             definitionsList: definitionsList,
+            ensureDefTranslations: ensureDefTranslations,
+            expandedDefinitionGroups: expandedDefinitionGroups,
+            hasMultipleDefinitionGroups: hasMultipleDefinitionGroups,
+            hiddenDefinitionGroupsCount: hiddenDefinitionGroupsCount,
+            hiddenDefinitionGroupsSenses: hiddenDefinitionGroupsSenses,
+            isDefTranslationPending: isDefTranslationPending,
+            pendingDefs: pendingDefs,
+            toggleAllDefinitionGroups: toggleAllDefinitionGroups,
+            toggleDefinitionGroup: toggleDefinitionGroup,
+            translateVisibleDefinitions: translateVisibleDefinitions,
+            visibleDefinitionGroups: visibleDefinitionGroups,
+            visibleDefinitionIndices: visibleDefinitionIndices,
             displayDepth: displayDepth,
             displayDepthOptions: displayDepthOptions,
             draggingNode: draggingNode,
@@ -1866,6 +2084,18 @@ createApp({
             // 计算属性
             posList: posList,
             definitionsList: definitionsList,
+            // V11.34：释义分组（多义 / 同形异义）
+            definitionGroups: definitionGroups,
+            definitionGroupsExpanded: definitionGroupsExpanded,
+            hasMultipleDefinitionGroups: hasMultipleDefinitionGroups,
+            visibleDefinitionGroups: visibleDefinitionGroups,
+            hiddenDefinitionGroupsCount: hiddenDefinitionGroupsCount,
+            hiddenDefinitionGroupsSenses: hiddenDefinitionGroupsSenses,
+            isDefTranslationPending: isDefTranslationPending,
+            pendingDefs: pendingDefs,
+            translateVisibleDefinitions: translateVisibleDefinitions,
+            toggleDefinitionGroup: toggleDefinitionGroup,
+            toggleAllDefinitionGroups: toggleAllDefinitionGroups,
             examplesList: examplesList,
             phoneticDisplay: phoneticDisplay,
             etymologyText: etymologyText,

@@ -2726,11 +2726,216 @@ function checkAntonymTaxonomy() {
     ex.wordInfo.value = null;
 }
 
+// V11.34：多义 / 同形异义 —— 释义按「条目」拆分，前 5 条不再被第一个条目独占
+async function checkPolysemyGroups() {
+    say('\n=== 22) 释义按条目分组（多义 / 同形异义，V11.34）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    // 造释义：text 里带序号，方便断言「展开后补翻的是哪一条」
+    const mkDefs = (n, pos) => {
+        const out = [];
+        for (let i = 0; i < n; i++) out.push({ pos: pos, text: pos + ' sense ' + (i + 1) });
+        return out;
+    };
+    const wrap = (dlist, entries) => ({
+        word: 'x',
+        metadata: { merged: { definitions: dlist, pos_list: [] }, entries: entries }
+    });
+    const idxsOf = (visibleGroups) => {
+        const out = [];
+        visibleGroups.forEach((g) => g.items.forEach((it) => out.push(it.index)));
+        return out;
+    };
+
+    // ---- 22.1 三个条目（名词 3 + 动词 2 + wordnet 名词 1）：按条目拆开 ----
+    const d3 = mkDefs(3, 'noun').concat(mkDefs(2, 'verb')).concat(mkDefs(1, 'noun'));
+    ex.wordInfo.value = wrap(d3, [
+        { source: 'kaikki', pos: ['noun'], pos_labels: ['名词'], pos_rank: 0, def_indices: [0, 1, 2] },
+        { source: 'kaikki', pos: ['verb'], pos_labels: ['动词'], pos_rank: 1, def_indices: [3, 4] },
+        { source: 'wordnet', pos: ['noun'], pos_labels: ['名词'], pos_rank: 0, def_indices: [5] }
+    ]);
+    const gs = ex.definitionGroups.value;
+    // ⚠️ computed 桩把异常吞成 null —— 必须显式拦，否则后面全是假绿
+    if (!Array.isArray(gs)) {
+        say('  FAIL definitionGroups 求值为 null（computed 抛错被吞了）'); ok = false; return;
+    }
+    if (gs.length !== 3) { say('  FAIL 应拆成 3 组，实际 ' + gs.length); ok = false; }
+    // 同名组必须带序号，否则三组「名词」用户分不清
+    const labels = gs.map((g) => g.label).join(',');
+    if (labels !== '名词①,名词②,动词') {
+        say('  FAIL 组标签/顺序不对（应为 名词①,名词②,动词）：' + labels); ok = false;
+    }
+    // 分区不变量：所有组的条目加起来正好覆盖全部释义，不多不少
+    const allIdx = [];
+    gs.forEach((g) => g.items.forEach((it) => allIdx.push(it.index)));
+    const uniq = allIdx.slice().sort((a, b) => a - b).join(',');
+    if (uniq !== '0,1,2,3,4,5') {
+        say('  FAIL 分组没有正好覆盖 0..5（实际 ' + uniq + '）—— 有释义被漏掉或被印两遍'); ok = false;
+    }
+
+    // ---- 22.2 默认只露 2 组、每组 2 条，其余一律报数 ----
+    const vg = ex.visibleDefinitionGroups.value;
+    if (ex.hasMultipleDefinitionGroups.value !== true) {
+        say('  FAIL hasMultipleDefinitionGroups 应为 true'); ok = false;
+    }
+    if (vg.length !== 2) { say('  FAIL 默认应露 2 组，实际 ' + vg.length); ok = false; }
+    const hidGroups = ex.hiddenDefinitionGroupsCount.value;
+    const hidSenses = ex.hiddenDefinitionGroupsSenses.value;
+    if (hidGroups !== 1 || hidSenses !== 2) {
+        say('  FAIL 应报「还有 1 组（2 条）」，实际 ' + hidGroups + ' 组 / ' + hidSenses + ' 条'); ok = false;
+    }
+    if (idxsOf(vg).join(',') !== '0,1,5') {
+        say('  FAIL 默认可见下标应为 0,1,5（第二组只有 1 条），实际 ' + idxsOf(vg).join(',')); ok = false;
+    }
+    if (!ok) {
+        say('  （上面失败时后面的断言仍会跑，便于一次定位）');
+    } else {
+        say('  OK   3 个条目 → 3 组（名词①/名词②/动词）；默认露 2 组 × 2 条，报「还有 1 组（2 条）」');
+    }
+
+    // ---- 22.3 展开单组：该组隐藏数归零 ----
+    ex.toggleDefinitionGroup('e0');
+    const g0 = ex.visibleDefinitionGroups.value[0];
+    if (!g0 || g0.hidden !== 0 || g0.items.length !== 3) {
+        say('  FAIL 展开第一组后应为 3 条 / 隐藏 0，实际 '
+            + (g0 ? g0.items.length + ' 条 / 隐藏 ' + g0.hidden : 'null')); ok = false;
+    }
+    ex.toggleDefinitionGroup('e0');
+    if (ex.visibleDefinitionGroups.value[0].items.length !== 2) {
+        say('  FAIL 收起第一组后应回到 2 条'); ok = false;
+    } else {
+        say('  OK   单组展开/收起：3 条 ↔ 2 条，隐藏数跟着变');
+    }
+
+    // ---- 22.4 展开全部组：报数归零；再点复原 ----
+    ex.toggleAllDefinitionGroups();
+    if (ex.hiddenDefinitionGroupsCount.value !== 0
+        || ex.visibleDefinitionGroups.value.length !== 3) {
+        say('  FAIL 展开全部后应 3 组全露且不报数，实际 '
+            + ex.visibleDefinitionGroups.value.length + ' 组 / 报数 '
+            + ex.hiddenDefinitionGroupsCount.value); ok = false;
+    }
+    ex.toggleAllDefinitionGroups();
+    if (ex.visibleDefinitionGroups.value.length !== 2) {
+        say('  FAIL 收起后应回到 2 组'); ok = false;
+    } else {
+        say('  OK   展开全部/收起全部：3 组 ↔ 2 组，报数归零再回来');
+    }
+
+    // ---- 22.5 单组词：不加组标题，仍是老口径 5 条 ----
+    const d12 = mkDefs(12, 'noun');
+    ex.wordInfo.value = wrap(d12, [{
+        source: 'kaikki', pos: ['noun'], pos_labels: ['名词'], pos_rank: 0,
+        def_indices: d12.map((_, i) => i)
+    }]);
+    const single = ex.visibleDefinitionGroups.value;
+    if (ex.hasMultipleDefinitionGroups.value !== false) {
+        say('  FAIL 只有一个条目却被判成多组'); ok = false;
+    }
+    if (single.length !== 1 || single[0].items.length !== 5 || single[0].hidden !== 7) {
+        say('  FAIL 单组词应 1 组 / 露 5 条 / 隐藏 7 条，实际 '
+            + single.length + ' 组 / ' + (single[0] ? single[0].items.length + ' 条 / 隐藏 ' + single[0].hidden : 'null'));
+        ok = false;
+    } else {
+        say('  OK   单组词保持 V11.3 的扁平口径：1 组、露 5 条、报「还有 7 条」');
+    }
+
+    // ---- 22.6 这条是本项的核心回归：旧口径「前 5 条」只来自第一个条目 ----
+    const dBig = mkDefs(10, 'noun').concat(mkDefs(5, 'verb'));
+    ex.wordInfo.value = wrap(dBig, [
+        { source: 'kaikki', pos: ['noun'], pos_labels: ['名词'], pos_rank: 0,
+          def_indices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] },
+        { source: 'kaikki', pos: ['verb'], pos_labels: ['动词'], pos_rank: 1,
+          def_indices: [10, 11, 12, 13, 14] }
+    ]);
+    const core = idxsOf(ex.visibleDefinitionGroups.value);
+    if (core.join(',') !== '0,1,10,11') {
+        say('  FAIL 可见下标应为 0,1,10,11，实际 ' + core.join(',')
+            + '（若变成 0,1,2,3,4 就是退回「只显示第一个条目」的老 bug）'); ok = false;
+    }
+    if (core.indexOf(10) === -1) {
+        say('  FAIL 动词条目一条都看不见 —— 正是 V11.3 起的老缺陷'); ok = false;
+    } else {
+        say('  OK   前 5 条不再被第一个条目独占：名词 2 条 + 动词 2 条');
+    }
+
+    // ---- 22.7 兜底：响应里没有 entries（后端还是老版本）→ 按释义项自带 pos 分组 ----
+    ex.wordInfo.value = {
+        word: 'x',
+        metadata: { merged: { definitions: [
+            { pos: 'noun', text: 'n1' }, { pos: 'noun', text: 'n2' }, { pos: 'verb', text: 'v1' }
+        ] } }
+    };
+    const fb = ex.definitionGroups.value;
+    if (!Array.isArray(fb) || fb.length !== 2) {
+        say('  FAIL 没有 entries 时应按 pos 兜底分成 2 组，实际 '
+            + (Array.isArray(fb) ? fb.length : 'null')); ok = false;
+    } else {
+        say('  OK   没有 entries 时按 pos 兜底分组（不退化成一组）');
+    }
+
+    // ---- 22.8 展开后要补翻新露出来的释义（不再写死「前 5 条」） ----
+    const bodies = [];
+    global.fetch = (url, opts) => {
+        const body = opts && opts.body ? JSON.parse(opts.body) : {};
+        if (String(url).indexOf('/api/translate') !== -1) bodies.push(body.text);
+        return Promise.resolve({
+            ok: true, status: 200,
+            json: () => Promise.resolve({ translation: 'zh:' + body.text, success: true })
+        });
+    };
+    ex.translatedDefs.value = {};
+    ex.pendingDefs.value = {};
+    ex.wordInfo.value = wrap(dBig, [
+        { source: 'kaikki', pos: ['noun'], pos_labels: ['名词'], pos_rank: 0,
+          def_indices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] },
+        { source: 'kaikki', pos: ['verb'], pos_labels: ['动词'], pos_rank: 1,
+          def_indices: [10, 11, 12, 13, 14] }
+    ]);
+    // 初始可见 0,1,10,11 —— 先按可见集合翻一遍
+    await ex.translateVisibleDefinitions();
+    const before = bodies.length;
+    await ex.toggleAllDefinitionGroups();      // 展开全部 → 12,13,14 变可见
+    await new Promise((r) => setTimeout(r, 0));
+    const after = bodies.slice(before);
+    if (before !== 4) {
+        say('  FAIL 初始应只翻 4 条（0,1,10,11），实际 ' + before + '：' + bodies.join('|')); ok = false;
+    }
+    // 「展开全部」会把第一组也一起展开（10 条名片 3..10 也才露出来），
+    // 所以新增的应是 noun 3..10 + verb 3..5 共 11 条 —— 一条不多、一条不重。
+    if (after.length !== 11 || after.indexOf('verb sense 5') === -1) {
+        say('  FAIL 展开后应补翻 11 条（noun 3..10 + verb 3..5），实际 ' + after.length
+            + ' 条：' + after.join('|')); ok = false;
+    }
+    if (new Set(bodies).size !== bodies.length) {
+        say('  FAIL 有释义被重复翻译了：' + bodies.length + ' 次请求 / '
+            + new Set(bodies).size + ' 条不同文本'); ok = false;
+    } else {
+        say('  OK   展开后补翻新露出的 11 条（按原始下标补，已翻过的不重翻）');
+    }
+    if (ex.isDefTranslationPending(0) || ex.isDefTranslationPending(14)) {
+        say('  FAIL 翻译完成后 pendingDefs 没清干净'); ok = false;
+    }
+
+    // ---- 22.9 异常输入：wordInfo 为空不许抛（computed 吞错会变成 null） ----
+    ex.wordInfo.value = null;
+    if (!Array.isArray(ex.definitionGroups.value) || ex.definitionGroups.value.length !== 0) {
+        say('  FAIL wordInfo 为空时 definitionGroups 应为 []，实际 '
+            + JSON.stringify(ex.definitionGroups.value)); ok = false;
+    }
+    if (!Array.isArray(ex.visibleDefinitionGroups.value)) {
+        say('  FAIL wordInfo 为空时 visibleDefinitionGroups 应为 []'); ok = false;
+    }
+    ex.wordInfo.value = null;
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
     .then(checkCyStyleSheet)
     .then(checkAntonymTaxonomy)
+    .then(checkPolysemyGroups)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

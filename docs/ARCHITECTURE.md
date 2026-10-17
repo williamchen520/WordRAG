@@ -13,9 +13,9 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.56 万行**（frontend 14,364 / data_processing 8,321 / web_service 4,328 /
-  morpheme_processing 1,954 / tests 5,934 / tools 654 = 35,555）
-  （2026-10-17 V11.33 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **3.70 万行**（frontend 14,660 / data_processing 8,321 / web_service 4,567 /
+  morpheme_processing 1,954 / tests 6,854 / tools 654 = 37,010）
+  （2026-10-17 V11.34 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
   —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
@@ -51,7 +51,12 @@
   假绿检验，tests 5.0k → 5.9k；前端 +51 行 → 14,364）——
   反义 23,689 条分出 5 类互斥标签（写进 `sub_category`），并订正了路线图里
   「13% 是噪声」这个**错误基线**；`relations` 一条没动；**`web_service/` 一行没动，
-  `API_VERSION` 仍 V11.30**）
+  `API_VERSION` 仍 V11.30**；
+  **V11.34 是 V11.31 之后第一次真改后端**（`web_service/pos_norm.py` 词性唯一权威 +
+  `query_word_metadata()` 新增 `entries` 逐条目视图，web_service 4,328 → 4,567；
+  三个守卫，tests 5.9k → 6.9k；前端分组渲染 +296 行 → 14,660）——
+  修的是**展示层的截断口径**（按行序切前 5 条 = 只显示第一个条目），
+  **数据库一条没动**，`API_VERSION` V11.30 → **V11.34**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -99,7 +104,7 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 352 个名字 / 128 项关键接口）。
+  展开进 return，暴露给模板（当前 364 个名字 / 128 项关键接口）。
 - ⚠️ **耦合的真实形状（2026-10-16 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
   **149 个点 / 13 个模块**，而模块↔模块只有 **42 个点 / 8 个模块**。也就是说 `ctx` 主要是
   **共享状态中心**（ref 全声明在 app.js 是刻意的约定），不是网状依赖。
@@ -147,6 +152,20 @@
        ← JSON ←──┘（五源联合：kaikki/wordnet/etymology_db/unimorph/morpholex，
                     逻辑在 web_api.py 内，不经过 query_engine/）
 ```
+
+`query_word_metadata()` 返回两个**互补**的视图（V11.34）：
+
+| 字段 | 是什么 | 谁在用 |
+|---|---|---|
+| `merged` | 该词**全部行**的字段拍平去重后的结果（释义文本只有这一份） | 前端详情页、图谱 tooltip |
+| `entries` | **逐条目**视图：`source` / `pos` / `pos_labels` / `pos_rank` / `definition_count` / `def_indices` | 释义分组（V11.34） |
+| `sources` | 每源**一个**对象 —— ⚠️ 同源多行会互相覆盖（实测挡住 144,884 行 = 6.09%），**已知缺陷**，只作兼容保留 | 无（前端只读 `merged`） |
+
+⚠️ `words` 表**一行 = 一个「词 + 词性 + 词源组」条目**，不是「一个词」：`bank` 13 行、`set` 13 行。
+所以「这个词有几种词性/几个同形义」只能从 `entries` 读，从 `merged` 读不出来。
+`entries[i]['def_indices']` 是**归属分区**（每句释义只归第一个收录它的条目），
+不变量：`sum(len(def_indices)) == len(merged.definitions)` 且下标正好覆盖 `0..n-1`
+（`tests/check_polysemy_split.py` §2 断言）。
 
 ### 流 2：单词本（读写，独立小库）
 
@@ -570,7 +589,8 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    它一直停在 V11.19；**V11.28 因 `word_family.py` 真改了而后端首次递增**（→ V11.28），
    **V11.30 同一文件再加前缀归一时第二次递增**（→ V11.30）。
    V11.31 / V11.32 / V11.33 都没碰 `web_service/`（前者纯前端、后两者数据层 + 展示层），
-   所以现在是 **`APP_VERSION` V11.33 / `API_VERSION` V11.30，差 3 个版本是正常的**。
+   **V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增**
+   （→ **V11.34**，与 `APP_VERSION` 同步）。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
@@ -578,14 +598,19 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 9. **不要让同一份清单存在两份实现**。`index.html` 的 `<script>` 顺序是**唯一来源**，
    无头回归必须**解析它**而不是手抄（V11.29 前的实况：两处各写一份、互不校验，
    顺序错时回归照自己那份跑、**照样全绿**，而浏览器里是白屏）。
-10. **不要出现与共享上下文 `ctx` 同名的局部变量**（V11.29：`ai-module.js` 里
+10. **词性的别名 / 中文标签 / 展示顺序只许有一份**：`web_service/pos_norm.py`。
+    前端**不许**再写一份词性中文表 —— API 已经把 `pos_labels` / `pos_rank` 算好给它了。
+    （实测 `pos_list` 里有 **31 种**词性字符串，`adjective` 21,479 行 / `adverb` 4,481 行
+    **全部来自 wordnet**，其余源写 `adj` / `adv`；两张表迟早对不上，症状是「同一个词出现
+    两个『形容词』分组」——不报错，只是看着奇怪。）
+11. **不要出现与共享上下文 `ctx` 同名的局部变量**（V11.29：`ai-module.js` 里
    `var ctx = initAudioContext()` 让 6 个 AudioContext 的 API 被当成 ctx 依赖，
    静态分析因此失真）。**改了任何跨模块导出名，必须跑 `tests/check_ctx_contract.py`** ——
    它钉住 42 个「模块↔模块」依赖点：提供方改名/删导出必须变红。
    （那 128 项「关键接口」只钉模板引用的名字，**盖不住跨模块调用**：`switchTab` 改名后
    整轮回归 exit 0、全绿，因为消费方写的是 `if (ctx.switchTab)` —— 静默失效。）
 
-11. **不许把「字符串上像」当证据：让数据自己承认。** 拉丁前缀归一（V11.30）的落点必须是
+12. **不许把「字符串上像」当证据：让数据自己承认。** 拉丁前缀归一（V11.30）的落点必须是
    **语料里已存在的 target 形态**（`prefix_variants()`）+ **正字法对齐**（词根正好从被剥
    前缀处开始），且**永不发明新词根**。宽口径的字符串剥离试过：新增 43,619 对 / 覆盖 36,689 词
    （9.20%），头号「词根」是 `mun`(+768)（例词 `autoimmune` / `anticommunism`）—— 全是巧合，
@@ -593,7 +618,7 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    改动后必须验**两个方向**：该接上的接上了、**不该接的没接上**（`expect` 不许接 `pect`、
    `per`/`trans` 这类前缀形体不许当词根）。
 
-12. **不要让同一份「字段/类型/分类」清单手抄在第二个地方**（V11.32）。这是规则 9 的
+13. **不要让同一份「字段/类型/分类」清单手抄在第二个地方**（V11.32）。这是规则 9 的
    **数据管线版**：`convert_wordnet_to_jsonl.py` 的字段清单、`integrate_wordnet.py` 与
    `build_unified_index_v2.py` 的 `field_mapping`、`classify_relation()` 的 `relation_map`、
    连测量脚本自带的 `WORDNET_REL_FIELDS` —— 曾经是**五份**独立抄本，其中两份停在 6 项，
@@ -603,7 +628,7 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    （`check_wordnet_field_map.py` §3，行等距抽样 1,000 条）。映射→库、源→映射，
    两个方向都查上，闭环才算有。
 
-13. **判据要落在数据侧，而且要选对方向**（V11.33）。反义分层时，路线图原本的判据是
+14. **判据要落在数据侧，而且要选对方向**（V11.33）。反义分层时，路线图原本的判据是
    「`target` = 否定前缀 + 原词 → 噪声」，等于**把构词方式当质量标签** —— 会把
    `happy/unhappy`、`possible/impossible`、`regular/irregular` 全清掉。真正的判据是
    **「带前缀那一侧在不在词条库里」**（`data_processing/antonym_taxonomy.py` 的 `classify()`），
@@ -613,7 +638,7 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    逆构/黏着形）；必须看**带前缀的那一侧**。写这类判据时**两个方向各算一遍再对比名单**。
    ⚠️ **词条判据只能用 WordNet（147,306 条人工编目），不能用 kaikki**
    （136 万 headword，连 `nonabhorrent` 都收，5,789 个前缀形里只漏 80 个 = 判不出来）。
-14. **能标就不删，隐藏必须报数**（V11.33）。反义里 535 条（2.26%）结构上不可能是词形
+15. **能标就不删，隐藏必须报数**（V11.33）。反义里 535 条（2.26%）结构上不可能是词形
    （`antonym(s) of “independent of references`、`by choice`），**只在界面上不展示，
    库里的行一条不删**：删库不可逆，且等于用 AI 的判断替用户做决定。
    同时**必须显示隐藏条数**（`hiddenRelationCount` → 「另有 N 条无效条目已隐藏」），

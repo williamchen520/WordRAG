@@ -47,6 +47,8 @@ from collections import defaultdict
 from datetime import datetime
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+# V11.34：词性别名/中文标签/排序权重**唯一一份**在 pos_norm.py（前端不另留表）
+from pos_norm import normalize_pos, normalize_pos_list, pos_label, pos_rank_of_list
 
 # 导入 AI 助手
 try:
@@ -60,7 +62,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.30'
+API_VERSION = 'V11.34'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -448,8 +450,39 @@ def api_translate():
 # 数据库查询函数
 # ============================================================================
 
+def _definition_key(d):
+    """释义项的去重键。
+
+    口径必须与 `d not in merged`（Python 的 dict 内容全等）一致：
+    两个 dict 相等 ⇔ 排序后的 JSON 相同。**不能只挑 pos/text 两个键**，
+    少比一个键，拍平后的条数就会比用户实际看到的少。
+    """
+    if isinstance(d, dict):
+        try:
+            return json.dumps(d, sort_keys=True, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return repr(d)
+    return repr(d)
+
+
 def query_word_metadata(conn, word):
-    """查询单词元数据（从所有数据源取，合并去重）"""
+    """查询单词元数据（从所有数据源取，合并去重）
+
+    V11.34 新增 `entries`：**逐条目**的视图。
+
+    `words` 表一行不是一个「词」，而是一个「词 + 词性 + 词源组」条目
+    （`bank` 有 13 行：银行·名 / 银行·动 / 河岸·名 / 倾斜·动 / 堆·名 / 专名 ×2
+    + wordnet 2 + etymology_db 1 + unimorph 1 + morpholex 1）。
+    `merged` 把这些行按行序拍平成**一个**列表，前端只显示前 5 条 ——
+    实测 26,097 个词超过 5 条，其中 **12,732 个的前 5 条全部来自第一个条目**，
+    而它们恰好是 run / set / take / draw / break 这类最高频的词。
+
+    `entries[i]['def_indices']` 指向 `merged['definitions']` 的下标，
+    所以释义文本在响应里**只有一份**（不复制），前端按索引分组即可。
+
+    注意 `sources` 仍是「每个数据源一个对象」的老形状：**同源多行会互相覆盖**
+    （实测挡住 144,884 行 = 6.09%）。对外兼容保留，需要完整条目视图请读 `entries`。
+    """
     result = {
         'word': word,
         'sources': {},
@@ -459,12 +492,17 @@ def query_word_metadata(conn, word):
             'definitions': [],
             'examples': [],
             'etymology_text': '',
-        }
+        },
+        'entries': [],
     }
 
     cursor = conn.cursor()
     cursor.execute('SELECT * FROM words WHERE word = ?', (word,))
     rows = cursor.fetchall()
+
+    merged_defs = result['merged']['definitions']
+    def_index = {}          # 释义项键 → 在 merged_defs 里的下标
+    claimed = set()         # 已被某个条目「认领」的下标（同一个释义只归第一个条目）
 
     for row in rows:
         source = row['source']
@@ -483,18 +521,43 @@ def query_word_metadata(conn, word):
 
         result['sources'][source] = metadata
 
+        # V11.34：逐条目视图（行序 = id 升序，与上面这条 SELECT 一致）
+        pos_norm = normalize_pos_list(metadata['pos_list'])
+        entry = {
+            'source': source,
+            'pos': pos_norm,
+            'pos_labels': [pos_label(p) for p in pos_norm],
+            'pos_rank': pos_rank_of_list(pos_norm),
+            'definition_count': len(metadata['definitions']),
+            'def_indices': [],
+        }
+
         # 合并到 merged（去重）
+        # `def_indices` 是**归属**：同一个释义项被多个条目重复收录时（跨源重复、
+        # 同一条目内部的重复），只算给**第一次出现**的那个条目。这样
+        #   sum(len(e['def_indices'])) == len(merged['definitions'])
+        #  且所有下标正好是 0..n-1 —— 前端按组渲染时不会把同一句释义印两遍。
+        for d in metadata['definitions']:
+            key = _definition_key(d)
+            if key not in def_index:
+                def_index[key] = len(merged_defs)
+                merged_defs.append(d)
+            idx = def_index[key]
+            if idx not in claimed:
+                claimed.add(idx)
+                entry['def_indices'].append(idx)
+        result['entries'].append(entry)
+
         for pos in metadata['pos_list']:
-            if pos not in result['merged']['pos_list']:
-                result['merged']['pos_list'].append(pos)
+            # V11.34：词性归一后再进 merged —— 不改的话同一个词性会出现两次
+            # （wordnet 写 adjective / adv 写 adverb，其余源写 adj / adv）
+            p = normalize_pos(pos)
+            if p and p not in result['merged']['pos_list']:
+                result['merged']['pos_list'].append(p)
 
         for p in metadata['pronunciation']:
             if p not in result['merged']['pronunciation']:
                 result['merged']['pronunciation'].append(p)
-
-        for d in metadata['definitions']:
-            if d not in result['merged']['definitions']:
-                result['merged']['definitions'].append(d)
 
         for e in metadata['examples']:
             if e not in result['merged']['examples']:
