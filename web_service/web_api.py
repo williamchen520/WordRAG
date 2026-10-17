@@ -58,6 +58,7 @@ import collocation as collocation_query
 # V11.37：ECDICT 补充库（音标 / 屈折 / 中文离线兜底 / 考试标签；独立小库，不碰主库）
 import ecdict as ecdict_query
 import polarity as polarity_query   # V11.38 极性 / 语义韵（独立小库）
+import zipf as zipf_query           # V11.39 当代词频（独立小库；模块名不叫 wordfreq，避免撞 PyPI 同名包）
 
 # 导入 AI 助手
 try:
@@ -71,7 +72,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.38'
+API_VERSION = 'V11.39'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -124,6 +125,7 @@ try:
     from word_family import bp as word_family_bp
     from word_family import set_main_db as wf_set_main_db
     from word_family import set_family_db as wf_set_family_db
+    from word_family import set_zipf_db as wf_set_zipf_db
     WORD_FAMILY_AVAILABLE = True
 except ImportError as _e:
     word_family_bp = None
@@ -1601,6 +1603,8 @@ def main():
                         help='V11.37 ECDICT 补充库路径（默认 data/ecdict.db；设为 off 可关闭补充信息）')
     parser.add_argument('--polarity-db', default=None,
                         help='V11.38 极性库路径（默认 data/polarity.db；设为 off 可关闭语义韵）')
+    parser.add_argument('--wordfreq-db', default=None,
+                        help='V11.39 当代词频库路径（默认 data/wordfreq.db；设为 off 可让词族排序退回 Brown 口径）')
     args = parser.parse_args()
 
     global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
@@ -1636,6 +1640,15 @@ def main():
     if getattr(args, 'polarity_db', None) != 'off':
         polarity_query.set_polarity_db(getattr(args, 'polarity_db', None)
                                        or os.path.join(_PROJECT_ROOT, 'data', 'polarity.db'))
+    # V11.39：当代词频库（独立小库，需先跑 data_processing/build_wordfreq.py --apply）。
+    # 与词族库分开设置：它是**另一个来源、另一种单位**，不并进 word_family.db。
+    if getattr(args, 'wordfreq_db', None) != 'off':
+        zipf_query.set_wordfreq_db(getattr(args, 'wordfreq_db', None)
+                                   or os.path.join(_PROJECT_ROOT, 'data', 'wordfreq.db'))
+    if WORD_FAMILY_AVAILABLE:
+        wf_set_zipf_db(None if getattr(args, 'wordfreq_db', None) == 'off'
+                       else (getattr(args, 'wordfreq_db', None)
+                             or os.path.join(_PROJECT_ROOT, 'data', 'wordfreq.db')))
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)

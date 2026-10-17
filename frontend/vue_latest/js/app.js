@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.38';
+var APP_VERSION = 'V11.39';
 
 // ==================== 图谱配置常量 ====================
 
@@ -296,6 +296,8 @@ createApp({
         // V11.28：词根/词缀判定 —— 词缀不许冒充词根（否则 happiness 的同族词会变成 business）
         var familyKind = ref('');             // root(同族) / affix(只剩词缀词根，已降级标注) / none
         var familyIgnored = ref([]);          // 被判掉、没拿来算词族的词根 [{stem,size,reason}]
+        // V11.39：这一族两个词频信号各覆盖多少 + 排序规则的中文说明（文案由接口下发，前端不存映射表）
+        var familySignals = ref(null);
         // V11.36：搭配网络（collocation-module.js）
         var collocations = ref({});           // 接口原样响应（含 left/right/stats）
         var collocLoading = ref(false);
@@ -1740,6 +1742,7 @@ createApp({
             familyLimit: familyLimit,
             familyKind: familyKind,
             familyIgnored: familyIgnored,
+            familySignals: familySignals,
             // V11.36：搭配网络
             collocations: collocations,
             collocLoading: collocLoading,
@@ -2318,6 +2321,7 @@ createApp({
             familyLimit: familyLimit,
             familyKind: familyKind,
             familyIgnored: familyIgnored,
+            familySignals: familySignals,
             // V11.36：搭配网络
             collocations: collocations,
             collocLoading: collocLoading,

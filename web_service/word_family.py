@@ -52,12 +52,14 @@ from collections import Counter
 from flask import Blueprint, jsonify, request
 
 import brown_corpus  # 语料读取的唯一实现（V11.36）
+import zipf as zipf_query  # 当代词频的唯一查询路径（V11.39）
 
 LOG = logging.getLogger(__name__)
 
 _MAIN_DB = None      # 主库（大，只读）
 _FAMILY_DB = None    # 派生反查库（小，可重建）
 _BROWN_ZIP = None    # 词频语料（可选；缺失时排序退化为「义项数优先」）
+_ZIPF_DB = None      # 当代词频库（可选；缺失时排序退化为「Brown → 义项数」）
 _READY = None
 
 # ---------------------------------------------------------------- 词干归一
@@ -292,6 +294,21 @@ def set_brown_zip(path):
     """词频语料（Brown 语料 zip）。不设则用仓库自带路径；文件缺失时自动降级。"""
     global _BROWN_ZIP
     _BROWN_ZIP = path
+
+
+def set_zipf_db(path):
+    """当代词频库（`data/wordfreq.db`）。不设则用默认路径；缺失时排序自动降级。
+
+    **不把它并进 `_FAMILY_DB`**：两个库两个来源、两种单位（Zipf 值 vs 1961 年次数），
+    并进一张表就等于给「两个信号怎么并用」埋一个说不清的默认值。
+    """
+    global _ZIPF_DB
+    _ZIPF_DB = path
+
+
+def _default_zipf_db():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, 'data', 'wordfreq.db')
 
 
 def _default_brown_zip():
@@ -570,6 +587,19 @@ def _freq_map(words):
     return out
 
 
+def _zipf_map(words):
+    """批量取**当代**词频（Zipf 值 + 档位）。库不在时返回空 dict（调用方降级）。
+
+    ⚠️ 与 `_freq_map` 是**两个不同的信号**，不许合并成一个数：
+      `word_freq.freq`  1961 年 Brown 的**次数**（整数，21,569 个词形）
+      `zipf`            wordfreq 的 **Zipf 值**（浮点 0–8，289,023 个词形）
+    切换的理由是覆盖率：抽样 400 个词族的 5,719 个成员里，**5,486 个（95.93%）
+    在 Brown 里频次为 0** —— 旧的第一信号对 96% 的成员根本不存在，
+    它们实际是在按「义项数」排。
+    """
+    return zipf_query.get_words(words, path=_ZIPF_DB)
+
+
 def _count_senses(raw):
     """义项数。definitions 列是 JSON 数组，元素数即义项数 —— 词频缺位时的第二信号。"""
     if not raw:
@@ -581,13 +611,25 @@ def _count_senses(raw):
         return 1
 
 
-def _rank_key(cand, shared_stems, freq=0, senses=0):
+def _rank_key(cand, shared_stems, zipf=0.0, freq=0, senses=0):
     """排序键（越小越靠前）：**常用词优先**。
 
-    依次比：语料词频 -> 义项数 -> 共享词干数 -> 词长 -> 词形（保证确定性）。
-    前两项是「这个词有多常用」的两个独立证据；第三项是「它有多像同族」。
+    依次比：当代词频（Zipf）-> 1961 Brown 次数 -> 义项数 -> 共享词干数 -> 词长 -> 词形。
+
+    **为什么 Zipf 排第一、Brown 次数排第二（而不是反过来、也不是把两者相加）**：
+      ① 覆盖率：抽样 400 个词族的 5,719 个成员，**95.93% 在 Brown 里频次为 0**，
+         用 Brown 打头等于对 96% 的成员没有信号；
+      ② 时代：Brown 是 **1961 年**的 100 万 token，wordfreq 是 Wikipedia + 字幕 +
+         新闻 + Twitter 的当代语料，正好补上 `internet` / `smartphone` 这类词；
+      ③ **两者单位不同，不许相加**（Zipf 是对数值 0–8，Brown 是次数）：所以这里
+         只做**字典序**比较，量纲不一致的两项永远不会被加到一起；
+      ④ Brown 次数仍然有用 —— Zipf 只有 **562 个不同取值**，长尾里几千个词并列
+         （zipf 1.01 上就有 3,507 个词），此时用 Brown 次数做次级判据比用义项数更贴近
+         「有多常用」。
+    ⑤ 两者都没有时，退化路径与 V11.18 完全一致（义项数 -> 共享词干数 -> 词长），
+       所以缺库不会让排序随机化，只是回到旧口径。
     """
-    return (-freq, -senses, -len(shared_stems), len(cand), cand)
+    return (-zipf, -freq, -senses, -len(shared_stems), len(cand), cand)
 
 
 def _candidate_meta(words):
@@ -699,12 +741,70 @@ def get_roots(word):
     return out
 
 
+def _has_freq_table():
+    """Brown 词频表在不在。**别用 `bool(freq)` 判**：那一族的候选可能一个都不在 Brown 里
+    （`crypt` 族 184 个成员命中 0 个），于是「信号有没有」会被读成「这一族有没有命中」，
+    同一个库在不同词族上给出不同的 ranking 代码。"""
+    try:
+        conn = _family_conn()
+    except Exception:
+        return False
+    try:
+        conn.execute('SELECT 1 FROM word_freq LIMIT 1').fetchone()
+        return True
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.close()
+
+
+def _make_signals(cands, freq):
+    """这一族的两个词频信号各覆盖了多少 —— **降级/缺数据必须报数**（铁律 10）。
+
+    `cands` 是**排序后的全部候选**（不是截断后的前 20 个）：覆盖率描述的是这一族，
+    不是「第一屏」。`freq` 是 Brown 的次数表；`zipf` 覆盖率由查询层自己算。
+    """
+    zcov = zipf_query.coverage(cands, path=_ZIPF_DB)
+    bcov = sum(1 for c in cands if freq.get(c))
+    has_z, has_b = bool(zcov.get('available')), _has_freq_table()
+    if has_z and has_b:
+        code, text = 'zipf+brown', '当代词频 → 1961 语料词频 → 义项数'
+    elif has_z:
+        code, text = 'zipf', '当代词频 → 义项数（1961 语料词频不可用）'
+    elif has_b:
+        code, text = 'corpus-freq', '1961 语料词频 → 义项数（当代词频库未构建）'
+    else:
+        code, text = 'senses-only', '义项数 → 共享词干数（两个词频信号都不可用）'
+    return {
+        'ranking': code,
+        # 排序规则的中文说明**由接口下发**：前端不许自己存「代码 → 文案」的映射表
+        # （规则 17）。否则后端退化到 corpus-freq 时，界面还在说「按当代词频排」。
+        'ranking_text': text,
+        'zipf': {
+            'available': bool(zcov.get('available')),
+            'total': zcov.get('total', 0),
+            'covered': zcov.get('covered', 0),
+            'missing': zcov.get('missing', 0),
+            'share': zcov.get('share'),
+            'source': zcov.get('source'),
+            'reason': zcov.get('reason'),
+        },
+        'brown': {
+            'available': has_b,
+            'total': len(cands),
+            'covered': bcov,
+            'missing': len(cands) - bcov,
+            'share': (bcov / len(cands)) if cands else None,
+        },
+    }
+
+
 def get_family(word, limit=20):
     """返回同族词。members 按「常用度」降序：语料词频 -> 义项数 -> 共享词干数 -> 词长。"""
     w = (word or '').strip().lower()
     if not w:
         return {'word': w, 'roots': [], 'roots_ignored': [], 'family_kind': 'none',
-                'members': []}
+                'members': [], 'signals': _make_signals([], {})}
 
     roots = get_roots(w)
 
@@ -724,7 +824,7 @@ def get_family(word, limit=20):
 
     if not roots:
         return {'word': w, 'roots': [], 'roots_ignored': [], 'family_kind': 'none',
-                'members': []}
+                'members': [], 'signals': _make_signals([], {})}
 
     # 【词根 / 词缀判定（V11.28）】词缀不许冒充词根。
     # 没有这一层时 happiness 的词根是 happ + ness，而 ness 那张 1.08 万词的「家族」
@@ -764,7 +864,7 @@ def get_family(word, limit=20):
 
     if not shared:
         return {'word': w, 'roots': usable, 'roots_ignored': ignored,
-                'family_kind': family_kind, 'members': []}
+                'family_kind': family_kind, 'members': [], 'signals': _make_signals([], {})}
 
     # 先取元数据、先滤专有名词，**最后才截断**。
     # 历史教训（V11.17 修）：早先的顺序是「先排序截断、再取元数据、再滤专有名词」，
@@ -773,10 +873,12 @@ def get_family(word, limit=20):
     cands = sorted(shared)
     meta = _candidate_meta(cands)
     freq = _freq_map(cands)
+    zipf_rows = _zipf_map(cands)
 
     ranked = [(c, s) for c, s in shared.items()
               if meta.get(c) and not meta[c].get('proper')]
     ranked.sort(key=lambda kv: _rank_key(kv[0], kv[1],
+                                         zipf_rows.get(kv[0], {}).get('zipf') or 0.0,
                                          freq.get(kv[0], 0),
                                          meta[kv[0]]['senses']))
     picked = ranked[:max(1, min(int(limit), 100))]
@@ -784,17 +886,23 @@ def get_family(word, limit=20):
     members = []
     for cand, stems in picked:
         m = meta[cand]
+        z = zipf_rows.get(cand) or {}
         members.append({
             'word': cand,
             'phonetic': m['phonetic'],
             'meaning': m['meaning'],
             'shared': sorted(stems),
             'score': len(stems),
-            'freq': freq.get(cand, 0),
+            'freq': freq.get(cand, 0),          # 1961 Brown 次数（保留，但不再是第一信号）
+            'zipf': z.get('zipf'),              # 当代 Zipf；查不到就是 None，**不给 0**
+            'zipf_band': z.get('band'),
+            'zipf_band_label': z.get('band_label'),
             'senses': m['senses'],
         })
+
+    signals = _make_signals([c for c, _s in ranked], freq)
     return {'word': w, 'roots': usable, 'roots_ignored': ignored,
-            'family_kind': family_kind, 'members': members}
+            'family_kind': family_kind, 'members': members, 'signals': signals}
 
 
 def _is_proper_noun(pos_list_raw):
@@ -825,19 +933,42 @@ def _not_ready():
 def api_family_status():
     ready = is_ready()
     info = {'ok': True, 'ready': ready, 'db': _FAMILY_DB}
+    # 当代词频库不在也**不算错**：排序会自动退化，接口照常工作。
+    # 但「退化到哪一档」必须能一眼看出来 —— 否则用户以为看到的是当代词频。
+    zpath = _ZIPF_DB or _default_zipf_db()
+    info['zipf_db'] = zpath
+    try:
+        zres = zipf_query.get_word('the', path=zpath)
+        info['zipf_available'] = bool(zres.get('available'))
+        info['zipf_words'] = zres['meta'].get('rows') or 0
+        info['zipf_version'] = zres['meta'].get('package_version')
+    except Exception:                                   # 坏库 / 缺表都不许 500
+        info['zipf_available'] = False
+        info['zipf_words'] = 0
+        info['zipf_version'] = None
     if ready:
         conn = _family_conn()
         try:
             info['stems'] = conn.execute('SELECT COUNT(DISTINCT stem) FROM family_stems').fetchone()[0]
             info['pairs'] = conn.execute('SELECT COUNT(*) FROM family_stems').fetchone()[0]
-            # 排序信号是否在位。语料缺失时排序退化为「义项数优先」，接口照常工作，
-            # 所以这个字段只是让前端/运维一眼看出「排出来的顺序凭什么」
+            # 排序信号是否在位。语料缺失时排序逐级退化，接口照常工作，
+            # 所以这个字段只是让前端/运维一眼看出「排出来的顺序凭什么」。
+            # V11.39 起第一信号换成当代词频，取值有三种组合 + 全缺：
+            #   zipf+brown / zipf / corpus-freq / senses-only
             try:
                 n = conn.execute('SELECT COUNT(*) FROM word_freq').fetchone()[0]
                 info['freq_words'] = n
-                info['ranking'] = 'corpus-freq' if n else 'senses-only'
             except sqlite3.OperationalError:
+                n = 0
                 info['freq_words'] = 0
+            z = bool(info.get('zipf_available'))
+            if z and n:
+                info['ranking'] = 'zipf+brown'
+            elif z:
+                info['ranking'] = 'zipf'
+            elif n:
+                info['ranking'] = 'corpus-freq'
+            else:
                 info['ranking'] = 'senses-only'
         finally:
             conn.close()

@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.38**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.39**　|　**更新日期：2026-10-17**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -16,7 +16,7 @@
 > AI 只负责组织语言，**不产生事实性内容**：数据库里没有的，就直说「数据库中没有相关信息」，
 > 禁止推测、禁止用通用知识补位（连标注「以下为 AI 通用知识」也不行）。
 
-规模：**约 4.63 万行**（前端 1.61 万 / 数据构建 0.98 万 / 服务层 0.61 万 / 词素 0.20 万 / 测试 1.17 万 / 工具 0.07 万，2026-10-17 V11.38 实测，`tests/measure_code_size.py` 可复现）。
+规模：**约 4.80 万行**（前端 1.63 万 / 数据构建 1.00 万 / 服务层 0.65 万 / 词素 0.20 万 / 测试 1.25 万 / 工具 0.07 万，2026-10-17 V11.39 实测，`tests/measure_code_size.py` 可复现）。
 形态：**模块化单体** —— 一个仓库、一个进程、一个前端（单人开发，不上微服务）。
 
 ---
@@ -84,7 +84,7 @@ cd web_service
 ### 1.6 无浏览器也能验（回归命令）
 
 ```bash
-node tests/verify_frontend_headless.js          # 前端无头运行时验证（26 节，能抓整站白屏）
+node tests/verify_frontend_headless.js          # 前端无头运行时验证（27 节，能抓整站白屏）
 node tests/measure_cloze_coverage.js            # 例句挖空的「例句可用率」测量（可复现，见第 6.5 节）
 python tests/_falsify_v1126.py                  # 假绿检验 V11.26 的 6 项：改坏 → 断言必须红 → md5 还原
 python tests/_falsify_v1127.py                  # 假绿检验 V11.27 的 8 项（例句挖空），复用 v1126 的驱动
@@ -97,12 +97,13 @@ python tests/_falsify_v1134.py                  # 假绿检验 V11.34 的 10 项
 python tests/_falsify_v1135.py                  # 假绿检验 V11.35 的 10 项（语域/主题打标，含 1 项反向约束）
 python tests/_falsify_v1136.py                  # 假绿检验 V11.36 的 15 项（搭配网络，含 1 项反向约束 + 2 项数据侧）
 python tests/_falsify_v1137.py                  # 假绿检验 V11.37 的 16 项（ECDICT 补充库，含 1 项反向约束 + 3 项数据侧）
+python tests/_falsify_v1139.py                  # 假绿检验 V11.39 的 12 项（当代词频，含 1 项反向约束 + 4 项数据侧）
 python tests/_falsify_v1138.py                  # 假绿检验 V11.38 的 13 项（极性 / 语义韵，含 1 项反向约束 + 4 项数据侧）
 ./venv_rag/Scripts/python.exe tests/check_collocations.py          # 搭配库守卫：130 项断言（词性权威 / 表结构 / 全库不变量 / 真实词 / API / 前端契约）
 ./venv_rag/Scripts/python.exe tests/measure_collocation_gap.py     # 搭配可行性测量：6 节（语料格式偏差 / 词表交集 / 门槛 / PMI 噪声 / 与 word_freq 对账 / 样例）
 ./venv_rag/Scripts/python.exe web_service/brown_corpus.py          # 语料读取自检（标注 / 纯文本 / 标签归一 / 标点 / 形态门槛 / 文件筛选）
 ./venv_rag/Scripts/python.exe data_processing/build_collocations.py --help  # 搭配表构建（默认干跑，--apply 才写 data/collocations.db）
-./venv_rag/Scripts/python.exe tests/measure_code_size.py           # 代码规模口径（文档里「约 4.63 万行」由它复现）
+./venv_rag/Scripts/python.exe tests/measure_code_size.py           # 代码规模口径（文档里「约 4.80 万行」由它复现）
 ./venv_rag/Scripts/python.exe tests/check_polarity.py              # 极性 / 语义韵守卫：170 项断言（表结构 / 全库不变量 / 真英语事实 / 反向约束+判据自检 / API 独立复算 / 前端契约）
 ./venv_rag/Scripts/python.exe data_processing/build_polarity.py --help  # 极性库构建（默认干跑，--apply 才写 data/polarity.db）
 ./venv_rag/Scripts/python.exe tests/measure_polarity_coverage.py   # 情感极性覆盖对账（⚠️ 旧口径虚高，订正见 docs/EXTERNAL_DATA_SOURCES.md §3.2）
@@ -181,7 +182,8 @@ etymology-rag/
     ├── word_family.db        词族派生索引 + 语料词频
     ├── collocations.db       搭配网络（149,123 行，V11.36）
     ├── ecdict.db             ECDICT 补充库（770,611 条，V11.37）
-    └── polarity.db           极性库（29,721 + 53,089 词形，V11.38）
+    ├── polarity.db           极性库（29,721 + 53,089 词形，V11.38）
+    └── wordfreq.db           当代词频库（289,023 词形，V11.39）
 ```
 
 ---
@@ -209,18 +211,18 @@ etymology-rag/
 | `report-module.js` | 199 | 学习报告 `getStudyReport()`：7 天趋势 / 难词 / 记忆强度 / 进度预测 |
 | `plan-module.js` | 378 | 每日学习计划（今日新词 / 复习 / 进度，口径与列表同源） |
 | `ai-advice-module.js` | 324 | AI 学习建议 / 记忆提示 / 错词分析（基于真实报告数据） |
-| `family-module.js` | 270 | 词族学习路径：同族词查询 + 一键加入词表 + 索引未建优雅降级 + **词根/词缀判定与降级说明**（V11.15 / V11.17 / V11.28） |
+| `family-module.js` | 330 | 词族学习路径：同族词查询 + 一键加入词表 + 索引未建优雅降级 + **词根/词缀判定与降级说明**（V11.15 / V11.17 / V11.28） |
 | `sense-tag-module.js` | 139 | 义项级**语域 / 主题标签**（V11.35）：按 `def.index` 取标签、汇总条、`topics_hidden` 报数、`tagMismatch` 渲染失败告警。**不含任何中文标签表** —— 文案全部来自后端 `register_taxonomy.py` |
 | `collocation-module.js` | 290 | **搭配网络**（V11.36）+ **搭配词极性 / 语义韵**（V11.38）：左右两侧 × 实词/介词四组、按共现次数分档配色、`collocHidden` 报数、`db-missing`/`no-data` 两种空状态、防串台（`collocMatchesWord`）；实词 chip 带六档极性标记（**介词组不标** —— 本来没褒贬，标出来是噪音）、整块「搭配倾向」显示分数 + 证据量 + 主导词 + 四种未计入原因。**不存任何阈值与中文词性表** —— 门槛从 `stats` / `prosody.min_tokens` 读、标签由接口下发；**不可用时不显示 `0.000`**（0 在语义韵里是有意义的值，用 0 冒充「中性」比不显示更糟） |
 | `ecdict-module.js` | 189 | **ECDICT 补充信息**（V11.37）：音标（**英式混排记法，与主库 IPA 分开显示**并标出体系）、屈折表（`as_lemma` 原形→变形 / `as_form` 变形→原形）、中文释义兜底、考试难度分层（八类标签 + 柯林斯星级 + 牛津 3000 + BNC/当代**排名**）。**不存任何中文标签表** —— 全部由接口下发；三种空状态（`db-missing` / `no-entry` / `inflection-only`）分别提示 |
-| `app.js` | 2,348 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
+| `app.js` | 2,352 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
 
 ### 3.2 模块契约（唯一的模块间通信方式）
 
 - 每个模块定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**，所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里展开进 `return`，
-  暴露给模板（当前 **422 个名字 / 149 项关键接口**）。
+  暴露给模板（当前 **431 个名字 / 149 项关键接口**）。
 - **响应式状态（ref）统一定义在 `app.js` 的 `setup()` 里**，再经 ctx 传给模块 —— 不要新建"模块自己建 ref"的路径。
   ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **160 个点（16 个模块）**，
   而「模块↔模块」只有 **46 个点（8 个模块）** —— 所以 ctx 更像**共享状态中心**，不是网状依赖。
@@ -278,7 +280,7 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 | `GET /api/ai/status` · `GET /api/stats` | AI 可用性 / 统计 |
 | `POST /api/feedback` · `GET /api/feedback` | 意见反馈 |
 | `GET /api/vocab/status` · `POST /api/vocab/auth/register` · `/auth/login` · `GET /api/vocab/state` · `POST /api/vocab/sync` · `/logout` | 单词本同步（蓝图 `vocab_sync.py`） |
-| `GET /api/word-family/status` · `/api/word-family/<w>?limit=20` · `/api/word-family/<w>/roots` | 词族（蓝图 `word_family.py`） |
+| `GET /api/word-family/status` · `/api/word-family/<w>?limit=20` · `/api/word-family/<w>/roots` | 词族（蓝图 `word_family.py`）。**V11.39 起**：`status` 多 `zipf_available` / `zipf_words` / `zipf_version`，`ranking` 取值扩成 **`zipf+brown` / `zipf` / `corpus-freq` / `senses-only` 四档**（说清「排出来的顺序凭什么」）；`<w>` 的每个成员带 `zipf` / `zipf_band` / `zipf_band_label`（**查不到就是 `null`，不是 0**），顶层多 `signals`（两个信号各覆盖多少 + `ranking_text` 中文说明**由接口下发**，前端不存映射表） |
 | `GET /api/word/<w>/collocations?limit=8` | **搭配网络**（V11.36）+ **极性 / 语义韵**（V11.38）：左右两侧各分实词/介词两组。缺库 → `available:false` + `reason:'db-missing'`（不是 500，也不拿空列表冒充「没有搭配」）；`limit` 只影响显示、不影响 `pairs_total`。V11.38 起每条实词搭配带 `polarity`（`null` 时按 `polarity_reason` 区分 `low-share` / `objective` / `not-found`）+ `polarity_share` / `polarity_senses`；顶层多一个 `prosody`（分数 / 证据量 / 主导词 / 四种未计入计数 / `usable`），**分母是「有极性的次数」而不是总次数**，`usable:false` 时 `score` 为 `null` 而不是 `0` |
 | `GET /api/word/<w>/reference` | **ECDICT 补充信息**（V11.37）：音标 / 屈折 / 中文 / 排名 / 考试标签。音标带 `phonetic_scheme` 标明**体系**（`phonetic` 是英式混排记法，**不是** `words.pronunciation` 那套 IPA）；`phonetic_raw:true` 表示这条音标是未规范化原始串（全库 23 条）；`reason` 区分 `db-missing` / `no-entry` / `inflection-only` |
 
@@ -289,21 +291,23 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 > **V11.35 第四次**（新表 `word_sense_tags` + `definition_tags`/`tag_stats` + 新建 `register_taxonomy.py`）、
 > **V11.36 第五次**（新查询层 `collocation.py` + 新接口 `/collocations` + `--colloc-db` 启动参数）、
 > **V11.37 第六次**（新查询层 `ecdict.py` + 新接口 `/reference` + `--ecdict-db` 启动参数）、
-> **V11.38 第七次**（新查询层 `polarity.py` + `collocation.py` 加 `include_all` + 接口加 `prosody`/`polarity*` 字段 + `--polarity-db` 启动参数），
-> 现在报 **V11.38**。
+> **V11.38 第七次**（新查询层 `polarity.py` + `collocation.py` 加 `include_all` + 接口加 `prosody`/`polarity*` 字段 + `--polarity-db` 启动参数）、
+> **V11.39 第八次**（新查询层 `zipf.py` + `word_family.py` 排序键加 Zipf + 词族接口加 `zipf*`/`signals` 字段 + `--wordfreq-db` 启动参数），
+> 现在报 **V11.39**。
 > 判断服务新旧仍要看**功能探针**，别只看版本串 —— 它只保证「后端代码是哪一版」，
 > 不保证「端口上跑的进程已重启」。探针示例：
-> `curl /api/word-family/status` 里有没有 `"ranking":"corpus-freq"`（V11.18 起）、
+> `curl /api/word-family/status` 里有没有 `"ranking"`（V11.18 起；**V11.39 起值变成 `zipf+brown`** —— 想判「有没有当代词频」看 `zipf_words` 是不是 289,023）、
 > `curl /api/word/bank/metadata` 里有没有 `definition_tags`（V11.35 起）、
 > `curl /api/word/take/collocations` 的 `stats` 里有没有 `min_count`（V11.36 起）、
 > `curl /api/word/go/reference` 里有没有 `phonetic_scheme` 与 `infl.as_form`（V11.37 起）、
-> `curl /api/word/take/collocations` 的 `prosody` 里有没有 `min_tokens`（V11.38 起）。
+> `curl /api/word/take/collocations` 的 `prosody` 里有没有 `min_tokens`（V11.38 起）、
+> `curl /api/word/crypt` 的 `members[0]` 里有没有 `zipf`（V11.39 起）。
 
 ---
 
-## 5. 数据层（六个运行期库，职责绝对不混）
+## 5. 数据层（七个运行期库，职责绝对不混）
 
-### 5.1 八个原始语料源（保持独立，不合并）
+### 5.1 九个原始语料源（保持独立，不合并）
 
 | 源 | 规模 | 提供 |
 |---|---|---|
@@ -315,11 +319,12 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 | brown.zip | **998,360 真词词符** / 500 个语料文件 | 语料词频（**1961 年的 Brown**，不代表当代口语；V11.36 起） |
 | ecdict.csv（66 MB） | **770,611** 条 | 音标 / 屈折 / 中文兜底 / 考试难度（V11.37 起） |
 | SentiWordNet_3.0.0.txt（**13.0 MB**） | **117,659** synset / **82,810** 单单词词形 | 褒贬极性 → 搭配词标注 + 语义韵（V11.38 起） |
+| wordfreq 3.1.1（PyPI wheel，**114 MB**） | **321,180** token → 入库 **289,023** 个纯字母词形 | 当代词频（Zipf 值）→ 词族排序的第一信号（V11.39 起） |
 
-> ⚠️ `brown.zip` / `ecdict.csv` / `SentiWordNet_3.0.0.txt` 三个都**不随仓库分发**（在 `data/sources/` 下、`data/` 已 gitignore）。
+> ⚠️ `brown.zip` / `ecdict.csv` / `SentiWordNet_3.0.0.txt` 三个都**不随仓库分发**（wordfreq 更特殊：它是 PyPI 包，不在 `sources/` 里）（在 `data/sources/` 下、`data/` 已 gitignore）。
 > 换机器后对应功能会进 `db-missing` 降级态并**明确报出来**，不会静默变空。
 
-### 5.2 六个运行期数据库
+### 5.2 七个运行期数据库
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
@@ -329,6 +334,7 @@ constants → utils → api → vocab-module-v2 → anki → speech → ai → m
 | `data/collocations.db`（**6.4 MB**） | **搭配网络**（V11.36）：**149,123 行**共现（左 74,349 / 右 74,774）、**10,628** 个 target、语料 998,360 真词词符 | `data_processing/build_collocations.py --apply`（两遍流式，约 2 分钟） | 可随时重建（**与主库无 JOIN**） |
 | `data/ecdict.db`（**71.4 MB**） | **ECDICT 补充库**（V11.37）：**770,611** 条词 + **81,177** 条屈折边（去重后）+ 11 条 `meta`。补音标 / 屈折 / 中文离线兜底 / 考试难度分层 | `data_processing/build_ecdict.py --apply`（读 66 MB 导出文件，约 1 分钟） | 可随时重建（**与主库无 JOIN**）；源文件 `data/sources/ecdict.csv` 不随仓库分发 |
 | `data/polarity.db`（**1.8 MB**） | **极性库**（V11.38）：**29,721** 个有褒贬的词形（`word_polarity`）+ **53,089** 个「词典收录但义项全客观」的词形（`objective_word`）+ 20 条 `meta`。两表**互斥且并集完整** = 82,810 个单单词词形。给搭配词标极性 + 算语义韵 | `data_processing/build_polarity.py --apply`（流式读 13 MB，约 20 秒） | 可随时重建（**与主库无 JOIN**，键是纯词形文本）；源文件 `data/sources/SentiWordNet_3.0.0.txt` 不随仓库分发；`--polarity-db off` 可关掉该功能 |
+| `data/wordfreq.db`（**9.6 MB**） | **当代词频库**（V11.39）：**289,023** 个纯小写字母词形（源词表 321,180 个 token，丢弃 32,157 个含数字/撇号/点号/非 ASCII 的条目，**并集口径**） + 21 条 `meta`（档位阈值 / 中文标签 / 丢弃分类计数 / 许可 / 版本）。给词族排序提供第一信号 `zipf`（0–8 对数值）与五档标签。**与主库无 JOIN**，键是词形文本；**不并进 `word_family.db`**（一个概念一套存储） | `data_processing/build_wordfreq.py --wordfreq-path /tmp/wf --apply`（读 PyPI 包，约 30 秒） | 可随时重建（wordfreq 不在依赖里，**只在建库时**需要 `pip install --target /tmp/wf wordfreq==3.1.1`）；`--wordfreq-db off` 可让排序退回 Brown 口径 |
 
 > ⚠️ **`vocabulary.db` 是只读的构建产物**：**运行期（`web_service/`）绝不允许往它写任何东西**。
 > 派生数据优先建**独立小库**，不要往主库加表 / 加索引。
@@ -855,7 +861,32 @@ term 206,941 → 去重 **147,306 个词形**，其中**多词表达 64,188 = 43
 `people` 与 `the` 的 reason 必须不同）。假绿检验 `tests/_falsify_v1138.py` **13 项全 HIT**
 （含 1 项反向约束 + 3 项数据侧），无头回归新增**第 26 节**（10 条断言，含「不可用绝不给 `0.000`」）。
 
-### 6.16 其他
+### 6.16 当代词频：把词族排序从 1961 年拉到现在，但两份口径不许混（V11.39）
+
+- **问题不是「词频不准」，是「96% 的成员根本没有词频信号」**。词族排序（V11.18）的第一信号
+  是 `word_family.db` 的 `word_freq`（21,569 个词形，语料是 **1961 年**的 Brown，100 万 token）。
+  抽 400 个词族的 32,813 个候选成员实测：**Brown 只命中 931 个 = 2.84%** —— 其余 97% 实际在按
+  「义项数」排，而义项数跟常用度基本无关。换 wordfreq 之后命中 **7,204 = 21.95%**。
+- **开工先量「函数给的值到底属不属于这个词」**（这一步救了一次）：
+  `zipf_frequency('e-mail') = 4.61`、`zipf_frequency('well-known') = 5.3` —— 可这两个词
+  **都不在词表里**，因为该函数会**先分词再查**（`e-mail` → `e` + `mail`）。所以口径定成：
+  **`iter_wordlist` 是唯一白名单，先按 `^[a-z]+$` 过滤，再取值**；顺序反了就会给不存在的条目编值。
+- **`zipf = 0` 不是「很罕见」，是「查不到」**：词表里最低 **1.01**，一条 0 都没有。
+  库里只存 `> 0` 的行，查不到返回 `null` + `reason='not-found'`，**绝不给 0**。
+- **两个信号怎么并用**（写进 `_rank_key` 的 docstring 与守卫）：**Zipf 优先，Brown 次数只做并列时的次级判据**，
+  然后才是义项数 / 共享词干数 / 词长。**不相加** —— Zipf 是对数值（0–8），Brown 是次数，量纲不同；
+  **只做字典序比较**，两者永远不会被加到一起。第五级退化路径与 V11.18 完全一致，所以缺库只是回到旧口径。
+- **排序变化（`tests/measure_zipf_ranking.py` 一条命令复现）**：400 个词干里 **top1 变了 109 个（27.25%）、
+  top5 变了 235 个（58.75%）**。看例子：`crypt` 之前是 `cryptozoic > cryptogenic`，之后是
+  `cryptography > encrypt > decrypt`；`speak` 之前是 `forspeak > underspeak > respeak`，
+  之后是 `speakeasy > newspeak > misspeak`。**但变化不等于改进** —— 判断标准是外部英语事实，
+  守卫 §5 钉的是「`cryptography` 必须排在 `cryptozoic` 前面」这类。
+- **代价也要说清**：现代派生词会顶上来（`crypt` 族的第 1 名变成 `cryptocurrency`）。这是当代词频
+  的**真实结论**，不是 bug；但它意味着「词源同族」里会混进现代构词，所以界面上必须同时给出两套数。
+
+---
+
+### 6.17 其他
 
 - 语音输入（手动控制启停）、单词发音（浏览器原生 speechSynthesis）
 - 双语翻译（英→中）、意见反馈
@@ -873,7 +904,7 @@ term 206,941 → 去重 **147,306 个词形**，其中**多词表达 64,188 = 43
 服务层 web_service/         Flask，1 主入口 + 2 蓝图 + ai_helper + console_io
 构建期（离线）               data_processing/（建库流水线）  morpheme_processing/ → rules/
 archive/                    遗留快照，不参与链路，勿引用
-数据层 data/                6 个库（1 个主库只读 + 5 个可重建小库），职责严格分开
+数据层 data/                7 个库（1 个主库只读 + 6 个可重建小库），职责严格分开
 ```
 
 **十条数据流**（完整版见 `docs/ARCHITECTURE.md` 第 3 节）：
@@ -894,6 +925,10 @@ archive/                    遗留快照，不参与链路，勿引用
 12. **一条记录里塞了多句，就先切句再筛**；**择优必须确定性**（V11.27，见第 6.5 节）。
 13. **自己的导出不许被自己导回**：新格式落地的同时就要给它加导入守卫（V11.27）。
 14. **写进代码/文档的统计必须能重跑**：先有脚本再写数字，写不了脚本就别写数字（V11.27）。
+15. **「查不到」不许写成 0**：`0` 会被下一个人读成「很罕见 / 中性 / 没有」
+    —— 语义韵（V11.38）与当代词频（V11.39）两次都是同一个坑。缺数据留 `null` + `reason`。
+16. **两个信号的量纲不同就只做字典序、不做算术**：Zipf 是对数值、Brown 是次数，
+    相加/加权/换算都是在编一个不存在的东西（V11.39）。
 15. **项目里已有的清单不等于能直接拿来用的清单**：用之前先量（V11.28，见第 6.6 节）。
 16. **降级不许静默**：结果变少时要把「少了什么、为什么」一并返回并显示出来（V11.28）。
 17. **同一份清单不许有两份实现**：`index.html` 的加载顺序是唯一来源，回归要解析它而不是手抄（V11.29）。
@@ -973,73 +1008,71 @@ archive/                    遗留快照，不参与链路，勿引用
 | **V11.36** | **搭配网络**（词汇关系扩展第 5 项）：开工先量前提，挖出一个**既存缺陷** —— `brown.zip` 是**带词性标注**的语料，而旧分词器用 `[A-Za-z]+` 硬切，把 `np`/`tl` 当成单词，`word_freq` 频次第一成了 **`nn`（169,970 次）**（`in` 被高估 6.7 倍）。新建 `brown_corpus.py` 作**语料读取唯一实现**（标签归一 / 词形门槛 / 文件筛选，带 6 组自检）、`word_freq` 重建后纯标签串 241 → **0** 行（词族 101/101 仍全绿）；再建独立小库 `data/collocations.db`（**149,123 行 / 10,628 个词**，窗口 ±4、`count≥2`、PMI≥1 当门槛、次数当排序，两组分开）。新接口 `/api/word/<w>/collocations` + 前端搭配面板（隐藏必须报数）。**主库一条没动**；**`web_service/` 真改 → `API_VERSION` V11.35 → V11.36**。守卫 **130 项断言** + 假绿检验 **15 项**（含 1 项反向约束 + 2 项数据侧）全 HIT |
 | **V11.37** | **ECDICT 补充库**（外部数据源调研后的第 1 步，接外部数据）：一块数据补四个缺口 —— 音标（主库只有 **5.88%**）、**屈折变化（主库一张表都没有）**、中文释义离线兜底（翻译 503 时）、考试难度分层（纯新增）。开工前量「里面装的是什么形状」，**三个前提里两个被推翻**：`exchange` 的「196,391 条边」含 58,625 个 `0:` 与 58,625 个 `1:`（那是元数据），去重后真值 **81,177**；`1:` 的值是**类型码拼接串**（`pd`/`s3`/`s3d`/`ip` 共 12,006 条复合码），不拆就多出 11,416 条假边；音标**不是纯 ASCII**（69.59% 含 IPA 字符），正确说法是「英式混排记法」。新建独立小库 `data/ecdict.db`（**71.4 MB / 770,611 条 / 81,177 条边**）+ 查询层 `ecdict.py` + 接口 `/api/word/<w>/reference` + 前端「📚 词典补充」面板。三条边界：**音标不许冒充 IPA**（另一套记法、另给 `phonetic_scheme`）、**排名不许当频次**（`bnc_rank`/`frq_rank`，文案带 #）、**三种空状态分开**（`db-missing`/`no-entry`/`inflection-only`）。`dangling` 1,260 个**保留并报数**。**主库一条没动**；`web_service/` 真改（第六次）→ **`API_VERSION` V11.36 → V11.37**。守卫 **232 项断言**（§3 用外部英语事实当判据）+ 假绿检验 **16 项**（含 1 项反向约束 + 3 项数据侧）全 HIT |
 | **V11.38** | **极性 / 语义韵**（外部数据源调研后的第 2 步 = T10 第 6 项）：搭配面板原来只答「谁跟谁一起出现」，现在答「一起出现的词偏褒还是偏贬」。**开工先推翻自己上一轮写的覆盖率**（连续第六次「文档数字不准」，这次错的是自己）：69.37% / 85.60% / 95.07% 都是「词典里有这个条目就算覆盖」的虚高口径，改成「有非零极性」是 **36.62% / 54.01% / 80.49%**，再加「≥25% 义项有极性」才是 **29.84% / 33.66% / 67.22%**。源形状先量清：**76.33% 的 synset 是纯客观的**（Pos=Neg=0）、坏行只有 **1** 条（上一轮 `try/except` 静默吞了）、`term` 206,941 → 单单词词形 **82,810**（多词 68,082 + 含数字 634，重叠 279）。三个聚合决定都是量出来的：**只用非零义项**（否则 `kill` 从 -0.238 稀释成 +0.000）、**按义项序号 1/N 加权**（等权会让 **1,136 个词形极性翻面**）、**`share ≥ 0.25` 当可用性门槛**（`bank` 1/18 = 0.056 → `polarity=null`，不给 +0.375）。新建独立小库 `data/polarity.db`（**1.8 MB / 29,721 极性 + 53,089 客观词形**，两表互斥且并集 = 82,810）+ 查询层 `polarity.py` + 接口字段（**不新开接口**）+ 前端极性标记与「搭配倾向」块。**语义韵 ≠ 这个词自身的褒贬**（`bad` ≈ **+0.027**，因为它头号搭档是 `good`×12）→ 分数必须自带 `drivers` + 证据量。**主库一条没动**；`web_service/` 真改（第七次）→ **`API_VERSION` V11.37 → V11.38**。守卫 **170 项断言**（§5 的独立复算**自己查库自己算**）+ 假绿检验 **13 项**（含 1 项反向约束 + 3 项数据侧）全 HIT |
+| **V11.39** | **当代词频**（外部数据源第 3 步 = T10 第 8 项「词频/难度扩容」）：词族排序的第一信号原来是 1961 年的 Brown（21,569 词形），抽 400 个词族的 **32,813** 个候选实测**只命中 2.84%** —— 换句话说，过去 97% 的成员没有词频信号，实际在按「义项数」排。**开工先量函数语义**：`zipf_frequency('e-mail') = 4.61` 但它**不在词表**（该函数会先分词再查）→ 口径改成「`iter_wordlist` 唯一白名单 + 先按 `^[a-z]+$` 过滤再取值」；**`zipf = 0` 不是罕见而是查不到**（词表最低 1.01）→ 只存 `> 0`，查不到给 `null`。新建独立小库 `data/wordfreq.db`（**9.6 MB / 289,023 词形 / 21 条 meta**）+ 查询层 `zipf.py`（**故意不叫 `wordfreq.py`**，避开 PyPI 同名包）+ `--wordfreq-db`；`word_family.py` 排序键改成**Zipf → Brown → 义项数**（**不相加**，量纲不同只做字典序）+ 接口下发 `signals` 与 `ranking_text`；前端两套徽标并排（当代 Zipf / 1961 次数）+ 排序说明与覆盖率。排序对照 **top1 变 27.25% / top5 变 58.75%**（`crypt` 从 `cryptozoic` 变成 `cryptography`）。**主库与另五个小库一条没动**；`API_VERSION` V11.38 → V11.39（第八次）。守卫 **140 项断言** + 假绿检验 **12 项**全 HIT |
 
 > 完整版本历史（含 V10 早期逐版记录、每次事故的根因分析、代码行数统计）见 `docs/VERSION_HISTORY.md`。
 
-### 8.3 当前最新版本：V11.38
+### 8.3 当前最新版本：V11.39
 
-- **这一版补上搭配面板只答了一半的那个问题**：V11.36 说了「谁跟谁一起出现」，没说「一起出现的词
-  偏褒还是偏贬」。后者是**语义韵**（semantic prosody）—— `cause` 偏坏结果、`provide` 偏好结果，
-  这是「搭配」与「褒贬」的交点，也是外部数据源调研（`docs/EXTERNAL_DATA_SOURCES.md`）的第 2 步。
-- **开工第一件事是量自己上一轮写的覆盖率 —— 三个数全部虚高**（连续第六次「文档数字不准」，
-  这次错的是自己写的调研文档）：
+- **这一版把词族排序从 1961 年拉到现在**。它既是外部数据源的第 3 步（`docs/EXTERNAL_DATA_SOURCES.md`
+  §5），也是路线图 T10 的第 8 项「词频/难度扩容」—— 同一件活。
+- **问题不是「词频不准」，是「96% 的成员根本没有词频信号」**（开工先量，不猜）：
 
-  | 口径 | 实词搭配词覆盖 | 按共现次数 | 能算语义韵的 target |
-  |---|---|---|---|
-  | 「词典里有这个条目就算覆盖」（**上一轮写的**） | 7,276 / 10,489 = 69.37% | 85.60% | 7,564 = 94.82% |
-  | 「查到了，但它没告诉你任何褒贬」→ **有非零极性** | 3,841 = 36.62% | 54.01% | 6,421 = 80.49% |
-  | 再加「≥25% 的义项有极性」→ **最终采用** | 3,130 = **29.84%** | **33.66%** | 5,362 = **67.22%** |
+  | 口径 | 命中 | 占比 |
+  |---|---|---|
+  | 400 个词族 / **32,813** 个候选成员 | — | 100% |
+  | 现在的第一信号：`word_freq`（Brown **1961**，100 万 token） | **931** | **2.84%** |
+  | 换成 wordfreq（当代语料） | **7,204** | **21.95%** |
 
-  根因一句话：**76.33% 的 synset 是纯客观的**（`Pos=Neg=0`），「查到了」和「它告诉了你褒贬」是两件事。
-- **先把源文件的形状量清**（`data/sources/SentiWordNet_3.0.0.txt`，13.0 MB / 117,686 物理行）：
-  6 列全 tab 分隔、117,659 条数据行 + 26 条注释、**坏行只有 1 条**（末尾 `\t\t\t\t#\t`，
-  `Pos/Neg` 为空 —— 上一轮的 `measure_polarity_coverage.py` 用 `try/except ValueError` **静默吞了**）；
-  POS 只有 `n` / `a` / `v` / `r` 四种（**没有 `s`**，卫星形容词并进了 `a`）；
-  `term` 206,941 → 去重 147,306 个词形，其中**多词表达 68,082** + **含数字 634**（重叠 279）
-  → 不可用 68,437，剩 **82,810 个单单词词形**。
-- **三个聚合决定，每个都是量出来的**：
-  - **只用非零义项**：全平均会把 `kill` 稀释成 **+0.000**（只算非零义项是 **-0.238**）——
-    把 76.33% 的客观义项算进平均，等于**用 0 冒充「中性」**，比不给更糟。
-  - **按义项序号 `1/N` 加权**（`#1` 权重 1.0、`#2` 0.5 …）：与等权相比平均绝对差只有 0.0040，
-    但差 >0.1 的词形 **1,430** 个、**极性方向翻面 1,136** 个 —— 不是可以忽略的差别。
-  - **`share ≥ 0.25` 当可用性门槛**：`bank` 18 个义项里只有 1 个有极性（share 0.056）
-    → **`polarity = null`**，不给出那个 +0.375。门槛只在 `build_polarity.py` 里定义一次。
+  所以过去实际是在按「义项数」排 —— 而义项数跟常用度基本无关。
+- **开工第二件事：量「函数给的值到底属不属于这个词」**（这一步救了一次）。
+  `zipf_frequency('e-mail') = 4.61`、`zipf_frequency('well-known') = 5.3`，
+  可这两个词**都不在词表里** —— 该函数会**先分词再查**（`e-mail` → `e` + `mail`），
+  `it's` 会被拆成 `it` + `s`。所以口径定成：**`iter_wordlist` 是唯一白名单，
+  先按 `^[a-z]+$` 过滤，再取值**。顺序反了就会给不存在的条目编一个值，而且**不会报错**。
+- **`zipf = 0` 不是「很罕见」，是「查不到」**：词表里最低 **1.01**，一条 0 都没有。
+  库里只存 `> 0` 的行；查不到返回 `null` + `reason='not-found'`，**绝不给 0**。
+- **两个信号怎么并用**（写进 `_rank_key` 的 docstring，也写进守卫）：
+  **Zipf 优先 → Brown 次数 → 义项数 → 共享词干数 → 词长 → 词形**。
+  **不相加** —— Zipf 是对数值（0–8），Brown 是次数，量纲不同；只做**字典序**比较，
+  两者永远不会被加到一起。第五级退化路径与 V11.18 完全一致，所以**缺库只是回到旧口径**，不会乱排。
 - **改法**：
-  - 新建独立小库 **`data/polarity.db`**（1.8 MB）：`word_polarity` **29,721** 行 +
-    `objective_word` **53,089** 行 + `meta` **20** 键。两表**互斥且并集完整**
-    （29,721 + 53,089 = 82,810 = 全部单单词词形）。构建脚本默认干跑，先写 `.tmp` 再 `os.replace`。
-  - 查询层 **`web_service/polarity.py`**（331 行，只读）：单查 / 批量 / 聚合**共用同一条查询路径**。
-  - **不新开接口**：字段挂在 `/api/word/<w>/collocations` 上（每条实词搭配带 `polarity`，
-    顶层多一个 `prosody`）+ 启动参数 `--polarity-db`（`off` 可关闭）。
-  - 前端 `collocation-module.js` 147 → **290** 行：实词 chip 带**六档极性标记**（介词/小品词组不标）、
-    整块「搭配倾向」显示分数 + 证据量 + 主导词 + 四种未计入原因。**11 个新名字通过已有的
-    模块展开，不写进 `app.js`**。
-  - 新无头第 **26** 节（10 条断言）：正分/负分与档位、**不可用绝不给 `0.000`（反向约束）**、
-    四种原因文案互不相同、证据量取自响应、主导词 chips、六档 CSS、tooltip 三态、坏响应兜底。
-- **四条不许含糊的边界**（全进了守卫）：① **`usable:false` 时分数是 `null`，不许给 `0`**
-  —— `0` 在语义韵里是有意义的值（「确实中性」），用 `0` 冒充「证据不足」等于用 0 当挡箭牌；
-  ② **分母是「有极性的次数」而不是总次数**，代表性另由 `evidence_share` 表达；
-  ③ **分数必须自带 `drivers` + 证据量** —— `bad` ≈ **+0.027** 而它明明是贬义词，
-  因为它头号搭档是 `good`×12（`good or bad` 对举），界面必须写「**不是这个词自己的褒贬**」；
-  ④ **五种状态分开**：`ok` / `low-share`（保留 `polarity_raw`）/ `objective`（`people` / `table`）/
-  `not-found`（`zzznotaword`，以及 **WordNet 不收的闭类词** `the`/`of`/`to`/`and`）/ `db-missing`。
-- **双门槛缺一不可**：`goodness` **-0.833**（唯一搭档 `badness`×3）、`shock` **+0.850**
-  （唯一搭档 `mild`×2）—— 数学没错，但那是**一个搭配词**，不是语义韵。
-  门槛 `prosody_min_tokens = 10` 且 `prosody_min_share = 0.15`，写进 `meta`、代码里不写第二份。
-- **第七次动 `web_service/`**（新查询层 + `collocation.py` 加 `include_all` + 接口新字段 +
-  `--polarity-db` 参数），所以 **`API_VERSION` V11.37 → V11.38**；
-  **主库 `vocabulary.db` 与 `word_family.db` / `collocations.db` / `ecdict.db` 一条没动**。
-- **已知边界**：① SentiWordNet 是 **2007 年的 WordNet 3.0**，与 OEWN 2025 **按 offset 只中 0.005%**
-  （按「词 + 义项序号」才中 80.48%）→ **故意不做 synset 对齐**，极性只按词形聚合；
-  ② 语义韵**不含 PMI 加权**（只按共现次数），所以高频虚词搭配的影响偏大；
-  ③ 闭类词永远 `not-found` —— 这是**数据事实不是缺陷**；
-  ④ 多词表达 43.57%（`ready_to_hand`）**不入库只报数**。
+  - 新建独立小库 **`data/wordfreq.db`**（9.6 MB）：`word_zipf` **289,023** 行
+    （源词表 321,180 个 token，丢弃 **32,157** 个含数字 / 撇号 / 点号 / 非 ASCII 的条目）+ `meta` **21** 键。
+    档位阈值与中文标签都进 `meta`，由接口下发。
+  - 查询层 **`web_service/zipf.py`**（262 行，只读）。**模块名故意不叫 `wordfreq.py`**：
+    PyPI 上有同名包，`import wordfreq` 会拿到那个包 —— 这种「看起来一样、实际是两个东西」的坑最难查。
+  - `word_family.py`：排序键加 Zipf；成员带 `zipf` / `zipf_band` / `zipf_band_label`；
+    顶层加 `signals`（两个信号各覆盖多少 + `ranking_text` 中文说明**由接口下发**）；
+    `status` 的 `ranking` 扩成 `zipf+brown` / `zipf` / `corpus-freq` / `senses-only` 四档。
+  - 启动参数 `--wordfreq-db`（`off` 可让排序退回 Brown 口径）。
+  - 前端 `family-module.js` 270 → **330** 行：每个同族词两块徽标（**当代 Zipf** 与 **1961 次数**，
+    单位不同、并排、各自带 tooltip）+ 顶部「排序」说明与覆盖率。**8 个新名字走已有模块展开**。
+  - 新无头第 **27** 节（10 条断言）：排序说明取自接口、覆盖率如实报数、徽标格式、
+    **查不到与 0 都不渲染数字（反向约束）**、Brown 0 次不渲染、缺库说「未构建」、坏响应兜底。
+- **排序变化（`tests/measure_zipf_ranking.py` 一条命令复现）**：400 个词干里
+  **top1 变了 109 个（27.25%）、top5 变了 235 个（58.75%）**。
+  `crypt`：`cryptozoic > cryptogenic` → **`cryptography > encrypt > decrypt`**；
+  `speak`：`forspeak > underspeak > respeak` → **`speakeasy > newspeak > misspeak`**。
+  **但变化不等于改进** —— 判据是外部英语事实，守卫 §5 钉的是「`cryptography` 必须排在 `cryptozoic` 前面」。
+- **代价如实说**：现代派生词会顶上来（`crypt` 族第 1 名变成 `cryptocurrency`）。这是当代词频的
+  真实结论，不是 bug；但它意味着「词源同族」里会混进现代构词，所以界面必须同时给两套数、并写明口径。
+- **第八次动 `web_service/`**（新查询层 `zipf.py` + `word_family.py` 排序键 + 词族接口新字段 +
+  `--wordfreq-db` 参数），所以 **`API_VERSION` V11.38 → V11.39**；
+  **主库与另五个小库一条没动**（`word_family.db` 也没动 —— Zipf 只在查询期读，不落表）。
+- **已知边界**：① 只覆盖 **21.95%** 的候选（长尾词多半不在词表），所以「无词频信号」是常态、
+  必须显示；② zipf 只有 **562 个不同取值**，长尾大量并列（`1.01` 上就有 **3,507** 个词）
+  → **不能当精确排名用**，所以本版**没有存 rank 列**（存了就是假精度）；③ 语料偏口语 / 网络
+  （Wikipedia + 字幕 + 新闻 + Twitter），**学术书面词偏少**，与 Brown 正好互补；
+  ④ wordfreq 的英语词表混着非英语 token（`ānanda` / `вопросы` / emoji）→ 按 `[a-z]+` 过滤并报数。
 - 复现：
   ```bash
-  ./venv_rag/Scripts/python.exe tests/check_polarity.py            # 170 项断言（含判据自检 + 真走 Flask 路由）
-  ./venv_rag/Scripts/python.exe tests/_falsify_v1138.py            # 13 项假绿检验（含 3 项数据侧），md5 逐字还原
-  ./venv_rag/Scripts/python.exe data_processing/build_polarity.py           # 干跑，只报数
-  ./venv_rag/Scripts/python.exe data_processing/build_polarity.py --apply   # 真写库（约 20 秒）
+  pip install --target /tmp/wf wordfreq==3.1.1                     # 只在建库时需要
+  ./venv_rag/Scripts/python.exe data_processing/build_wordfreq.py --wordfreq-path /tmp/wf          # 干跑，只报数
+  ./venv_rag/Scripts/python.exe data_processing/build_wordfreq.py --wordfreq-path /tmp/wf --apply  # 真写库（约 30 秒）
+  ./venv_rag/Scripts/python.exe tests/check_wordfreq.py            # 140 项断言（含判据自检 + 真走 Flask 路由）
+  ./venv_rag/Scripts/python.exe tests/_falsify_v1139.py            # 12 项假绿检验（含 4 项数据侧），md5 逐字还原
+  ./venv_rag/Scripts/python.exe tests/measure_zipf_ranking.py      # 词族排序改动前后对照
   ```
 
 ---
@@ -1048,20 +1081,20 @@ archive/                    遗留快照，不参与链路，勿引用
 
 ### 后端
 - **语言**：Python 3 / **Web 框架**：Flask
-- **数据库**：SQLite（主库约 **4.5 GB** = 4,533,858,304 B）+ **五个**独立小库
+- **数据库**：SQLite（主库约 **4.5 GB** = 4,533,858,304 B）+ **六个**独立小库
   （`vocab_user` 用户数据 / `word_family` 79.3 MB / `collocations` 6.4 MB / `ecdict` 71.4 MB /
-  `polarity` 1.8 MB，全部不与主库 JOIN、都可独立重建）
+  `polarity` 1.8 MB / `wordfreq` 9.6 MB，全部不与主库 JOIN、都可独立重建）
 - **AI 模型**：**本地 Ollama `qwen2.5`**（V11.1 起；无需 API Key，隐私本地化）
 - **索引**：统一索引 + 倒排索引 + 位图索引 + 分类槽索引 + 词族词干反查 + 语料词频
 
 ### 前端
 - **框架**：Vue 3（**CDN 方式，无构建步骤**）
 - **图谱**：Cytoscape.js + fcose 布局
-- **样式**：原生 CSS（4,840 行）
+- **样式**：原生 CSS（4,921 行）
 - **语音**：Web Speech API + speechSynthesis　|　**音效**：Web Audio API（摩斯码 + 电流声）
 
 ### 设计原则
-- 八个原始语料源保持独立、不合并（主库由其中五源构建，另三个补词典级信息），统一检索层做整合（V11.0 架构）
+- 九个原始语料源保持独立、不合并（主库由其中五源构建，另四个补词典级 / 频率级信息），统一检索层做整合（V11.0 架构）
 - 数据质量 > 模型能力；AI 只组织语言，不产生事实
 - 前端模块化，职责清晰；每版都可运行
 
@@ -1071,7 +1104,7 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | 测试 | 内容 |
 |---|---|
-| `tests/verify_frontend_headless.js` | **前端无头运行时验证（26 节）**：VM 里加载全部 20 个 JS 文件（19 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **422 个名字 / 149 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性（属性名 + 伪类白名单 —— cytoscape 会把非法选择器**静默降级**，只有这一节能抓住）；**V11.33 起新增第 21 节**：反义无效条目的隐藏与告知（含反向约束：同样的目标改成正常子类必须全部可见）；**V11.34 起新增第 22 节**：释义按条目分组（多义/同形异义）—— 3 条目 → 3 组带序号、默认 2 组 × 2 条、展开/收起、**核心回归：前 5 条不许全来自第一个条目**、无 `entries` 时的兜底、展开后按原始下标补翻；**V11.35 起新增第 23 节**：义项级语域/主题标签 —— 标签挂在 `def.index` 而不是整词（0 条俚语 / 1 条空 / 第 9 条法律）、多语域顺序原样透传、汇总条计数、`topics_hidden` 与 total/shown 一致、只有隐藏标签时汇总条仍在、缺字段与坏形态兜底、`tagMismatch` 报警、数字与字符串下标都能取；**V11.36 起新增第 24 节**：搭配网络 —— 两组不混排、保序（后端按次数，前端不许按 PMI 重排）、`pairs_total - shown` 报数、`db-missing` 与 `no-data` 分开、请求失败写 `collocError`、**防串台**（上一个词的搭配不许挂到新词上）、坏形态兜底、次数分档；**V11.37 起新增第 25 节**：ECDICT 补充信息 —— 音标与体系说明分两块（不许并成 IPA）、查变形词要说出「go 的过去式」、屈折表保序、三种空状态分开、只有屈折也要显示、排名文案带 `#`、原始串音标要标出来、难度字段各走各的、防串台、坏响应兜底；**V11.38 起新增第 26 节**：搭配词极性与语义韵 —— 正分与档位、负分与档位、**不可用时绝不给 `0.000`（反向约束）**、四种「未计入」原因文案互不相同且 `low-share` 必须带次数、证据量取自响应（前端不自己算）、主导词 chips、六档极性 CSS 齐全、只在有值时才给数字、tooltip 三种情况、坏响应兜底 |
+| `tests/verify_frontend_headless.js` | **前端无头运行时验证（27 节）**：VM 里加载全部 20 个 JS 文件（19 个模块 + `app.js`）+ DOM 桩，真实执行 `setup()`，抓整站白屏类问题；并验曲线 / 测验 / 报告 / 词族（含**词根词缀降级态**）/ 翻译失败态 / 图谱导出 / AI 建议 / 每日计划 / 收藏并入单词本 / 词表导入导出 / 本地存储形态 / 例句挖空的真实产出（暴露 **431 个名字 / 149 项关键接口**）。加载顺序**不再手抄**，而是从 `index.html` 解析，并检查 `js/` 下有无「没被加载的孤儿文件」（V11.29）；**V11.31 起新增第 20 节**：图谱样式表合法性（属性名 + 伪类白名单 —— cytoscape 会把非法选择器**静默降级**，只有这一节能抓住）；**V11.33 起新增第 21 节**：反义无效条目的隐藏与告知（含反向约束：同样的目标改成正常子类必须全部可见）；**V11.34 起新增第 22 节**：释义按条目分组（多义/同形异义）—— 3 条目 → 3 组带序号、默认 2 组 × 2 条、展开/收起、**核心回归：前 5 条不许全来自第一个条目**、无 `entries` 时的兜底、展开后按原始下标补翻；**V11.35 起新增第 23 节**：义项级语域/主题标签 —— 标签挂在 `def.index` 而不是整词（0 条俚语 / 1 条空 / 第 9 条法律）、多语域顺序原样透传、汇总条计数、`topics_hidden` 与 total/shown 一致、只有隐藏标签时汇总条仍在、缺字段与坏形态兜底、`tagMismatch` 报警、数字与字符串下标都能取；**V11.36 起新增第 24 节**：搭配网络 —— 两组不混排、保序（后端按次数，前端不许按 PMI 重排）、`pairs_total - shown` 报数、`db-missing` 与 `no-data` 分开、请求失败写 `collocError`、**防串台**（上一个词的搭配不许挂到新词上）、坏形态兜底、次数分档；**V11.37 起新增第 25 节**：ECDICT 补充信息 —— 音标与体系说明分两块（不许并成 IPA）、查变形词要说出「go 的过去式」、屈折表保序、三种空状态分开、只有屈折也要显示、排名文案带 `#`、原始串音标要标出来、难度字段各走各的、防串台、坏响应兜底；**V11.38 起新增第 26 节**：搭配词极性与语义韵 —— 正分与档位、负分与档位、**不可用时绝不给 `0.000`（反向约束）**、四种「未计入」原因文案互不相同且 `low-share` 必须带次数、证据量取自响应（前端不自己算）、主导词 chips、六档极性 CSS 齐全、只在有值时才给数字、tooltip 三种情况、坏响应兜底；**V11.39 起新增第 27 节**：当代词频与两套信号 —— 排序说明取自接口（前端不存映射表）、覆盖率如实报数、zipf 徽标与档位、**查不到与 0 都不渲染数字（反向约束）**、Brown 0 次不渲染、缺库说「未构建」、`signals` 缺失/为字符串时兜底 |
 | `tests/check_ctx_contract.py` | **ctx 契约检查（回归第 7 项，V11.29）**：把 **46 个**「模块↔模块」依赖点冻结成 `tests/ctx_peer_contract.json`，提供方改名/删导出、或依赖面悄悄扩大都要变红；并要求「悬空读」为空（防同名局部变量遮蔽）。分析与 `measure_ctx_surface.py` **共用同一份实现** |
 | `tests/measure_ctx_surface.py` | **ctx 表面测量（V11.29）**：量出耦合的真实形状 —— 读 app.js 核心 ref 的 **160 个点 / 16 个模块** vs 模块↔模块 **46 个点 / 8 个模块**；`--freeze` 重建契约快照 |
 | `tests/_falsify_v1126.py` | **假绿检验（V11.26 的 6 项）**：把每处修复逐个改坏，确认断言**真的会红**，再按 md5 还原 |
@@ -1105,7 +1138,10 @@ archive/                    遗留快照，不参与链路，勿引用
 | `tests/measure_polarity_coverage.py` | **情感极性覆盖率对账（V11.37，只读）**：VADER vs SentiWordNet 对搭配词的覆盖（**11.28% vs 69.37%**）、能算出语义韵的 target 占比（两典并集 95.07%）。⚠️ **这三个数都是「有条目就算覆盖」的口径，V11.38 实测虚高** —— 真正能给出褒贬的是 **29.84% / 33.66% / 67.22%**，订正块见 `docs/EXTERNAL_DATA_SOURCES.md` §3.2。脚本本身**没改**（保留旧口径作对照），但**新代码不许再引用这三个数** |
 | `tests/check_polarity.py` | **极性 / 语义韵守卫（V11.38，170 项断言，6 节）**：① 表结构（DDL 从真库读、`meta` 20 键、许可、`source_sha256`、`share_min==0.25`、**主库里不许出现 polarity 表**）② **全库不变量**（行数与 `meta` 对账、两表互斥且并集完整 = 82,810、词形全小写、无下划线/数字、`polarity ∈ [-1,1]`、`0 < n_polar ≤ n_senses`、`share` 可复算、`synsets`/`objective_synsets`/`bad_lines` 三个源侧数字）③ **真英语事实当判据**（`good` 与 `bad` 的差 >1.0、`kill` 不许被稀释成 0、`people` 与 `the` 的 reason 必须不同）④ 反向约束 + **判据自检**（干净库不许误报、塞四类坏行必须全抓）⑤ **API 端到端**（真走 Flask 路由：`prosody` 字段形状、`all_content` 不许下发、**独立复算由守卫自己查库自己算**、证据不足必须 `unusable`、12 次必须 `usable`、缺库降级）⑥ 前端契约（11 个名字各在模块 return 出现一次、中文档位文案单点定义、「不是这个词自己的褒贬」必须在模板里、介词组不许标极性、CSS 8 个类） |
 | `tests/_falsify_v1138.py` | **假绿检验（V11.38 的 13 项）**：门槛放水成恒真 / 不查 `objective_word` / 缺库报 `available=true` / **语义韵分母换成总次数** / 门槛不看次数 / 前端不可用给 `0.000` / 四种原因同一句话 / 模板删掉「不是这个词自己的褒贬」/ **反向约束（`bad_polarity_rows` 放水成恒空）** / **数据侧（`meta.share_min` 改 0）** / **数据侧（塞四类坏行）** / **数据侧（同词进两表）** / **数据侧（把 `kill` 极性改成 0.004）**。**13/13 全 HIT** |
-| `tests/measure_code_size.py` | **代码规模口径（V11.36 起）**：文档里「约 4.63 万行」「20 个前端文件」这类数字由它一条命令复现（`.py` 五个目录 / `.js`·`.css`·`.html` 递归 `frontend/`，排除 `archive/`·`data/`·`venv_rag/`）。**规模数字只许这样来**，不许「上次的数 + 增量」 |
+| `tests/check_wordfreq.py` | **当代词频守卫（V11.39，140 项断言，6 节）**：① 表结构（DDL 从真库读、`meta` 21 键、许可、**主库不许出现 `word_zipf` 表**、**`word_freq` 不许加 `zipf` 列**）② 全库不变量（行数与 `meta.kept` 对账、词形必须 `^[a-z]+$`、`0 < zipf ≤ 8`、档位与 `meta.band_edges` **独立复算**一致、档位计数之和 = 行数、`list_total = kept + dropped_union`、**丢弃分类相加必须大于并集**）③ 真英语事实（`the` = 7.73 且全库第一、`internet`/`smartphone` 必须在库、`e-mail`/`well-known`/`it's` 必须不在库、第 1,000 名 zipf ≈ 5.01）④ 判据自检（干净库 0 误报、5 类坏行 + 阈值放水全抓）⑤ API 端到端（`ranking=zipf+brown`、成员按 zipf 降序、`signals` 覆盖率不越界、**守卫自己查库复算**、缺库降级）⑥ 前端契约（8 个名字、**不许出现档位中文**、模板必须写「不等于」与「只用来排序，不相加」、CSS 6 个类） |
+| `tests/measure_zipf_ranking.py` | **词族排序改动前后对照（V11.39，只读）**：同一批词干、同一份代码，只切换词频库在不在；输出 top1/top5 变化率与覆盖率，并给 10 组前后对照（`--stems` / `--limit` / `--examples` 可调） |
+| `tests/_falsify_v1139.py` | **假绿检验（V11.39 的 12 项）**：排序键漏掉 zipf / 查不到给 `0.0` / 档位忽略阈值 / 排序说明硬写 / 缺库报 `available=true` / 前端写死档位中文 / 模板删「只用来排序，不相加」/ **反向约束（`bad_rows` 放水成恒空）** / **数据侧（塞 `zipf=0` 行）** / **数据侧（混进大写与 `e-mail`）** / **数据侧（`meta.kept` 与行数不符）** / **数据侧（档位与阈值不一致）**。**12/12 全 HIT** |
+| `tests/measure_code_size.py` | **代码规模口径（V11.36 起）**：文档里「约 4.80 万行」「20 个前端文件」这类数字由它一条命令复现（`.py` 五个目录 / `.js`·`.css`·`.html` 递归 `frontend/`，排除 `archive/`·`data/`·`venv_rag/`）。**规模数字只许这样来**，不许「上次的数 + 增量」 |
 | `web_service/brown_corpus.py`（自检） | **语料读取自检（V11.36，6 组）**：标注语料识别 / 纯文本分支保持旧语义 / 标签归一（`fw-`·`a+b`·`-tl`·`-hl`·`-nc`·`$`·`*`）/ 标点判定 / **词形门槛**（`$1,000` 不是词）/ 文件筛选（`CONTENTS` 不算语料） |
 | `tests/_falsify_v1135.py` | **假绿检验（V11.35 的 10 项）**：删 `slang` / `registers_of_raw` 不排序 / `primary_topic` 反向 / 删 `chemistry` / 所有标签挂到 index 0 / `topics_hidden` 恒 0 / 缺表返回 `True` / 前端只取 index 0 / 前端 `topics_hidden` 写死 0 / **反向约束（把「部分义项带标签」的判据放水成恒不成立）** |
 | `tests/_falsify_v1133.py` | **假绿检验（V11.33 的 10 项）**：生造形判据失效 / 撤掉多词判据 / 前缀表改回短优先 / 可分级判据放水 / 改子类常量 / 清空前端隐藏名单 / 去掉 `if (it.hidden) continue` / 不打 `hidden` 标记 / **反向约束（§3 重算比对放水）** / **反向约束（§5 名单比对放水）** |

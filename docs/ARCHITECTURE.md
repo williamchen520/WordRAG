@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **4.63 万行**（frontend 16,122 = js 8,963 + css 4,840 + html 2,319 /
-  data_processing 9,759 / web_service 6,131 / tests 11,670 / morpheme_processing 1,954 /
-  tools 654 = **46,290**）
-  （2026-10-17 V11.38 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **4.80 万行**（frontend 16,298 = js 9,027 + css 4,921 + html 2,350 /
+  data_processing 10,028 / web_service 6,537 / tests 12,524 / morpheme_processing 1,954 /
+  tools 654 = **47,995**）
+  （2026-10-17 V11.39 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -95,7 +95,17 @@
   前端 15,791 → 16,122，其中 `collocation-module.js` 147 → 290 ——
   修的是**自己上一轮的覆盖率口径**（69.37% 是「有条目就算覆盖」，真正能给出褒贬的只有 29.84%），
   **主库 `vocabulary.db` 与 `word_family.db` / `collocations.db` / `ecdict.db` 一条没动**，
-  `--polarity-db off` 可整体关闭该功能，`API_VERSION` V11.37 → **V11.38**）
+  `--polarity-db off` 可整体关闭该功能，`API_VERSION` V11.37 → **V11.38**）；
+  **V11.39 是连续第六次真改后端**（新建 `web_service/zipf.py` 查询层 —— **故意不叫
+  `wordfreq.py`**，PyPI 上有同名包就是数据源，`import wordfreq` 撞名时最难查；
+  `word_family.py` 的排序键加 zipf 并下发 `signals`，web_service 6,131 → 6,537；
+  `data_processing/build_wordfreq.py` 写**独立小库** `data/wordfreq.db`
+  （289,023 词形 / 9,637,888 B），data_processing 9,759 → 10,028；
+  两个脚本 + 一个测量脚本，tests 11,670 → 12,524；前端 16,122 → 16,298，
+  其中 `family-module.js` 270 → 330）——
+  修的是「**过去 97% 的词族成员根本没有词频信号**」（Brown 2.84% vs wordfreq 21.95%），
+  **主库与另四个小库一条没动**，`--wordfreq-db off` 可退回 Brown 口径，
+  `API_VERSION` V11.38 → **V11.39**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -309,7 +319,8 @@ family-module.js → GET /api/word-family/status        ← 先问索引建没�
                  → GET /api/word-family/<w>?limit=20  → word_family.py
                  → word_family.db
                      ├─ family_stems（词干反查索引，19.2 万词干 / 88.8 万对）
-                     └─ word_freq（语料词频，21,435 词，排序主信号 —— V11.18 起）
+                     └─ word_freq（语料词频，21,569 词 —— V11.39 起是**第二信号**）
+                 → web_service/zipf.py → data/wordfreq.db（当代词频，排序**第一信号**，V11.39）
                  → vocabulary.db（取音标 / 释义 / 义项数，只读）
      一键加入词表 → addToVocabBook() → 流 2（单词本）→ 自动同步
 ```
@@ -322,13 +333,26 @@ family-module.js → GET /api/word-family/status        ← 先问索引建没�
 （`family-module.js` 的 `ensureIndexChecked`；`tests/verify_frontend_headless.js` 第 11.3 节
 用请求计数把这条钉住了）。
 
-**词族的排序规则（V11.18 定）**：members 的顺序是
-**语料词频 → 义项数 → 共享词干数 → 词长 → 词形**（`_rank_key`）。
+**词族的排序规则（V11.18 定，V11.39 改第一信号）**：members 的顺序是
+**Zipf 当代词频 → Brown 次数 → 义项数 → 共享词干数 → 词长 → 词形**（`_rank_key`）。
 排序是**这个功能的成败所在**：只共享一个词干时所有候选同分，若拿"词短优先"当次序，
 `aport` 会赢过 `transport` —— 冷僻词挤掉常用词，功能就废了。
-词频来自 `data/sources/brown.zip`（Brown 语料），**只统计小写形式**，
-这顺带补上了主库 `pos_list` 漏标专有名词的缺口（`newport` 标的是 `noun` 而非 `name`）。
-语料缺失（换机器后 `data/` 不在版本库里）时排序退化为「义项数优先」，仍远好于旧行为。
+
+- **为什么换掉 Brown 当第一信号**：不是「Brown 不准」，而是**覆盖率**。抽 400 个词族 /
+  32,813 个候选成员实测，Brown（1961）命中 **931 = 2.84%**，wordfreq 命中 **7,204 = 21.95%**
+  —— 过去 **97% 的成员根本没有词频信号**，实际排在按「义项数」。
+- **只做字典序，绝不相加**：Zipf 是对数刻度（0–8），Brown 是次数，量纲不同，相加就是伪造精度。
+- **Brown 仍排第二**（V11.39 起不再是主信号）：词表里 `zipf` 只有 **562 个不同取值**
+  （`1.01` 上并列 3,507 个词），长尾并列要靠 Brown 的次数才分得开。
+- **降级是分级的**：`wordfreq.db` 缺失 → `ranking='corpus-freq'`（回到 V11.18 行为）；
+  `word_family.db` 的词频表也没了 → `senses-only`。`status.ranking` 与 `signals.ranking_text`
+  如实报当前口径，**界面文案由接口下发，前端不写死**。
+- 词频源 `data/sources/brown.zip`（Brown 语料）**只统计小写形式**，
+  这顺带补上了主库 `pos_list` 漏标专有名词的缺口（`newport` 标的是 `noun` 而非 `name`）。
+- ⚠️ **判「词频表在不在」不许用 `bool(freq)`**：`crypt` 族 184 个候选在 Brown 里命中 **0** 个，
+  用它判会让同一份库在不同词族上给出不同的 `ranking`。用 `_has_freq_table()`
+  （`SELECT 1 FROM word_freq LIMIT 1`）。
+
 
 **词族的词根·词缀判定（V11.28 定）**：`stem_of()` 会把派生词缀也归一成「词干」，
 于是 `ness`（10,848 词）/ `abl`（4,208）/ `less`（3,804）/ `ment`（1,310）这类**词缀冒充起词根**，
@@ -656,7 +680,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 
 ---
 
-## 4. 数据层（六个库，职责绝对不混）
+## 4. 数据层（七个库，职责绝对不混）
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
@@ -666,6 +690,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 | `data/collocations.db`（6.4MB，V11.36） | **搭配网络**：149,123 行窗口共现（左 74,349 / 右 74,774）/ 10,628 个 target；另两张表 `targets`（词频+词性）与 `meta`（门槛与语料规模） | `data_processing/build_collocations.py --apply`（两遍流式，约 2 分钟） | 可随时重建（**不与主库 JOIN**） |
 | `data/ecdict.db`（71.4MB，V11.37） | **词典补充**：770,611 条目（音标 218,065 / 中文 768,739 / 考试标签 14,942）+ 81,177 条屈折边；另两张表 `inflections`（`lemma,form,kind`）与 `meta`（11 键：门槛、sha256、dangling 数） | `data_processing/build_ecdict.py --apply`（一次全量读 CSV，约 1 分钟；**默认干跑**） | 可随时重建（**不与主库 JOIN**） |
 | `data/polarity.db`（**1.8MB**，V11.38） | **极性 / 语义韵**：`word_polarity` **29,721** 行（有褒贬的词形：正 13,952 / 负 15,600 / 恰为 0 的 169）+ `objective_word` **53,089** 行（词典收录但义项全客观）+ `meta` **20** 键（三个门槛、sha256、坏行数、丢弃数） | `data_processing/build_polarity.py --apply`（流式读 13 MB 文本，约 20 秒；**默认干跑**；`--polarity-db off` 可整体关掉该功能） | 可随时重建（**不与主库 JOIN**，键是词形文本） |
+| `data/wordfreq.db`（**9.6MB**，V11.39） | **当代词频**：`word_zipf` **289,023** 行（`word` 主键 + `zipf` + `band`）+ `meta` **21** 键（版本、许可、分档阈值、丢弃计数、`zipf_min/max/distinct`） | `data_processing/build_wordfreq.py --apply`（读 wordfreq 3.1.1 词表，约 30 秒；**默认干跑**；`--wordfreq-db off` 可让排序退回 Brown 口径） | 可随时重建（**不与主库 JOIN / 不落进 `word_family.db`**，键是词形文本） |
 
 ⚠️ 主库规模的**复现口径**（2026-10-17 V11.32 实测，别凭记忆写）：
 ```python
@@ -725,6 +750,31 @@ sqlite3.connect('file:data/polarity.db?mode=ro', uri=True)
 > 现在构建脚本数出来写进 `meta`。**库里所有数字都能被 `tests/check_polarity.py` §2 独立复算。**
 > 本库**故意不做 synset 对齐**：OEWN 2025 与 SentiWordNet 按 offset 只中 **0.005%**
 > （按「词 + 义项序号」才中 80.48%），所以极性只按**词形**聚合，语义韵里也不含 PMI。
+
+⚠️ 当代词频库的**复现口径**（2026-10-17 V11.39 实测，`data/wordfreq.db`，与主库、词族库都无关）：
+```python
+sqlite3.connect('file:data/wordfreq.db?mode=ro', uri=True)
+# word_zipf = 289,023 行（**纯 [a-z]+** 的那部分，见下面的 89.99%）
+#   分档：very-common 1,061 / common 6,019 / normal 21,258 / rare 61,318 / very-rare 199,367
+#   zipf_min=1.01  zipf_max=7.73  distinct_zipf=562  **恰为 0 的一条都没有**
+# meta = 21 条：list_total=321,180 / kept=289,023 / dropped_union=32,157
+#   dropped_has_digit=6,517 / dropped_has_apostrophe=18,792 / dropped_has_dot=2,213
+#   dropped_non_ascii=5,185 / dropped_ascii_other=26,972 / zipf_zero=0 / package_version=3.1.1
+#   band_edges=5,4,3,2,0 / band_labels / license_data=CC BY-SA 4.0 / license_code=Apache-2.0 / …
+# 主键 word（WITHOUT ROWID）；**词形文本**，不是 word_id
+# ⚠️ 五个 dropped_* **有重叠，不能相加**（相加 59,679 ≠ 并集 32,157）
+```
+> 三条边界，**都是数据事实不是 bug**：
+> ① **`zipf = 0` 不是「很罕见」而是「查不到」** —— 词表里最低就是 1.01，一条 0 都没有。
+>   所以 `web_service/zipf.py` 查不到时返回 `zipf: None` + `reason='not-found'`，**绝不给 0**。
+> ② **只收纯 `[a-z]+`**：`iter_wordlist('en')` 给的 321,180 个 token **不是英语词表**
+>   （末尾混着 `ānanda` / `вопросы` / 🌧 / 👶🏻），丢弃 10.01% 是必要的。
+> ③ **必须先用 `iter_wordlist` 当白名单再取值**：`zipf_frequency()` **会先分词再查**，
+>   `zipf_frequency('e-mail') = 4.61`、`('well-known') = 5.3` —— 那是 `mail` / `well`+`known`
+>   的值，两个词**都不在词表里**。反过来「先取值再过滤」会把假值带进库。
+> 另外**故意不存 rank 列**：`zipf` 只有 562 个取值，`1.01` 上并列 3,507 个词，
+> 存名次就是**假精度**。名次只作为对照写在文档里（#1 the 7.73 / #1,000 allow 5.01 / #20,000 3.27）。
+
 > 本表原写「主数据，139 万词」是**过时数字**（既不是词条数也不是不同词形数）——
 > 写 README 时查库才发现与 `VERSION_HISTORY.md` 的「238 万」冲突。**两处数字冲突时，查库定真值。**
 > ⚠️ 例句那行也很重要：`examples` 是 **JSON 数组字符串**，而且**有值的只有 13.7% 的词条**。
@@ -780,11 +830,14 @@ sqlite3.connect('file:data/polarity.db?mode=ro', uri=True)
    **V11.37 因为新接口 `/api/word/<w>/reference`、新查询层 `ecdict.py` 而第六次递增**
    （→ **V11.37**；也是历史上第一次因为「接外部词典数据」而递增）；
    **V11.38 因为新查询层 `polarity.py`、`collocation.py` 加 `include_all`、
-   接口多出 `prosody` 与 `polarity*` 字段而第七次递增**（→ **V11.38**）。
+   接口多出 `prosody` 与 `polarity*` 字段而第七次递增**（→ **V11.38**）；
+   **V11.39 因为新查询层 `zipf.py`、词族响应多出 `signals` 与成员级 `zipf*` 字段、
+   `status` 多出 `zipf_*` 而第八次递增**（→ **V11.39**）。
    📌 计数口径 = 自 V11.19 起的**第几次递增**，不是「第几个版本号」：
-   V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)。
+   V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)
+   → V11.39(8)。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
-   所以 V11.37 在那里写「第四次」、这里写「第六次」，两个都对，**别把两套计数混着比**。）
+   所以 V11.39 在那里写「第六次」、这里写「第八次」，两个都对，**别把两套计数混着比**。）
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
    `curl /api/word/take/collocations` 有 `stats.min_count` 即 ≥ V11.36；
    `curl /api/word/bank/metadata` 有 `definition_tags` 即 ≥ V11.35；
@@ -913,6 +966,20 @@ sqlite3.connect('file:data/polarity.db?mode=ro', uri=True)
     这个解释**必须显示出来**，否则用户会以为「这个词中性」。
     ⚠️ 还有一条方法论：**「独立复算」不许调用被测函数**。守卫自己 `sqlite3` 查库自己算，
     否则被测代码改坏时两边一起变、永远相等 = **拿它自证**（V11.38 假绿检验 D 项就这么差点漏掉）。
+26. **「查不到」不许写成 `0`，尤其是这个量本身以 `0` 为有效值的场合**（V11.39）。
+    `wordfreq` 的 `zipf` 词表最低 **1.01**、**一条 0 都没有**，所以 `0` 在库里根本不存在；
+    如果代码在「查不到」时给 `0`，界面就会把它渲染成「0.00 极罕见」——
+    而它可能只是**专名 / 新词 / 拼写变体**。这与规则 24（用 `0` 冒充「中性」）是同一个坑的
+    第三次出现（第一次 V11.35 的 `0 or X`、第二次 V11.38 的 `polarity=0`）。
+    落点：查询层返回 `zipf: None` + `reason='not-found'`；前端用 `!(m.zipf > 0)` 判空，
+    **不写 `m.zipf === null`**（后端哪天退回给 0，这里也不许渲染），
+    tooltip 必须明说「**不等于**它罕见」。
+27. **量纲不同的信号只许做字典序，不许做算术**（V11.39）。词族排序是
+    `Zipf（对数 0–8）→ Brown 次数（整数）→ 义项数 → …`：**逐级比较、绝不相加、绝不加权**。
+    把 `zipf × 10 + log(freq)` 这类「综合分」调出来看着更聪明，实际是**伪造精度**
+    （权重怎么定、量纲怎么平，全是拍脑袋，且无法被外部事实反驳）。
+    同理**宁可少存一列也不存假精度**：`zipf` 只有 **562** 个取值（`1.01` 上并列 3,507 个词），
+    所以库里**故意没有 rank 列**。
 
 ---
 

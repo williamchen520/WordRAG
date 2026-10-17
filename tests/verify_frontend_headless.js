@@ -3530,6 +3530,119 @@ async function checkProsody() {
     ex.searchWord.value = '';
 }
 
+async function checkWordFreq() {
+    say('\n=== 27) 当代词频与两套信号（V11.39）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const mkMember = (o) => Object.assign({
+        word: 'cryptography', phonetic: '', meaning: '', shared: ['crypt'],
+        score: 1, freq: 0, zipf: null, zipf_band: null, zipf_band_label: null, senses: 2
+    }, o || {});
+
+    // ---- 27.1 排序说明必须来自接口，不许前端自己拼 ----
+    ex.familySignals.value = {
+        ranking: 'zipf+brown',
+        ranking_text: '当代词频 → 1961 语料词频 → 义项数',
+        zipf: { available: true, total: 184, covered: 25, missing: 159, share: 0.1359 },
+        brown: { available: true, total: 184, covered: 0, missing: 184, share: 0 }
+    };
+    if (ex.familyRankingText.value !== '当代词频 → 1961 语料词频 → 义项数') {
+        say('  FAIL 排序说明没取自接口：' + JSON.stringify(ex.familyRankingText.value));
+        ok = false;
+    } else {
+        say('  OK   排序说明由接口下发（前端不存「ranking → 文案」映射表）');
+    }
+
+    // ---- 27.2 覆盖率必须报数（这一族 184 个词，只有 25 个有当代词频）----
+    const sum1 = ex.familySignalSummary.value;
+    if (sum1 !== '共 184 个词 · 当代词频覆盖 25 个') {
+        say('  FAIL 覆盖率摘要不对：' + JSON.stringify(sum1)); ok = false;
+    } else {
+        say('  OK   覆盖率如实报数：' + sum1);
+    }
+
+    // ---- 27.3 有 zipf：两位小数 + 档位标签（标签来自响应）----
+    const m1 = mkMember({ word: 'cryptography', zipf: 2.91,
+                          zipf_band: 'rare', zipf_band_label: '少见' });
+    if (ex.familyZipfBadge(m1) !== '2.91' || ex.familyZipfBand(m1) !== '少见') {
+        say('  FAIL zipf 徽标不对：' + JSON.stringify(
+            [ex.familyZipfBadge(m1), ex.familyZipfBand(m1)])); ok = false;
+    } else {
+        say('  OK   zipf 2.91 写成「当代 2.91 少见」');
+    }
+    const t1 = ex.familyZipfTitle(m1);
+    if (!/Zipf 2\.91/.test(t1) || t1.indexOf('少见') < 0 || t1.indexOf('不等于出现次数') < 0) {
+        say('  FAIL zipf tooltip 说不清口径：' + JSON.stringify(t1)); ok = false;
+    } else {
+        say('  OK   tooltip 说明 Zipf 不是出现次数');
+    }
+
+    // ---- 27.4 **反向约束**：查不到绝不给 0 —— 也不许给 0.00 ----
+    const m2 = mkMember({ word: 'cryptozoic', zipf: null });
+    const m2z = mkMember({ word: 'cryptozoic', zipf: 0 });      // 后端万一写成 0
+    if (ex.familyZipfBadge(m2) !== '' || ex.familyZipfBadge(m2z) !== '') {
+        say('  FAIL 查不到/为 0 时不许渲染数字：' + JSON.stringify(
+            [ex.familyZipfBadge(m2), ex.familyZipfBadge(m2z)])); ok = false;
+    } else {
+        say('  OK   查不到（null）与 0 都不渲染数字，不会把「没有」读成「极罕见」');
+    }
+    if (ex.familyZipfTitle(m2).indexOf('不等于') < 0) {
+        say('  FAIL 查不到时的 tooltip 没说「不等于罕见」'); ok = false;
+    } else {
+        say('  OK   查不到时 tooltip 明确写「不等于罕见」');
+    }
+
+    // ---- 27.5 1961 的 Brown 次数单独一块，零次不渲染 ----
+    if (ex.familyBrownBadge(mkMember({ freq: 48 })) !== '48'
+        || ex.familyBrownBadge(mkMember({ freq: 0 })) !== '') {
+        say('  FAIL Brown 徽标不对：' + JSON.stringify(
+            [ex.familyBrownBadge(mkMember({ freq: 48 })),
+             ex.familyBrownBadge(mkMember({ freq: 0 }))])); ok = false;
+    } else {
+        say('  OK   Brown 48 次渲染成「1961 48 次」，0 次不渲染（不是「1961 0 次」）');
+    }
+
+    // ---- 27.6 两个信号都缺时才写「无词频信号」----
+    if (ex.familyHasFreq(mkMember({})) !== false
+        || ex.familyHasFreq(mkMember({ freq: 3 })) !== true
+        || ex.familyHasFreq(mkMember({ zipf: 2.0 })) !== true) {
+        say('  FAIL familyHasFreq 判据不对'); ok = false;
+    } else {
+        say('  OK   两套信号都缺才算「无词频信号」');
+    }
+
+    // ---- 27.7 缺库降级：说「未构建」，不许假装覆盖 ----
+    ex.familySignals.value = {
+        ranking: 'corpus-freq',
+        ranking_text: '1961 语料词频 → 义项数（当代词频库未构建）',
+        zipf: { available: false, total: 184, covered: 0, missing: 184, share: null },
+        brown: { available: true, total: 184, covered: 12, missing: 172, share: 0.0652 }
+    };
+    const sum2 = ex.familySignalSummary.value;
+    if (sum2.indexOf('未构建') < 0 || sum2.indexOf('1961 语料覆盖 12 个') < 0) {
+        say('  FAIL 缺库时的摘要不对：' + JSON.stringify(sum2)); ok = false;
+    } else {
+        say('  OK   缺库时摘要说「当代词频库未构建」，并报出 1961 覆盖 12 个');
+    }
+
+    // ---- 27.8 坏响应兜底：signals 缺失 / 字符串都不许让模板炸 ----
+    ex.familySignals.value = null;
+    if (ex.familyRankingText.value !== '' || ex.familySignalSummary.value !== '') {
+        say('  FAIL signals 为空时仍给出文案：' + JSON.stringify(
+            [ex.familyRankingText.value, ex.familySignalSummary.value])); ok = false;
+    } else {
+        say('  OK   signals 缺失时两块文案都为空，模板不炸');
+    }
+    ex.familySignals.value = 'oops';
+    if (ex.familySignalSummary.value !== '') {
+        say('  FAIL signals 是字符串时摘要没兜住：' + JSON.stringify(ex.familySignalSummary.value));
+        ok = false;
+    } else {
+        say('  OK   signals 是字符串时兜住（不取 .zipf 直接抛）');
+    }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -3540,6 +3653,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkCollocations)
     .then(checkEcdict)
     .then(checkProsody)
+    .then(checkWordFreq)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

@@ -36,6 +36,7 @@ window.createFamilyModule = function(ctx) {
     var familyLimit = ctx.familyLimit;
     var familyKind = ctx.familyKind;                 // V11.28：root / affix / none
     var familyIgnored = ctx.familyIgnored;           // V11.28：被判掉的词根 [{stem,size,reason}]
+    var familySignals = ctx.familySignals;           // V11.39：两个词频信号的覆盖情况 + 排序说明
     var searchWord = ctx.searchWord;
     var wordInfo = ctx.wordInfo;
 
@@ -198,6 +199,9 @@ window.createFamilyModule = function(ctx) {
                     familyKind.value = data.family_kind || 'root';
                     familyIgnored.value = data.roots_ignored || [];
                     familyMembers.value = data.members || [];
+                    // V11.39：排序规则的中文说明与覆盖率都由接口下发 —— 前端**不**存
+                    // 「ranking 代码 → 文案」的映射表，否则后端退化时界面还在说旧口径
+                    familySignals.value = data.signals || null;
                     _resetPicks();
                     familyLoading.value = false;
                     return true;
@@ -208,6 +212,54 @@ window.createFamilyModule = function(ctx) {
             return false;
         });
     };
+
+    // ---- V11.39：两个词频信号的展示 ----
+    // 一套是 wordfreq 的当代 Zipf 值，一套是 1961 年 Brown 的次数。
+    // **单位不同，绝不相加**（Zipf 是对数值、Brown 是次数），所以界面上并排两块，
+    // 各自带来源年份/口径，不许写成同一个「词频」。
+    var familyZipfBadge = function(m) {
+        // `!(x > 0)` 而不是 `x === null`：库里不该有 0（词表最低 1.01），
+        // 万一后端哪天把「查不到」写成 0，这里也**不许**渲染成 0.00
+        if (!m || !(m.zipf > 0)) return '';
+        return Number(m.zipf).toFixed(2);
+    };
+    var familyZipfBand = function(m) {
+        return (m && m.zipf_band_label) || '';
+    };
+    var familyZipfTitle = function(m) {
+        if (!m || !(m.zipf > 0)) {
+            // 「查不到」不是「很罕见」—— 必须说清楚，否则用户会把空当成 0
+            return '当代词表（wordfreq 3.1.1）里没有这个词。这**不等于**它罕见：也可能是专名、新词或拼写变体';
+        }
+        return '当代英语词频 Zipf ' + familyZipfBadge(m) +
+               '（0–8，越大越常用；不等于出现次数）' + (familyZipfBand(m) ? ' · ' + familyZipfBand(m) : '');
+    };
+    var familyBrownBadge = function(m) {
+        if (!m || !m.freq) return '';
+        return Number(m.freq).toLocaleString('en-US');
+    };
+    var familyBrownTitle = function(m) {
+        return '1961 年 Brown 语料（100 万词）出现 ' + familyBrownBadge(m) + ' 次。与上面的 Zipf 是两套口径，只用来排序，不相加';
+    };
+    var familyHasFreq = function(m) {
+        return !!(familyZipfBadge(m) || familyBrownBadge(m));
+    };
+    var familySignalSummary = Vue.computed(function() {
+        var s = familySignals.value;
+        if (!s || !s.zipf) return '';
+        var parts = ['共 ' + s.zipf.total + ' 个词'];
+        if (s.zipf.available) {
+            parts.push('当代词频覆盖 ' + s.zipf.covered + ' 个');
+        } else {
+            parts.push('当代词频库未构建');
+        }
+        if (s.brown && s.brown.covered) parts.push('1961 语料覆盖 ' + s.brown.covered + ' 个');
+        return parts.join(' · ');
+    });
+    var familyRankingText = Vue.computed(function() {
+        var s = familySignals.value;
+        return (s && s.ranking_text) || '';
+    });
 
     // 「显示更多」：families 大到 20 个装不下时，把窗口放大再查一次
     var loadMoreFamily = function() {
@@ -266,5 +318,13 @@ window.createFamilyModule = function(ctx) {
         addPickedFamily: addPickedFamily,
         openFamilyWord: openFamilyWord,
         checkFamilyIndex: ensureIndexChecked,
+        familyZipfBadge: familyZipfBadge,
+        familyZipfBand: familyZipfBand,
+        familyZipfTitle: familyZipfTitle,
+        familyBrownBadge: familyBrownBadge,
+        familyBrownTitle: familyBrownTitle,
+        familyHasFreq: familyHasFreq,
+        familySignalSummary: familySignalSummary,
+        familyRankingText: familyRankingText,
     };
 };
