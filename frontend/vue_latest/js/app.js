@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.35';
+var APP_VERSION = 'V11.36';
 
 // ==================== 图谱配置常量 ====================
 
@@ -296,6 +296,11 @@ createApp({
         // V11.28：词根/词缀判定 —— 词缀不许冒充词根（否则 happiness 的同族词会变成 business）
         var familyKind = ref('');             // root(同族) / affix(只剩词缀词根，已降级标注) / none
         var familyIgnored = ref([]);          // 被判掉、没拿来算词族的词根 [{stem,size,reason}]
+        // V11.36：搭配网络（collocation-module.js）
+        var collocations = ref({});           // 接口原样响应（含 left/right/stats）
+        var collocLoading = ref(false);
+        var collocError = ref('');
+        var collocWord = ref('');             // 这份数据属于哪个词（防旧词数据串台）
         // V11.13：主动回忆测验
         var quizActive = ref(false);
         var quizMode = ref('choice');       // choice / spell
@@ -1109,6 +1114,8 @@ createApp({
                     addToHistory(word);
                     // 渲染知识图谱
                     renderGraph(word, data);
+                    // V11.36：搭配是「这个词怎么用」，跟词一起取（独立小库，单表单词查询）
+                    if (ctx.loadCollocations) ctx.loadCollocations(word);
                 })
                 .catch(function(err) {
                     error.value = '查询失败：' + err.message;
@@ -1338,6 +1345,8 @@ createApp({
             resetMorphologyAnalysis();
             // V11.17：词族面板同理 —— 上一个词的词族挂在界面上会误导
             resetWordFamily();
+            // V11.36：搭配面板同理
+            if (ctx.resetCollocations) ctx.resetCollocations();
         }
 
         // 翻译「当前可见」的例句：折叠时只翻前 2 条，展开后翻到上限
@@ -1722,6 +1731,11 @@ createApp({
             familyLimit: familyLimit,
             familyKind: familyKind,
             familyIgnored: familyIgnored,
+            // V11.36：搭配网络
+            collocations: collocations,
+            collocLoading: collocLoading,
+            collocError: collocError,
+            collocWord: collocWord,
             wordInfo: wordInfo,
         };
 
@@ -1768,6 +1782,10 @@ createApp({
         // isInVocabBook 和 aiModule 的 switchTab，这些此刻已合并进 ctx。
         var familyModule = window.createFamilyModule(ctx);
         for (var k in familyModule) { ctx[k] = familyModule[k]; }
+
+        // V11.36：搭配网络 —— 排在最后，diff 只落在末尾
+        var collocationModule = window.createCollocationModule(ctx);
+        for (var k in collocationModule) { ctx[k] = collocationModule[k]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2015,6 +2033,7 @@ createApp({
         ...planModule,
         ...aiAdviceModule,
         ...familyModule,
+        ...collocationModule,   // V11.36：搭配网络（左/右 × 实词/介词）
             // 版本号
             appVersion: APP_VERSION,
 
@@ -2280,6 +2299,11 @@ createApp({
             familyLimit: familyLimit,
             familyKind: familyKind,
             familyIgnored: familyIgnored,
+            // V11.36：搭配网络
+            collocations: collocations,
+            collocLoading: collocLoading,
+            collocError: collocError,
+            collocWord: collocWord,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

@@ -30,7 +30,7 @@ docs/HANDOFF.md          交接板 —— 开工前必读
 |---|---|
 | 1 | **永不改动 `main` 分支**。main 只有 LICENSE。所有开发在 `feature/morphology-databases`（仓库默认分支）。 |
 | 2 | **不要提交** `data/`、`logs/`、`.codebuddy/`、`venv_rag/`、任何 `.db` / `.zip`。已在 .gitignore 或保持 untracked。 |
-| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以那几版 `APP_VERSION` 一路往前、`API_VERSION` 一直停在 V11.30（**相差几个版本是正常的**）。**V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增 → 两者同步到 V11.34**；**V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、新建 `register_taxonomy.py` 而第四次递增 → 两者同步到 V11.35**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
+| 3 | **改版本号**：`frontend/vue_latest/js/app.js` 的 `APP_VERSION`（约第 37 行）、`README.md` 顶部、`docs/VERSION_HISTORY.md`、`docs/ARCHITECTURE.md` 第 1 节 —— 这几处**必须同步**。⚠️ `web_service/web_api.py` 的 `API_VERSION` **只在后端确实改了代码时才递增**：V11.20～V11.27 全是纯前端改动（新增行都在 `tests/` / `tools/`，不是服务端），后端就一直停在 **V11.19**；**V11.28 因 `word_family.py` 真改了而后端首次递增到 V11.28**。V11.29 又回到「只动前端与验证层」，所以 `API_VERSION` **仍是 V11.28**。V11.30 因 `word_family.py` 真改了（词族拉丁前缀归一）→ **`API_VERSION` = V11.30**；V11.31（图谱样式守卫）/ V11.32（WordNet 关系字段补导入，只动 `data_processing/` 与库）/ V11.33（反义分层，只动 `data_processing/`、库与前端）都**没碰 `web_service/`**，所以那几版 `APP_VERSION` 一路往前、`API_VERSION` 一直停在 V11.30（**相差几个版本是正常的**）。**V11.34 因为 `query_word_metadata()` 新增 `entries`、新建 `pos_norm.py` 而第三次递增 → 两者同步到 V11.34**；**V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、新建 `register_taxonomy.py` 而第四次递增 → 两者同步到 V11.35**；**V11.36 因为新接口 `/api/word/<w>/collocations`、新查询层 `collocation.py`、新建 `brown_corpus.py` 而第五次递增 → 两者同步到 V11.36**。所以**判断服务新旧别看 `/api/stats` 的 version**（它只说明后端代码是哪一版，不说明端口上进程重启过），要用功能探针，见 §5「起服务前必做」。 |
 | 4 | **不要往 `app.js` 里继续堆功能**。它已超 7.2 万字节，再加会失控。新功能一律走独立模块：`frontend/vue_latest/js/xxx-module.js`，用 `window.createXxxModule(ctx)` 导出，在 app.js 里创建后 `Object.assign(ctx, mod)`（现有代码是 `for (var k in mod) ctx[k] = mod[k]`），并在 `index.html` 追加 `<script>`。**模块需要的响应式状态（ref）统一定义在 app.js 的 setup 里再经 ctx 传入** —— 不要新建一条"模块自己建 ref"的路径。 |
 | 5 | **不要用 ES Module / import 语法**。前端全部走 `window.*` 全局挂载，模块在 `index.html` 里按固定顺序引入：constants → utils → api → vocab-module-v2 → **anki** → speech → ai → morphology → graph → vocab-sync → **cloze** → quiz → report → plan → ai-advice → **family** → app.js。**顺序错了会 ReferenceError 白屏。**（`family` 必须最后创建：它创建时就要取 `vocab` 的 `addToVocabBook` 和 `ai` 的 `switchTab`；`cloze` 必须排在 `quiz` 前面：quiz 会调 `ctx.clozeAnswerMatches`。） |
 | 6 | 中文注释、中文文档。Python 脚本顶部写 docstring。 |
@@ -233,6 +233,27 @@ python tests/_falsify_v1134.py
 python tests/_falsify_v1135.py
 #   10 项（含 1 项反向约束），约 100 s；A~I 改坏、J 把「部分义项带标签」的判据放水成恒不成立
 
+# 搭配网络（V11.36）—— 先发现「语料是带标注的」，再谈共现
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_collocation_gap.py
+#   6 节，500 个语料文件全量两遍，约 2 分钟；产出 README §6.13 / 路线图第 5 项的每个数字
+#   核心发现：`brown.zip` 是**带词性标注**的（`The/at Fulton/np-tl`），旧 `count_words()` 用
+#   `[A-Za-z]+` 在整行原文硬切 → `np`/`tl` 被当成词，而它们本来就全小写、靠「只留小写」挡不住
+#   → `word_freq` 频次第一是 `nn`（169,970 次），`in` 被高估 6.7 倍
+#   ⚠️ 门槛用数据定：只留实词 count≥2 覆盖 70.7%，加介词/小品词 → 94.2%；PMI 只当门槛（≥1.0）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_collocations.py
+#   130 项断言 / 6 节 / 约 4 s：词性权威 / 表结构 / 全库不变量（含独立复算 PMI）/ 真实词 /
+#   API 端到端（真走 Flask 路由）/ 前端契约。§3 带**内建自测**（两个内存库证明判据不空转）
+& f:/etymology-rag/venv_rag/Scripts/python.exe web_service/brown_corpus.py
+#   语料读取自检 6 组：标注 / 纯文本 / 标签归一 / 标点 / **词形门槛** / 文件筛选
+& f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_collocations.py --help
+#   搭配表构建（默认干跑，`--apply` 才写 data/collocations.db；先写 .tmp 再 os.replace）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_code_size.py
+#   代码规模口径（文档里的「约 4.17 万行」「19 个前端文件」由它复现）
+python tests/_falsify_v1136.py
+#   15 项（含 1 项反向约束 + 2 项数据侧），约 120 s
+#   ⚠️ 数据侧两项要先 `cp data/collocations.db data/_bad_*.db` 再改坏（脚本自己造、自己删）
+#   ⚠️ 改 pmi 必须带 `side`：`take ↔ place` 左右各有一行，只按 (word, colloc) 会改到 2 行
+
 # 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
 & f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
 #   产出 outputs/v11.26-验证证据/验证证据.html（outputs/ 已在 .gitignore 里）
@@ -355,6 +376,12 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **拿子串去数标签，数字会被别的标签喂大** | V11.35：路线图原来写「语域 15 种 / 220,099 次」，是在整行 JSON 上做子串计数的产物 —— `formal` 把 `informal` 数了进去，`archaic` 命中了词源正文里的「archaic」。按**数组元素**精确数只有 **14 种 / 190,878 次**；覆盖率也因此从「14.7%」掉到 **9.76%**（旧值还混用了两个分母：标签出现次数 ÷ 条目数）。**数枚举值先解析成数组再数，别在序列化后的字符串上匹配；分子分母必须是同一个统计单位。** |
 | **版本号「四份文档都对齐了」不等于代码改了** | V11.35：开工时发现 `app.js:37` 的 `APP_VERSION` 在 **V11.34 就漏改了** —— HEAD 里仍是 `V11.33`，而 `README.md` / `AGENTS.md` / `VERSION_HISTORY.md` / `HANDOFF.md` 四份文档全都写着 V11.34。**四份文档互相校对过，却没有一份去读代码**，所以谁都没发现。这正是「清单抄在多处、谁也不校验谁」的翻版（规则 9），只不过抄的是版本号。**做法：改版本号时以 `grep "APP_VERSION = " frontend/vue_latest/js/app.js` 的结果为准，先看代码再看文档**；⚠️ **已知未修：版本号同步至今没有任何守卫**（没有断言比较 `APP_VERSION` 与 `README.md` 顶部），要做就得让无头 harness 去读仓库根目录的 README —— 单一来源、不抄第二份版本号，单独一项做。 |
 | **「改坏」写成 `0 or X`，等于没改** | V11.35：假绿检验的反向约束项第一版把判据改成 `return 0 or conn.execute(...)` —— Python 里 `0 or X` **就是** `X`，行为一字未变，于是该项 MISS（检验反而"通过"了）。**把一条判据弄失效，要改成恒不成立的条件（如 `< -999`），不是往前面塞个假值。** 同类：改坏后必须看到 `code != 0` 且输出里有预期的红，否则等于没改。 |
+| **语料是「带词性标注」的，而分词器把标签当成了单词** | V11.36：`data/sources/brown.zip` 里是 `The/at Fulton/np-tl County/nn-tl …`。旧 `count_words()` 用 `[A-Za-z]+` 在**整行原文**上 `findall`，`Fulton/np-tl` 被切成 `Fulton` + `np` + `tl`；再靠「只保留全小写」过滤，而 **`np`/`tl` 本来就是全小写**，一条不剩全留下 —— `word_freq` 频次第一的「词」成了 `nn`（169,970 次，比 `the` 的 62,946 还高），`in` 被算成 142,488（真值 21,337）。**判「是不是一个词」要看形态（`^[a-z]+(?:['\-][a-z]+)*$`），不是看大小写；解析外部语料先开两行看看格式，别假设它是纯文本。** 现在唯一实现是 `web_service/brown_corpus.py`（`tokenize` / `is_word` / `norm_tag` / `iter_sentences`）。 |
+| **「共现次数不可能超过某一端的频次」是错的** | V11.36：守卫第一版把 `count <= freq[b]` 写成不变量，误报 121 行（例 `af/heterozygous` 共现 3 次而 `heterozygous` 只出现 2 次）。原因：**一个 `b` token 可以同时落进好几个 `a` 的窗口**，所以正确上界是 `count <= min(fa, fb) × 2W`。**写「不可能」之前先想清计数单位：成对计数 ≠ 单 token 计数。** |
+| **PMI 拿来排序会让生僻词霸榜；只当门槛才成立** | V11.36：纯 PMI 排序把 `count=2` 的 `hetman` 顶成 `take` 的第一搭配；纯次数排序又会把 `people`/`so`/`never` 带进实词组。实测 **PMI≥3 的 8,556 对里 52.8% 至少一端频次 <50**。所以：**PMI≥1.0 只当门槛（滤掉 8% 实词对、覆盖一个不少），组内按共现次数排序、PMI 做并列次序**；实词与介词/小品词必须**分两组**（`of` 的 PMI 天生≈0，混排会被读成弱搭配）。 |
+| **统计产物的门槛写在代码里 = 和第二份真相** | V11.36：`window` / `min_count` / `corpus_tokens` 全部存进 `data/collocations.db` 的 `meta` 表，查询层照读。若代码里再写一份「按 3 过滤」，而库里是按 2 建的，用户看到的 `pairs_total` 和 `shown` 就会自相矛盾。同理**守卫必须能独立复算**：库里另存 `targets.freq` 与 `collocations.colloc_freq`，否则只能拿生成它的代码自证（假绿检验 O 项专盯这条）。 |
+| **验证脚本的「排序口径」必须与被测接口一致** | V11.36：`measure_collocation_gap.py` §6 第一版按 PMI 列样例，于是文档里 `take` 的搭配写成 `precedence(2)`/`vows(3)`，而界面上是 `place(34)`/`care(22)` —— 同一份数据两种顺序，**看样例会得出错误结论**。这和「时间口径必须与被测代码一致（凌晨一片红先怀疑时区）」是同一类坑：口径不一致的验证，绿了也不算证据。 |
+| **`for w in keys: 内部再跑一次全表查询` = 脚本「卡住」而不是「失败」** | V11.36：守卫里写 `[w for w in tmap if w not in {r[0] for r in conn.execute('SELECT DISTINCT word ...')}]`，于是 11,282 个词各扫一遍 149,123 行（约 17 亿行次）—— 脚本不报错、只是一直转，比报错难查得多。**集合先算一次**；同类：批量循环里出现 `conn.execute`，先数一下迭代次数 × 表行数。 |
 
 **已修（V11.31）**：两块换成 `node.hovering` / `edge.hovering` + `mouseover`/`mouseout` 切 class；`tooltip` 用无依赖 HTML div（`renderedPosition` 定位）；`cursor` 改容器元素的 `style.cursor`。实测：样式类告警 5 → 0，边三态回到 1.2/0.35、2.5/1、1.2/0.1。⚠️ 顺带发现同一类的另一处潜伏：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件（bundle 里 0 次）—— 那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。⚠️ 还有两个自己踩的坑：① 节点悬停的 `z-index` 必须**高于中心词的 9999**（cytoscape 同特异度时**后写的规则整体获胜**，写 1000 会把中心词压下去）；② **边没有 `position()`**（只有 `midpoint()`），定位拿不到就直接 `return` 会把提示内容一起吞掉 —— 文案要先写。**守卫（否则下次谁再写个 `:hover` 还是没人知道）**：无头回归新增**第 20 节**，把真实传给 `cytoscape()` 的样式表逐条比对属性名 + 伪类白名单（白名单由 `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取，CDN 版本一变就报错提醒重提）；`tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明它真的会红。 |
 

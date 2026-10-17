@@ -196,6 +196,10 @@ const familyFactories = ['createFamilyModule'].filter(k => typeof global[k] === 
 if (!familyFactories.length) ok = false;
 say('  ' + (familyFactories.length ? 'OK  ' : 'FAIL') + ' createFamilyModule（family-module.js 的导出名）');
 
+const collocFactories = ['createCollocationModule'].filter(k => typeof global[k] === 'function');
+if (!collocFactories.length) ok = false;
+say('  ' + (collocFactories.length ? 'OK  ' : 'FAIL') + ' createCollocationModule（collocation-module.js 的导出名）');
+
 say('\n=== 3) 真实执行 setup() ===');
 if (!captured || typeof captured.setup !== 'function') {
     say('  FAIL 未捕获到 setup'); ok = false;
@@ -265,6 +269,10 @@ if (!captured || typeof captured.setup !== 'function') {
             // V11.35 义项级语域/主题标签（模板里绑了 v-for / v-if / {{ }}，漏一个整站白屏）
             'definitionTags', 'tagStats', 'registerSummary', 'showTagSummary',
             'tagMismatch', 'defRegisters', 'defTopics',
+            // V11.36 搭配网络（模板里绑了 v-if / v-for / {{ }} / :title，漏一个整站白屏）
+            'collocStats', 'collocLoading', 'collocError', 'collocEmptyReason', 'collocWord',
+            'collocFound', 'collocLeft', 'collocRight', 'collocHidden', 'collocStrength',
+            'loadCollocations', 'resetCollocations', 'collocMatchesWord', 'collocAvailable',
             'currentScopeName'];
         const miss = need.filter(k => ex[k] === undefined);
         const dup = need.filter((k, i) => need.indexOf(k) !== i);
@@ -3072,6 +3080,144 @@ async function checkSenseTags() {
     ex.wordInfo.value = null;
 }
 
+async function checkCollocations() {
+    say('\n=== 24) 搭配网络（V11.36）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const it = (w, count, pmi, pos, group) => ({
+        word: w, count: count, pmi: pmi, pos: pos, pos_label: pos, group: group
+    });
+    const side = (content, func) => ({
+        content: content, function: func,
+        content_total: content.length, function_total: func.length
+    });
+    const mk = (left, right, stats) => ({
+        word: 'take', available: true, found: true, reason: '',
+        left: left, right: right,
+        stats: stats
+    });
+    const stats = {
+        pairs_total: 100, shown: 16, content_total: 60, function_total: 40,
+        dropped_low_pmi: 7, limit: 8, window: 4, min_count: 2,
+        corpus: 'brown.zip', corpus_files: 500, corpus_tokens: 1013319,
+        built_at: '2026-10-17 14:27:00'
+    };
+
+    // ---- 24.1 两组必须分开：实词与介词不许混在一起 ----
+    ex.collocations.value = mk(
+        side([it('let', 16, 3.1, 'verb', 'content')], [it('to', 230, 0.9, 'in', 'function')]),
+        side([it('place', 34, 3.6, 'nn', 'content'), it('care', 22, 4.8, 'nn', 'content')],
+             [it('of', 97, -0.9, 'in', 'function')]),
+        stats
+    );
+    const L = ex.collocLeft.value;
+    if (!L || !Array.isArray(L.content) || !Array.isArray(L.function)) {
+        say('  FAIL collocLeft 求值为 null（computed 抛错被吞了）'); ok = false; return;
+    }
+    if (L.content.length !== 1 || L.content[0].word !== 'let'
+        || L.function.length !== 1 || L.function[0].word !== 'to') {
+        say('  FAIL 左侧两组应分别为 [let] 与 [to]，实际 ' + JSON.stringify(L)); ok = false;
+    } else {
+        say('  OK   实词与介词/小品词分成两组，不混排');
+    }
+
+    // ---- 24.2 顺序原样透传：后端按「次数优先」排好，前端不许按 PMI 重排 ----
+    const R = ex.collocRight.value;
+    const order = R.content.map((c) => c.word).join(',');
+    if (order !== 'place,care') {
+        say('  FAIL 右侧实词顺序应保持后端给的 place,care（按次数 34/22），实际 ' + order);
+        ok = false;
+    } else {
+        say('  OK   保序：后端按次数排（place 34 > care 22），前端没有按 PMI 重排（care 的 PMI 更高）');
+    }
+
+    // ---- 24.3 隐藏必须报数：pairs_total - shown ----
+    if (ex.collocHidden.value !== 84) {
+        say('  FAIL 未显示条数应为 100-16=84，实际 ' + ex.collocHidden.value); ok = false;
+    } else {
+        say('  OK   未显示条数原样报出（100 条里显示 16 条 → 报 84 条未显示）');
+    }
+
+    // ---- 24.4 库没建：available=false，必须是「db-missing」而不是「没有搭配」 ----
+    ex.collocations.value = { word: 'take', available: false, found: false, reason: 'db-missing',
+                              left: side([], []), right: side([], []),
+                              stats: { pairs_total: 0, shown: 0, window: 0, min_count: 0 } };
+    if (ex.collocEmptyReason.value !== 'db-missing') {
+        say('  FAIL 缺库时应报 db-missing，实际 ' + ex.collocEmptyReason.value); ok = false;
+    } else if (ex.collocAvailable.value !== false) {
+        say('  FAIL 缺库时 collocAvailable 应为 false'); ok = false;
+    } else {
+        say('  OK   缺库 → db-missing（提示怎么建库），与「这个词没有搭配」区分开');
+    }
+
+    // ---- 24.5 库在、词没有数据：available=true + found=false ----
+    ex.collocations.value = { word: 'zyzzyva', available: true, found: false, reason: 'no-data',
+                              left: side([], []), right: side([], []),
+                              stats: { pairs_total: 0, shown: 0, window: 4, min_count: 2,
+                                       corpus_tokens: 1013319 } };
+    if (ex.collocEmptyReason.value !== 'no-data' || ex.collocAvailable.value !== true) {
+        say('  FAIL 有库无数据时应 available=true / reason=no-data，实际 '
+            + JSON.stringify([ex.collocAvailable.value, ex.collocEmptyReason.value])); ok = false;
+    } else {
+        say('  OK   有库无数据 → no-data，不误报成「库没建」');
+    }
+
+    // ---- 24.6 网络失败必须报错，不许静默成「没有搭配」 ----
+    const realFetch = global.fetch;
+    ex.collocations.value = {};
+    ex.collocError.value = '';
+    ex.searchWord.value = 'take';
+    global.fetch = () => Promise.reject(new Error('boom'));
+    await ex.loadCollocations('take').catch(() => {});
+    global.fetch = realFetch;
+    if (!ex.collocError.value) {
+        say('  FAIL 请求失败时 collocError 必须非空（否则界面显示成「没有搭配」）'); ok = false;
+    } else {
+        say('  OK   请求失败 → collocError 有内容（不静默当成「无数据」）');
+    }
+
+    // ---- 24.7 防串台：数据属于哪个词要和当前搜索词一致 ----
+    ex.collocations.value = { word: 'bank', available: true, found: true, left: side([], []),
+                              right: side([], []), stats: stats };
+    ex.searchWord.value = 'take';
+    const mism = ex.collocMatchesWord.value;
+    ex.searchWord.value = 'bank';
+    const match = ex.collocMatchesWord.value;
+    if (mism !== false || match !== true) {
+        say('  FAIL 防串台判据应分别是 false / true，实际 ' + JSON.stringify([mism, match]));
+        ok = false;
+    } else {
+        say('  OK   防串台：collocMatchesWord 只在数据属于当前词时为 true');
+    }
+
+    // ---- 24.8 坏形态：null / 字符串也不能让模板炸 ----
+    ex.collocations.value = null;
+    const L2 = ex.collocLeft.value;
+    if (!L2 || !Array.isArray(L2.content) || L2.content.length !== 0) {
+        say('  FAIL collocations=null 时 collocLeft 应给空侧对象，实际 ' + JSON.stringify(L2));
+        ok = false;
+    }
+    ex.collocations.value = 'oops';
+    const R2 = ex.collocRight.value;
+    if (!R2 || !Array.isArray(R2.function) || R2.function.length !== 0) {
+        say('  FAIL collocations 是字符串时应给空侧对象，实际 ' + JSON.stringify(R2)); ok = false;
+    } else {
+        say('  OK   坏形态兜底：null / 字符串都退回空侧对象，模板不炸');
+    }
+
+    // ---- 24.9 可信度分档（只影响配色，不改数据） ----
+    const st3 = [ex.collocStrength(20), ex.collocStrength(5), ex.collocStrength(2)];
+    if (st3.join(',') !== 'strong,mid,weak') {
+        say('  FAIL collocStrength 分档应为 strong/mid/weak，实际 ' + st3.join(',')); ok = false;
+    } else {
+        say('  OK   共现次数分档：≥20 strong / ≥5 mid / 其余 weak');
+    }
+
+    ex.collocations.value = {};
+    ex.searchWord.value = '';
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -3079,6 +3225,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkAntonymTaxonomy)
     .then(checkPolysemyGroups)
     .then(checkSenseTags)
+    .then(checkCollocations)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

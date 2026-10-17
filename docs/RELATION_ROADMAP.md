@@ -3,12 +3,17 @@
 > **状态**：调研完毕；**第 1 项「补导入 11 个字段」已落地（V11.32）**，
 > **第 2 项「反义清洗 + 细分」已落地（V11.33）**，
 > **第 3 项「多义拆分」已落地（V11.34）**，
-> **第 4 项「语域 + 主题打标」已落地（V11.35）**，其余仍未开工。
+> **第 4 项「语域 + 主题打标」已落地（V11.35）**，
+> **第 5 项「搭配网络」已落地（V11.36）**，其余仍未开工。
 > 第 1、2 项只动数据层（`data_processing/`）与前端展示，**没有动 `web_service/`**；
 > **第 3 项第一次改了后端**（`query_word_metadata()` 新增 `entries` 逐条目视图 +
 > 新建 `web_service/pos_norm.py` 词性归一），所以 **`API_VERSION` 从 V11.30 递增到 V11.34**；
 > **第 4 项再递增到 V11.35**（新增 `word_sense_tags` 表 + `definition_tags` / `tag_stats` 两个响应字段
-> + `web_service/register_taxonomy.py` 收敛表）—— 这条规矩一直是「只有后端真改动才递增」。
+> + `web_service/register_taxonomy.py` 收敛表），
+> **第 5 项再递增到 V11.36**（新接口 `/api/word/<w>/collocations` + 新查询层 `collocation.py`
+> + 新建 `brown_corpus.py` 语料读取唯一实现）—— 这条规矩一直是「只有后端真改动才递增」。
+> ⚠️ **第 5 项是唯一一项「不往主库写、也不打主库」的**：它建的是**独立小库**
+> `data/collocations.db`，键是词形文本、不与 `words` JOIN；主库 `vocabulary.db` 一条没动。
 > **结论一句话**：清单里被判定为「缺数据」的那一大半，**不是缺数据，是源里有、没导入**。
 > **所有数字的复核命令**：`./venv_rag/Scripts/python.exe tests/measure_relation_gap.py`
 > —— 本文出现的每个数字都由它一条命令产出；**引用数字请引用脚本名，不要手抄**。
@@ -20,6 +25,11 @@
 > 第 3 项的命令：`tests/measure_polysemy_gap.py`（7 节，全量一遍过）、
 > `tests/check_polysemy_split.py`（45 项断言，含真库实况与前端源码契约）、
 > `tests/_falsify_v1134.py`（10 项假绿检验）。
+> 第 5 项的命令：`tests/measure_collocation_gap.py`（6 节，500 个语料文件全量两遍）、
+> `tests/check_collocations.py`（130 项断言，含内建自测与独立复算 PMI）、
+> `web_service/brown_corpus.py`（语料读取自检 6 组）、
+> `data_processing/build_collocations.py`（默认干跑，`--apply` 才写）、
+> `tests/_falsify_v1136.py`（15 项假绿检验，含 1 项反向约束 + 2 项数据侧）。
 > 第 4 项的命令：`tests/measure_register_gap.py`（9 节，238 万行 + 3.3 GB 源全量一遍过）、
 > `tests/check_sense_tags.py`（104 项断言，含内建自测与 API 文本对账）、
 > `data_processing/backfill_sense_tags.py`（默认干跑，`--apply` 才写，写后有 7 项不变量检查）、
@@ -228,16 +238,19 @@ V11.32 补进来的 11 个类型补的是「**词与词之间的语义结构**�
 
 **有，而且是真的语料，不是词表。**
 
-`data/sources/brown.zip` 实况（`tests/measure_relation_gap.py` §5）：
+`data/sources/brown.zip` 实况（**V11.36 订正**，`tests/measure_collocation_gap.py` §1）：
 
-| 指标 | 值 |
-|---|---|
-| zip 内条目 / 文本文件 | 504 / **503** |
-| 未压缩 | 10,117,565 B（9.6 MB） |
-| 词符（whitespace token） | **1,183,207** |
-| 去重小写词型 | **69,944** |
+| 指标 | 旧记（V11.31 的 `measure_relation_gap.py` §5） | 实测（V11.36） | 差在哪 |
+|---|---|---|---|
+| zip 内条目 / 文本文件 | 504 / **503** | 504 / **500** | `CONTENTS` / `cats.txt` / `README` 是**元数据**，不是语料（合计 22,012 token） |
+| 未压缩 | 10,117,565 B | 同（语料 9,964,284 / 元数据 153,281） | — |
+| 词符（whitespace token） | **1,183,207** | **1,161,192**（其中标点 **147,873**，12.73%） | 旧值含元数据；且标点不是词 |
+| 去重小写词型 | **69,944** | **46,695** | 旧值把**词性标注串**（`nn`/`np`/`tl`…）当成了词型 |
+| 真词 token（可用作统计分母） | — | **998,360** | 去标点 + 去标签串 + 词形门槛之后 |
+| 原始词性标签种类 → 基础词性 | 未记 | **472 → 80**（实际出现 69 种） | `brown.zip` 是**带标注**的 Brown：`The/at Fulton/np-tl …` |
 
-所以 **搭配网络 / 共现 / 语义韵 不属于「等语料」，现在就能跑**。
+所以 **搭配网络 / 共现 / 语义韵 不属于「等语料」，现在就能跑** —— 但**必须先按 `word/tag`
+解析**，否则统计出来的「搭配」里会有 `nn`（它曾长期是 `word_freq` 频次第一，169,970 次）。
 ⚠️ 但要如实说明：**118 万词符对搭配统计只是"够起步"**，不是"够好"——Brown 是 1960 年代、
 100 万词规模的语料；MI/PMI 在小语料上对低频搭配极不稳，**必须做频次门槛**，
 且**不能把 Brown 的语体倾向当成通用语体倾向**（它偏书面、偏旧）。
@@ -848,7 +861,106 @@ rowid 全在末尾，**系统性排在截断线之外**。
 
 ---
 
-## 13. 更新记录
+## 13. 第 5 项落地记录（V11.36，2026-10-17）
+
+### 13.1 原文有一处不准，而且底下还压着一个既存缺陷
+
+**① 「503 个文本文件 / 118 万词符 / 69,944 去重小写词型」三个数都不准**（§4 已订正）：
+真实语料 **500** 个文件（504 个 zip 条目里 3 个是 `CONTENTS`/`cats.txt`/`README` 元数据），
+whitespace token 1,161,192（其中 **12.73% 是标点**），去重词型 **46,695**、真词 token **998,360**。
+
+**② 原文没写、但决定整个方案的一条：`brown.zip` 是带词性标注的。**
+`The/at Fulton/np-tl County/nn-tl …` —— 于是现有的
+`web_service/word_family.py::count_words()`（`[A-Za-z]+` 在**整行原文**上 `findall`）
+把 `np` / `tl` 切成了「单词」。它本意是靠「只保留全小写」过滤掉专名，
+而 **`np` / `tl` 本来就是全小写**，一条都没挡住：
+
+| 实测（`tests/measure_collocation_gap.py`） | 数值 |
+|---|---:|
+| 旧 `word_freq` 频次第一的「词」 | **`nn`（169,970 次）** —— `the` 才 62,946 |
+| `in` 的频次 | 旧 **142,488** → 真值 **21,337**（6.7 倍） |
+| 只被旧实现数出来的「小写词」 | **775 种 / 772,939 次** |
+| 其中纯标签串 | **241 行 / 772,405 次** |
+| 元数据文件贡献的「词」 | `af`(996) / `american`(569) / `york`(302) … 共 **5,069 行** |
+
+**这条不是「搭配」的问题，是词族排序（V11.18 的语料词频）一直用着被污染的信号** ——
+而界面上一丝异常都看不出来。本项把它一并修掉。
+
+### 13.2 实测基线（`tests/measure_collocation_gap.py`，6 节，500 个文件全量两遍）
+
+| 指标 | 数值 |
+|---|---:|
+| 词型 / 真词 token | **46,695 / 998,360** |
+| 候选 target（普通名/动/形，频次≥5） | **11,282** |
+| 候选搭配词（频次≥2） | **26,664** |
+| 语料词型 ∩ 主库词形 | 41,003（87.8% 词型，覆盖 **99.13%** token） |
+| **主库 1,412,855 词形里在语料出现过的** | **41,003（2.9%）** |
+| 实词 count≥2 的覆盖 | 70.7%（7,977 target / 89,999 对） |
+| **实词 + 介词/小品词 count≥2** | **94.2%（10,628 / 149,051）** |
+| 实词 + 介词 count≥3 | 74.2% |
+| 全部词性 count≥2 | 99.6%（代价：`the`/`and`/`is` 也成了搭配） |
+| PMI≥3 的 8,556 对里「至少一端频次 <50」 | **52.8%**（<20 的 24.9%、任一端专名 4.8%） |
+
+### 13.3 改了什么
+
+| 文件 | 改动 |
+|---|---|
+| `web_service/brown_corpus.py`（新，249 行） | **语料读取唯一实现**：`TEXT_FILE_RE`（`ca01` 式命名，不用黑名单）、`norm_tag`（剥 `fw-`/`a+b`/`-tl`/`-hl`/`-nc`/`$`/`*`）、`POS_LABEL`（68 条中文，**表外 `None`**）、`is_word`（`^[a-z]+(?:['\-][a-z]+)*$`）、`tokenize` / `iter_sentences`（≥90% token 带 `/` 才按标注拆，纯文本分支保持旧语义）。带 6 组自检 |
+| `web_service/word_family.py`（改） | `count_words()` 改用 `brown_corpus.tokenize()`，删掉自己的 `_TOKEN_RE` 与 `import zipfile`；`word_freq` 重建 **21,435 → 21,569 行**，纯标签串 **241 → 0**，`tests/test_word_family.py` 101/101 仍全绿 |
+| `data_processing/build_collocations.py`（新，253 行） | 两遍流式构建：先词频/词性，再窗口 ±4 句内共现；**默认干跑**、`--apply` 才写；先写 `.tmp` 再 `os.replace`；丢弃 count<2（1,228,788 对）与词性不合格（130,830 对）**都报数** |
+| `data/collocations.db`（新库，6.4 MB） | `collocations(word, side, colloc, count, pmi, pos, colloc_freq)` 主键 `(word, side, colloc)` / `targets(word, freq, pos)` / `meta`（`window`·`min_count`·`min_target_freq`·`corpus_tokens`·`corpus_files`·`corpus`·`targets`·`rows`·`built_at`） |
+| `web_service/collocation.py`（新，182 行） | 查询层：`content`（实词）/ `function`（介词·小品词）两组分开，**门槛从 `meta` 读**；`CONTENT_MIN_PMI = 1.0` 只当门槛；两组都「次数优先、PMI 做并列次序」 |
+| `web_service/web_api.py`（改） | 新接口 `GET /api/word/<w>/collocations?limit=8`（上限 30，只影响显示）；`--colloc-db` 启动参数（`off` 可关）；`API_VERSION` → V11.36 |
+| `frontend/vue_latest/js/collocation-module.js`（新，147 行）+ `index.html` + `style.css` | 「🧩 搭配」面板：左右 × 实词/介词四组、次数分档配色、`collocHidden` 报数、`db-missing`/`no-data` 两种空状态、`collocMatchesWord` 防串台。**前端不存阈值与中文词性表** |
+
+### 13.4 为什么是独立小库，而不是往主库加表
+
+按 ARCHITECTURE §5 规则 11 的四问：
+
+1. **要不要与主库逐行 JOIN？** 不要 —— 搭配是**词级**的，主库一行是「词+词性+词源组」条目
+   （`bank` 13 行），挂 `word_id` 就得先决定「挂哪一行」，而这个问题没有正确答案。
+2. **能不能从源重建？** 能，`build_collocations.py --apply` 约 2 分钟。
+3. **体积？** 6.4 MB。
+4. **主库能不能不写？** 能，而且**本项一行都没写**。
+
+所以：**派生数据 → 独立小库**。键是**词形文本**，`--colloc-db off` 就等于关掉这个功能。
+
+### 13.5 实测结果与复核命令
+
+```bash
+# 0) 先量（只读，约 2 分钟）
+./venv_rag/Scripts/python.exe tests/measure_collocation_gap.py
+
+# 1) 重建词频（改坏了 `word_freq` 就重跑这一条，约 5 秒）
+./venv_rag/Scripts/python.exe web_service/word_family.py --freq-only
+./venv_rag/Scripts/python.exe tests/test_word_family.py            # 101/101
+
+# 2) 建库（先干跑看数，再 --apply）
+./venv_rag/Scripts/python.exe data_processing/build_collocations.py
+./venv_rag/Scripts/python.exe data_processing/build_collocations.py --apply
+#   产出：149,123 行（左 74,349 / 右 74,774；实词 90,071 / 介词·小品词 59,052）
+#         覆盖 10,628 个 target，每 target 平均 14 行，库 6,369,280 B，meta 9 条
+
+# 3) 守卫（130 项断言）
+./venv_rag/Scripts/python.exe tests/check_collocations.py
+./venv_rag/Scripts/python.exe web_service/brown_corpus.py          # 自检 6 组
+
+# 4) 假绿检验（15 项必须全 HIT，且逐字还原后 md5 不变）
+./venv_rag/Scripts/python.exe tests/_falsify_v1136.py
+```
+
+### 13.6 ⚠️ 如实记录：这个功能的边界
+
+1. **97.1% 的主库词形永远不会有搭配**：1,412,855 个词形里只有 41,003 在 Brown 出现过。
+   界面上「这个词没有搭配」只能读成「**这 100 万词语料里**没有」。
+2. **654 个 target 一条搭配都没有**（所有共现都 < `min_count=2`），返回 `no-data` + 门槛说明。
+3. **小语料 PMI 压不完**：`set` 左侧仍有 `hereunto(7)`，`take` 左侧仍有 `let(16)`/`people(6)`。
+   两组分离 + PMI≥1 只压住最坏的一批，**根治要更大语料，本项没做**。
+4. **语料是 1961 年的 Brown**（美式、书面），搭配不代表当代口语。
+5. 本项**只统一了两处语料读取**（`word_family` 与新构建脚本）；
+   `data_processing/` 里若还有别的脚本自己切语料，**没有逐个排查**。
+
+## 14. 更新记录
 
 | 日期 | 内容 |
 |---|---|
@@ -857,3 +969,4 @@ rowid 全在末尾，**系统性排在截断线之外**。
 | 2026-10-17 | **第 2 项「反义清洗 + 细分」落地（V11.33）**。**先订正了本文自己的基线**（§5.1）：「13% 是加否定词缀」把构词方式当成了噪声，其中大部分是 `happy/unhappy` 这类真反义。重新量出真噪声 = 结构非法 2.26% + 生造形 7.25%。新增唯一权威 `antonym_taxonomy.py`（5 类互斥判据，判据落在 WordNet 词条库这一数据侧）+ 只改分类槽的回填（25,365 行，`relations`/`relation_categories` 行数一条没变）；前端隐藏结构非法的 535 条并在标题旁报数。**「互补/等级/关系」三分明确不做**（POS 30%、无数据源）。守卫 2 个 + 假绿检验 10 项全 HIT。**新发现既存缺陷 1 个（§10.5 kaikki 语义关系子类名 18.3 万行是英文），已知清不掉 1 类（§10.4 义项拍平），均未在本项内修。** |
 | 2026-10-17 | **第 3 项「多义拆分」落地（V11.34）**。**先订正了本文的表述**（§11.1）：没有 `definitions` 表，释义是 `words.definitions` 一列；而 `words` 一行是「词 + 词性 + 词源组」条目（`bank` 13 行）。真正的问题是**展示层按行序切前 5 条** → 26,097 个词超限，其中 **12,732 个前 5 条全来自第一个条目**，正是 `draw/run/break/cut/take/set` 这些高频词。后端 `query_word_metadata()` 新增 `entries`（逐条目 + 归属分区），新建 `pos_norm.py` 作词性唯一权威（31 种原值，`adjective`/`adverb` 只来自 wordnet）；前端按组分块、默认 2 组 × 2 条、其余一律报数（「还有 N 组 / 另有 N 条」）。**数据库一条没动**。**第一次动 `web_service/` → `API_VERSION` V11.30 → V11.34**。守卫 2 个（45 项断言）+ 假绿检验 10 项（含 1 项反向约束）全 HIT。**已知未修三件（§11.5）：`sources` 仍是每源一行（144,884 行被挡）、义项级反义仍拍平、专名组只排序不过滤。** |
 | 2026-10-17 | **第 4 项「语域 + 主题打标」落地（V11.35）**。**先订正了本文自己的两处基线**（§12.1）：「语域 14.7%」实为 **9.76%**（拿标签出现次数除以条目数，两个分母混用）；「15 种标签 / 220,099 次」实为 **14 种 / 190,878 次**（逐行子串计数，`formal` 命中了 `informal`）。更关键的是原文没提的一点：`words` **根本没有 tags 列**（`build_unified_db.py:161-166` 只取 glosses，`tags`/`topics` 整段丢弃），所以这不是标签稀疏而是「源里有、库里 0 条」。新建唯一权威 `web_service/register_taxonomy.py`（14 code / 6 组 / 80 个主题中文名），新表 `word_sense_tags` 写入 **1,068,425 行**（register 195,854 / topic 872,571，覆盖 317,369 个 words 行），`relations` / `relation_categories` / `words` 前后签名一致。**为什么必须是义项级**：带语域条目里 **19.93%** 只有部分义项带标签，`bank` 第 5 条「Money; profit.」是俚语而第 1 条不是。`def_index` 对齐靠「干跑全量逐行硬断言，不等即整事务回滚」证出来，不靠假设。**`API_VERSION` V11.34 → V11.35**（新表 + 两个响应字段 + 新权威模块）。守卫 `check_sense_tags.py` 104 项断言 + 假绿检验 10 项（含 1 项反向约束）全 HIT。**已知未修四件（§12.8）：641 种 topic 入库不显示、WordNet 836 个主题名实为 458 个词集、语域只覆盖 kaikki 一个源、`raw_tags` 未用。** |
+| 2026-10-17 | **第 5 项「搭配网络」落地（V11.36）**。**先订正了本文的三个数字**（§4/§13.1）：「503 个文本文件」实为 **500**（3 个是元数据）、「118 万词符」里 12.73% 是标点（真词 token **998,360**）、「69,944 去重词型」实为 **46,695**（旧值把词性标注串当成了词）。**更关键的是原文没写的一条**：`brown.zip` 是**带词性标注**的 Brown，旧 `count_words()` 在整行原文上 `[A-Za-z]+` 硬切，把 `np`/`tl` 当成了单词 —— `word_freq` 频次第一因此是 **`nn`（169,970 次）**，`in` 被高估 6.7 倍，**词族排序的主信号一直被污染**。新建 `web_service/brown_corpus.py` 作语料读取唯一实现，`word_freq` 重建（21,435 → 21,569 行、纯标签串 241 → 0，词族 101/101 仍全绿）；再建**独立小库** `data/collocations.db`（**149,123 行 / 10,628 个 target**，窗口 ±4、`count≥2`、PMI≥1 当门槛、两组分开、次数当排序），新接口 `/api/word/<w>/collocations` + 前端搭配面板（隐藏必须报数）。**主库 `vocabulary.db` 一条没动**。**`API_VERSION` V11.35 → V11.36**。守卫 130 项断言 + 假绿检验 15 项（含 1 项反向约束 + **2 项数据侧**）全 HIT。**已知未修五件（§13.6）：97.1% 的主库词形永远没有搭配、654 个 target 无搭配、小语料 PMI 噪声压不完、语料是 1961 年的 Brown、其他脚本的语料切分没有逐个排查。** |

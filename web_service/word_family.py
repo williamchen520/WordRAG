@@ -47,10 +47,11 @@ import sqlite3
 import sys
 import time
 import unicodedata
-import zipfile
 from collections import Counter
 
 from flask import Blueprint, jsonify, request
+
+import brown_corpus  # 语料读取的唯一实现（V11.36）
 
 LOG = logging.getLogger(__name__)
 
@@ -481,8 +482,6 @@ def is_ready():
 
 # ---------------------------------------------------------------- 词频表（排序信号）
 
-_TOKEN_RE = re.compile(r"[A-Za-z]+(?:'[a-z]+)?")
-
 
 def count_words(text):
     """把一段英文文本切成词形并计数 —— **只算小写形式**。
@@ -490,11 +489,16 @@ def count_words(text):
     为什么只算小写：语料里地名/人名只会以大写出现（Newport、Portland、Brown），
     而普通名词在句中必然有小写形式（"the port of Boston"）。所以「出现过全小写形式」
     本身就是一条便宜又有效的「这不是专有名词」证据 —— 补上了主库 pos_list 只标 `noun`
-    而漏标 `name` 的那个缺口（oporto 被标了 name，newport 却没标）。"""
+    而漏标 `name` 的那个缺口（oporto 被标了 name，newport 却没标）。
+
+    V11.36 起切词交给 `brown_corpus.tokenize()`（唯一实现）：`brown.zip` 是**带词性
+    标注**的 Brown（`The/at Fulton/np-tl`），旧实现用 `[A-Za-z]+` 直接硬切，会把
+    `np`/`tl`/`nn` 这些标签当成单词数进去（`word_freq` 里频次第一曾是 `nn` 的
+    169,970 次）。纯文本调用的语义**保持不变**（`tests/test_word_family.py` 第 7 节）。"""
     cnt = Counter()
-    for tok in _TOKEN_RE.findall(text or ''):
-        if tok.islower():
-            cnt[tok] += 1
+    for word, _tag in brown_corpus.tokenize(text or ''):
+        if word.islower():
+            cnt[word] += 1
     return cnt
 
 
@@ -511,6 +515,10 @@ def build_freq_table(conn, zip_path=None, verbose=True):
 
     语料缺失不算错误：建一张空表，排序自动退化为「义项数优先」。
     返回写入的词条数。
+
+    V11.36 起**读哪些文件、怎么切 token 都交给 `brown_corpus`**：旧实现在
+    `z.namelist()` 上无脑遍历，把 `CONTENTS` / `cats.txt` / `README` 三个元数据文件
+    也当语料数了（`words` / `quotes` / `permission` / `typographical` 凭空多出几百次）。
     """
     conn.execute('DROP TABLE IF EXISTS word_freq')
     conn.execute('CREATE TABLE word_freq (word TEXT PRIMARY KEY, freq INTEGER NOT NULL)')
@@ -523,11 +531,13 @@ def build_freq_table(conn, zip_path=None, verbose=True):
         return 0
 
     cnt = Counter()
-    with zipfile.ZipFile(path) as z:
-        for name in z.namelist():
-            if name.endswith('/'):
-                continue
-            cnt.update(count_words(z.read(name).decode('latin-1', 'ignore')))
+    for sent in brown_corpus.iter_sentences(path, keep_case=True):
+        for word, _tag in sent:
+            if word.islower():      # 只数全小写形式（专有名词判据，见 count_words）
+                cnt[word] += 1
+    if verbose:
+        print('语料：%d 个文件 / %d 个 token'
+              % (len(brown_corpus.corpus_files(path)), sum(cnt.values())))
 
     # 只留出现 >= 2 次的词：语料里一次性出现的多半是拼写变体，噪声不值得占表
     rows = [(w, c) for w, c in cnt.items() if len(w) >= 2 and c >= 2]

@@ -4433,3 +4433,121 @@ input, textarea, select {
     color: #a5342c;
 }
 .cz-skipped { margin-top: 6px; color: #6b7c93; word-break: break-all; }
+
+/* ---------------------------------------------------------------- 搭配网络（V11.36）
+   配色沿用释义区标签（#eef0ff / #5a67d8）与词族区（#f8f9ff），另有琥珀色标「介词」，
+   让「实词搭配」与「介词搭配」在视觉上就能分开 —— 这两类的可信度含义不同：
+   实词靠共现强度，介词靠出现频率。 */
+.colloc-corpus {
+    font-size: 11px;
+    font-weight: normal;
+    color: #999;
+    margin-left: 6px;
+}
+
+.colloc-loading {
+    font-size: 12px;
+    color: #999;
+}
+
+.colloc-note {
+    font-size: 12px;
+    line-height: 1.8;
+    color: #6b7c93;
+    background: #f8f9ff;
+    border: 1px solid #e6e8f0;
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.colloc-note code {
+    background: #eef0ff;
+    color: #5a67d8;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 11px;
+}
+
+.colloc-note-warn {
+    background: #fdecea;
+    border-color: #e57373;
+    color: #a5342c;
+}
+
+.colloc-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.colloc-side {
+    background: #fbfbfd;
+    border: 1px solid #eceef4;
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.colloc-side-head {
+    font-size: 11px;
+    color: #999;
+    margin-bottom: 6px;
+}
+
+.colloc-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.colloc-group:last-child {
+    margin-bottom: 0;
+}
+
+.colloc-group-label {
+    font-size: 11px;
+    color: #b0b6c4;
+    flex-shrink: 0;
+    min-width: 68px;
+}
+
+.colloc-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 12px;
+    line-height: 18px;
+    background: #eef0ff;
+    color: #5a67d8;
+    white-space: nowrap;
+    cursor: default;
+}
+
+/* 共现次数就是可信度：20+ 深色，5-19 中色，2-4 浅色。
+   颜色不表示「好/坏」，只表示「这条证据有多硬」。 */
+.colloc-chip-mid { background: #f2f3fb; color: #6b74a8; }
+.colloc-chip-weak { background: #f7f8fc; color: #9aa1b8; }
+
+.colloc-chip-func {
+    background: #fff7e8;
+    color: #b07a25;
+}
+
+.colloc-count {
+    font-size: 10px;
+    color: #a0a6bb;
+}
+
+.colloc-more {
+    font-size: 11px;
+    color: #b0b6c4;
+}
+
+.colloc-foot {
+    font-size: 11px;
+    color: #a0a6bb;
+    margin-top: 2px;
+}

@@ -20,11 +20,13 @@
       "importWordsFromText": "vocab-module-v2.js",
       "initGraph": "graph-module.js",
       "isInVocabBook": "vocab-module-v2.js",
+      "loadCollocations": "collocation-module.js",
       "loadVocab": "vocab-module-v2.js",
       "migrateLegacyFavorites": "vocab-module-v2.js",
       "parseWordList": "vocab-module-v2.js",
       "removeFromVocabBook": "vocab-module-v2.js",
       "renderGraph": "graph-module.js",
+      "resetCollocations": "collocation-module.js",
       "resetMorphologyAnalysis": "morphology-module.js",
       "resetWordFamily": "family-module.js",
       "scheduleSync": "vocab-sync.js",
@@ -61,6 +63,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 150,
+  "hub_baseline": 155,
   "dangling_must_be_empty": true
 }

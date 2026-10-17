@@ -53,6 +53,8 @@ from pos_norm import normalize_pos, normalize_pos_list, pos_label, pos_rank_of_l
 from register_taxonomy import (
     REGISTER_ORDER, TOPIC_DISPLAY_LIMIT, register_group_rank, register_of, topic_label,
 )
+# V11.36：搭配查询层（只读 data/collocations.db；门槛从库里的 meta 表读，不在代码里写死）
+import collocation as collocation_query
 
 # 导入 AI 助手
 try:
@@ -66,7 +68,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.35'
+API_VERSION = 'V11.36'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -335,6 +337,23 @@ def api_word_relations(word):
     relations = query_relations_by_source(conn, word)
     conn.close()
     return jsonify(relations)
+
+
+@app.route('/api/word/<word>/collocations')
+def api_word_collocations(word):
+    """查询单词的搭配（V11.36，Brown 语料窗口共现）
+
+    数据来自独立小库 `data/collocations.db`（`data_processing/build_collocations.py`
+    构建），**不碰主库**。库不存在时返回 `available: false` 而不是报错 ——
+    与词族索引同一种降级方式。
+    """
+    word = word.lower().strip()
+    try:
+        limit = int(request.args.get('limit', 8))
+    except (TypeError, ValueError):
+        limit = 8
+    limit = max(1, min(limit, 30))
+    return jsonify(collocation_query.get_collocations(word, limit))
 
 
 @app.route('/api/word/<word>/network')
@@ -1523,6 +1542,8 @@ def main():
                         help='V11.11 单词本同步库路径（默认 data/vocab_user.db；设为 off 可关闭后端持久化）')
     parser.add_argument('--family-db', default=None,
                         help='V11.15 词族反查库路径（默认 data/word_family.db；设为 off 可关闭词族功能）')
+    parser.add_argument('--colloc-db', default=None,
+                        help='V11.36 搭配库路径（默认 data/collocations.db；设为 off 可关闭搭配功能）')
     args = parser.parse_args()
 
     global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
@@ -1544,6 +1565,11 @@ def main():
     if FAMILY_DB_PATH and WORD_FAMILY_AVAILABLE:
         wf_set_main_db(DB_PATH)
         wf_set_family_db(FAMILY_DB_PATH)
+
+    # V11.36：搭配库（独立小库，需先跑 data_processing/build_collocations.py --apply）
+    if getattr(args, 'colloc_db', None) != 'off':
+        collocation_query.set_colloc_db(getattr(args, 'colloc_db', None)
+                                        or os.path.join(_PROJECT_ROOT, 'data', 'collocations.db'))
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)

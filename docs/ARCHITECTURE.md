@@ -13,12 +13,13 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **3.94 万行**（frontend 14,932 / data_processing 8,823 / web_service 5,013 /
-  morpheme_processing 1,954 / tests 8,032 / tools 654 = 39,408）
-  （2026-10-17 V11.35 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **4.17 万行**（frontend 15,297 / data_processing 9,076 / web_service 5,480 /
+  morpheme_processing 1,954 / tests 9,256 / tools 654 = 41,717）
+  （2026-10-17 V11.36 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
-  复现：`find frontend \( -name '*.js' -o -name '*.css' -o -name '*.html' \) | xargs cat | wc -l`
-  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 2,400 余行的无头 harness
+  **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
+  不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
+  —— ⚠️ 本口径下 `tests/` **只数 `.py`**，所以 3,200 余行的无头 harness
   `tests/verify_frontend_headless.js` 不在其中；精确分量见 `VERSION_HISTORY.md` 版本统计）
   （2026-10-16 清理前是 4.0 万：归档了 static_old 旧前端 1.24 万行、query_engine 0.24 万行、
   旧入口 app.py、一个 135KB 的 .bak 备份——全部移入 `archive/`，git 历史仍在。
@@ -57,6 +58,13 @@
   三个守卫，tests 5.9k → 6.9k；前端分组渲染 +296 行 → 14,660）——
   修的是**展示层的截断口径**（按行序切前 5 条 = 只显示第一个条目），
   **数据库一条没动**，`API_VERSION` V11.30 → **V11.34**；
+  **V11.36 是连续第三次真改后端**（新建 `web_service/brown_corpus.py` 语料读取唯一实现 +
+  `collocation.py` 查询层 + 新接口 `/api/word/<w>/collocations`，web_service 5,013 → 5,480；
+  `data_processing/build_collocations.py` 写**独立小库** `data/collocations.db`
+  （149,123 行），data_processing 8,823 → 9,076；三个脚本，tests 8,032 → 9,256；
+  前端 14,932 → 15,297）——
+  修的是「`brown.zip` 是带词性标注的、旧分词器把 `np`/`tl` 当成单词」（`word_freq` 频次第一
+  曾是 `nn` 169,970 次），**主库 `vocabulary.db` 一条没动**，`API_VERSION` V11.35 → **V11.36**；
   **V11.35 是连续第二次真改后端，也是 V11.33 之后第一次真写主库**
   （`web_service/register_taxonomy.py` 收敛表唯一权威 + `query_word_metadata()` 新增
   `definition_tags` / `tag_stats`，web_service 4,567 → 5,013；`backfill_sense_tags.py`
@@ -174,6 +182,22 @@
 `entries[i]['def_indices']` 是**归属分区**（每句释义只归第一个收录它的条目），
 不变量：`sum(len(def_indices)) == len(merged.definitions)` 且下标正好覆盖 `0..n-1`
 （`tests/check_polysemy_split.py` §2 断言）。
+
+### 流 1b：搭配查询（只读，独立小库，V11.36）
+
+```
+浏览器 → collocation-module.js → GET /api/word/<w>/collocations?limit=N
+        → web_service/collocation.py → data/collocations.db（collocations + targets + meta）
+       ← JSON ←──┘（left/right 各分 content / function 两组；门槛从 meta 读，不写死在代码里）
+```
+
+- **与流 1 完全解耦**：不 JOIN `vocabulary.db`，键是**词形文本**，所以库可以独立重建/删除。
+- 缺库 → `available:false` + `reason:'db-missing'`；有库但该词没够门槛的搭配 →
+  `reason:'no-data'`。**两种空状态必须分开**，否则「库没建」会被误读成「这个词没有搭配」。
+- `limit` 是**显示上限**：`stats.pairs_total` / `shown` / `dropped_low_pmi` 三个数一起返回，
+  前端把「另有 N 条未显示」显示出来（铁律 10：隐藏必须报数）。
+- 排序口径**只有一处**：两组都「次数优先、PMI 做并列次序」。前端不许按 `pmi` 重排
+  （无头回归第 24 节 24.2 断言这一条）。
 
 ⚠️ **`definition_tags` 的键与库里的 `def_index` 不是一回事**（V11.35）：
 库里 `word_sense_tags.def_index` 是「**那一行**里的第几条」，API 的键是
@@ -545,13 +569,14 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 
 ---
 
-## 4. 数据层（三个库，职责绝对不混）
+## 4. 数据层（四个库，职责绝对不混）
 
 | 库 | 角色 | 谁写 | 能否删 |
 |---|---|---|---|
 | `data/unified_db/vocabulary.db`（约 4.5GB） | 主数据：**238 万词条 / 141 万不同词形**（**494 万关系** / **516 万分类槽**，21 种 `relation_type`；V11.32 补导入后）+ **106.8 万行义项标签**（`word_sense_tags`，V11.35） | 只有 `data_processing/` 构建流程 | 可重建 |
 | `data/vocab_user.db` | 用户单词本 | `vocab_sync.py` | 可删（用户数据！） |
-| `data/word_family.db`（52MB） | 词干反查派生索引（89.3 万对，含 V11.30 前缀归一）+ 语料词频 | `word_family.py --build`（两遍扫描，约 45 秒；词频表可 `--freq-only` 单独重建） | 可随时重建 |
+| `data/word_family.db`（52MB） | 词干反查派生索引（89.3 万对，含 V11.30 前缀归一）+ 语料词频（**21,569 词**，V11.36 重建） | `word_family.py --build`（两遍扫描，约 45 秒；词频表可 `--freq-only` 单独重建） | 可随时重建 |
+| `data/collocations.db`（6.4MB，V11.36） | **搭配网络**：149,123 行窗口共现（左 74,349 / 右 74,774）/ 10,628 个 target；另两张表 `targets`（词频+词性）与 `meta`（门槛与语料规模） | `data_processing/build_collocations.py --apply`（两遍流式，约 2 分钟） | 可随时重建（**不与主库 JOIN**） |
 
 ⚠️ 主库规模的**复现口径**（2026-10-17 V11.32 实测，别凭记忆写）：
 ```python
@@ -565,6 +590,16 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
 #   etymology_db / unimorph / morpholex 三个源**没有任何例句**（流 10 只能靠前两个源）
 # word_sense_tags = 1,068,425（V11.35：register 195,854 / topic 872,571），覆盖 317,369 个 words 行
 #   主键 (word_id, def_index, kind, tag)；kind 只有 register / topic 两种
+```
+
+⚠️ 搭配库的**复现口径**（2026-10-17 V11.36 实测，`data/collocations.db`，与主库无关）：
+```python
+sqlite3.connect('file:data/collocations.db?mode=ro', uri=True)
+# collocations = 149,123 行（左 74,349 / 右 74,774；实词 90,071 / 介词·小品词 59,052）
+# targets = 11,282 个（普通名/动/形且语料频次 ≥5）；其中 654 个没有任何搭配
+# meta = 9 条：window=4 / min_count=2 / min_target_freq=5 / corpus_tokens=998,360
+#              / corpus_files=500 / corpus=brown.zip / targets / rows / built_at
+# 主键 (word, side, colloc)；**词形文本**，不是 word_id
 ```
 > 本表原写「主数据，139 万词」是**过时数字**（既不是词条数也不是不同词形数）——
 > 写 README 时查库才发现与 `VERSION_HISTORY.md` 的「238 万」冲突。**两处数字冲突时，查库定真值。**
@@ -617,6 +652,10 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
    （→ **V11.34**，与 `APP_VERSION` 同步）；
    **V11.35 因为新表 `word_sense_tags`、两个响应字段 `definition_tags` / `tag_stats`、
    新建 `register_taxonomy.py` 而第四次递增**（→ **V11.35**）。
+   **V11.36 因为新接口 `/api/word/<w>/collocations`、新查询层 `collocation.py`、
+   新建 `brown_corpus.py`（`word_family` 也改用它）而第五次递增**（→ **V11.36**）。
+   ⚠️ 只看 `/api/stats` 判不出进程新旧（它读的是常量）：用功能探针 ——
+   `curl /api/word/take/collocations` 有 `stats.min_count` 即 V11.36。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。
@@ -694,6 +733,25 @@ sqlite3.connect('file:data/unified_db/vocabulary.db?mode=ro', uri=True)
     第 1 条不是。所以标签只能挂在义项上，界面上也得挂在对应那条释义上。
     守卫用「部分义项带标签的行数 > 10,000」把这条钉死（`_count_partial_tagged_rows`，
     带内建自测），因为**把标签按词平摊后界面看不出任何异常**。
+19. **语料读取只许有一份实现**（V11.36）。`web_service/brown_corpus.py` 是唯一入口：
+    文件筛选（`TEXT_FILE_RE` 按 `ca01` 式命名）、标签归一（`norm_tag`）、词性中文标签
+    （`POS_LABEL`）、词形门槛（`is_word`）、切词（`tokenize` / `iter_sentences`）。
+    `word_family.py` 已经改成调用它 —— **别在别的脚本里再写一遍 `[A-Za-z]+` 的 findall**。
+    ⚠️ `brown.zip` 是**带词性标注**的（`The/at Fulton/np-tl`）：在整行原文上正则切词，会把
+    `np` / `tl` 切成「单词」，而它们**本来就是全小写**，靠「只留小写」过滤根本挡不住 ——
+    `word_freq` 的频次第一因此长期是 `nn`（169,970 次），比 `the` 还高。
+    **「字符串上像」不算证据**：判「是不是词」要看形态（`is_word`），不是看大小写。
+20. **统计产物的门槛必须随库存**（V11.36）。`data/collocations.db` 的 `window` /
+    `min_count` / `min_target_freq` / `corpus_tokens` 都存在 `meta` 表里，查询层**照读**，
+    代码里不许写第二份。理由：统计产物的「参数」和「数据」是一体的 —— 拿库里 `min_count=2`
+    的数据、在代码里按 3 过滤，用户看到的数是自相矛盾的。
+    ⚠️ 而且**守卫必须能独立复算**：所以库里另存 `targets(word, freq, pos)` 与
+    `collocations.colloc_freq`，让守卫从 `(count, fa, fb, N, 2W)` 重算 PMI ——
+    只存一个 `pmi` 列，守卫就只能拿生成它的代码自证（假绿检验 O 项专门盯这条）。
+21. **「相邻≠搭配」要分两组，别混排**（V11.36）。实词（看共现强度，PMI 当门槛）与
+    介词/小品词（`in`/`rp`/`to`，看出现频率、PMI 天生≈0）**可信度含义不同**，
+    排在一起用户会把 `of` 读成强搭配。两组都必须「次数优先、PMI 做并列次序」——
+    纯 PMI 排序会把 `count=2` 的生僻词顶到最前（`take ← hetman`）。
 
 ---
 

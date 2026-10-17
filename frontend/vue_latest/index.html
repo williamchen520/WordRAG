@@ -551,6 +551,80 @@
                                 </template>
                             </div>
 
+                            <!-- 搭配网络（V11.36）：这个词怎么用 -->
+                            <!-- Brown 语料 100 万词符、窗口 ±4、句内；门槛与语料规模
+                                 全部由后端 stats 下发，前端不存阈值（铁律 12 同源）。 -->
+                            <div v-if="wordInfo" class="section">
+                                <div class="section-head-row">
+                                    <h3>
+                                        🧩 搭配
+                                        <span v-if="collocStats.corpus_tokens" class="colloc-corpus">
+                                            Brown {{ (collocStats.corpus_tokens / 10000).toFixed(0) }} 万词符 · 窗口 ±{{ collocStats.window }}
+                                        </span>
+                                    </h3>
+                                    <span v-if="collocLoading" class="colloc-loading">查询中…</span>
+                                </div>
+
+                                <div v-if="collocError" class="colloc-note colloc-note-warn">{{ collocError }}</div>
+
+                                <!-- 库没建：说清怎么建，而不是留白 -->
+                                <div v-else-if="collocEmptyReason === 'db-missing'" class="colloc-note">
+                                    搭配库尚未构建。运行
+                                    <code>python data_processing/build_collocations.py --apply</code>
+                                    （约 2 分钟，只读 Brown 语料，不碰主库）后刷新本页。
+                                </div>
+
+                                <!-- 库在、这个词没有够门槛的搭配 —— 这是正常状态，不是错误 -->
+                                <div v-else-if="collocEmptyReason === 'no-data'" class="colloc-note">
+                                    Brown 语料里没有 <b>{{ collocWord }}</b> 够门槛（≥{{ collocStats.min_count }} 次）的搭配。
+                                    主库 141 万词形中约 97% 在百万词的语料里根本没出现过 ——
+                                    这是语料规模的限制，不代表这个词没有搭配。
+                                </div>
+
+                                <div v-else-if="collocFound" class="colloc-body">
+                                    <div
+                                        v-for="side in [{key: 'left', label: '左侧搭配', data: collocLeft}, {key: 'right', label: '右侧搭配', data: collocRight}]"
+                                        :key="'cc-' + side.key"
+                                        class="colloc-side"
+                                    >
+                                        <div class="colloc-side-head">{{ side.label }}</div>
+
+                                        <div v-if="side.data.content.length" class="colloc-group">
+                                            <span class="colloc-group-label">实词</span>
+                                            <span
+                                                v-for="c in side.data.content"
+                                                :key="'cc-c-' + side.key + c.word"
+                                                :class="['colloc-chip', 'colloc-chip-' + collocStrength(c.count)]"
+                                                :title="(c.pos_label || c.pos) + ' · 共现 ' + c.count + ' 次 · PMI ' + c.pmi"
+                                            >{{ c.word }}<span class="colloc-count">{{ c.count }}</span></span>
+                                            <span v-if="side.data.content_total > side.data.content.length" class="colloc-more">
+                                                另有 {{ side.data.content_total - side.data.content.length }} 个
+                                            </span>
+                                        </div>
+
+                                        <div v-if="side.data.function.length" class="colloc-group">
+                                            <span class="colloc-group-label">介词·小品词</span>
+                                            <span
+                                                v-for="c in side.data.function"
+                                                :key="'cc-f-' + side.key + c.word"
+                                                class="colloc-chip colloc-chip-func"
+                                                :title="(c.pos_label || c.pos) + ' · 共现 ' + c.count + ' 次'"
+                                            >{{ c.word }}<span class="colloc-count">{{ c.count }}</span></span>
+                                            <span v-if="side.data.function_total > side.data.function.length" class="colloc-more">
+                                                另有 {{ side.data.function_total - side.data.function.length }} 个
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <div v-if="collocHidden > 0" class="colloc-foot">
+                                        本次显示 {{ collocStats.shown }} 条，另有 {{ collocHidden }} 条未显示
+                                        <span v-if="collocStats.dropped_low_pmi > 0">
+                                            （其中 {{ collocStats.dropped_low_pmi }} 条因搭配强度过低被滤掉）
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- 关系词（可展开） -->
                             <div v-if="relationsCount > 0" class="section">
                                 <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span><span v-if="hiddenRelationCount > 0" class="relation-hidden-note" title="这些条目的“反义词”是 Wiki 模板或义项注解被误当成词（例如 antonym(s) of …、by choice），不是词形，故不展示。数据仍在库里，只是不显示。">另有 {{ hiddenRelationCount }} 条无效条目已隐藏</span></h3>
@@ -2055,6 +2129,8 @@
     <script src="js/family-module.js"></script>
     <!-- V11.35：义项级语域/主题标签（只依赖 ctx.wordInfo，排在任何位置都行） -->
     <script src="js/sense-tag-module.js"></script>
+    <!-- V11.36：搭配网络（排在最后，只读 ctx 里的接口响应，不建 ref） -->
+    <script src="js/collocation-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>
