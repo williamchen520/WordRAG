@@ -2756,6 +2756,8 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
   前端 `.js` 8,607 行（`frontend/` 递归，**19 个文件** = 18 个模块 + `app.js`）、
   `css` 4,553 行、`html` 2,137 行，
   合计 **41,717 行**
+  > 这是 **V11.36 交付当时**的数字。2026-10-17 的外部数据源调研又往 `tests/` 加了 4 个
+  > 测量脚本（+815 行，`tests` 9,256 → 10,071），**未改业务代码、未动版本号**，现合计 **42,532 行**。
   > ⚠️ V11.36 的增量（合计 **+2,309**）：
   > `web_service/` **+467 行**（`brown_corpus.py` 249 + `collocation.py` 182 +
   > `web_api.py` 新接口与 `--colloc-db` 26 + `word_family.py` 改用唯一实现净 +10）、

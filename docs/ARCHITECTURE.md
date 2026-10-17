@@ -13,9 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **4.17 万行**（frontend 15,297 / data_processing 9,076 / web_service 5,480 /
-  morpheme_processing 1,954 / tests 9,256 / tools 654 = 41,717）
-  （2026-10-17 V11.36 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **4.25 万行**（frontend 15,297 / data_processing 9,076 / web_service 5,480 /
+  morpheme_processing 1,954 / tests 10,071 / tools 654 = 42,532）
+  （2026-10-17 实测：V11.36 交付时为 41,717，之后的**外部数据源调研**加了 4 个测量脚本 +815 行，
+  未改业务代码、未动版本号。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）

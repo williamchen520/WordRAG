@@ -16,7 +16,7 @@
 > AI 只负责组织语言，**不产生事实性内容**：数据库里没有的，就直说「数据库中没有相关信息」，
 > 禁止推测、禁止用通用知识补位（连标注「以下为 AI 通用知识」也不行）。
 
-规模：**约 4.17 万行**（前端 1.53 万 / 数据构建 0.91 万 / 服务层 0.55 万 / 词素 0.20 万 / 测试 0.93 万 / 工具 0.07 万，2026-10-17 V11.36 实测，`tests/measure_code_size.py` 可复现）。
+规模：**约 4.25 万行**（前端 1.53 万 / 数据构建 0.91 万 / 服务层 0.55 万 / 词素 0.20 万 / 测试 1.01 万 / 工具 0.07 万，2026-10-17 实测，`tests/measure_code_size.py` 可复现）。
 形态：**模块化单体** —— 一个仓库、一个进程、一个前端（单人开发，不上微服务）。
 
 ---
@@ -100,7 +100,7 @@ python tests/_falsify_v1136.py                  # 假绿检验 V11.36 的 15 项
 ./venv_rag/Scripts/python.exe tests/measure_collocation_gap.py     # 搭配可行性测量：6 节（语料格式偏差 / 词表交集 / 门槛 / PMI 噪声 / 与 word_freq 对账 / 样例）
 ./venv_rag/Scripts/python.exe web_service/brown_corpus.py          # 语料读取自检（标注 / 纯文本 / 标签归一 / 标点 / 形态门槛 / 文件筛选）
 ./venv_rag/Scripts/python.exe data_processing/build_collocations.py --help  # 搭配表构建（默认干跑，--apply 才写 data/collocations.db）
-./venv_rag/Scripts/python.exe tests/measure_code_size.py           # 代码规模口径（文档里「约 4.17 万行」由它复现）
+./venv_rag/Scripts/python.exe tests/measure_code_size.py           # 代码规模口径（文档里「约 4.25 万行」由它复现）
 ./venv_rag/Scripts/python.exe tests/check_sense_tags.py            # 义项标签守卫：104 项断言（收敛表 / 表结构 / 不变量 / API 文本对账 / 缺表降级 / 前端契约）
 ./venv_rag/Scripts/python.exe tests/measure_register_gap.py        # 语域与主题测量：9 节，3.3 GB 源 + 238 万行全量一遍过（见第 6.12 节）
 ./venv_rag/Scripts/python.exe data_processing/backfill_sense_tags.py --help  # 义项标签回填（默认干跑，--apply 才写库）
@@ -933,7 +933,7 @@ archive/                    遗留快照，不参与链路，勿引用
 | `tests/check_sense_tags.py` | **义项标签守卫（V11.35，104 项断言，7 节）**：① 收敛表自洽（14 code 唯一、表外一律 `None`、态度标签不许混入、`primary_topic` 方向）② 表结构（DDL 从真库读）③ **全库不变量**（`kind` 只有两种、`tag` 全在表内、`def_index` 不越界、topic `rank` 从 0 连续且 `rank=0` 唯一、**「部分义项带语域」的行 29,012 行**）+ **内建自测**（造两个内存库，证明判据不是空转）④ 真实词（`bank` 第 5 条是俚语、第 1 条不是）⑤ **API 端到端**（键是数字串、字段形状、`topics_hidden == total - shown`、**按释义文本与库对账**）⑥ 缺表降级（`available:false`，释义不受影响）⑦ 前端契约（按 `def.index` 取、`topics_hidden` 进模板、模块里不许有中文标签、`app.js` 必须 `...senseTagModule`） |
 | `tests/measure_collocation_gap.py` | **搭配可行性测量（V11.36，只读 6 节，500 个语料文件全量两遍）**：语料格式与旧分词器的偏差（**472 种原始标签 → 80 种基础词性**；旧实现多出 775 种 / 772,939 次「小写词」）/ 词表交集（主库 97.1% 词形在语料里没有）/ 门槛与覆盖（实词 70.7% vs 实词+介词 94.2%）/ PMI 噪声实况 / 与 `word_freq` 逐词对账 / 真实样例（**排序口径与接口一致**：次数优先） |
 | `tests/check_collocations.py` | **搭配库守卫（V11.36，130 项断言，6 节）**：① 词性权威自洽（实词与介词不重叠、标签归一、表外返回 `None`、语料 500 个文件）② 表结构（DDL 从真库读、`meta` 门槛齐全且与实表对账）③ **全库不变量**（无标签串泄漏、词形门槛、词性范围、**独立复算 PMI**、共现次数 ≤ `min(两端频次)×2W`、单侧和 ≤ 词频×2W）+ **内建自测**（两个内存库证明判据不是空转）④ 真实词正反两面（`take` 右侧必须有 place/care/advantage，`bank` 左侧必须有 export-import）⑤ **API 端到端**（真走 Flask 路由：分组与 `pos` 对得上、`pos_label` 非空、`limit` 只改显示、缺库降级 `db-missing`、大小写）⑥ 前端契约（模板引用、不存阈值/中文表、`app.js` 展开、脚本顺序） |
-| `tests/measure_code_size.py` | **代码规模口径（V11.36）**：文档里「约 4.17 万行」「19 个前端文件」这类数字由它一条命令复现（`.py` 五个目录 / `.js`·`.css`·`.html` 递归 `frontend/`，排除 `archive/`·`data/`·`venv_rag/`） |
+| `tests/measure_code_size.py` | **代码规模口径（V11.36）**：文档里「约 4.25 万行」「19 个前端文件」这类数字由它一条命令复现（`.py` 五个目录 / `.js`·`.css`·`.html` 递归 `frontend/`，排除 `archive/`·`data/`·`venv_rag/`） |
 | `web_service/brown_corpus.py`（自检） | **语料读取自检（V11.36，6 组）**：标注语料识别 / 纯文本分支保持旧语义 / 标签归一（`fw-`·`a+b`·`-tl`·`-hl`·`-nc`·`$`·`*`）/ 标点判定 / **词形门槛**（`$1,000` 不是词）/ 文件筛选（`CONTENTS` 不算语料） |
 | `tests/_falsify_v1135.py` | **假绿检验（V11.35 的 10 项）**：删 `slang` / `registers_of_raw` 不排序 / `primary_topic` 反向 / 删 `chemistry` / 所有标签挂到 index 0 / `topics_hidden` 恒 0 / 缺表返回 `True` / 前端只取 index 0 / 前端 `topics_hidden` 写死 0 / **反向约束（把「部分义项带标签」的判据放水成恒不成立）** |
 | `tests/_falsify_v1133.py` | **假绿检验（V11.33 的 10 项）**：生造形判据失效 / 撤掉多词判据 / 前缀表改回短优先 / 可分级判据放水 / 改子类常量 / 清空前端隐藏名单 / 去掉 `if (it.hidden) continue` / 不打 `hidden` 标记 / **反向约束（§3 重算比对放水）** / **反向约束（§5 名单比对放水）** |

@@ -248,7 +248,17 @@ python tests/_falsify_v1135.py
 & f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_collocations.py --help
 #   搭配表构建（默认干跑，`--apply` 才写 data/collocations.db；先写 .tmp 再 os.replace）
 & f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_code_size.py
-#   代码规模口径（文档里的「约 4.17 万行」「19 个前端文件」由它复现）
+#   代码规模口径（文档里的「约 4.25 万行」「19 个前端文件」由它复现）
+# —— 外部数据源对账（`docs/EXTERNAL_DATA_SOURCES.md` 里每个覆盖率都由这四条复现）——
+#   数据文件先下到临时目录，都不进仓库；命令见该文档 §7
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_external_coverage.py --ecdict <ecdict.csv>
+#   ECDICT：770,611 行 / 前 2 万词覆盖 93.91% / 屈折 196,391 条边
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_oewn_coverage.py --oewn <oewn2025 目录> --sentiwordnet <sw.txt>
+#   OEWN 2025：107,519 个 synset / 义项级反义 3,994 对 / **offset 对齐只命中 0.005%**（详见 §6 坑表）
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_wordfreq_coverage.py --wordfreq-path <pip --target 目录>
+#   wordfreq：英语词表 321,180；词形覆盖 1.50% → 13.83%
+& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_polarity_coverage.py --vader-path <目录> --sentiwordnet <sw.txt>
+#   极性词典对搭配词覆盖率：VADER 11.28% vs SentiWordNet 69.37%（第 6 项语义韵的依据）
 python tests/_falsify_v1136.py
 #   15 项（含 1 项反向约束 + 2 项数据侧），约 120 s
 #   ⚠️ 数据侧两项要先 `cp data/collocations.db data/_bad_*.db` 再改坏（脚本自己造、自己删）
@@ -382,6 +392,8 @@ curl http://localhost:5000/api/word-family/status     # 看功能探针（更可
 | **统计产物的门槛写在代码里 = 和第二份真相** | V11.36：`window` / `min_count` / `corpus_tokens` 全部存进 `data/collocations.db` 的 `meta` 表，查询层照读。若代码里再写一份「按 3 过滤」，而库里是按 2 建的，用户看到的 `pairs_total` 和 `shown` 就会自相矛盾。同理**守卫必须能独立复算**：库里另存 `targets.freq` 与 `collocations.colloc_freq`，否则只能拿生成它的代码自证（假绿检验 O 项专盯这条）。 |
 | **验证脚本的「排序口径」必须与被测接口一致** | V11.36：`measure_collocation_gap.py` §6 第一版按 PMI 列样例，于是文档里 `take` 的搭配写成 `precedence(2)`/`vows(3)`，而界面上是 `place(34)`/`care(22)` —— 同一份数据两种顺序，**看样例会得出错误结论**。这和「时间口径必须与被测代码一致（凌晨一片红先怀疑时区）」是同一类坑：口径不一致的验证，绿了也不算证据。 |
 | **`for w in keys: 内部再跑一次全表查询` = 脚本「卡住」而不是「失败」** | V11.36：守卫里写 `[w for w in tmap if w not in {r[0] for r in conn.execute('SELECT DISTINCT word ...')}]`，于是 11,282 个词各扫一遍 149,123 行（约 17 亿行次）—— 脚本不报错、只是一直转，比报错难查得多。**集合先算一次**；同类：批量循环里出现 `conn.execute`，先数一下迭代次数 × 表行数。 |
+| **WordNet 的 offset 不是稳定 ID，是文件内字节偏移** | 2026-10-17 调研：SentiWordNet 按 WordNet 3.0 的 offset 索引，OEWN 也是 WordNet，直觉上能直接对上 —— 实测 **只命中 6 / 117,659 = 0.005%**（OEWN 重新排版，偏移变成 `1740, 2102, 2320…`，PWN 3.0 是 `1740, 2098, 2312…`）。换成「词 + 义项序号」（`index.<pos>` 的偏移顺序）才到 **80.48%**，另有 10.63% 的 lemma 在 OEWN 里不存在。**跨资源对齐要靠义项序号或 sense_key，绝不能靠 offset 数值，也绝不能因为「都叫 WordNet」就假设同一套编号。** 复现：`tests/measure_oewn_coverage.py --sentiwordnet <sw.txt>` §5。 |
+| **「覆盖率低」先看分母是不是垃圾** | 2026-10-17 调研：ECDICT 对主库全量词形的覆盖只有 **26.15%**，看着像「不划算」；但 141 万词形里 **31.18% 连纯字母都不是**（标点、带引号的短语、`aaaai` 这种字母游戏残留），换成「按义项数排序的前 2 万词」分母，覆盖率是 **93.91%**。**判断一个数据源值不值得接，要拿「用户真会查的词」当分母**；分母选错，结论会反向。 |
 
 **已修（V11.31）**：两块换成 `node.hovering` / `edge.hovering` + `mouseover`/`mouseout` 切 class；`tooltip` 用无依赖 HTML div（`renderedPosition` 定位）；`cursor` 改容器元素的 `style.cursor`。实测：样式类告警 5 → 0，边三态回到 1.2/0.35、2.5/1、1.2/0.1。⚠️ 顺带发现同一类的另一处潜伏：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件（bundle 里 0 次）—— 那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。⚠️ 还有两个自己踩的坑：① 节点悬停的 `z-index` 必须**高于中心词的 9999**（cytoscape 同特异度时**后写的规则整体获胜**，写 1000 会把中心词压下去）；② **边没有 `position()`**（只有 `midpoint()`），定位拿不到就直接 `return` 会把提示内容一起吞掉 —— 文案要先写。**守卫（否则下次谁再写个 `:hover` 还是没人知道）**：无头回归新增**第 20 节**，把真实传给 `cytoscape()` 的样式表逐条比对属性名 + 伪类白名单（白名单由 `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取，CDN 版本一变就报错提醒重提）；`tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明它真的会红。 |
 

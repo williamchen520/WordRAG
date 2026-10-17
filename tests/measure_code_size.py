@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""代码规模口径（只读）：文档里「约 3.9 万行」这类数字必须能被一条命令复现。
+"""代码规模口径（只读）：文档里「约 4.25 万行」这类数字必须能被一条命令复现。
 
 口径（与 `docs/VERSION_HISTORY.md` 末尾一节完全一致）：
   · `.py`：`web_service/` + `data_processing/` + `morpheme_processing/` + `tests/` + `tools/`
