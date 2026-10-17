@@ -3643,6 +3643,139 @@ async function checkWordFreq() {
     }
 }
 
+async function checkWordNet() {
+    say('\n=== 28) 词网义项与义项级反义（V11.40）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const mkSense = (o) => Object.assign({
+        sense_key: 'buy%2:40:00::', pos: 'verb', pos_label: '动词', ss_type: 'v',
+        satellite: false, sense_no: 1, head: '', gloss: 'obtain by purchase',
+        lemmas: ['buy', 'purchase'], examples: [], domains: [], antonyms: []
+    }, o || {});
+
+    // ---- 28.1 列表 key 必须用 sense_key（不是自增序号，更不是 offset）----
+    const k1 = ex.wordnetSenseKey(mkSense({}));
+    if (k1 !== 'buy%2:40:00::') {
+        say('  FAIL 列表 key 不是 sense_key：' + JSON.stringify(k1)); ok = false;
+    } else {
+        say('  OK   列表 key 用 sense_key（不用 offset —— 那是文件字节偏移，跨版本会变）');
+    }
+
+    // ---- 28.2 词性中文取自接口，卫星另加标记 ----
+    const p1 = ex.wordnetPosText(mkSense({}));
+    const p2 = ex.wordnetPosText(mkSense({ ss_type: 's', satellite: true, pos_label: '形容词' }));
+    if (p1 !== '动词' || p2 !== '形容词（卫星）') {
+        say('  FAIL 词性文案不对：' + JSON.stringify([p1, p2])); ok = false;
+    } else {
+        say('  OK   词性中文取接口 pos_label；卫星义项另标「（卫星）」');
+    }
+
+    // ---- 28.3 三个「义项 1」必须能互相区分（cosy：名词 + 两个卫星）----
+    const n1 = ex.wordnetSenseNoText(mkSense({ sense_no: 1, head: '' }));
+    const n2 = ex.wordnetSenseNoText(mkSense({ sense_no: 1, head: 'close', ss_type: 's' }));
+    const h2 = ex.wordnetHeadText(mkSense({ sense_no: 1, head: 'close' }));
+    if (n1 !== '义项 1' || n2 !== '义项 1' || h2 !== '（close 组）') {
+        say('  FAIL 义项序号/head 文案不对：' + JSON.stringify([n1, n2, h2])); ok = false;
+    } else {
+        say('  OK   head 非空时显示成「义项 1（close 组）」，两组不会混成一行');
+    }
+
+    // ---- 28.4 反义文案 + **反向约束**：缺义项号时不许编一个数字 ----
+    const a1 = ex.wordnetAntText({ word: 'sell', pos_label: '动词', sense_no: 1 });
+    const a2 = ex.wordnetAntText({ word: 'sell', pos_label: '动词', sense_no: null });
+    if (a1 !== 'sell · 动词 · 义项 1') {
+        say('  FAIL 反义文案不对：' + JSON.stringify(a1)); ok = false;
+    } else if (a2 !== 'sell · 动词') {
+        say('  FAIL 缺义项号时不许编数字：' + JSON.stringify(a2)); ok = false;
+    } else {
+        say('  OK   反义写成「sell · 动词 · 义项 1」；义项号缺失时就不写（不编 0）');
+    }
+
+    // ---- 28.5 截断必须报数 ----
+    ex.wordnet.value = { word: 'buy', available: true, found: true, total: 6, shown: 2,
+                         truncated: true, senses: [mkSense({}), mkSense({})], stats: {} };
+    if (ex.wordnetTruncated.value !== true || ex.wordnetTotal.value !== 6
+        || ex.wordnetShown.value !== 2) {
+        say('  FAIL 截断没报数：' + JSON.stringify(
+            [ex.wordnetTruncated.value, ex.wordnetTotal.value, ex.wordnetShown.value]));
+        ok = false;
+    } else {
+        say('  OK   截断时如实报「共 6 个义项，本次只显示前 2 个」');
+    }
+
+    // ---- 28.6 三种空状态互不相同（库没建 / 没收录 / 正常）----
+    ex.wordnet.value = { word: 'x', available: false, found: false, reason: 'db-missing' };
+    const e1 = ex.wordnetEmptyReason.value;
+    ex.wordnet.value = { word: 'x', available: true, found: false, reason: 'not-found' };
+    const e2 = ex.wordnetEmptyReason.value;
+    ex.wordnet.value = { word: 'buy', available: true, found: true, senses: [mkSense({})] };
+    const e3 = ex.wordnetEmptyReason.value;
+    if (e1 !== 'db-missing' || e2 !== 'not-found' || e3 !== '') {
+        say('  FAIL 空状态没区分：' + JSON.stringify([e1, e2, e3])); ok = false;
+    } else {
+        say('  OK   库没建 / 词网没收录 / 正常 三种状态分开（不是一句「无数据」）');
+    }
+
+    // ---- 28.7 wordnetHasContent 判据 ----
+    if (ex.wordnetHasContent.value !== true) {
+        say('  FAIL 有义项时 hasContent 应为 true'); ok = false;
+    } else {
+        ex.wordnet.value = { word: 'buy', available: true, found: false, senses: [] };
+        if (ex.wordnetHasContent.value !== false) {
+            say('  FAIL 没查到时 hasContent 应为 false'); ok = false;
+        } else {
+            say('  OK   hasContent 只在 found 且义项非空时为 true');
+        }
+    }
+
+    // ---- 28.8 坏响应兜底：字符串 / senses 不是数组都不许让模板炸 ----
+    ex.wordnet.value = 'oops';
+    let bad = '';
+    try {
+        bad = JSON.stringify([ex.wordnetSenses.value, ex.wordnetTotal.value,
+                              ex.wordnetEmptyReason.value, ex.wordnetHasContent.value]);
+    } catch (e) { bad = 'THROW:' + e.message; }
+    if (bad !== '[0,0,"",false]' && bad !== '[[],0,"",false]') {
+        say('  FAIL 字符串响应没兜住：' + bad); ok = false;
+    } else {
+        say('  OK   wordnet 是字符串时退回空结构（senses=[] total=0），模板不炸');
+    }
+    ex.wordnet.value = { word: 'buy', available: true, found: true, senses: 'oops', stats: null };
+    if (JSON.stringify(ex.wordnetSenses.value) !== '[]'
+        || ex.wordnetStats.value.synsets !== 0) {
+        say('  FAIL senses 不是数组 / stats 为空时没兜住'); ok = false;
+    } else {
+        say('  OK   senses 不是数组、stats 缺失时都兜住');
+    }
+
+    // ---- 28.9 模板与模块：两套体系并列、不存映射表 ----
+    const html = fs.readFileSync(INDEX_HTML, 'utf8');
+    const mod = fs.readFileSync(path.join(D, 'wordnet-module.js'), 'utf8');
+    // ⚠ 必须钉界面上那句完整文案：'不做对齐' 四个字在 840 行的 HTML 注释里也有，
+    // 只查这四个字的话，把界面上那句删掉守卫照样绿（V11.41 假绿 E 项踩过）
+    const need = ['按词性并列、<b>不做对齐</b>', '两套体系', 'wordnetSenses',
+                  'wordnetAntText(a)', 'wordnetTruncated', 'wordnetEmptyReason'];
+    const miss = need.filter(x => html.indexOf(x) < 0);
+    if (miss.length) {
+        say('  FAIL index.html 缺：' + JSON.stringify(miss)); ok = false;
+    } else {
+        say('  OK   模板写明「两套体系 / 不做对齐」，义项块 6 个锚点齐全');
+    }
+    // ---- 28.10 前端不存词性中文 / 领域中文 / 库规模 ----
+    // 只查**字符串字面量**：注释里解释「形容词分主体/卫星」是必要的，
+    // 不许出现的是把它写成前端自己的文案（`'名词'` 这种硬编码）
+    const banned = ["'名词'", '"名词"', "'动词'", '"动词"', "'形容词'", '"形容词"',
+                    "'主题领域'", '"主题领域"', "'使用地区'", '107519', '185129'];
+    const leak = banned.filter(x => mod.indexOf(x) >= 0);
+    if (leak.length) {
+        say('  FAIL 前端写死了后端该下发的东西：' + JSON.stringify(leak)); ok = false;
+    } else {
+        say('  OK   词性/领域/库规模一律由接口下发（前端 0 处硬编码）');
+    }
+}
+
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -3654,6 +3787,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkEcdict)
     .then(checkProsody)
     .then(checkWordFreq)
+    .then(checkWordNet)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

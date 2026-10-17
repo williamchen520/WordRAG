@@ -59,6 +59,7 @@ import collocation as collocation_query
 import ecdict as ecdict_query
 import polarity as polarity_query   # V11.38 极性 / 语义韵（独立小库）
 import zipf as zipf_query           # V11.39 当代词频（独立小库；模块名不叫 wordfreq，避免撞 PyPI 同名包）
+import oewn as oewn_query           # V11.40 词网义项（独立小库；义项级反义/例句/领域）
 
 # 导入 AI 助手
 try:
@@ -72,7 +73,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.39'
+API_VERSION = 'V11.40'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -409,6 +410,43 @@ def api_word_reference(word):
     """
     word = word.lower().strip()
     return jsonify(ecdict_query.get_reference(word))
+
+
+@app.route('/api/word/<word>/wordnet')
+def api_word_wordnet(word):
+    """查询单词的词网义项（V11.40）
+
+    数据来自独立小库 `data/oewn.db`（`data_processing/build_oewn.py` 构建，
+    Open English WordNet 2025，CC BY 4.0），**不碰主库**。
+
+    它补的是主库**结构上补不了**的一块：主库的反义/领域/例句全挂在词形文本上，
+    所以 `buy` 的反义会拿到 `cheap`（「便宜地买」那个副词义项），而不是 `sell`。
+    WordNet 的 synset 天生带义项边界 —— 本接口把「反义 / 同义词集合 / 例句 / 领域」
+    全部**挂在具体义项下**返回。
+
+    ⚠ 两条不许含糊的地方：
+
+      · **不下发 offset**。WNDB 的 offset 是文件字节偏移，OEWN 重排就变
+        （与 SentiWordNet 按 offset 对齐只中 0.005%）。对外只给 `sense_key`
+        （官方稳定键，`buy%2:40:00::`）与 `sense_no`。
+      · **义项序号不是全局唯一的**。形容词主体(a)与卫星(s)各从 1 开始，
+        卫星还按 head concept 分组 —— `cosy` 有两个 `sense_no = 1`。
+        所以 `head` 随义项一起下发，前端必须能显示它。
+
+    库不存在时返回 `available: false`，与搭配库 / ECDICT / 极性库同一种降级方式。
+    """
+    word = word.lower().strip()
+    try:
+        limit = int(request.args.get('limit', 30))
+    except (TypeError, ValueError):
+        limit = 30
+    return jsonify(oewn_query.get_word(word, limit=limit))
+
+
+@app.route('/api/wordnet/status')
+def api_wordnet_status():
+    """词网库状态（V11.40）：判「库在不在 / 哪版 / 多大」，也供前端显示覆盖规模。"""
+    return jsonify(oewn_query.get_status())
 
 
 @app.route('/api/word/<word>/network')
@@ -1605,6 +1643,8 @@ def main():
                         help='V11.38 极性库路径（默认 data/polarity.db；设为 off 可关闭语义韵）')
     parser.add_argument('--wordfreq-db', default=None,
                         help='V11.39 当代词频库路径（默认 data/wordfreq.db；设为 off 可让词族排序退回 Brown 口径）')
+    parser.add_argument('--oewn-db', default=None,
+                        help='V11.40 词网义项库路径（默认 data/oewn.db；设为 off 可关闭词网义项块）')
     args = parser.parse_args()
 
     global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
@@ -1649,6 +1689,10 @@ def main():
         wf_set_zipf_db(None if getattr(args, 'wordfreq_db', None) == 'off'
                        else (getattr(args, 'wordfreq_db', None)
                              or os.path.join(_PROJECT_ROOT, 'data', 'wordfreq.db')))
+    # V11.40：词网义项库（独立小库，需先跑 data_processing/build_oewn.py --apply）
+    if getattr(args, 'oewn_db', None) != 'off':
+        oewn_query.set_oewn_db(getattr(args, 'oewn_db', None)
+                               or os.path.join(_PROJECT_ROOT, 'data', 'oewn.db'))
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)

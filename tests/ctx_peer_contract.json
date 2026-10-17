@@ -23,6 +23,7 @@
       "loadCollocations": "collocation-module.js",
       "loadEcdict": "ecdict-module.js",
       "loadVocab": "vocab-module-v2.js",
+      "loadWordnet": "wordnet-module.js",
       "migrateLegacyFavorites": "vocab-module-v2.js",
       "parseWordList": "vocab-module-v2.js",
       "removeFromVocabBook": "vocab-module-v2.js",
@@ -65,6 +66,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 160,
+  "hub_baseline": 166,
   "dangling_must_be_empty": true
 }

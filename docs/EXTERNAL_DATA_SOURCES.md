@@ -43,7 +43,7 @@
 | **ECDICT** | G1 音标 / G2 中文 / G3 词频排名 / G4 屈折 / 新功能：考试难度分级 | 前 2 万词覆盖 **93.91%**，其中中文 **93.86%**、音标 **79.09%**、词频排名 **75.94%** | MIT | 66 MB CSV | **第一优先** |
 | **SentiWordNet 3.0** | G6 语义极性（→ 第 6 项语义韵） | 实词搭配词覆盖 **69.37%**（按次 85.60%）；能算语义韵的 target **95.07%** | CC BY-SA 4.0 | 13.6 MB | **第二优先** |
 | **wordfreq** | G3 词频（现代语料） | 词形覆盖 1.50% → **13.83%**（lower 后在词表的**宽口径**；真正能入库的纯字母口径是 **13.63%**，见 §3.3 订正）；前 2 万词 36.22% → **88.67%** | 代码 Apache-2.0 / 数据 CC BY-SA | 114 MB wheel | ✅ **V11.39 已完成** |
-| **Open English WordNet 2025** | G7 义项级反义 / 义项级例句 / 领域标签 | 前 2 万词覆盖 **69.23%**；义项级反义 **3,994 对**；带例句 synset **31.71%** | CC BY 4.0 | 9.6 MB | 第四（要先定「并列展示」而不是「对齐」） |
+| **Open English WordNet 2025** | G7 义项级反义 / 义项级例句 / 领域标签 | 前 2 万词覆盖 **69.23%**；义项级反义按词形对 **3,678**（原文 3,994 是词级口径）；带例句 synset **31.71%** | CC BY 4.0 | 9.6 MB | ✅ **V11.40 已完成**（并列展示，不做对齐） |
 | **Tatoeba** | G2 例句 + **例句中文翻译**（唯一的双语例句源） | 英语句 24.9 MB / 中文句 1.3 MB / 句对索引 150 MB | CC BY 2.0 FR（另有 CC0 子集） | ~176 MB | 第五 |
 | **CMUdict** | G1 音标兜底（美式 ARPAbet） | 3,618,488 B（★ 实测体积；**条目数未核实**） | BSD 式（CMU） | 3.6 MB | 第六（要和英式音标并排，别混一种展示） |
 | **OANC / MASC** | G5 搭配覆盖（现代语料，1500 万词） | ○ 「unrestricted in terms of usage and redistribution」，含商用 | 开放（ANC 项目承诺） | 需下载后实测 | 第七（要新写解析器，收益有天花板） |
@@ -251,6 +251,35 @@ meta(key TEXT PRIMARY KEY, value TEXT);   -- 源 URL / 版本 / 构建时间 / �
 比现在的「拍平到词级」更难发现。正确做法是**并列展示两份义项**并各自标明来源：
 主库是 Wiktionary 的义项，词网是 OEWN 的 synset —— 两个概念，两张表，界面分块。
 
+### ⚠️ 订正（2026-10-17，V11.40 开工时）：上面这段里有五个数/说法不准
+
+| 原写法 | 实测 | 差在哪 |
+|---|---|---|
+| 「WNDB 包 9,616,299 B」 | **9,618,697 B** | 大小差 2 KB；`en-word.net` 那条链接给的还是**旧版**，最终从 GitHub release（`2025-edition`）下的 |
+| 「义项级反义 **3,994 对**」 | synset 对 **3,805** / **词形对 3,678** | 3,994 是探测期在「词级」上算的；按 `(word,pos,sense_no)` 精确到义项后是 **3,678**（差 7 是形容词主体/卫星合并导致） |
+| 「带例句的 synset 34,096（例句 **49,600** 条）」 | synset 数不变，例句 **48,707** 条 | 49,600 = `count('"')//2` 的粗口径；**有 991 段释义里自己带引号**（`a human being; person, singular, …`），虚高 893 条。判据：按 `;` 切段，**整段**被双引号包住的才算例句 |
+| 「覆盖：全量词形 5.25%」 | 对主库 **8.83%**（124,769 / 1,412,855） | 5.25% 是「拿 OEWN 去比主库全量词形」的另一个口径；8.83% 是「主库词形里有多少能被 OEWN 查到」，也是**归一化之后**的数 |
+| 「领域指针 `;c/;r/;u` 14,699 条」 | 数量对，但要分成 `;c` **6,433** / `;u` **8,264** / `;r` **2** | 原写成一个总数，看不出 `;r` 只有 2 条 |
+
+**更关键的一条是原文没写的**：OEWN 的 **lemma 用下划线写多词**（`physical_entity`），
+而主库用空格（`physical entity`）—— 128,511 个 lemma 里 **52,934 个带下划线**，
+主库 141 万词形里 **357,810 个含空格、0 个含下划线**。
+**不做「下划线→空格」归一化，对主库命中率只有 57.84%；归一化后 97.30%；再滤掉 1,628 个怪字符 98.01%。**
+这条如果没量出来，功能上线后表现就是「词网里没收录这个词」，**不会报任何错**。
+
+另外三条同类的形态（都在 V11.40 的构建脚本里处理了）：
+- **914 个 lemma 带括号后缀**（`outback(a)` / `used_to(p)` / `galore(ip)`），不剥离就查不到；
+- **`index.sense` 的 sense_key 有四种转义**（`-apos-`→`'`、`--`→`-`、`-sol-`→`/`、`-plus-`→`+`），
+  只做第一种时 **7,752 条**对不上（`20/20` 的 key 是 `20-sol-20`）；
+- **`data.*` 必须按空白分词解析**，按固定列切会跳过一个空格（`lex_filenum` 读成 4 而非 40、
+  `ss_type` 读成 `'0'`）→ **107,519 个 synset 的词性全变成数字**。
+
+**还有一条要改口**：原文说「现在 23,689 行反义挂在词上（`buy → cheap`）」——
+**这个事实没变，而且 V11.40 没有清洗它**（`relations` 里没有义项 id，清不掉）。
+本步做的是**另开一份义项级的**（独立小库 `data/oewn.db`），界面并列展示。
+**`buy` 在词网里是「购买」义项 → `sell`、名词义项没有反义；主库那 8 个（含 `cheap`）原样保留。**
+最后一条**WordNet 不收冠词**：`the` 在库里 **0 条**（主库有）—— 两套来源各自的边界，不是缺陷。
+
 ---
 
 ### 3.5 Tatoeba — 唯一能给例句配中文的源
@@ -359,7 +388,22 @@ meta(key TEXT PRIMARY KEY, value TEXT);   -- 源 URL / 版本 / 构建时间 / �
 - **「新增 `zipf` 一列」落在哪**：**没有落进 `word_family.db`**（那会是同一份数据的第二份存储），
   而是查询期从 `wordfreq.db` 读、作为响应里的字段下发。理由见 ARCHITECTURE §5 规则 1。
 
-之后才是 OEWN（义项级）、Tatoeba（中文例句）、CMUdict（美式音标）、OANC（语料）。
+**第 4 步：OEWN 2025（义项级锚点）—— ✅ 已完成（V11.40）**
+- 验收口径：独立小库 `data/oewn.db` + 义项级反义/例句/领域随接口下发 + **明确不做对齐**
+- 不变量：主库 `vocabulary.db` **一条不动**；**offset 不许出接口**（它是字节偏移不是 ID）
+- **实际交付**：库 **41.5 MB**（`synset` **107,519** / `sense` **185,129**（对齐失败 0、重复 0）/
+  `synset_word` 185,129（去重 **127,311** 词形）/ `antonym` **7,988** / `synset_example` **48,707** /
+  `synset_domain` **14,699** / `meta` **27** 键）+ 构建脚本 `data_processing/build_oewn.py` +
+  查询层 `web_service/oewn.py` + 两个新接口 `/api/word/<w>/wordnet`、`/api/wordnet/status` +
+  `--oewn-db` + 前端第 20 个模块 `wordnet-module.js`（187 行 / 19 个名字）+
+  守卫 `tests/check_oewn.py` **185 项断言** / 假绿检验 `tests/_falsify_v1140.py` **12/12 HIT**
+- **验收口径落地后的三处修正**：① 「义项级反义」精确到 `(word, pos, sense_no)` 是 **3,678 词形对**
+  （探测期按词级算出的 3,994 偏大）；② 例句是 **48,707** 不是 49,600（释义里自带的引号被误数）；
+  ③ 覆盖率是 **8.83%**（不是 5.25%），且**必须写完归一化才是这个数**
+- **接的时候才发现的四个坑**（见 §3.4 的订正块）：lemma 下划线（不归一化掉 40 个百分点）、
+  914 个括号后缀、sense_key 四种转义、`data.*` 按固定列切会错位
+
+之后才是 Tatoeba（中文例句）、CMUdict（美式音标）、OANC（语料）。
 
 ---
 
@@ -381,6 +425,10 @@ meta(key TEXT PRIMARY KEY, value TEXT);   -- 源 URL / 版本 / 构建时间 / �
 # 数据先下到临时目录（都不进仓库）；接 ECDICT 时放 data/sources/ 也可以（data/ 已 ignore）
 curl -L -o data/sources/ecdict.csv  https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv
 curl -L -o /tmp/oewn.zip    https://en-word.net/static/english-wordnet-2025.zip && unzip -q /tmp/oewn.zip -d /tmp/oewn
+#   ⚠️ V11.40 实测这条给的是**旧版**、而且只有 40 KB/s；
+#   能用的那条是 GitHub release：
+#   https://github.com/globalwordnet/english-wordnet/releases/download/2025-edition/english-wordnet-2025.zip
+#   （9,618,697 B，解压后目录是 oewn/oewn2025/）
 curl -L -o /tmp/sw.txt      https://raw.githubusercontent.com/aesuli/SentiWordNet/master/data/SentiWordNet_3.0.0.txt
 pip install --target /tmp/wf     wordfreq==3.1.1
 pip install --target /tmp/vader  vaderSentiment
@@ -390,6 +438,14 @@ pip install --target /tmp/vader  vaderSentiment
 ./venv_rag/Scripts/python.exe tests/measure_oewn_coverage.py     --oewn /tmp/oewn/oewn2025 --sentiwordnet /tmp/sw.txt
 ./venv_rag/Scripts/python.exe tests/measure_wordfreq_coverage.py --wordfreq-path /tmp/wf
 ./venv_rag/Scripts/python.exe tests/measure_polarity_coverage.py --vader-path /tmp/vader --sentiwordnet /tmp/sw.txt
+
+# 建库 + 守卫（每一项都默认干跑，--apply 才写库）
+./venv_rag/Scripts/python.exe data_processing/build_ecdict.py  --ecdict-path /tmp/ecdict.csv --apply
+./venv_rag/Scripts/python.exe data_processing/build_polarity.py --sentiwordnet /tmp/sw.txt --apply
+./venv_rag/Scripts/python.exe data_processing/build_wordfreq.py --wordfreq-path /tmp/wf --apply
+./venv_rag/Scripts/python.exe data_processing/build_oewn.py    --oewn /tmp/oewn/oewn2025 --apply
+./venv_rag/Scripts/python.exe tests/check_oewn.py        # 185 项断言（V11.40）
+./venv_rag/Scripts/python.exe tests/_falsify_v1140.py    # 12 项假绿检验（V11.40）
 ```
 
 ---

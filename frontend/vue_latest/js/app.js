@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.39';
+var APP_VERSION = 'V11.40';
 
 // ==================== 图谱配置常量 ====================
 
@@ -308,6 +308,11 @@ createApp({
         var ecdictLoading = ref(false);
         var ecdictError = ref('');
         var ecdictWord = ref('');              // 这份数据属于哪个词（防旧词数据串台）
+        // V11.40：词网义项（wordnet-module.js，Open English WordNet 2025）
+        var wordnet = ref({});                // 接口原样响应
+        var wordnetLoading = ref(false);
+        var wordnetError = ref('');
+        var wordnetWord = ref('');             // 这份数据属于哪个词（防旧词数据串台）
         // V11.13：主动回忆测验
         var quizActive = ref(false);
         var quizMode = ref('choice');       // choice / spell
@@ -1125,6 +1130,8 @@ createApp({
                     if (ctx.loadCollocations) ctx.loadCollocations(word);
                     // V11.37：ECDICT 补充信息（音标 / 屈折 / 中文离线兜底 / 考试标签）
                     if (ctx.loadEcdict) ctx.loadEcdict(word);
+                    // V11.40：词网义项（义项级反义 / 同义词集合 / 例句 / 领域）
+                    if (ctx.loadWordnet) ctx.loadWordnet(word);
                 })
                 .catch(function(err) {
                     error.value = '查询失败：' + err.message;
@@ -1753,6 +1760,11 @@ createApp({
             ecdictLoading: ecdictLoading,
             ecdictError: ecdictError,
             ecdictWord: ecdictWord,
+            // V11.40：词网义项
+            wordnet: wordnet,
+            wordnetLoading: wordnetLoading,
+            wordnetError: wordnetError,
+            wordnetWord: wordnetWord,
             wordInfo: wordInfo,
         };
 
@@ -1807,6 +1819,9 @@ createApp({
         // V11.37：ECDICT 补充信息
         var ecdictModule = window.createEcdictModule(ctx);
         for (var k in ecdictModule) { ctx[k] = ecdictModule[k]; }
+        // V11.40：词网义项
+        var wordnetModule = window.createWordnetModule(ctx);
+        for (var k2 in wordnetModule) { ctx[k2] = wordnetModule[k2]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2056,6 +2071,7 @@ createApp({
         ...familyModule,
         ...collocationModule,   // V11.36：搭配网络（左/右 × 实词/介词）
         ...ecdictModule,        // V11.37：ECDICT 补充信息（音标/屈折/中文/考试标签）
+        ...wordnetModule,       // V11.40：词网义项（义项级反义/同义词/例句/领域）
             // 版本号
             appVersion: APP_VERSION,
 
@@ -2332,6 +2348,11 @@ createApp({
             ecdictLoading: ecdictLoading,
             ecdictError: ecdictError,
             ecdictWord: ecdictWord,
+            // V11.40：词网义项
+            wordnet: wordnet,
+            wordnetLoading: wordnetLoading,
+            wordnetError: wordnetError,
+            wordnetWord: wordnetWord,
             importText: importText,
             showImportPanel: showImportPanel,
             // V11.9：txt 文件导入

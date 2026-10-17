@@ -836,6 +836,106 @@
                                 </div>
                             </div>
 
+                            <!-- 词网义项（V11.40）：Open English WordNet 2025 -->
+                            <!-- ⚠ 与上面的 Wiktionary 义项是**两套体系**，并列展示、不做对齐。
+                                 反义 / 领域 / 例句都挂在义项级 —— 这是主库（全部挂在词形文本上）
+                                 结构上给不了的东西：主库查 buy 的反义会拿到 cheap。 -->
+                            <div v-if="wordInfo" class="section">
+                                <div class="section-head-row">
+                                    <h3>
+                                        🕸 词网义项
+                                        <span v-if="wordnetStats.synsets" class="wordnet-src">
+                                            WordNet 2025 · {{ (wordnetStats.synsets / 10000).toFixed(2) }} 万 synset
+                                        </span>
+                                    </h3>
+                                    <span v-if="wordnetLoading" class="wordnet-loading">查询中…</span>
+                                </div>
+
+                                <div v-if="wordnetError" class="wordnet-note wordnet-note-warn">{{ wordnetError }}</div>
+
+                                <div v-else-if="wordnetEmptyReason === 'db-missing'" class="wordnet-note">
+                                    词网库还没构建。运行
+                                    <code>python data_processing/build_oewn.py --apply</code>
+                                    后重启服务即可（库在 <code>data/oewn.db</code>，约 41 MB，不进版本库）。
+                                </div>
+
+                                <div v-else-if="wordnetEmptyReason === 'not-found'" class="wordnet-note">
+                                    词网（Open English WordNet 2025，{{ wordnetStats.lemmas.toLocaleString('en-US') }} 个词形）
+                                    里没有 <b>{{ wordnetWord }}</b>。
+                                    这 <b>不等于</b> 这个词没有词义 —— 词网只收 WordNet 的条目，
+                                    专名、新造词、大部分短语都不在其中。
+                                </div>
+
+                                <div v-else-if="wordnetHasContent" class="wordnet-body">
+                                    <div class="wordnet-hint">
+                                        这一块是 <b>WordNet 的 synset</b>，与上面的 Wiktionary 释义是
+                                        <b>两套体系</b>，按词性并列、<b>不做对齐</b>（猜出来的对齐比没有更糟）。
+                                        反义 / 领域 / 例句都挂在具体义项下 —— 查 <code>buy</code> 会看到
+                                        「购买」义项的反义是 <code>sell</code>，
+                                        而主库的词级反义给的是 <code>cheap</code>。
+                                    </div>
+
+                                    <div v-for="s in wordnetSenses" :key="wordnetSenseKey(s)" class="wordnet-sense">
+                                        <div class="wordnet-sense-head">
+                                            <span class="wordnet-pos">{{ wordnetPosText(s) }}</span>
+                                            <span class="wordnet-no">
+                                                {{ wordnetSenseNoText(s) }}<span v-if="s.head" class="wordnet-head">{{ wordnetHeadText(s) }}</span>
+                                            </span>
+                                            <span v-if="s.domains.length" class="wordnet-domains">
+                                                <span
+                                                    v-for="d in s.domains"
+                                                    :key="'wd-' + d.kind + '-' + d.label"
+                                                    class="wordnet-domain"
+                                                    :title="d.kind_label"
+                                                >{{ d.label }}</span>
+                                            </span>
+                                        </div>
+
+                                        <p class="wordnet-gloss">{{ s.gloss }}</p>
+
+                                        <div v-if="s.lemmas.length > 1" class="wordnet-row">
+                                            <span class="wordnet-label">同义</span>
+                                            <span class="wordnet-chips">
+                                                <span
+                                                    v-for="l in s.lemmas"
+                                                    :key="'wl-' + l"
+                                                    :class="['wordnet-chip', { 'is-self': l === wordnetWord }]"
+                                                >{{ l }}</span>
+                                            </span>
+                                        </div>
+
+                                        <div v-if="s.antonyms.length" class="wordnet-row">
+                                            <span class="wordnet-label">反义</span>
+                                            <span class="wordnet-chips">
+                                                <span
+                                                    v-for="a in s.antonyms"
+                                                    :key="'wa-' + a.word + '-' + a.pos + '-' + (a.sense_no || 0)"
+                                                    class="wordnet-chip wordnet-ant"
+                                                >{{ wordnetAntText(a) }}</span>
+                                            </span>
+                                        </div>
+
+                                        <ul v-if="s.examples.length" class="wordnet-examples">
+                                            <li v-for="(ex, i) in s.examples" :key="'we-' + i">{{ ex }}</li>
+                                        </ul>
+                                    </div>
+
+                                    <div v-if="wordnetTruncated" class="wordnet-foot wordnet-foot-warn">
+                                        共 {{ wordnetTotal }} 个义项，本次只显示前 {{ wordnetShown }} 个。
+                                    </div>
+
+                                    <div class="wordnet-foot">
+                                        数据源 Open English WordNet 2025（CC BY 4.0）·
+                                        {{ wordnetStats.senses.toLocaleString('en-US') }} 条义项 /
+                                        {{ wordnetStats.antonyms.toLocaleString('en-US') }} 条义项级反义 /
+                                        {{ wordnetStats.examples.toLocaleString('en-US') }} 条例句
+                                        <span v-if="wordnetSenseNoNote" class="wordnet-note-inline" :title="wordnetSenseNoNote">
+                                            · 义项序号按词性 / head 各自编号
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- 关系词（可展开） -->
                             <div v-if="relationsCount > 0" class="section">
                                 <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span><span v-if="hiddenRelationCount > 0" class="relation-hidden-note" title="这些条目的“反义词”是 Wiki 模板或义项注解被误当成词（例如 antonym(s) of …、by choice），不是词形，故不展示。数据仍在库里，只是不显示。">另有 {{ hiddenRelationCount }} 条无效条目已隐藏</span></h3>
@@ -2344,6 +2444,8 @@
     <script src="js/collocation-module.js"></script>
     <!-- V11.37：ECDICT 补充信息（音标/屈折/中文兜底/考试标签，同样只读 ctx） -->
     <script src="js/ecdict-module.js"></script>
+    <!-- V11.40：词网义项（Open English WordNet 2025，义项级反义/例句/领域） -->
+    <script src="js/wordnet-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

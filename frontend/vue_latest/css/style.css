@@ -4919,3 +4919,200 @@ input, textarea, select {
 }
 
 .family-signal-hint strong { color: #777; font-weight: 500; }
+
+/* ==========================================================================
+   V11.40 词网义项（Open English WordNet 2025）
+   中性蓝灰 —— 与搭配（橙）、极性（紫）、ECDICT（绿）刻意区分：
+   这一块是「客观的义项边界」，不是评价也不是频次。
+   ========================================================================== */
+.wordnet-src {
+    font-size: 11px;
+    font-weight: 400;
+    color: #8b93a8;
+    margin-left: 6px;
+}
+
+.wordnet-loading {
+    font-size: 11px;
+    color: #a0a6bb;
+}
+
+.wordnet-note {
+    background: #f6f7fb;
+    border: 1px solid #e3e6ef;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 11px;
+    color: #6b7280;
+    line-height: 1.7;
+}
+
+.wordnet-note code {
+    background: #eef1f8;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 10px;
+}
+
+.wordnet-note-warn {
+    background: #fdf4f4;
+    border-color: #f0d7d7;
+    color: #9b5b5b;
+}
+
+.wordnet-hint {
+    font-size: 11px;
+    color: #8b93a8;
+    line-height: 1.7;
+    padding: 6px 8px;
+    background: #f8f9fc;
+    border-radius: 4px;
+    margin-bottom: 8px;
+}
+
+.wordnet-hint strong { color: #6b7280; font-weight: 500; }
+.wordnet-hint code {
+    background: #eef1f8;
+    padding: 0 3px;
+    border-radius: 3px;
+    font-size: 10px;
+}
+
+.wordnet-sense {
+    border-left: 2px solid #c7cede;
+    padding: 2px 0 2px 8px;
+    margin-bottom: 9px;
+}
+
+.wordnet-sense:last-of-type { margin-bottom: 6px; }
+
+.wordnet-sense-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 3px;
+}
+
+.wordnet-pos {
+    font-size: 10px;
+    color: #445069;
+    background: #e6eaf3;
+    border: 1px solid #ccd4e4;
+    padding: 0 5px;
+    border-radius: 3px;
+}
+
+.wordnet-no {
+    font-size: 10px;
+    color: #8b93a8;
+}
+
+/* head 非空时必须显示：形容词卫星按 head concept 分组编号，`cosy` 有两个「义项 1」*/
+.wordnet-head {
+    color: #6b7280;
+    margin-left: 2px;
+}
+
+.wordnet-domains {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.wordnet-domain {
+    font-size: 10px;
+    color: #5a6478;
+    background: #f1f3f9;
+    border: 1px solid #e1e5f0;
+    padding: 0 5px;
+    border-radius: 3px;
+}
+
+.wordnet-gloss {
+    font-size: 12px;
+    color: #3d4457;
+    line-height: 1.6;
+    margin: 0 0 4px;
+}
+
+.wordnet-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 3px;
+}
+
+.wordnet-label {
+    flex: 0 0 34px;
+    font-size: 10px;
+    color: #a0a6bb;
+}
+
+.wordnet-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.wordnet-chip {
+    font-size: 11px;
+    color: #4b5468;
+    background: #f2f4f9;
+    border: 1px solid #e3e7f1;
+    padding: 0 5px;
+    border-radius: 3px;
+}
+
+/* 当前查的词在 synset 里的那个 lemma —— 让它自己一眼可辨 */
+.wordnet-chip.is-self {
+    color: #33415c;
+    background: #e6eaf3;
+    border-color: #ccd4e4;
+    font-weight: 500;
+}
+
+/* 义项级反义：与同义词同形、只换色调，因为它们是同一种「关系」 */
+.wordnet-chip.wordnet-ant {
+    color: #7a4a5e;
+    background: #faf1f4;
+    border-color: #efdbe3;
+}
+
+.wordnet-examples {
+    margin: 3px 0 0;
+    padding-left: 16px;
+    list-style: none;
+}
+
+.wordnet-examples li {
+    font-size: 11px;
+    color: #7b8397;
+    line-height: 1.6;
+    font-style: italic;
+}
+
+.wordnet-examples li::before {
+    content: '“';
+    margin-right: 1px;
+}
+
+.wordnet-examples li::after {
+    content: '”';
+    margin-left: 1px;
+}
+
+.wordnet-foot {
+    font-size: 11px;
+    color: #a0a6bb;
+    line-height: 1.7;
+    margin-top: 4px;
+}
+
+.wordnet-foot-warn { color: #b08040; }
+
+.wordnet-note-inline {
+    border-bottom: 1px dotted #c7cede;
+    cursor: help;
+}
