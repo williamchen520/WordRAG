@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **6.45 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
-  data_processing 11,507 / web_service 8,597 / tests 24,155 / morpheme_processing 1,954 /
-  tools 654 = **64,503**）
-  （2026-10-18 V11.52 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **6.53 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
+  data_processing 11,507 / web_service 8,641 / tests 24,945 / morpheme_processing 1,954 /
+  tools 654 = **65,337**）
+  （2026-10-19 V11.53 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -192,6 +192,10 @@
   `_is_inflection_of` / `_is_trivial_morph`，`_render_morpheme_block` 多一个 `word` 参数，
   【词素切分】把 `three → three`、`gives → give` 这类平凡切分整源剔出去）
   → **第十九次递增**，`API_VERSION` = **V11.52**。
+  **V11.53 又动了后端**（`ai_helper.py` 新增 `_usable_morph_form` 纯函数，渲染器里
+  `trivial` 集合改名 `silent` 并纳入「只剩占位符」这一种，【词素切分】把
+  `decision → ine-pro + *kh₂eyd- + -` 末尾那个 `-`、`rickshaw → -` 这类占位符剔出去）
+  → **第二十次递增**，`API_VERSION` = **V11.53**。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，

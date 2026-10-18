@@ -124,11 +124,13 @@ DEEP_ANALYSIS_RULE_V115 = """【V11.5 严格性总纲 - 最高优先级，必须
    无话可说时就直说"数据库中没有相关信息"，不要硬凑篇幅。
 
 9. **【词素切分】段只列真正的构词成分**：段内每条都带 root / prefix / suffix 标注。
-   库里另有三类东西**不是构词分析**，**不会出现在该段**，别拿它们当词素去讲：
+   库里另有四类东西**不是构词分析**，**不会出现在该段**，别拿它们当词素去讲：
    · 屈折与异体形式（`take → takes`、`three → thre`）；
    · 平凡记录 —— 单词素且就是该词本身或其词干
      （`three → three`、`gives → give`、`places → place`）；
-   · 上两类的计数视图（词素数 / PRS特征 / 切分）。
+   · 占位符 —— 一个字母/数字都没有的形式
+     （`decision → ine-pro + *kh₂eyd- + -` 末尾那个 `-`、`rickshaw → -`）；
+   · 前三类的计数视图（词素数 / PRS特征 / 切分）。
    因此**该段为空 = 库里这个词没有可讲的结构**，直说没有，
    不要用【词源】或【补充数据】里的东西顶替，也不要自己去猜词素。
    要讲屈折变化，用【补充数据】里 ECDICT 的变形。
@@ -208,6 +210,14 @@ INFLECTION_TAILS = ('ings', 'ing', 'ed', 'es', 's', "'s", 'd')
 # ⚠️ `ings` 必须在这里：光靠 INFLECTION_TAILS 剥 `wettings` 会得到 `wett` ≠ `wet`，
 #    这条是守卫 §8.0 抓出来的（第一版漏了它）。
 DOUBLING_TAILS = ('ings', 'ing', 'ed')
+
+# V11.53：**占位符 form**（`decision → ine-pro + *kh₂eyd- + -` 末尾那个 `-`）。
+# 也是**先量出来**的（tests/measure_placeholder_forms.py 全表逐条扫描）：
+#   真词素（带 type 的）记录 319,072 条，其中 form 里一个字母/数字都没有的 **16,177 条（5.07%）**
+#   全部来自 etymology_db（morpholex 一条都没有），取值只有 **7 种**：
+#     `-` 15,922   `*` 248   `-'` 2   `-&` 2   `->` 1   `*\n*(*` 1   `*(` 1
+#   → 没有一条有语义，`rickshaw 词素：-` 是真事，不是特例。
+# 判据是**形态**不是白名单（见下面 `_usable_morph_form` 的注释）。
 
 # 每个来源的显示上限。**超过就要报数**，见下面 `_render_extra_sources`。
 EXTRA_CAPS = {
@@ -918,6 +928,29 @@ class AIHelper:
         """
         return len(forms) == 1 and AIHelper._is_inflection_of(word, forms[0])
 
+    @staticmethod
+    def _usable_morph_form(form):
+        """这条 form 能不能当词素讲 —— 占位符（`decision → … + -`）不算。
+
+        判据是**形态**不是白名单：form 里一个字母/数字都没有 → 它是占位符。
+
+        ⚠️ 不许写成「form is in ('-', '?', '')」这种清单：
+           实测库里共有 **7 种**占位符取值，其中 5 种（`-'` / `-&` / `->` / `*(` /
+           `*\\n*(*`）是写清单时谁都想不到的 —— 清单不会自己补全，
+           而这条形态规则对**没见过**的占位符同样成立。
+           （tests/measure_placeholder_forms.py A-4 用 KNOWN_PLACEHOLDERS 当对照量过：
+           白名单确实漏掉这 7 条。）
+
+        ⚠️ 更不许写**正则字符区间**（这是个真事故）：第一版用了
+           `[0-9A-Za-z\\u00C0-\\u024F\\u0370-\\u03FF]`，结果把 `-ский`（西里尔）/
+           `ἀ-`（古希腊）/ `*板橋`（汉字）/ `ভোট-জলকীয়া`（孟加拉）共 **455 条真词素**
+           误判成占位符 —— 它们自己是好数据，只是不在那几个 Unicode 段里。
+           判「有没有字母数字」必须走 Unicode 属性 `str.isalnum()`。
+        """
+        if not form:
+            return False
+        return any(ch.isalnum() for ch in str(form))
+
     # ---------------------------------------------------------------- 渲染
     @staticmethod
     def _render_morpheme_block(word, morphemes_by_source, etym_detail_by_source):
@@ -939,28 +972,39 @@ class AIHelper:
            某个 source 的词素列表若是平凡的，它在这一段里**一行都不出** ——
            词素行与详情行（词素数 / PRS特征 / 切分）是同一条记录的两个视图，
            只剔一半会留下 `切分={(three)}` 这种换个写法的同义反复。
+
+        ⚠️ V11.53 起还要剔**占位符 form**（`decision → ine-pro + *kh₂eyd- + -`
+           末尾那个 `-`，以及 `rickshaw → -`）。同一个规矩：某个 source 剩下的
+           词素一条都说不通时，它在这一段里**整源不出**（词素行 + 详情行）。
         """
         lines = []
-        trivial = set()
+        # 记录「这一段一句话都说不上来」的 source。**不出词素行 ⇔ 不出详情行**：
+        # 详情行（词素数 / PRS特征 / 切分）是同一份 morpholex 分析的计数视图，
+        # 分析被剔了、计数却还挂着，就是换了个写法的废话（V11.52 定的规矩，
+        # V11.53 把它推广到「只剩下占位符」这一种）。
+        silent = set()
         for m_src, mlist in (morphemes_by_source or {}).items():
             if not mlist:
+                silent.add(m_src)
                 continue
             # V11.51：只留**真词素**。kaikki 那 58 万行是屈折 / 异体形式，
             # 挂在「词素切分」标题下会让 AI 把 `take → takes` 讲成词素切分。
-            # 剔掉的条数不逐词报（那样 prompt 反而变长），改在总纲第 9 条里讲一次。
+            # V11.53：占位符也不是词素。
+            # 两条剔的量都不逐词报（那样 prompt 反而变长），改在总纲第 9 条讲一次。
             forms = [m.get('form', '') for m in mlist
                      if isinstance(m, dict)
                      and m.get('type') in MORPHEME_TYPES
-                     and m.get('form')]
+                     and AIHelper._usable_morph_form(m.get('form'))]
             if not forms:
+                silent.add(m_src)
                 continue
             # V11.52：平凡的一整源都不出。剔掉的条数同样在总纲第 9 条讲一次。
             if AIHelper._is_trivial_morph(word, forms):
-                trivial.add(m_src)
+                silent.add(m_src)
                 continue
             lines.append(f"  {m_src} 词素：{' + '.join(forms)}")
         for m_src, ed in (etym_detail_by_source or {}).items():
-            if not isinstance(ed, dict) or m_src in trivial:
+            if not isinstance(ed, dict) or m_src in silent:
                 continue
             bits = []
             for k in MORPH_DETAIL_KEYS:

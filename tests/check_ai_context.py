@@ -117,6 +117,14 @@ MORPH_TRIVIAL_EMPTY = ('gives', 'places', 'seems', 'ways',
 # V11.52：少了平凡行、但**仍留有真内容**的词（多为 PIE 词根链顶着）。
 MORPH_TRIVIAL_KEPT = ('three', 'space', 'source', 'ball', 'told',
                       'media', 'won', 'standard', 'decision', 'treatment')
+# V11.53：原本**只剩占位符 form** 的词（`rickshaw → -`、`'em → -`），
+# 剔掉占位符后整段变空。⚠️ 夹具一样要能活过下一版：这批词在 morpholex 里
+# **没有**词素记录（不像 `decision` 那样靠 decide+ion 顶着），
+# 所以以后再剔别的类别也不会反过来把它们救回来。
+MORPH_PH_EMPTY = ('rickshaw', "'em", "'prentice")
+# V11.53：占位符剔掉之后**仍留真内容**的词（`decision → ine-pro + *kh₂eyd-`、
+# `take` / `helper` / `biology` 的 PIE 词根链）。
+MORPH_PH_KEPT = ('decision', 'take', 'helper', 'biology')
 # 守卫**自己**的期望值。不许直接循环被测代码的 MORPHEME_TYPES：
 # 那样改坏清单时循环也跟着变短，被摘掉的那个 type 就没人再验了（假绿检验 E 项）。
 EXPECTED_MORPHEME_TYPES = ('root', 'prefix', 'suffix')
@@ -819,9 +827,159 @@ def sec8_trivial_morph():
               % ', '.join('+%s×%d' % (t, n) for t, n in tails.most_common(6)))
 
 
+# ------------------------------------------------------------------ V11.53 §9
+def sec9_placeholder_forms():
+    says('§9 词素切分不许有占位符 form：decision → … + -、rickshaw → -（V11.53）')
+    _configure()
+    from ai_helper import AIHelper, MORPHEME_TYPES, MORPH_BLOCK_HEADER
+    import ai_helper as _ah
+
+    render = AIHelper._render_morpheme_block
+    usable = AIHelper._usable_morph_form
+
+    # 9.0 纯函数自检：form 到底能不能当词素讲。
+    #     反向这组里**故意放非拉丁文字** —— 它们是本判据的头号假 Positive：
+    #     第一版写了 `[0-9A-Za-z\u00C0-\u024F\u0370-\u03FF]` 这样的字符区间，
+    #     把 `-ский`（西里尔）/ `ἀ-`（古希腊）/ `*板橋`（汉字）当成了占位符（455 条真词素）。
+    #     判「有没有字母数字」必须走 Unicode 属性，不许写字符区间（9.4 也会钉一次）。
+    for f in ('-', '*', '', None, "-'", '-&', '->', '*(', '*\n*(*', '.', '_'):
+        check(not usable(f), '占位符被当成词素了：%r' % (f,))
+    for f in ('-er', '-in-', 'bio-', '*kh₂eyd-', 'ine-pro',
+              'ἀ-', '-ский', '*板橋', 'ভোট-জলকীয়া', '*𐌲𐌿𐍄𐌰', 'ꝓ-', 'अ-'):
+        check(usable(f),
+              '真词素被当成占位符剔了：%r（这条专门盯着「不许写 Latin-only 字符区间」）'
+              % (f,))
+
+    # 9.1 渲染层：占位符剔掉、剩下的照留；整源只剩占位符时**整源不出**
+    chain = {'etymology_db': [{'form': 'ine-pro', 'type': 'root'},
+                              {'form': '*kh₂eyd-', 'type': 'root'},
+                              {'form': '-', 'type': 'suffix'}]}
+    got = render('decision', chain, {})
+    check(got == ['  etymology_db 词素：ine-pro + *kh₂eyd-'],
+          '占位符没剔掉：%r' % (got,))
+    #     中间冒出来的 `-` 也要剔（`take → … + *te-th₂g- + - + *tek-`）
+    mid = render('take', {'etymology_db': [{'form': '*teh₂g-', 'type': 'root'},
+                                           {'form': '-', 'type': 'root'},
+                                           {'form': '*tek-', 'type': 'root'}]}, {})
+    check(mid == ['  etymology_db 词素：*teh₂g- + *tek-'],
+          '链中间的占位符没剔掉：%r' % (mid,))
+    #     整源只剩占位符 → 词素行与详情行一起消失
+    only = {'etymology_db': [{'form': '-', 'type': 'root'}]}
+    det = {'etymology_db': {'nmorph': 1}}
+    check(render('rickshaw', only, det) == [],
+          '只剩占位符的 source 还在出词素行/详情行：%r'
+          % (render('rickshaw', only, det),))
+    #     占位符 source 与真 source 并存 → 只剔前者，后者的详情行也必须还在
+    both = render('decision',
+                  {'etymology_db': [{'form': '-', 'type': 'root'}],
+                   'morpholex': [{'form': 'decide', 'type': 'root'},
+                                 {'form': 'ion', 'type': 'suffix'}]},
+                  {'etymology_db': {'nmorph': 1},
+                   'morpholex': {'nmorph': 2, 'prs_signature': '0,1,1',
+                                 'segmentation': '{(decide)}>ion>'}})
+    check(both == ['  morpholex 词素：decide + ion',
+                   '  morpholex：词素数=2, PRS特征=0,1,1, 切分={(decide)}>ion>'],
+          '占位符 source 与真 source 并存时剔错了：%r' % (both,))
+
+    # 9.2 真库：原本只剩占位符的词 → 整段消失，且边界如实报缺失
+    h = AIHelper(db_path=MAIN_DB)
+    for w in MORPH_PH_EMPTY:
+        info = h.query_word_info(w)
+        if not info or 'error' in info:
+            check(False, '占位符空夹具 %s 在主库里查不到 —— 断言会空转' % w)
+            continue
+        mbs = (info.get('metadata', {}) or {}).get('morphemes_by_source') or {}
+        if 'etymology_db' not in mbs:
+            check(False, '%s 的 morphemes_by_source 里没有 etymology_db'
+                         ' —— 这个夹具失效了，换词' % w)
+            continue
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        check(not body,
+              '%s 只剩占位符 form，prompt 里却还有【词素切分】段：%r' % (w, body))
+        check('词素切分' in _morph_boundary(ctx),
+              '%s 已经没有可讲的词素结构，【数据边界】却没报缺失' % w)
+
+    # 9.3 真库：剔掉占位符后仍留内容的词 → 行里不许再留 `+ -` 这种片段
+    for w in MORPH_PH_KEPT:
+        info = h.query_word_info(w)
+        if not info or 'error' in info:
+            check(False, '占位符夹具 %s 在主库里查不到 —— 断言会空转' % w)
+            continue
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        check(body, '%s 剔掉占位符后一条都不剩了 —— 夹具该挪到空夹具' % w)
+        for l in body:
+            if ' 词素：' not in l:
+                continue
+            parts = [x.strip() for x in l.split('词素：', 1)[1].split('+')]
+            check(all(parts),
+                  '%s 的【词素切分】里出现了空片段：%s' % (w, l.strip()))
+            check(parts.count('-') == 0,
+                  '%s 的【词素切分】里还留着单独的 `-`：%s' % (w, l.strip()))
+
+    # 9.4 源码口径：判据的实现方式由一个已经发生过的事故倒逼
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check('AIHelper._usable_morph_form(m.get(\'form\'))' in src,
+          '渲染前没调 _usable_morph_form —— 判据与渲染分叉了')
+    #     ⚠️ 这条盯着「第一版写了 Latin-only 字符区间」那个 bug：
+    #        用 `isalnum()` 才跨得动所有文字系统，用 re 字符区间必然漏趾给非拉丁词素。
+    check('any(ch.isalnum() for ch in str(form))' in src,
+          '_usable_morph_form 不用 str.isalnum() 了 —— 换成字符区间会把 '
+          '`-ский` / `ἀ-` / `*板橋` 判成占位符')
+    check('MORPH_DETAIL_LABEL[k]' in src,
+          '详情行的渲染口不见了 —— 词素行与详情行可能已经不是一个爸爸了')
+    rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
+    i9 = rule.find('9. **')
+    item9 = rule[i9:] if i9 >= 0 else ''
+    check('占位符' in item9,
+          '第 9 条没跟 AI 讲清「占位符不在该段」—— AI 会以为漏了数据')
+    check('ECDICT' in item9,
+          '第 9 条没告诉 AI 去【补充数据】找屈折形式')
+
+    # 9.5 数据形态哨兵（**抽样**，每 60 行取 1 行；全表真值在
+    #     tests/measure_placeholder_forms.py 的 A / B / C 节）。
+    #     这里只报数与兜底：判据换成 True 的话，`dropped` 会掉到 0。
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    scanned = 0
+    dropped = 0
+    kept = 0
+    vals = Counter()
+    for _w, _src, raw in conn.execute(
+            'SELECT word, source, morphemes FROM words WHERE (rowid % 60) = 0 '
+            "AND morphemes IS NOT NULL AND morphemes != '' AND morphemes != '[]'"):
+        try:
+            ms = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for m in ms:
+            if not isinstance(m, dict) or m.get('type') not in MORPHEME_TYPES:
+                continue
+            f = m.get('form')
+            scanned += 1
+            if not usable(f):
+                dropped += 1
+                vals['' if f is None else str(f).strip()] += 1
+            else:
+                kept += 1
+    conn.close()
+    check(scanned > 500,
+          '哨兵只扫到 %d 条真词素 —— 抽样太稀，这条节会空转' % scanned)
+    check(dropped > 20,
+          '哨兵只剔掉 %d 条占位符 —— 判据在真库上几乎没生效，可能已经被绕过去了'
+          % dropped)
+    check(kept > dropped,
+          '哨兵剔掉 %d 条、只留 %d 条 —— 判据明显过宽，开始误伤了' % (dropped, kept))
+    print('      · 真词素 %d 条 → 占位符剔 %d 条、留 %d 条'
+          % (scanned, dropped, kept))
+    if vals:
+        print('      · 剔掉的取值：%s'
+              % ', '.join('%r×%d' % (v or '<空>', n) for v, n in vals.most_common(6)))
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.52 AI 上下文守卫（8 节）')
+    print('check_ai_context —— V11.53 AI 上下文守卫（9 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -840,6 +998,7 @@ def main():
     sec6_morpheme_block()
     sec7_morpheme_types()
     sec8_trivial_morph()
+    sec9_placeholder_forms()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])
