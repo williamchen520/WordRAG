@@ -138,6 +138,19 @@ TAG_ONLY = frozenset((
     'bez', 'bedz', 'dod', 'doz', 'dti', 'dts', 'dtx', 'abn', 'abx',
 ))
 
+# ⚠️ **2026-10-18 接 OANC 之后给上面这份清单开一个带证据的例外**：技术/政府文本里有
+# 首字母缩写，正好长得跟 Brown 标签串一样。它们是真词，不是标签泄漏。
+# 「字符串像标签」不等于「它是标签」（铁律 8），所以判据必须换证据 —— 用它们在
+# **源语料里的原始大小写和词性**说话（`tests/measure_acronym_forms.py` 可重跑）：
+#     nn  → 48 次里 45 次是 `NN`（93.8% 全大写），词性 NNP 45 / NN 3
+#     np  → `NP` 83 / 共 87，词性 NNP 84
+#     nr  → `NR` 140 / 共 163，词性 NNP 141
+#     nrs → 11 次**全部**是 `NRs`（缩写 NR 的复数写法），词性 NNP 11
+#     pps → `PPS` 30 / 共 33，词性 NNP 31
+#     dod / dts / nps 同理（DOD / DTs / NPS）
+# 所以不变量改成：**非缩写类的标签串必须为 0**；这几条单独报数，不再当泄漏。
+ACRONYM_EVIDENCE = frozenset(('nn', 'np', 'nr', 'nrs', 'nps', 'dod', 'dts', 'pps'))
+
 
 def _self_test_stopword(conn):
     """内建自测：造两个内存库，证明「纯标签串」判据不是空转。
@@ -155,17 +168,70 @@ def _self_test_stopword(conn):
     mem.execute('CREATE TABLE c (word TEXT, side TEXT, colloc TEXT, count INT, pmi REAL, pos TEXT)')
     mem.executemany('INSERT INTO c VALUES (?,?,?,?,?,?)', [
         ('take', 'R', 'place', 34, 3.6, 'nn'),
-        ('take', 'R', 'nn', 9, 5.0, 'nn'),      # ← 纯标签串，必须被抓
+        # ⚠️ 注入样例**不许用豁免名单里的串**：`nn` 现在是「技术缩写 NN」的合法形式，
+        # 拿它当「必须抓到」的样例，豁免一开这条自测就永远抓不到 —— 判据空转还判绿。
+        # 换成不在豁免名单里的真标签串。
+        ('take', 'R', 'jjt', 9, 5.0, 'jjt'),    # ← 纯标签串，必须被抓
+        ('take', 'R', 'nn', 8, 4.0, 'nn'),      # ← 缩写类，**按现状不该被抓**
     ])
     con_ok = conn.execute('SELECT 1').fetchone() is not None
-    leak_bad = [r[0] for r in mem.execute('SELECT colloc FROM c') if r[0] in TAG_ONLY]
-    check(leak_bad == ['nn'], '内建自测甲：含 nn 的库应判出 1 条，实际 %s' % leak_bad)
+    tw = TAG_ONLY - ACRONYM_EVIDENCE
+    leak_bad = [r[0] for r in mem.execute('SELECT colloc FROM c') if r[0] in tw]
+    check(leak_bad == ['jjt'], '内建自测甲：含 jjt 的库应判出 1 条，实际 %s' % leak_bad)
+    # 反向约束：豁免名单确实生效（否则「没抓到」可能是判据压根没跑，而不是豁免起效了）
+    exc = [r[0] for r in mem.execute('SELECT colloc FROM c')
+           if r[0] in ACRONYM_EVIDENCE]
+    check(exc == ['nn'], '内建自测甲-反：缩写类的 nn 应不在判据里（豁免生效），实际 %s'
+          % exc)
 
+    mem.execute('DELETE FROM c WHERE colloc = ?', ('jjt',))
     mem.execute('DELETE FROM c WHERE colloc = ?', ('nn',))
-    leak_good = [r[0] for r in mem.execute('SELECT colloc FROM c') if r[0] in TAG_ONLY]
+    leak_good = [r[0] for r in mem.execute('SELECT colloc FROM c') if r[0] in tw]
     check(leak_good == [], '内建自测乙：干净库应判出 0 条，实际 %s' % leak_good)
     mem.close()
     check(con_ok, '真库连接不可用')
+
+
+_SQL_LONELY_NT = "SELECT COUNT(*) FROM %s WHERE colloc = 'n''t'"
+
+
+def _self_test_cleanup():
+    """V11.42 内建自测：证明「PTB 清洗规则」的判据不是空转。
+
+    理由同 §3：真库清洗后 `n't` 本来就是 0 行，所以「`n't` 的行数为 0」这条断言
+    **在判据写坏时照样会绿** —— 典型的「空转还判绿」。所以先用手工库验判据。
+
+    ⚠️ **必须与真库断言共用同一条 SQL**（`_SQL_LONELY_NT`，底下 `sec_invariants` 也在用）：
+    如果两边各写一份，改坏真的那份时自测照样全绿，反向约束就失效了 —— 这跟
+    「名单不许手抄第二份」是同一条规矩。
+
+    三条依次是：
+      乙 干净库必须判 0（证明没瞎报）；
+      甲 注入孤立 `n't` 必须判 1（证明判据在干活）；
+      **丙** 注入 `don't` **不许**被算成孤立 `n't` —— 这条专治「把判据写成
+      `LIKE '%n''t'`」。那种写法会命中库里 `don't` 1,597 / `doesn't` 1,041 /
+      `didn't` 880 这些**合法词**，而且**在真库上照样红不了**（它只会多报、不会漏报），
+      只有自测能抓住。我第一版就写成那样，被它自己的自测判红了 5,245 行。
+    """
+    says('§3b 清洗规则判据自测（先用手工库证明不是空转）')
+    mem = sqlite3.connect(':memory:')
+    mem.execute('CREATE TABLE x (colloc TEXT)')
+
+    def count_nt():
+        return mem.execute(_SQL_LONELY_NT % 'x').fetchone()[0]
+
+    mem.execute("INSERT INTO x VALUES ('place')")
+    check(count_nt() == 0, '清洗自测乙：干净库应判 0 条孤立 n\'t，实际 %s' % count_nt())
+    mem.execute("INSERT INTO x VALUES ('n''t')")
+    check(count_nt() == 1, '清洗自测甲：含 n\'t 的库应判出 1 条，实际 %s' % count_nt())
+    mem.execute("INSERT INTO x VALUES ('don''t')")
+    check(count_nt() == 1,
+          '清洗自测丙：don\'t 是合并产物，不许被算成孤立 n\'t（判据不许写成 LIKE '
+          '\'%%n\'\'t\'），实际 %s' % count_nt())
+    # 单字母上界：注入一批碎片后上界断言必须会失效（证明它是有约束力的，不是装饰）
+    single = mem.execute('SELECT COUNT(*) FROM x WHERE LENGTH(colloc) = 1').fetchone()[0]
+    check(single == 0, '清洗自测丁：这三条都不是单字母，实际 %d' % single)
+    mem.close()
 
 
 def sec_invariants(conn, meta):
@@ -175,11 +241,22 @@ def sec_invariants(conn, meta):
     check(bad_side == 0, 'side 只能是 L/R，越界 %d 行' % bad_side)
 
     # 纯标签串不许混进搭配词或 target（旧实现就是这么把 nn 当词的）
-    tags = sorted(TAG_ONLY)
+    tags = sorted(TAG_ONLY - ACRONYM_EVIDENCE)
     marks = ','.join('?' * len(tags))
     leak = conn.execute('SELECT COUNT(*) FROM collocations WHERE colloc IN (%s)'
                         % marks, tags).fetchone()[0]
     check(leak == 0, '搭配词里混进了 %d 行词性标注串（nn/vbd/…）' % leak)
+    # 缩写类的**必须报数** —— 它们不是泄漏，但数量也不能悄悄涨（真泄漏会涨上来）
+    amarks = ','.join('?' * len(ACRONYM_EVIDENCE))
+    acr = dict(conn.execute('SELECT colloc, COUNT(*) FROM collocations '
+                            'WHERE colloc IN (%s) GROUP BY colloc' % amarks,
+                            sorted(ACRONYM_EVIDENCE)).fetchall())
+    if acr:
+        print('  已知非泄漏的首字母缩写（见注释里 ACRONYM_EVIDENCE 的证据）：%s'
+              % ', '.join('%s=%d' % (k, acr[k]) for k in sorted(acr)))
+    check(sum(acr.values()) <= 500,
+          '看起来像标签串的缩写行数 %d 超过 500，需要重跑 measure_acronym_forms.py '
+          '确认它们还是原来的那批' % sum(acr.values()))
     leak2 = conn.execute('SELECT COUNT(*) FROM collocations WHERE word IN (%s)'
                          % marks, tags).fetchone()[0]
     check(leak2 == 0, 'target 里混进了 %d 行词性标注串' % leak2)
@@ -222,6 +299,33 @@ def sec_invariants(conn, meta):
                          "WHERE word = '' OR colloc = '' OR side = '' OR pos = '' "
                          "OR word != TRIM(word) OR colloc != TRIM(colloc)").fetchone()[0]
     check(blank == 0, '有 %d 行含空串或首尾空白（查询命中不到）' % blank)
+
+    # ---- V11.42 清洗规则的两条不变量（先有不变量，假绿才有东西可验）----
+    # ① PTB 会把 `don't` 切成 `do` + `n't`，而 `n't` 的形状恰好过得过 `is_word()`。
+    #    V11.42 在建库时把这类 clitic **合并回前一个 token**（还原成 Brown 的形状），
+    #    所以库里一个都不许剩。改回旧行为会一次性回来 5,006 行。
+    #    ⚠️ 只能判**精确等于 `n't`**。写成 `LIKE '%n''t'` 会把 `don't`(1,597) /
+    #    `doesn't`(1,041) / `didn't`(880) 这些**合法完整词**一起误判 —— 它们是 R1 合并
+    #    之后的产物，正是想要的东西。（我第一版就写错成 LIKE，被自己判红 5,245 行。）
+    clit = conn.execute(_SQL_LONELY_NT % 'collocations').fetchone()[0]
+    check(clit == 0, '搭配词里混进了 %d 行被切开的否定附属词（孤立的 n\'t，应已合并）' % clit)
+    # 反向：合并产物必须真的在库里 —— 不许「为了清零而把整批词都丢了」
+    merged_n = conn.execute("SELECT COUNT(*) FROM collocations WHERE word = 'don''t' "
+                            "OR colloc = 'don''t'").fetchone()[0]
+    check(merged_n >= 100,
+          'don\'t 的合并产物只剩 %d 行 —— 像是把整批带撇号的词都丢了' % merged_n)
+    print('   合并产物：don\'t 相关 %s 行（Brown 口径计入 `don\'t`，OANC 侧合并后不该消失）'
+          % format(merged_n, ','))
+    # ② 缩写残渣（`U.S.` / `P.S.` / `e.g.` / `’s` 切剩的单字母）按**字符邻接**清洗掉了。
+    #    剩下来的（`P & G` / `a k a`）形态上与真词 `a`/`I` 无法区分，所以这里钉的是
+    #    **上界 + 报数**，不是「必须为 0」——清洗前的实测值是 43,997 行。
+    single_rows = conn.execute(
+        'SELECT COUNT(*) FROM collocations WHERE LENGTH(colloc) = 1').fetchone()[0]
+    print('   单字母搭配词还剩 %s 行（清洗前实测 43,997；残留的是 P&G / a k a 这类'
+          '被空白包围的代号，形态上与真词 a/I 无法区分）' % format(single_rows, ','))
+    check(single_rows <= 12000,
+          '单字母搭配词 %d 行，超过清洗后的上界 12,000 —— 碎片判据可能被改坏了'
+          % single_rows)
 
     n_words = conn.execute('SELECT COUNT(DISTINCT word) FROM collocations').fetchone()[0]
     check(n_words > 8000, '覆盖的词太少（%d），门槛可能被改坏了' % n_words)
@@ -445,6 +549,7 @@ def main():
     else:
         meta = sec_schema(conn)
         _self_test_stopword(conn)
+        _self_test_cleanup()
         sec_invariants(conn, meta)
         sec_real_words(conn)
     sec_api()

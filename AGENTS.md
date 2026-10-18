@@ -9,8 +9,8 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 5.23 万行（52,301），模块化单体**（不要因为规模考虑微服务）。
-（2026-10-17 V11.41 实测，`tests/measure_code_size.py` 可复现；
+**约 5.43 万行（54,298），模块化单体**（不要因为规模考虑微服务）。
+（2026-10-18 V11.42 实测，`tests/measure_code_size.py` 可复现；
 2026-10-16 清理前是 4.0 万，归档了 `static_old/` / `query_engine/` / 旧入口 `app.py`；
 精确数字与统计口径见 `docs/ARCHITECTURE.md` 第 1 节 / `docs/VERSION_HISTORY.md` 版本统计）
 
@@ -396,7 +396,8 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
   `/api/word/take/collocations` 的 `prosody.min_tokens` 存在 = ≥ V11.38；
   `/api/word-family/status` 有 `zipf_available` 且 `ranking` 为 `"zipf+brown"` = V11.39；
   `/api/wordnet/status` 有 `domain_kinds` 且 `synsets` 为 107,519 = V11.40；
-  `/api/pron-us/status` 有 `arpabet_tokens` 且 `words` 为 126,052 = V11.41。
+  `/api/pron-us/status` 有 `arpabet_tokens` 且 `words` 为 126,052 = V11.41；
+  `/api/word/take/collocations` 的 `stats.rows` ＞ 300 万 = V11.42（Brown 口径只有 149,123）。
 - 反过来，**前端静态文件是 Flask 按请求读盘的**，改完立刻生效，**不需要重启服务**。
 
 ---
@@ -496,6 +497,13 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 | **同一个词的第二种读音不是「另一个词」** | V11.41：CMUdict 用 `word(2)` / `(3)` / `(4)` 表示变体，共 **9,114** 条。当成新词 → `read` 的过去式读音覆盖现在时；当成重复丢掉 → 用户以为只有一种读法。做法：主键 `(word, variant)`，`variant` 从 **0 连续**（守卫断连续性），接口 `readings[]` 全给、**不裁剪**。**判据：源里出现「主键 + 后缀」且后缀是序号的，先问「这是不是同一实体的第 N 种表示」。** |
 | **重音符号的位置要算，不能凭直觉贴；更不许替源做修正** | V11.41：ARPAbet 只给元音编号，不给音节边界 —— 把 `ˈ` 贴在第一个辅音前会得到 `/dˈɪkʃənˌɛri/`（错），正确是 `/ˈdɪkʃəˌnɛɹi/`：**从元音往左取最长的合法音节首**（`stɹ` 整体合法、`ŋ` 永不做音节首 → `singer` = `/ˈsɪŋɚ/`）。同理 1,518 个复合词源里两个元音都标主重音，转写就出两个 `ˈ`，**不许擅自降成 `ˌ`** —— 那是改源。有损转写（三级重音、不标闪音/长音）必须写进 `scheme` / `stress_note` 由接口下发。 |
 | **「归一化」不是通则，要按源的形态量出来再决定** | V11.41：同一件「归一化」在两个源上结论**相反** —— OEWN 不做「下划线→空格」命中率从 97.30% 掉到 **57.84%**（掉 40 个百分点）；CMUdict 已经全小写、连字符写法与主库一致，做「连字符→空格」**反而少命中 206 个词形**。**别把上一项的结论当通则**：开工先跑 `tests/measure_*_coverage.py` 把几种归一化方案并排列出来，用数字选方案。 |
+| **「装得下」不是证明：换一个更大的源，隐式宽度/容量假设才会打红** | V11.42：共现对的键打包是 `(ti<<16)|ci`，隐含「搭配词表 < 65,536」。Brown 的 46,695 词型**恰好装得下**，所以这条假设一直藏着；换成 OANC（21 万词型）**直接把 assert 打红**。改成乘加 `ti*base+ci`，宽度不再靠猜。**判据：凡是「把两个整数打包成一个」的写法，先把「它假设了什么上界」写进注释并配 assert** —— 因为它在旧数据上永远不会红。 |
+| **`.get(k, 默认值)` 挡不住「键存在但值是 None」** | V11.42：`pos_of.get(b, '?')` 看起来很稳，但 PTB 的 `DT`/`PRP`/`MD` 映射后**真的存进去 `None`**，于是 `'pos:' + None` 炸 —— 而 Brown 时代这种词一个都没有，所以这条路径从没被走到过。**判据：当「值可能是 None」是设计的一部分时，默认值必须写成 `x.get(k) or '?'`，并且要有一次「值为 None」的实测（不是推理）。** |
+| **「更宽松」的门槛不等于更好的结果；投票要每个源分头投，不能合并后一起算** | V11.42：两个语料的词性标注体系不一致时，「合并后算优势词性」会让 **282 个正经词失去资格**（`act` 在 Brown 是 `nn`，在 OANC 被大量标成 `NNP`）。改用「**每个语料各投一票、任一够格就算**」，才有「加语料永远不会减少 target」这条硬性质，并且单语料时精确退化成旧口径（→ Brown 侧逐项可复现）。⚠️ **看起来更宽容的「任一词性出现够 5 次」实测会崩**：`a` 凭偶尔被标成 `nn`（"an A"）够格，一口气泡 **11,414 行**垃圾。**这类取舍只能在真数据上量出来。** |
+| **形状规则的「独立 token」可能是「整词」的子串 —— 否定判据别写 `endswith`** | V11.42：要识别 PTB 切出来的否定附属词 `n't`，写成 `surface.lower().endswith("n't")` 会把 Brown 里**完整的词** `don't`(489) / `didn't`(401) / `can't`(169) 全部误判 —— 因为独立 token 恰好是整词的后缀。必须写**精确等于**，并且把「Brown 侧这些词不许被判命中」钉进自检（这条是 `_self_test_oanc` 自检当场抓出来的）。 |
+| **「看起来像垃圾」的不一定该删：形态规则要先回原文看上下文** | V11.42：想删掉缩写残渣时，第一版判据是「单字母 + 紧邻句点」，命中的 `a`=12,010 / `i`=8,253 其实是 `Melissa A. Pershing` 的中间名、`S. cerevisiae` 的属名、`I.` 罗马数字，**全都合法**。改成「**只有前后都被空白包围的单字母才可能是真词**」（英语里只有 `a`/`I`）后命中面干净了，真词保留率 94.8%。**判据：删数据前先用真实上下文采样看一眼 —— `tests/measure_oanc_single_ctx.py` 就是干这个的。** |
+| **换数据源时，要证明「哪些库被重建了」，而不是只重跑相关守卫** | V11.42：改了 `brown_corpus.py`，而 `word_family.py` **也 import 它**（走 `tokenize()` 与 `iter_sentences(keep_case=True)`，跟搭配构建根本不是同一条路径）。所以「看起来没动」不算证据：必须用当前代码把 `word_family.db` 的 21,569 个词**逐条重算比对**（实测零差异）才能下「只有 `collocations.db` 受影响」的结论。脚本 `tests/measure_oanc_db_impact.py`。 |
+| **守卫判红也可能是判据写错了 —— 先把 schema 看清再改代码** | V11.42：断言写成「查询计划里必须有 `USING INDEX`」，而那两张表是 `WITHOUT ROWID` + 复合主键，SQLite 打的是 `USING PRIMARY KEY`（表本身就是聚簇 B 树，**本来就是最优路径**）→ 把正确的事实判成了红。真判据应该是「**不许出现 `SCAN`**」。**判据：写性能/执行计划断言前，先把 `sqlite_master` 里的 `sql` 打印出来看一眼。** |
 
 **已修（V11.31）**：两块换成 `node.hovering` / `edge.hovering` + `mouseover`/`mouseout` 切 class；`tooltip` 用无依赖 HTML div（`renderedPosition` 定位）；`cursor` 改容器元素的 `style.cursor`。实测：样式类告警 5 → 0，边三态回到 1.2/0.35、2.5/1、1.2/0.1。⚠️ 顺带发现同一类的另一处潜伏：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件（bundle 里 0 次）—— 那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。⚠️ 还有两个自己踩的坑：① 节点悬停的 `z-index` 必须**高于中心词的 9999**（cytoscape 同特异度时**后写的规则整体获胜**，写 1000 会把中心词压下去）；② **边没有 `position()`**（只有 `midpoint()`），定位拿不到就直接 `return` 会把提示内容一起吞掉 —— 文案要先写。**守卫（否则下次谁再写个 `:hover` 还是没人知道）**：无头回归新增**第 20 节**，把真实传给 `cytoscape()` 的样式表逐条比对属性名 + 伪类白名单（白名单由 `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取，CDN 版本一变就报错提醒重提）；`tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明它真的会红。 |
 

@@ -91,38 +91,113 @@ def pmi(c_pair, f_a, f_b, n_tok, window):
                     ((f_a / float(n_tok)) * (f_b / float(n_tok))), 2)
 
 
-def collect(zip_path=None, window=WINDOW, verbose=True):
-    """两遍流式扫描，返回 (freq, pos_of, targets, pairs)。"""
+def target_tag_of(pos_cnt, min_freq=MIN_TARGET_FREQ):
+    """**单个语料内部**判断这个词当不当 target：看它**在本语料里的优势词性**。
+    返回够格的那个词性，不够格返回 `None`。
+
+    Brown 时代就是这条规则（`freq>=5 且优势词性 ∈ TARGET_POS`），现在把「单个语料」
+    这四个字挑明，因为**跨语料取优势词性是错的**：两套标签体系不可直接比。
+    实测 OANC 的标注把普通名词大量标成 NNP（`act`：Brown `nn` 209/`vb` 74，
+    OANC `np` **1,680**/`nn` 623），一合并，`act` 的优势词性就翻成 `np`，
+    于是 `act`/`academy`/`administrator` 这批正经词**凭空失去 target 资格**（282 个）。
+
+    另外两件事（都是量出来的，不是想出来的）：
+      · 门槛用的是**这个语料自己**的频次而不是全语料频次。不这样就是让一个语料拿
+        零星 3 次出现去投票（实测会让 Brown 侧投出 24,913 票，远超它自己建库时的
+        11,282 个 target）；「没见够 5 次的语料不投票」也才对称。
+      · ⚠️ **试过、并已否决**的「更宽松」版本：「只要有任一 target 词性出现够 5 次就算」。
+        看着宽容，实测在 Brown 上就崩：`a`（23,195 次）因为偶被标成 `nn`（"an A"）
+        而够格，一次性灌入 **11,414 行**垃圾（同理 `i` 1,739 行 / `will` 1,384 / `can` 929），
+        同时反而丢掉 407 个低频正经词。**「更宽松」不等于「更好」。**
+    """
+    if sum(pos_cnt.values()) < min_freq:
+        return None
+    tag, _cnt = pos_cnt.most_common(1)[0]
+    return tag if tag in TARGET_POS else None
+
+
+def collect_sentences(sents_factory, window=WINDOW, verbose=True):
+    """单个语料：等价于 `collect_corpora([('corpus', factory)])`。
+
+    留着它是因为 `collect(zip_path)` 这条老调用链路要保证**逐项可复现**
+    （Brown 必须还是 `targets 11,282 / rows 149,123`）。
+    """
+    return collect_corpora([('corpus', sents_factory)], window, verbose)
+
+
+def collect_corpora(corpora, window=WINDOW, verbose=True):
+    """多个语料分别数一套词性，再合成一张共现表。
+
+    `corpora` = `[(名字, 工厂函数)]`。**target 资格由每个语料各投一票**（见
+    `target_tag_of` 的注释：跨语料取优势词性会把 `act` 这类词判死）。
+    票之间是「或」的关系 —— 于是有一条硬性质：**加语料永远不会减少 target**，
+    不像「合并后再算优势词性」那样会凭空丢掉 282 个词。
+
+    共现计数与 PMI 仍用**合并后**的频次（分布就该按整个语料算），
+    只有「谁有资格当 target」这一步是分开投票的。
+    """
     if verbose:
-        print('[1/2] 统计词频与词性 ...')
+        print('[1/2] 统计词频与词性（按语料分别记账）...')
     freq = Counter()
-    pos_cnt = {}
-    for toks in bc.iter_sentences(zip_path):
-        for w, t in toks:
-            freq[w] += 1
-            c = pos_cnt.get(w)
-            if c is None:
-                c = pos_cnt[w] = Counter()
-            c[t] += 1
-    pos_of = {w: c.most_common(1)[0][0] for w, c in pos_cnt.items()}
+    pos_all = {}
+    per = [(name, f, {}) for name, f in corpora]
+    for name, factory, bag in per:
+        for toks in factory():
+            for w, t in toks:
+                freq[w] += 1
+                c = pos_all.get(w)
+                if c is None:
+                    c = pos_all[w] = Counter()
+                c[t] += 1
+                pc = bag.get(w)
+                if pc is None:
+                    pc = bag[w] = Counter()
+                pc[t] += 1
+    pos_of = {w: c.most_common(1)[0][0] for w, c in pos_all.items()}
     n_tok = sum(freq.values())
 
-    targets = sorted((w for w in freq
-                      if freq[w] >= MIN_TARGET_FREQ and pos_of[w] in TARGET_POS),
-                     key=lambda w: (-freq[w], w))
+    # 投票：任一语料肯它就够格；记录它凭哪个语料的哪个词性够格（写库与报数都要）
+    targets = []
+    target_pos = {}
+    target_src = {}
+    for w in sorted(freq, key=lambda w: (-freq[w], w)):
+        for name, _factory, bag in per:
+            pc = bag.get(w)
+            if not pc:
+                continue
+            t = target_tag_of(pc)
+            if t:
+                targets.append(w)
+                target_pos[w] = t
+                target_src[w] = name
+                break
     tid = {w: i for i, w in enumerate(targets)}
     colloc_list = sorted(freq, key=lambda w: (-freq[w], w))
     cid = {w: i for i, w in enumerate(colloc_list)}
-    assert len(cid) < 65536, '搭配词 id 超过 16 位，需要扩宽键'
+    # 打包方式：`ti * base + ci`（**不是** `(ti << 16) | ci`）。
+    # 16 位打包是 Brown 时期的遗留假设：那时搭配词表 46,695 < 65,536 恰好装得下，
+    # 换了 21 万个词形的语料直接把 `assert` 打红 —— 这种「换规模才暴露」的假设最阴。
+    # 改成乘加之后宽度只受 Python int 限制，不必再猜上限。
+    #
+    # ⚠️ **不许拿「这个搭配词只出现 1 次、它肯定凑不出 2 次共现」去裁剪 `colloc_list`** ——
+    # 我试过，Brown 少了 72 行。因为共现次数的上界是 `min(fa,fb)×2W` 而不是 `freq[b]`：
+    # `af laue af` 里 `laue` 全语料就这一次，但左右各站一个 `af`，count 就是 2。
+    base = len(colloc_list) + 1
     if verbose:
-        print('      token %s / 词型 %s / target %s'
-              % (format(n_tok, ','), format(len(freq), ','), format(len(targets), ',')))
+        print('      token %s / 词型 %s / 可当搭配词 %s / target %s'
+              % (format(n_tok, ','), format(len(freq), ','),
+                 format(len(cid), ','), format(len(targets), ',')))
 
     if verbose:
         print('[2/2] 统计窗口 ±%d 共现（句内）...' % window)
     left = Counter()
     right = Counter()
-    for toks in bc.iter_sentences(zip_path):
+    def second_pass():
+        for _nm, f, _b in per:
+            for toks in f():
+                yield toks
+
+    for toks in second_pass():
         n = len(toks)
         for i in range(n):
             ti = tid.get(toks[i][0])
@@ -132,16 +207,37 @@ def collect(zip_path=None, window=WINDOW, verbose=True):
                 if i - k >= 0:
                     ci = cid.get(toks[i - k][0])
                     if ci is not None:
-                        left[(ti << 16) | ci] += 1
+                        left[ti * base + ci] += 1
                 if i + k < n:
                     ci = cid.get(toks[i + k][0])
                     if ci is not None:
-                        right[(ti << 16) | ci] += 1
+                        right[ti * base + ci] += 1
     if verbose:
         print('      去重共现对：左 %s / 右 %s'
               % (format(len(left), ','), format(len(right), ',')))
-    return dict(freq=freq, pos_of=pos_of, targets=targets, colloc_list=colloc_list,
-                left=left, right=right, n_tok=n_tok)
+    return dict(freq=freq, pos_of=pos_of, targets=targets, target_pos=target_pos,
+                target_src=target_src, corpora=[nm for nm, _f, _b in per],
+                colloc_list=colloc_list, left=left, right=right, n_tok=n_tok,
+                base=base)
+
+
+def collect(zip_path=None, window=WINDOW, verbose=True):
+    """只扫 Brown —— V11.36 的原入口，语义不变（`--apply` 前的数字必须能复现）。"""
+    return collect_sentences(lambda: bc.iter_sentences(zip_path), window, verbose)
+
+
+def corpora_factory(oanc_zip=None, written_only=False, brown_zip=None):
+    """`[(语料名, 工厂函数)]` —— `collect_corpora` 的输入。
+
+    ⚠️ 拿多个语料「拼成一个句子流」是不够的：那会让 target 资格由**合并后**的优势词性
+    决定，而 Brown 与 OANC 是两套标签体系，不可直接比（见 `target_tag_of` 的注释）。
+    必须分语料记账、分语料投票。
+    """
+    out = [('brown', lambda: bc.iter_sentences(brown_zip))]
+    if oanc_zip:
+        out.append(('oanc', lambda: bc.iter_sentences_oanc(oanc_zip,
+                                                           written_only=written_only)))
+    return out
 
 
 def build_rows(data, min_count=MIN_COUNT):
@@ -149,6 +245,7 @@ def build_rows(data, min_count=MIN_COUNT):
     freq, pos_of, targets = data['freq'], data['pos_of'], data['targets']
     colloc_list = data['colloc_list']
     n_tok = data['n_tok']
+    base = data['base']
     rows = []
     dropped = Counter()
     for side, pairs in (('L', data['left']), ('R', data['right'])):
@@ -156,9 +253,13 @@ def build_rows(data, min_count=MIN_COUNT):
             if c < min_count:
                 dropped['count'] += 1
                 continue
-            a = targets[key >> 16]
-            b = colloc_list[key & 0xFFFF]
-            pb = pos_of.get(b, '?')
+            a = targets[key // base]
+            b = colloc_list[key % base]
+            # ⚠️ `pos_of.get(b, '?')` 是不够的：默认值只在**键不存在**时生效，
+            # 而 PTB→Brown 的表外标签会让 `pos_of[w]` 真的等于 `None`（Brown 体系里
+            # 不存在 DT/PRP/MD 这类词的对应词性）。Brown alone 时一个这样的词都没有，
+            # 所以这行在 V11.36 里藏了很久，一换语料就炸在字符串拼接上。
+            pb = pos_of.get(b) or '?'
             if pb not in COLLOC_POS:
                 dropped['pos:' + pb] += 1
                 continue
@@ -168,7 +269,9 @@ def build_rows(data, min_count=MIN_COUNT):
     return rows, dropped
 
 
-def write_db(rows, out_path, data, min_count=MIN_COUNT, window=WINDOW):
+def write_db(rows, out_path, data, min_count=MIN_COUNT, window=WINDOW,
+             corpus_meta=None):
+    corpus_meta = dict(corpus_meta or {})
     tmp = out_path + '.tmp'
     if os.path.exists(tmp):
         os.remove(tmp)
@@ -181,18 +284,30 @@ def write_db(rows, out_path, data, min_count=MIN_COUNT, window=WINDOW):
             'VALUES (?, ?, ?, ?, ?, ?, ?)', rows)
         conn.executemany(
             'INSERT OR REPLACE INTO targets (word, freq, pos) VALUES (?, ?, ?)',
-            [(w, data['freq'][w], data['pos_of'][w]) for w in data['targets']])
+            # ⚠️ pos 写的是**使它当上 target 的那个词性**（`target_pos`），不是优势词性。
+            # 写成优势词性的话，`act` 这类词的 pos 会是 `np` —— 而 `np` 根本不在
+            # TARGET_POS 里，表就自相矛盾了。
+            [(w, data['freq'][w], data['target_pos'][w]) for w in data['targets']])
         meta = {
             'built_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'corpus': 'brown.zip',
+            'corpus': corpus_meta.pop('corpus'),
+            'corpora': '+'.join(corpus_meta.pop('corpora')),
             'corpus_files': str(len(bc.corpus_files())),
             'corpus_tokens': str(data['n_tok']),
             'window': str(window),
             'min_count': str(min_count),
             'min_target_freq': str(MIN_TARGET_FREQ),
+            # target 怎么定：**不再看优势词性**（两套标签体系合并会把 `act` 这类词挤出去），
+            # 而是「在某一个 target 词性上出现够 min_target_freq 次」。写在 meta 里，
+            # 否则守卫将来拿优势词性复算会得出另一个答案。
+            'target_rule': 'any-target-pos-with-%d-occurrences' % MIN_TARGET_FREQ,
             'targets': str(len(data['targets'])),
             'rows': str(len(rows)),
         }
+        # 语料来源的细节：谁读了多少篇、跳过了几篇、词性从哪套标签转来的。
+        # **「跳过」必须落在这里**：一篇 OANC 文档缺 `-hepple.xml` 就读不了，
+        # 但少读几篇不能只体现在「行数变少了」里（铁律 2：隐藏必须报数）。
+        meta.update(corpus_meta)
         conn.executemany('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)',
                          sorted(meta.items()))
         conn.commit()
@@ -210,9 +325,36 @@ def main():
     ap.add_argument('--zip', default=None)
     ap.add_argument('--window', type=int, default=WINDOW)
     ap.add_argument('--min-count', type=int, default=MIN_COUNT)
+    ap.add_argument('--oanc', default=None,
+                    help='把 OANC（XCES zip）并进语料；不指定就只扫 Brown')
+    ap.add_argument('--oanc-written-only', action='store_true',
+                    help='只接 written_* 体裁（丢掉 3.2M 词口语转写）')
     a = ap.parse_args()
 
-    data = collect(a.zip, a.window)
+    corpus_meta = {}
+    if a.oanc:
+        miss = bc.oanc_missing(a.oanc)
+        corpus_meta.update({
+            'corpora': ['brown.zip', 'OANC-1.0.1-UTF8.zip'],
+            'oanc_documents': str(len(bc.oanc_documents(a.oanc))),
+            'oanc_missing': str(len(miss)),
+            'oanc_mode': 'written-only' if a.oanc_written_only else 'all',
+            # 有损转写必须写进 meta —— PTB 里没有 Brown 的 do/be/hv 专属标签，
+            # 这层区分在换算时丢掉了（规则 30：不许悄悄过去）
+            'tagset': 'brown+ptb2brown',
+            'ptb_mapping_lossy': 'VBP->vb（do/have/be 的 Brown 专属标签在 PTB 里无对应）',
+        })
+        if miss:
+            print('  ⚠ OANC 缺标注文件 %d 篇（读了就 `.txt` 没有 `-hepple.xml` 的那几篇）：'
+                  % len(miss))
+            for n, why in miss[:5]:
+                print('     %s  ← 缺 %s' % (n, why))
+    else:
+        corpus_meta.update({'corpora': ['brown.zip'], 'tagset': 'brown'})
+    corpus_meta['corpus'] = ('brown.zip+OANC' if a.oanc else 'brown.zip')
+
+    factory = corpora_factory(a.oanc, a.oanc_written_only, a.zip)
+    data = collect_corpora(factory, a.window)
     rows, dropped = build_rows(data, a.min_count)
 
     words = {r[0] for r in rows}
@@ -226,12 +368,18 @@ def main():
           % (a.min_count, format(dropped['count'], ','),
              format(sum(v for k, v in dropped.items() if k != 'count'), ',')))
     print('  每个 target 平均 %d 行' % (len(rows) // max(1, len(words))))
+    # 新口径的副作用要报到明处：**主导用法不是 target 词性**的那些词
+    weak = sorted(w for w in data['targets']
+                  if data['pos_of'][w] not in TARGET_POS)
+    if weak:
+        print('  其中 %d 个 target 的**主导词性并不是 target 词性**（靠次要用法够格）：%s'
+              % (len(weak), ', '.join(weak[:8])))
 
     if not a.apply:
         print('\n[干跑] 没有写任何文件。加 --apply 才写 %s' % a.out)
         return 0
 
-    write_db(rows, a.out, data, a.min_count, a.window)
+    write_db(rows, a.out, data, a.min_count, a.window, corpus_meta)
     size = os.path.getsize(a.out)
     print('\n已写入 %s（%s B）' % (a.out, format(size, ',')))
 
