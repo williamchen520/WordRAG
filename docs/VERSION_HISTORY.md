@@ -3692,14 +3692,14 @@ python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
   **由 `tests/measure_code_size.py` 一条命令复现**）：
   后端 `.py` 41,476 行（web_service 8,002 + data_processing 11,297 + morpheme_processing 1,954
   + tests 19,569 + tools 654）、
-  前端 `.js` 9,570 行（`frontend/` 递归，**22 个文件** = 21 个模块 + `app.js`）、
+  前端 `.js` 9,572 行（`frontend/` 递归，**22 个文件** = 21 个模块 + `app.js`）、
   `css` 5,240 行、`html` 2,542 行，
-  合计 **58,828 行**
-  > ⚠️ V11.46 的增量（**按文件逐个列，可单独 `wc -l` 复核**，合计 **+481** = 58,828 − 58,347）：
+  合计 **58,830 行**
+  > ⚠️ V11.46 的增量（**按文件逐个列，可单独 `wc -l` 复核**，合计 **+483** = 58,830 − 58,347）：
   > `tests/` **+472 行**（`check_template_expressions.py` 307 新文件、`_falsify_v1146.py` 121 新文件、
   > `_falsify_v1126.py` **+84 −12**：新增共用的 `reverse_checks()`、`_INFLIGHT` 改成多文件字典；
   > `_falsify_v1145.py` **−28**：删掉自己的 `reverse_case` 实现、改成调共用那份），
-  > 前端 `.js` **+9 行**（`collocation-module.js`：`collocCorpusLabel` + 注释）；
+  > 前端 `.js` **+11 行**（`collocation-module.js` +9：`collocCorpusLabel` 与注释；`app.js` +2：`APP_VERSION` 与它上面那两行说明）；
   > `html` **+7 −7**（净 0：语料名三处换成 `{{ collocCorpusLabel }}`、撤掉「约 97%」那句、
   > 补回 `]`），`css` 0、`data_processing/` 0、`web_service/` 0。
   > ⚠️ 口径提醒：`.js` **只统计 `frontend/` 递归**，`tests/*.js`（4,090 行，含无头回归）

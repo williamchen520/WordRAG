@@ -13,9 +13,9 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **5.88 万行**（frontend 17,352 = js 9,570 + css 5,240 + html 2,542 /
+- **规模**：约 **5.88 万行**（frontend 17,354 = js 9,572 + css 5,240 + html 2,542 /
   data_processing 11,297 / web_service 8,002 / tests 19,569 / morpheme_processing 1,954 /
-  tools 654 = **58,828**）
+  tools 654 = **58,830**）
   （2026-10-18 V11.46 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
