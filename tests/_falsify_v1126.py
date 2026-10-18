@@ -143,19 +143,19 @@ CHECKS = [
 ]
 
 
-# 正在被「改坏」的那份文件的原始字节。信号处理与 finally 都靠它还原。
-_INFLIGHT = {'path': None, 'data': None}
+# 正在被「改坏」的文件原始字节。信号处理与 finally 都靠它还原。
+# V11.46：从单份改成 path → bytes 的字典 —— 反向约束要**同时**改源码与被放宽的判据，
+# 两份都得还原；只记一份的话，另一份会在异常/信号下停在坏状态里。
+_INFLIGHT = {}
 
 
 def _restore_inflight():
-    if _INFLIGHT['path'] is not None and _INFLIGHT['data'] is not None:
+    for path in list(_INFLIGHT):
         try:
-            with open(_INFLIGHT['path'], 'wb') as f:
-                f.write(_INFLIGHT['data'])
+            with open(path, 'wb') as f:
+                f.write(_INFLIGHT.pop(path))
         except Exception:
-            pass
-        _INFLIGHT['path'] = None
-        _INFLIGHT['data'] = None
+            _INFLIGHT.pop(path, None)
 
 
 def _on_signal(signum, frame):
@@ -222,8 +222,7 @@ def run_checks(checks, files, label, runner=None, red_marker='=== 无头运行�
         patched = norm.replace(old, new, 1)
         if crlf:
             patched = patched.replace('\n', '\r\n')
-        _INFLIGHT['path'] = path
-        _INFLIGHT['data'] = original
+        _INFLIGHT[path] = original
         try:
             with open(path, 'wb') as f:
                 f.write(patched.encode('utf-8'))
@@ -239,8 +238,7 @@ def run_checks(checks, files, label, runner=None, red_marker='=== 无头运行�
         finally:
             with open(path, 'wb') as f:
                 f.write(original)
-            _INFLIGHT['path'] = None
-            _INFLIGHT['data'] = None
+            _INFLIGHT.pop(path, None)
             after = md5(path)
             print('       还原 md5 %s %s' % (before, '一致' if before == after else '**不一致**'))
             if before != after:
@@ -248,6 +246,80 @@ def run_checks(checks, files, label, runner=None, red_marker='=== 无头运行�
 
     print('\n%s假绿检验%s（%d 项）' % (
         label, '全部命中' if problems == 0 else '有问题：%d 项' % problems, len(checks)))
+    return 1 if problems else 0
+
+
+def reverse_checks(cases, files, label, runner=None):
+    """反向约束驱动器（V11.46 从 `_falsify_v1145.py` 提上来共用）。
+
+    `cases` 每项 = (名字, [(target, old, new), ...], marker)。
+
+    判据：改坏之后，`marker`（那条**具体**的断言消息）必须**消失**。
+    消息还在 = 红的是别处，这条判据本来就是空转的。
+
+    ⚠ 按「消息消失」判，不按「整体变绿」判：坏源码配放宽的判据时，整体往往还是非 0
+      （别的章节照样抓得到），只有盯住那一条自己的消息才能证明它没空转。
+
+    返回 0 = 全部命中，1 = 有问题。
+    """
+    runner = runner or run_suite
+    _install_signal_handlers()
+
+    staleness = []
+    for name, patches, _marker in cases:
+        for target, old, _new in patches:
+            path = files[target]
+            text = open(path, 'rb').read().decode('utf-8').replace('\r\n', '\n')
+            if old not in text:
+                staleness.append('%s [%s]' % (name, target))
+    if staleness:
+        print('预检未通过：以下 %d 处找不到要改坏的片段（脚本已过时，未改动任何文件）：'
+              % len(staleness))
+        for s in staleness:
+            print('  - ' + s)
+        return 1
+
+    problems = 0
+    for name, patches, marker in cases:
+        paths = [files[t] for t, _o, _n in patches]
+        originals = [open(p, 'rb').read() for p in paths]
+        befores = [md5(p) for p in paths]
+        try:
+            for (target, old, new) in patches:
+                path = files[target]
+                buf = _INFLIGHT.get(path) or open(path, 'rb').read()
+                _INFLIGHT[path] = buf
+                text = buf.decode('utf-8')
+                crlf = '\r\n' in text
+                norm = text.replace('\r\n', '\n')
+                patched = norm.replace(old, new, 1)
+                if crlf:
+                    patched = patched.replace('\n', '\r\n')
+                with open(path, 'wb') as f:
+                    f.write(patched.encode('utf-8'))
+            _code, out = runner()
+        finally:
+            restored = True
+            for p, o, b in zip(paths, originals, befores):
+                with open(p, 'wb') as f:
+                    f.write(o)
+                _INFLIGHT.pop(p, None)
+                if md5(p) != b:
+                    print('       **还原 md5 不一致**：%s' % p)
+                    restored = False
+            if not restored:
+                problems += 1
+        gone = marker not in out
+        print('  %s %s' % ('HIT ' if gone else 'MISS', name))
+        print('       判据放宽后「%s」%s'
+              % (marker, '不再出现 → 原来确实是它抓的' if gone else '照样出现 → 判据空转'))
+        if not gone:
+            problems += 1
+            for line in out.splitlines():
+                if marker in line:
+                    print('       → ' + line.strip())
+    print('反向约束%s（%d 项）' % ('全部命中' if problems == 0 else '有问题：%d 项' % problems,
+                             len(cases)))
     return 1 if problems else 0
 
 

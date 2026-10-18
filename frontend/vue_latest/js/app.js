@@ -34,7 +34,9 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.45';
+// ⚠️ V11.46 起与 `API_VERSION` **不再同步**：这一版只改前端（模板少一个 `]` + 语料名改读
+//    `stats.corpus`），后端一行没动 → `API_VERSION` 停在 V11.45。两套号各自只对自己负责。
+var APP_VERSION = 'V11.46';
 
 // ==================== 图谱配置常量 ====================
 

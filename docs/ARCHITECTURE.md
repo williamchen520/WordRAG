@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **5.83 万行**（frontend 17,343 = js 9,561 + css 5,240 + html 2,542 /
-  data_processing 11,297 / web_service 8,002 / tests 19,097 / morpheme_processing 1,954 /
-  tools 654 = **58,347**）
-  （2026-10-18 V11.45 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **5.88 万行**（frontend 17,352 = js 9,570 + css 5,240 + html 2,542 /
+  data_processing 11,297 / web_service 8,002 / tests 19,569 / morpheme_processing 1,954 /
+  tools 654 = **58,828**）
+  （2026-10-18 V11.46 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -170,7 +170,16 @@
   三条形态坑：表是定向的（`(a,'L',b)` 与 `(b,'R',a)` 是同一批事件，两边都加就翻倍）、
   有 6,692 行自配对、`word` 列全是 target 而 `colloc` 有 28,078 个不是。
   **边按 PMI 排**（与搭配词相反：端点平均 zipf 4.71 vs 5.10）。
-  `API_VERSION` V11.44 → **V11.45**）
+  `API_VERSION` V11.44 → **V11.45**）；
+  **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
+  搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
+  修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，
+  从 V11.27 起 **19 个版本**在真实浏览器里都是一张白页 —— 而 `/` 一直是 200、HTML 一直完整、
+  后端探针全绿、无头自查读代码不编译模板、控制台只有一条 `[Vue warn]`、`pageerror` 为空。
+  第二处是搭配面板把语料名写死成「Brown」（后端 `stats.corpus` 早已是 `brown.zip+OANC`），
+  同一页的词族徽章写着「Brown + OANC」，自相矛盾。
+  **`API_VERSION` 不变，仍是 V11.45** —— 这是 V11.19 起「两套号相同」的第一次破例；
+  静态侧新增守卫 `tests/check_template_expressions.py`（22 项））
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -987,6 +996,8 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    📌 计数口径 = 自 V11.19 起的**第几次递增**，不是「第几个版本号」：
    V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)
    → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11) → V11.43(12) → V11.44(13) → V11.45(14)。
+   ⚠️ **V11.46 没有递增**：那一版后端一行没动 → 计数仍是 **14**，`API_VERSION` 仍是 **V11.45**
+   （`APP_VERSION` = V11.46）。这是 V11.19 起两套号第一次分开，**别当成漏改**。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
    所以 V11.45 在那里写「第十二次」、这里写「第十四次」，两个都对，**别把两套计数混着比**。）
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
@@ -1006,6 +1017,10 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    `curl /api/word/orchestra/cooccurrence` 有 `edges` 即 **V11.45**（这个接口 V11.44 及以前
    根本不存在；它与 `/collocations` 是两件事 —— 返回的是「一阶搭配词之间谁跟谁抱团」，
    如 `metropolitan–opera` PMI 8.9，**不新建库**，是同一张表的查询时派生视图）。
+   ⚠️ **上面全是后端探针，它们判不出「页面能不能渲染」**：V11.27～V11.45 这些探针条条正常，
+   而真实浏览器里是白屏。前端要单独一条：
+   `agent-browser eval "document.getElementById('app').children.length"` 必须 **> 0**
+   （白屏时是 **0**；`/` 的状态码、`curl | diff` 全都看不出区别）。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。

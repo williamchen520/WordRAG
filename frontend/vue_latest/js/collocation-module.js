@@ -230,6 +230,14 @@ window.createCollocationModule = function(ctx) {
         };
     });
 
+    // V11.46：语料名**只能来自后端 meta**（`brown.zip` / `brown.zip+OANC`）。
+    // 模板里原先写死「Brown 1160 万词符」—— V11.42 把语料换成 Brown+OANC 之后，
+    // 那个字面量就成了假话（而且和同一页词族徽章的「Brown + OANC」自相矛盾）。
+    // 与「门槛随库存、代码不写第二份」（铁律 18）同源。
+    var collocCorpusLabel = Vue.computed(function() {
+        return collocStats.value.corpus || '搭配语料';
+    });
+
     // 后端明确给出的「库没建」/「这个词在语料里没有够门槛的搭配」两种空状态，
     // 提示语必须不一样 —— 前者要做一次构建，后者是这个词的正常情况。
     var collocEmptyReason = Vue.computed(function() {
@@ -401,6 +409,7 @@ window.createCollocationModule = function(ctx) {
         collocLeft: collocLeft,
         collocRight: collocRight,
         collocStats: collocStats,
+        collocCorpusLabel: collocCorpusLabel,
         collocEmptyReason: collocEmptyReason,
         collocHidden: collocHidden,
         collocSideEmpty: collocSideEmpty,

@@ -24,7 +24,7 @@
 ⚠ 改坏形状的选择（规则 27）：一律保留参数个数与语法，
   不许用「让代码直接报错」来冒充 HIT —— 崩溃导致的红不是判据抓到的红。
 
-驱动器复用 `_falsify_v1126.run_checks`（同一份实现，不抄第二份）。
+驱动器复用 `_falsify_v1126.run_checks` / `reverse_checks`（同一份实现，不抄第二份）。
 
 用法：python tests/_falsify_v1145.py
 """
@@ -34,7 +34,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _falsify_v1126 import PY, ROOT, md5, run_checks  # noqa: E402
+from _falsify_v1126 import PY, ROOT, md5, reverse_checks, run_checks  # noqa: E402
 
 MY_FILES = {
     'api': ROOT + '/web_service/cooccurrence.py',
@@ -94,40 +94,12 @@ def run_guard():
 def reverse_case(label, api_old, api_new, guard_old, guard_new, marker):
     """反向约束：坏源码 + 被放宽的判据 → 那条**具体消息必须消失**。
 
-    消息还在 = 红的是别处，这条判据本来就是空转的。
+    V11.46：实现搬到 `_falsify_v1126.reverse_checks`（另一版检验也要用，
+    两份实现必然分叉）。这里只做参数适配，判据本身不在这里。
     """
-    paths = [MY_FILES['api'], MY_FILES['guard']]
-    originals = [open(p, 'rb').read() for p in paths]
-    befores = [md5(p) for p in paths]
-    try:
-        for p, o, (old, new) in zip(paths, originals,
-                                    [(api_old, api_new), (guard_old, guard_new)]):
-            text = o.decode('utf-8')
-            if old not in text:
-                print('  MISS %s（片段不在源码里：脚本过时，未改动任何文件）' % label)
-                return 1
-            with open(p, 'wb') as f:
-                f.write(text.replace(old, new, 1).encode('utf-8'))
-        _code, out = run_guard()
-    finally:
-        ok = True
-        for p, o, b in zip(paths, originals, befores):
-            with open(p, 'wb') as f:
-                f.write(o)
-            if md5(p) != b:
-                print('       **还原 md5 不一致**：%s' % p)
-                ok = False
-    if not ok:
-        return 1
-    gone = marker not in out
-    print('  %s %s' % ('HIT ' if gone else 'MISS', label))
-    print('       判据放宽后「%s」%s'
-          % (marker, '不再出现 → 原来确实是它抓的' if gone else '照样出现 → 判据空转'))
-    if not gone:
-        for line in out.splitlines():
-            if marker in line:
-                print('       → ' + line.strip())
-    return 0 if gone else 1
+    return reverse_checks(
+        [(label, [('api', api_old, api_new), ('guard', guard_old, guard_new)], marker)],
+        MY_FILES, 'V11.45', runner=run_guard)
 
 
 # ---------------------------------------------------------------- main

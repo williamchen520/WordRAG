@@ -583,14 +583,14 @@
                             </div>
 
                             <!-- 搭配网络（V11.36）：这个词怎么用 -->
-                            <!-- Brown 语料 100 万词符、窗口 ±4、句内；门槛与语料规模
-                                 全部由后端 stats 下发，前端不存阈值（铁律 12 同源）。 -->
+                            <!-- V11.46：语料名不写死 —— 从后端 stats.corpus 取（V11.42 起是
+                                 brown.zip+OANC，前端还写着「Brown」就是假话）。窗口与门槛同理。 -->
                             <div v-if="wordInfo" class="section">
                                 <div class="section-head-row">
                                     <h3>
                                         🧩 搭配
                                         <span v-if="collocStats.corpus_tokens" class="colloc-corpus">
-                                            Brown {{ (collocStats.corpus_tokens / 10000).toFixed(0) }} 万词符 · 窗口 ±{{ collocStats.window }}
+                                            {{ collocCorpusLabel }} {{ (collocStats.corpus_tokens / 10000).toFixed(0) }} 万词符 · 窗口 ±{{ collocStats.window }}
                                         </span>
                                     </h3>
                                     <span v-if="collocLoading" class="colloc-loading">查询中…</span>
@@ -602,13 +602,13 @@
                                 <div v-else-if="collocEmptyReason === 'db-missing'" class="colloc-note">
                                     搭配库尚未构建。运行
                                     <code>python data_processing/build_collocations.py --apply</code>
-                                    （约 2 分钟，只读 Brown 语料，不碰主库）后刷新本页。
+                                    （约 2 分钟，只读语料文件，不碰主库）后刷新本页。
                                 </div>
 
                                 <!-- 库在、这个词没有够门槛的搭配 —— 这是正常状态，不是错误 -->
                                 <div v-else-if="collocEmptyReason === 'no-data'" class="colloc-note">
-                                    Brown 语料里没有 <b>{{ collocWord }}</b> 够门槛（≥{{ collocStats.min_count }} 次）的搭配。
-                                    主库 141 万词形中约 97% 在百万词的语料里根本没出现过 ——
+                                    {{ collocCorpusLabel }} 里没有 <b>{{ collocWord }}</b> 够门槛（≥{{ collocStats.min_count }} 次）的搭配。
+                                    语料规模有限，低频词在里面可能一次都没出现过 ——
                                     这是语料规模的限制，不代表这个词没有搭配。
                                 </div>
 
@@ -2044,7 +2044,7 @@
                                     <div v-else class="quiz-question cz-question">
                                         <div class="cz-sentence">
                                             <template v-for="(p, i) in currentQuestion().parts" :key="'cz-' + i">
-                                                <span v-if="p.blank" :class="['cz-blank', { revealed: quizAnswered }">{{ quizAnswered ? p.t : '_____' }}</span>
+                                                <span v-if="p.blank" :class="['cz-blank', { revealed: quizAnswered }]">{{ quizAnswered ? p.t : '_____' }}</span>
                                                 <span v-else>{{ p.t }}</span>
                                             </template>
                                         </div>
