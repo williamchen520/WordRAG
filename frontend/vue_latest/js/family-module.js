@@ -214,9 +214,12 @@ window.createFamilyModule = function(ctx) {
     };
 
     // ---- V11.39：两个词频信号的展示 ----
-    // 一套是 wordfreq 的当代 Zipf 值，一套是 1961 年 Brown 的次数。
-    // **单位不同，绝不相加**（Zipf 是对数值、Brown 是次数），所以界面上并排两块，
-    // 各自带来源年份/口径，不许写成同一个「词频」。
+    // 一套是 wordfreq 的当代 Zipf 值，一套是书面语料的出现次数。
+    // **单位不同，绝不相加**（Zipf 是对数值、语料是次数），所以界面上并排两块，
+    // 各自带口径，不许写成同一个「词频」。
+    // V11.43：语料从「只有 Brown（100 万词，上个世纪中叶的文本）」换成
+    // 「Brown + OANC 书面（约 1,060 万词）」，界面上那个年份标注必须跟着撤掉 ——
+    // 数字没变、口径变了，留着就是撒谎（守卫 check_wordfreq §6 会逐字查）。
     var familyZipfBadge = function(m) {
         // `!(x > 0)` 而不是 `x === null`：库里不该有 0（词表最低 1.01），
         // 万一后端哪天把「查不到」写成 0，这里也**不许**渲染成 0.00
@@ -239,7 +242,8 @@ window.createFamilyModule = function(ctx) {
         return Number(m.freq).toLocaleString('en-US');
     };
     var familyBrownTitle = function(m) {
-        return '1961 年 Brown 语料（100 万词）出现 ' + familyBrownBadge(m) + ' 次。与上面的 Zipf 是两套口径，只用来排序，不相加';
+        return '书面语料（Brown + OANC，约 1,060 万词）里出现 ' + familyBrownBadge(m) +
+               ' 次。与上面的 Zipf 是两套口径，只用来排序，不相加';
     };
     var familyHasFreq = function(m) {
         return !!(familyZipfBadge(m) || familyBrownBadge(m));
@@ -253,7 +257,9 @@ window.createFamilyModule = function(ctx) {
         } else {
             parts.push('当代词频库未构建');
         }
-        if (s.brown && s.brown.covered) parts.push('1961 语料覆盖 ' + s.brown.covered + ' 个');
+        // 键名随 V11.43 从 `brown` 改成 `corpus`（语料不只 Brown 一家），
+        // 老库/老接口没有这个键时**这一句整个不显示**，不许退化成「覆盖 0 个」
+        if (s.corpus && s.corpus.covered) parts.push('语料词频覆盖 ' + s.corpus.covered + ' 个');
         return parts.join(' · ');
     });
     var familyRankingText = Vue.computed(function() {

@@ -504,7 +504,7 @@
                                             </p>
                                             <p class="family-signal-hint">
                                                 两套词频口径不同：<strong>当代</strong>是 wordfreq 的 Zipf 值（0–8 的对数尺度，越大越常用），
-                                                <strong>1961</strong> 是 Brown 语料的出现次数。<strong>只用来排序，不相加</strong>；
+                                                <strong>语料</strong>是 Brown + OANC 书面语料的出现次数。<strong>只用来排序，不相加</strong>；
                                                 「当代无」表示当代词表里没有这个词，<strong>不等于</strong>它罕见。
                                             </p>
                                             <div class="family-list">
@@ -549,7 +549,7 @@
                                                                 v-if="familyBrownBadge(m)"
                                                                 class="family-brown"
                                                                 :title="familyBrownTitle(m)"
-                                                            >1961 {{ familyBrownBadge(m) }} 次</span>
+                                                            >语料 {{ familyBrownBadge(m) }} 次</span>
                                                             <span v-if="!familyHasFreq(m)" class="family-freq-none">无词频信号</span>
                                                         </div>
                                                         <div class="family-shared">

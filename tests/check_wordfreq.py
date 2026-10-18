@@ -157,6 +157,29 @@ def sec_schema(conn):
             fcols = [r[1] for r in c3.execute('PRAGMA table_info(word_freq)')]
             check('zipf' not in fcols,
                   'word_family.db 的 word_freq 表不许加 zipf 列（两套单位不许并表）：%r' % fcols)
+
+            # ---- V11.43：词频语料必须是 Brown+OANC，退回「只有 Brown」必须被抓 ----
+            # 这是最安静的一种失败：语料缩回 1/10，词族顺序**看起来仍然合理**
+            # （Zipf 还是第一信号，语料频次只是次级判据），只有数字会变小。
+            n_freq = c3.execute('SELECT COUNT(*) FROM word_freq').fetchone()[0]
+            check(n_freq > 60000,
+                  'word_freq 只有 %d 个词 —— 词频语料可能被退回「只有 Brown」（21,569）'
+                  % n_freq)
+            the = c3.execute('SELECT freq FROM word_freq WHERE word = ?',
+                             ('the',)).fetchone()
+            check(the is not None and the[0] > 500000,
+                  '`the` 的语料频次 %r 太小 —— Brown+OANC 是 674,914，只扫 Brown 是 62,713'
+                  % (the and the[0]))
+            # 反向：**口径换了不许改变存储形状** —— 单字母与 1 次的词依然不入库
+            badf = c3.execute(
+                'SELECT COUNT(*) FROM word_freq WHERE LENGTH(word) < 2 OR freq < 2'
+            ).fetchone()[0]
+            check(badf == 0, 'word_freq 里有 %d 行不该入库的词（长度 < 2 或只出现 1 次）'
+                  % badf)
+            # 两条信号不许混：Zipf 是 0–8 的对数值，灌进来的话最大值不会超过 8
+            mx = c3.execute('SELECT MAX(freq) FROM word_freq').fetchone()[0]
+            check(mx > 100000,
+                  'word_freq 的最大频次只有 %r —— 像是把 Zipf 值（0–8）灌进来了' % mx)
         finally:
             c3.close()
 
@@ -355,8 +378,9 @@ def sec_api():
     check(st.get('zipf_available') is True, 'status 必须报 zipf_available=True')
     check(st.get('zipf_words') == 289023, 'zipf_words 应是 289,023，实际 %r'
           % st.get('zipf_words'))
-    check(st.get('ranking') == 'zipf+brown',
-          '两个信号都在时 ranking 应是 zipf+brown，实际 %r' % st.get('ranking'))
+    # V11.43：语料已是 Brown+OANC，ranking 代码里的 brown 改成 corpus
+    check(st.get('ranking') == 'zipf+corpus',
+          '两个信号都在时 ranking 应是 zipf+corpus，实际 %r' % st.get('ranking'))
     check(st.get('zipf_version') == '3.1.1', 'status 应报 package_version')
 
     r = client.get('/api/word-family/crypt?limit=8')
@@ -369,9 +393,18 @@ def sec_api():
     check(any(m['zipf'] for m in ms), '`crypt` 词族里应有人能拿到当代词频')
 
     sig = d.get('signals') or {}
-    check(sig.get('ranking') == 'zipf+brown', 'signals.ranking 不对：%r' % sig.get('ranking'))
+    check(sig.get('ranking') == 'zipf+corpus',
+          'signals.ranking 不对：%r' % sig.get('ranking'))
     check('当代词频' in (sig.get('ranking_text') or ''),
           '排序说明必须由接口下发且提到当代词频，实际 %r' % sig.get('ranking_text'))
+    # 反向约束：ranking_text 里不许再出现 1961 —— 语料换了，文案没跟着换就是撒谎
+    check('1961' not in (sig.get('ranking_text') or ''),
+          '排序说明还在说 1961，语料已换成 Brown+OANC：%r' % sig.get('ranking_text'))
+    cs = sig.get('corpus') or {}
+    check('corpus' in sig, 'signals 的词频覆盖键应叫 corpus（不再叫 brown）')
+    check('brown' not in sig, 'signals 里不该再有 brown 键：%r' % sorted(sig))
+    check(cs.get('total', 0) >= len(ms),
+          'signals.corpus.total 应是全部候选(%d)，实际 %r' % (len(ms), cs.get('total')))
     zs = sig.get('zipf') or {}
     check(zs.get('total', 0) >= len(ms), 'signals.zipf.total 应是全部候选(%d)而不是前 %d 条'
           % (zs.get('total', 0), len(ms)))
@@ -429,12 +462,15 @@ def sec_api():
         st2 = client.get('/api/word-family/status').get_json()
         check(st2.get('zipf_available') is False, '缺库时 zipf_available 必须是 False')
         check(st2.get('ranking') == 'corpus-freq',
-              '缺库时 ranking 应退回 corpus-freq（Brown 口径），实际 %r' % st2.get('ranking'))
+              '缺库时 ranking 应退回 corpus-freq（语料口径），实际 %r' % st2.get('ranking'))
         d2 = client.get('/api/word-family/crypt?limit=6').get_json()['data']
         check(all(m['zipf'] is None for m in d2['members']),
               '缺库时成员 zipf 必须全是 None，不许给 0')
-        check('1961' in (d2['signals'].get('ranking_text') or ''),
-              '缺库时排序说明必须改成「1961 语料词频」，实际 %r'
+        check('语料词频' in (d2['signals'].get('ranking_text') or ''),
+              '缺库时排序说明必须说「书面语料词频」，实际 %r'
+              % d2['signals'].get('ranking_text'))
+        check('1961' not in (d2['signals'].get('ranking_text') or ''),
+              '缺库时的排序说明还在说 1961，语料已换成 Brown+OANC：%r'
               % d2['signals'].get('ranking_text'))
         deg = zipf.get_word('the')
         check(deg['available'] is False and deg['reason'] == 'db-missing',
@@ -464,7 +500,12 @@ def sec_frontend():
         check(label not in mod,
               '模块里不许出现档位中文 %r —— 标签必须由接口下发（规则 17）' % label)
     # 前端也不许自己写「ranking 代码 → 文案」的映射
-    check('zipf+brown' not in mod, '模块里不许出现 ranking 代码 zipf+brown（文案由接口给）')
+    check('zipf+corpus' not in mod, '模块里不许出现 ranking 代码（文案由接口给）')
+    check('zipf+brown' not in mod, '模块里不许出现旧的 ranking 代码 zipf+brown')
+    # V11.43：徽标/提示里的「1961」必须撤掉 —— 语料换成 Brown+OANC 了
+    for f, src in (('family-module.js', mod), ('index.html', html)):
+        check('1961' not in src, '%s 里还在说 1961，语料口径已经换了' % f)
+    check('OANC' in mod, '语料口径必须写明是 Brown + OANC（Tooltip 里要说清来源）')
 
     for token in ('family-freq', 'family-zipf', 'family-brown', 'family-signal-note',
                   'family-signal-hint'):

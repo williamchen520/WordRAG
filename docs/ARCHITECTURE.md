@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **5.43 万行**（frontend 17,051 = js 9,407 + css 5,154 + html 2,490 /
-  data_processing 11,104 / web_service 7,627 / tests 15,908 / morpheme_processing 1,954 /
-  tools 654 = **54,298**）
-  （2026-10-18 V11.42 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **5.55 万行**（frontend 17,057 = js 9,413 + css 5,154 + html 2,490 /
+  data_processing 11,300 / web_service 7,694 / tests 16,838 / morpheme_processing 1,954 /
+  tools 654 = **55,497**）
+  （2026-10-18 V11.43 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -135,7 +135,20 @@
   **这是唯一被重建的库** —— `word_family.db` 虽共用同一个 `brown_corpus`，
   实测 21,569 个词的 `word_freq` **逐条比对零差异**（`tests/measure_oanc_db_impact.py` 可复跑）；
   **主库与另七个小库一条没动**，
-  `API_VERSION` V11.41 → **V11.42**）
+  `API_VERSION` V11.41 → **V11.42**）；
+  **V11.43 是连续第十次真改后端**（`web_service/word_family.py` 的词频表改走
+  `brown_corpus.union_sources`、7,627 → 7,694 行；`brown_corpus.py` 修好 `iter_sentences_union`
+  的旧签名 —— 它原来把同一个 `zip_path` 同时喂给 Brown 和 OANC，是**从没被用过的死代码**；
+  `data_processing/clean_collocations_single_letter.py` 新增 196 行，11,104 → 11,300 行；
+  **这一版前端也动了**（`family-module.js` 6 行 + `index.html` 1 行 + `style.css` 1 行，
+  把徽标上的「1961」撤掉 —— 数字没变、口径变了，留着就是撒谎））——
+  修的是 V11.42 留下的两个尾巴：「**词族排序的第二信号还在用 1961 年的 Brown**」与
+  「**搭配库里还留着 20,657 行单字母行**」。
+  词频 **21,569 → 68,847 词**（`the` 62,713 → 674,914），成员命中率 3.77% → 8.68%；
+  **排序口径一行没改**（Zipf 仍第一，语料大 10 倍也只多盖住 5 个百分点）。
+  删行 3,365,017 → **3,344,360 行**，保留行逐行 md5 一致、a/I 一条没误伤。
+  `word_family.db` 79.3 → **81.2 MB**，主库与另六个小库一条没动，
+  `API_VERSION` V11.42 → **V11.43**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -942,12 +955,14 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    **V11.40 因为新查询层 `oewn.py`、两个新接口 `/api/word/<w>/wordnet` 与
    `/api/wordnet/status` 而第九次递增**（→ **V11.40**）；
    **V11.42 因为 `brown_corpus.py` 新增语料适配层、`build_collocations.py` 支持多语料句子流
-   而第十一次递增**（→ **V11.42**）。
+   而第十一次递增**（→ **V11.42**）；
+   **V11.43 因为 `word_family.py` 的词频换成同一个 OANC 语料、`ranking` 代码从
+   `zipf+brown` 改成 `zipf+corpus` 而第十二次递增**（→ **V11.43**）。
    📌 计数口径 = 自 V11.19 起的**第几次递增**，不是「第几个版本号」：
    V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)
-   → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11)。
+   → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11) → V11.43(12)。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
-   所以 V11.42 在那里写「第九次」、这里写「第十一次」，两个都对，**别把两套计数混着比**。）
+   所以 V11.43 在那里写「第十次」、这里写「第十二次」，两个都对，**别把两套计数混着比**。）
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
    `curl /api/word/take/collocations` 有 `stats.min_count` 即 ≥ V11.36；
    `curl /api/word/bank/metadata` 有 `definition_tags` 即 ≥ V11.35；
@@ -956,7 +971,10 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    `curl /api/word/take/collocations` 的 `prosody.min_tokens` 存在即 V11.38；
    `curl /api/wordnet/status` 有 `domain_kinds` 即 V11.40（`synsets` = 107,519 才是真连上了库）；
    `curl /api/pron-us/status` 有 `arpabet_tokens` 即 V11.41（`words` = 126,052 才是真连上了库）；
-   `curl /api/word/take/collocations` 的 `stats.rows` ＞ 300 万即 V11.42（Brown 口径只有 149,123）。
+   `curl /api/word/take/collocations` 的 `stats.rows` ＞ 300 万即 V11.42（Brown 口径只有 149,123）；
+   `curl /api/word-family/status` 的 `ranking == "zipf+corpus"` 即 V11.43
+   （V11.39～V11.42 是 `zipf+brown`；`freq_words` = 68,847 才是真的换了语料，
+   Brown 口径是 21,569）。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。

@@ -463,15 +463,39 @@ def iter_sentences_oanc(zip_path=None, written_only=False, keep_case=False,
                 yield cur
 
 
-def iter_sentences_union(extra_factory=None, zip_path=None, written_only=False,
-                         keep_case=False):
-    """Brown + OANC 的句子流（重建搭配库时用）。`extra_factory` 用于测试注入。"""
+def union_sources(brown_zip=None, oanc_zip=None, written_only=True,
+                  keep_case=False):
+    """`[(语料名, 句子流工厂)]` —— **「用哪些语料」只有这一份清单**（规则 1）。
+
+    zip 不存在就**不进清单**（缺语料要降级，但不许假装用了）：清单会明显变短，
+    报数、守卫、测量脚本一眼都能看出来。
+
+    ⚠️ 与 `build_collocations.corpora_factory` 不是同一件事：那边必须**分语料**记账
+    （target 资格按语料分别投票），这里只给「不需要分语料」的调用方（词频表）。
+    """
+    out = []
+    b = brown_zip or default_zip()
+    if os.path.exists(b):
+        out.append(('brown', lambda: iter_sentences(b, keep_case=keep_case)))
+    o = oanc_zip or default_oanc_zip()
+    if os.path.exists(o):
+        out.append(('oanc', lambda: iter_sentences_oanc(o, written_only, keep_case)))
+    return out
+
+
+def iter_sentences_union(brown_zip=None, oanc_zip=None, written_only=True,
+                         keep_case=False, extra_factory=None):
+    """Brown + OANC 的句子流。`extra_factory` 用于测试注入（替换掉 OANC 那一支）。
+
+    ⚠️ 旧签名把同一个 `zip_path` 同时喂给 Brown 和 OANC —— 传 OANC 的路径会让
+    Brown 去打开一个 334 MB 的 OANC 包。分语料的两条路径必须分开。
+    """
     import itertools
-    oanc = iter_sentences_oanc(zip_path, written_only, keep_case)
-    brown = iter_sentences(zip_path=None, keep_case=keep_case)
     if extra_factory is not None:
-        return itertools.chain(brown, extra_factory())
-    return itertools.chain(brown, oanc)
+        b = brown_zip or default_zip()
+        return itertools.chain(iter_sentences(b, keep_case=keep_case), extra_factory())
+    return itertools.chain(*[f() for _n, f in union_sources(
+        brown_zip, oanc_zip, written_only, keep_case)])
 
 
 def _self_test_oanc():

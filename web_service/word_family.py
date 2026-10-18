@@ -59,7 +59,8 @@ LOG = logging.getLogger(__name__)
 _MAIN_DB = None      # 主库（大，只读）
 _FAMILY_DB = None    # 派生反查库（小，可重建）
 _BROWN_ZIP = None    # 词频语料（可选；缺失时排序退化为「义项数优先」）
-_ZIPF_DB = None      # 当代词频库（可选；缺失时排序退化为「Brown → 义项数」）
+_OANC_ZIP = None     # 现代语料（V11.43；可选，缺了就退回 Brown 一家）
+_ZIPF_DB = None      # 当代词频库（可选；缺失时排序退化为「语料词频 → 义项数」）
 _READY = None
 
 # ---------------------------------------------------------------- 词干归一
@@ -296,10 +297,16 @@ def set_brown_zip(path):
     _BROWN_ZIP = path
 
 
+def set_oanc_zip(path):
+    """现代语料（OANC 的 XCES zip）。不设则用仓库自带路径；文件缺失时只留 Brown。"""
+    global _OANC_ZIP
+    _OANC_ZIP = path
+
+
 def set_zipf_db(path):
     """当代词频库（`data/wordfreq.db`）。不设则用默认路径；缺失时排序自动降级。
 
-    **不把它并进 `_FAMILY_DB`**：两个库两个来源、两种单位（Zipf 值 vs 1961 年次数），
+    **不把它并进 `_FAMILY_DB`**：两个库两个来源、两种单位（Zipf 值 vs 语料次数），
     并进一张表就等于给「两个信号怎么并用」埋一个说不清的默认值。
     """
     global _ZIPF_DB
@@ -523,8 +530,14 @@ def _brown_zip_path(zip_path=None):
     return zip_path or _BROWN_ZIP or _default_brown_zip()
 
 
-def build_freq_table(conn, zip_path=None, verbose=True):
-    """把语料词频灌进 `word_freq` 表 —— 词族排序的主信号。
+def _oanc_zip_path(zip_path=None):
+    """OANC 路径 —— 指定了就不猜，没指定就用默认位置（`union_sources` 会验存在）。"""
+    return zip_path or _OANC_ZIP or brown_corpus.default_oanc_zip()
+
+
+def build_freq_table(conn, zip_path=None, oanc_zip=None, written_only=True,
+                     verbose=True):
+    """把语料词频灌进 `word_freq` 表 —— 词族排序的第二信号（第一信号是 Zipf）。
 
     为什么需要它：没有词频时只能靠「词短优先」当次序，结果 `port` 的词族排在最前的是
     aport / porta / porty（冷僻、单义项），而 transport 掉到第 122 名、portable 第 67 名，
@@ -536,32 +549,46 @@ def build_freq_table(conn, zip_path=None, verbose=True):
     V11.36 起**读哪些文件、怎么切 token 都交给 `brown_corpus`**：旧实现在
     `z.namelist()` 上无脑遍历，把 `CONTENTS` / `cats.txt` / `README` 三个元数据文件
     也当语料数了（`words` / `quotes` / `permission` / `typographical` 凭空多出几百次）。
+
+    V11.43 起语料从「1961 年 Brown 一家（1M token）」换成「Brown + OANC 书面
+    （10.6M token）」，与搭配库（V11.42）同一口径 —— **哪些语料、怎么切，问
+    `brown_corpus.union_sources`，这里不抄第二份清单**（规则 1）。
+    换的收益是覆盖率：随机 4,000 个词族成员，命中率 3.77% → 8.68%；
+    出镜最多的前 2 万个成员 18.89% → 34.74%（`tests/measure_family_freq_oanc.py`）。
     """
     conn.execute('DROP TABLE IF EXISTS word_freq')
     conn.execute('CREATE TABLE word_freq (word TEXT PRIMARY KEY, freq INTEGER NOT NULL)')
     conn.commit()
 
-    path = _brown_zip_path(zip_path)
-    if not path or not os.path.exists(path):
+    sources = brown_corpus.union_sources(_brown_zip_path(zip_path),
+                                         _oanc_zip_path(oanc_zip),
+                                         written_only, keep_case=True)
+    names = '+'.join(nm for nm, _f in sources)
+    if not sources:
         if verbose:
-            print('词频语料不存在（%s）——排序退化为「义项数优先」' % path)
+            print('词频语料一个都没有（Brown=%s / OANC=%s）——排序退化为「义项数优先」'
+                  % (zip_path, oanc_zip))
         return 0
 
     cnt = Counter()
-    for sent in brown_corpus.iter_sentences(path, keep_case=True):
-        for word, _tag in sent:
-            if word.islower():      # 只数全小写形式（专有名词判据，见 count_words）
-                cnt[word] += 1
+    for name, factory in sources:
+        n_sent = 0
+        for sent in factory():
+            for word, _tag in sent:
+                if word.islower():  # 只数全小写形式（专有名词判据，见 count_words）
+                    cnt[word] += 1
+            n_sent += 1
+        if verbose:
+            print('  %s：%s 句' % (name, format(n_sent, ',')))
     if verbose:
-        print('语料：%d 个文件 / %d 个 token'
-              % (len(brown_corpus.corpus_files(path)), sum(cnt.values())))
+        print('语料：%s / %s 个 token（小写）' % (names, format(sum(cnt.values()), ',')))
 
     # 只留出现 >= 2 次的词：语料里一次性出现的多半是拼写变体，噪声不值得占表
     rows = [(w, c) for w, c in cnt.items() if len(w) >= 2 and c >= 2]
     conn.executemany('INSERT OR REPLACE INTO word_freq (word, freq) VALUES (?, ?)', rows)
     conn.commit()
     if verbose:
-        print('词频表已建：%d 个词（语料 %s）' % (len(rows), os.path.basename(path)))
+        print('词频表已建：%d 个词（语料 %s）' % (len(rows), names))
     return len(rows)
 
 
@@ -591,10 +618,10 @@ def _zipf_map(words):
     """批量取**当代**词频（Zipf 值 + 档位）。库不在时返回空 dict（调用方降级）。
 
     ⚠️ 与 `_freq_map` 是**两个不同的信号**，不许合并成一个数：
-      `word_freq.freq`  1961 年 Brown 的**次数**（整数，21,569 个词形）
+      `word_freq.freq`  书面语料（Brown+OANC）里的**次数**（整数，67,331 个词形）
       `zipf`            wordfreq 的 **Zipf 值**（浮点 0–8，289,023 个词形）
     切换的理由是覆盖率：抽样 400 个词族的 5,719 个成员里，**5,486 个（95.93%）
-    在 Brown 里频次为 0** —— 旧的第一信号对 96% 的成员根本不存在，
+    在 1961 年的 Brown 里频次为 0** —— 旧的第一信号对 96% 的成员根本不存在，
     它们实际是在按「义项数」排。
     """
     return zipf_query.get_words(words, path=_ZIPF_DB)
@@ -616,16 +643,17 @@ def _rank_key(cand, shared_stems, zipf=0.0, freq=0, senses=0):
 
     依次比：当代词频（Zipf）-> 1961 Brown 次数 -> 义项数 -> 共享词干数 -> 词长 -> 词形。
 
-    **为什么 Zipf 排第一、Brown 次数排第二（而不是反过来、也不是把两者相加）**：
-      ① 覆盖率：抽样 400 个词族的 5,719 个成员，**95.93% 在 Brown 里频次为 0**，
-         用 Brown 打头等于对 96% 的成员没有信号；
-      ② 时代：Brown 是 **1961 年**的 100 万 token，wordfreq 是 Wikipedia + 字幕 +
-         新闻 + Twitter 的当代语料，正好补上 `internet` / `smartphone` 这类词；
-      ③ **两者单位不同，不许相加**（Zipf 是对数值 0–8，Brown 是次数）：所以这里
+    **为什么 Zipf 排第一、语料次数排第二（而不是反过来、也不是把两者相加）**：
+      ① 覆盖率：**同一批**随机 4,000 个词族成员，语料频次为 0 的比例
+         96.2%（旧 Brown 口径）→ 91.3%（Brown+OANC）—— 词族的长尾是派生词，
+         10M 级语料也只多盖住 5 个百分点，所以语料次数打头依然会让多数成员没有信号；
+      ② 时代：wordfreq 是 Wikipedia + 字幕 + 新闻 + Twitter 的当代语料，
+         正好补上 `internet` / `smartphone` 这类词；
+      ③ **两者单位不同，不许相加**（Zipf 是对数值 0–8，语料次数是整数）：所以这里
          只做**字典序**比较，量纲不一致的两项永远不会被加到一起；
-      ④ Brown 次数仍然有用 —— Zipf 只有 **562 个不同取值**，长尾里几千个词并列
-         （zipf 1.01 上就有 3,507 个词），此时用 Brown 次数做次级判据比用义项数更贴近
-         「有多常用」。
+      ④ 语料次数仍然有用 —— Zipf 只有 **562 个不同取值**，长尾里几千个词并列
+         （zipf 1.01 上就有 3,507 个词），此时用语料次数做次级判据比用义项数更贴近
+         「有多常用」。语料变大（1M → 10.6M token）之后，这一档能分开的词更多了。
     ⑤ 两者都没有时，退化路径与 V11.18 完全一致（义项数 -> 共享词干数 -> 词长），
        所以缺库不会让排序随机化，只是回到旧口径。
     """
@@ -742,7 +770,7 @@ def get_roots(word):
 
 
 def _has_freq_table():
-    """Brown 词频表在不在。**别用 `bool(freq)` 判**：那一族的候选可能一个都不在 Brown 里
+    """语料词频表在不在。**别用 `bool(freq)` 判**：那一族的候选可能一个都不在语料里
     （`crypt` 族 184 个成员命中 0 个），于是「信号有没有」会被读成「这一族有没有命中」，
     同一个库在不同词族上给出不同的 ranking 代码。"""
     try:
@@ -762,17 +790,20 @@ def _make_signals(cands, freq):
     """这一族的两个词频信号各覆盖了多少 —— **降级/缺数据必须报数**（铁律 10）。
 
     `cands` 是**排序后的全部候选**（不是截断后的前 20 个）：覆盖率描述的是这一族，
-    不是「第一屏」。`freq` 是 Brown 的次数表；`zipf` 覆盖率由查询层自己算。
+    不是「第一屏」。`freq` 是语料的次数表；`zipf` 覆盖率由查询层自己算。
+
+    V11.43：`ranking` 代码里的 `brown` 改成 `corpus` —— 语料早就不止 Brown 一家了，
+    接口字段继续叫 brown 就是在撒谎（`word_freq` 的键同步改名）。
     """
     zcov = zipf_query.coverage(cands, path=_ZIPF_DB)
-    bcov = sum(1 for c in cands if freq.get(c))
-    has_z, has_b = bool(zcov.get('available')), _has_freq_table()
-    if has_z and has_b:
-        code, text = 'zipf+brown', '当代词频 → 1961 语料词频 → 义项数'
+    ccov = sum(1 for c in cands if freq.get(c))
+    has_z, has_c = bool(zcov.get('available')), _has_freq_table()
+    if has_z and has_c:
+        code, text = 'zipf+corpus', '当代词频 → 书面语料词频 → 义项数'
     elif has_z:
-        code, text = 'zipf', '当代词频 → 义项数（1961 语料词频不可用）'
-    elif has_b:
-        code, text = 'corpus-freq', '1961 语料词频 → 义项数（当代词频库未构建）'
+        code, text = 'zipf', '当代词频 → 义项数（书面语料词频不可用）'
+    elif has_c:
+        code, text = 'corpus-freq', '书面语料词频 → 义项数（当代词频库未构建）'
     else:
         code, text = 'senses-only', '义项数 → 共享词干数（两个词频信号都不可用）'
     return {
@@ -789,12 +820,12 @@ def _make_signals(cands, freq):
             'source': zcov.get('source'),
             'reason': zcov.get('reason'),
         },
-        'brown': {
-            'available': has_b,
+        'corpus': {
+            'available': has_c,
             'total': len(cands),
-            'covered': bcov,
-            'missing': len(cands) - bcov,
-            'share': (bcov / len(cands)) if cands else None,
+            'covered': ccov,
+            'missing': len(cands) - ccov,
+            'share': (ccov / len(cands)) if cands else None,
         },
     }
 
@@ -954,7 +985,8 @@ def api_family_status():
             # 排序信号是否在位。语料缺失时排序逐级退化，接口照常工作，
             # 所以这个字段只是让前端/运维一眼看出「排出来的顺序凭什么」。
             # V11.39 起第一信号换成当代词频，取值有三种组合 + 全缺：
-            #   zipf+brown / zipf / corpus-freq / senses-only
+            #   zipf+corpus / zipf / corpus-freq / senses-only
+            #   （V11.43：名字里的 brown 改成 corpus，语料已是 Brown+OANC）
             try:
                 n = conn.execute('SELECT COUNT(*) FROM word_freq').fetchone()[0]
                 info['freq_words'] = n
@@ -963,7 +995,7 @@ def api_family_status():
                 info['freq_words'] = 0
             z = bool(info.get('zipf_available'))
             if z and n:
-                info['ranking'] = 'zipf+brown'
+                info['ranking'] = 'zipf+corpus'
             elif z:
                 info['ranking'] = 'zipf'
             elif n:
@@ -1002,7 +1034,12 @@ def main(argv=None):
     ap.add_argument('--main-db', default=None, help='主库路径（默认 data/unified_db/vocabulary.db）')
     ap.add_argument('--family-db', default=None, help='词族库路径（默认 data/word_family.db）')
     ap.add_argument('--brown', default=None,
-                    help='词频语料 zip（默认 data/sources/brown.zip；缺失则退化为义项数排序）')
+                    help='Brown 语料 zip（默认 data/sources/brown.zip）')
+    ap.add_argument('--oanc', default=None,
+                    help='把 OANC（XCES zip）并进词频语料；不指定就用默认路径下的 OANC，'
+                         '两个都不在则退化为义项数排序')
+    ap.add_argument('--oanc-all', action='store_true',
+                    help='连 OANC 的口语体裁也数进去（默认只数 written_*）')
     ap.add_argument('--query', default=None, help='建完顺手查一个词，例如 --query portable')
     a = ap.parse_args(argv)
 
@@ -1012,12 +1049,15 @@ def main(argv=None):
     set_main_db(a.main_db or os.path.join(root, 'data', 'unified_db', 'vocabulary.db'))
     set_family_db(a.family_db or os.path.join(root, 'data', 'word_family.db'))
     set_brown_zip(a.brown or _default_brown_zip())
+    set_oanc_zip(a.oanc)
 
     if a.build:
         print('主库: %s' % _MAIN_DB)
         print('词族库: %s' % _FAMILY_DB)
-        print('词频语料: %s' % _brown_zip_path())
-        build_index()
+        print('词频语料: %s' % '+'.join(
+            nm for nm, _f in brown_corpus.union_sources(
+                a.brown, a.oanc, not a.oanc_all, True)) or '（无）')
+        build_index(verbose=True)
 
     if a.freq_only:
         if not _FAMILY_DB or not os.path.exists(_FAMILY_DB):
@@ -1025,8 +1065,11 @@ def main(argv=None):
             return 1
         conn = _family_conn()
         try:
-            print('词频语料: %s' % _brown_zip_path())
-            build_freq_table(conn)
+            print('词频语料: %s' % '+'.join(
+                nm for nm, _f in brown_corpus.union_sources(
+                    a.brown, a.oanc, not a.oanc_all, True)) or '（无）')
+            build_freq_table(conn, zip_path=a.brown, oanc_zip=a.oanc,
+                             written_only=not a.oanc_all)
         finally:
             conn.close()
 

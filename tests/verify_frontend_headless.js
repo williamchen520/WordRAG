@@ -3542,12 +3542,12 @@ async function checkWordFreq() {
 
     // ---- 27.1 排序说明必须来自接口，不许前端自己拼 ----
     ex.familySignals.value = {
-        ranking: 'zipf+brown',
-        ranking_text: '当代词频 → 1961 语料词频 → 义项数',
+        ranking: 'zipf+corpus',
+        ranking_text: '当代词频 → 书面语料词频 → 义项数',
         zipf: { available: true, total: 184, covered: 25, missing: 159, share: 0.1359 },
-        brown: { available: true, total: 184, covered: 0, missing: 184, share: 0 }
+        corpus: { available: true, total: 184, covered: 0, missing: 184, share: 0 }
     };
-    if (ex.familyRankingText.value !== '当代词频 → 1961 语料词频 → 义项数') {
+    if (ex.familyRankingText.value !== '当代词频 → 书面语料词频 → 义项数') {
         say('  FAIL 排序说明没取自接口：' + JSON.stringify(ex.familyRankingText.value));
         ok = false;
     } else {
@@ -3593,14 +3593,24 @@ async function checkWordFreq() {
         say('  OK   查不到时 tooltip 明确写「不等于罕见」');
     }
 
-    // ---- 27.5 1961 的 Brown 次数单独一块，零次不渲染 ----
+    // ---- 27.5 语料次数单独一块，零次不渲染 ----
+    //      V11.43：徽标上的「1961」撤掉了（语料已是 Brown+OANC），
+    //      但「0 次不渲染」这条不变量没变 —— 不许渲染成「语料 0 次」。
     if (ex.familyBrownBadge(mkMember({ freq: 48 })) !== '48'
         || ex.familyBrownBadge(mkMember({ freq: 0 })) !== '') {
-        say('  FAIL Brown 徽标不对：' + JSON.stringify(
+        say('  FAIL 语料徽标不对：' + JSON.stringify(
             [ex.familyBrownBadge(mkMember({ freq: 48 })),
              ex.familyBrownBadge(mkMember({ freq: 0 }))])); ok = false;
     } else {
-        say('  OK   Brown 48 次渲染成「1961 48 次」，0 次不渲染（不是「1961 0 次」）');
+        say('  OK   48 次渲染成「语料 48 次」，0 次不渲染（不是「语料 0 次」）');
+    }
+    // 口径必须在 tooltip 里说清是哪个语料，不许留着「1961 年 Brown」的旧说法
+    var bt = ex.familyBrownTitle(mkMember({ freq: 48 }));
+    if (bt.indexOf('1961') >= 0 || bt.indexOf('OANC') < 0) {
+        say('  FAIL 语料 tooltip 还在说 1961 / 没说 OANC：' + JSON.stringify(bt));
+        ok = false;
+    } else {
+        say('  OK   语料 tooltip 写明 Brown+OANC，不再说 1961');
     }
 
     // ---- 27.6 两个信号都缺时才写「无词频信号」----
@@ -3615,15 +3625,30 @@ async function checkWordFreq() {
     // ---- 27.7 缺库降级：说「未构建」，不许假装覆盖 ----
     ex.familySignals.value = {
         ranking: 'corpus-freq',
-        ranking_text: '1961 语料词频 → 义项数（当代词频库未构建）',
+        ranking_text: '书面语料词频 → 义项数（当代词频库未构建）',
         zipf: { available: false, total: 184, covered: 0, missing: 184, share: null },
-        brown: { available: true, total: 184, covered: 12, missing: 172, share: 0.0652 }
+        corpus: { available: true, total: 184, covered: 12, missing: 172, share: 0.0652 }
     };
     const sum2 = ex.familySignalSummary.value;
-    if (sum2.indexOf('未构建') < 0 || sum2.indexOf('1961 语料覆盖 12 个') < 0) {
+    if (sum2.indexOf('未构建') < 0 || sum2.indexOf('语料词频覆盖 12 个') < 0) {
         say('  FAIL 缺库时的摘要不对：' + JSON.stringify(sum2)); ok = false;
     } else {
-        say('  OK   缺库时摘要说「当代词频库未构建」，并报出 1961 覆盖 12 个');
+        say('  OK   缺库时摘要说「当代词频库未构建」，并报出语料词频覆盖 12 个');
+    }
+    // 反向约束：老接口只给 `brown` 键时（V11.42 及更早），这一句必须整个不显示，
+    // 不许退化成「语料词频覆盖 0 个」—— 否则「没数据」会被读成「覆盖 0 个」。
+    ex.familySignals.value = {
+        ranking: 'zipf+brown',
+        ranking_text: '当代词频 → 语料词频 → 义项数',
+        zipf: { available: true, total: 184, covered: 25, missing: 159, share: 0.1359 },
+        brown: { available: true, total: 184, covered: 12, missing: 172, share: 0.0652 }
+    };
+    const sum3 = ex.familySignalSummary.value;
+    if (sum3 !== '共 184 个词 · 当代词频覆盖 25 个') {
+        say('  FAIL 老接口（键名 brown）的摘要不该补出语料覆盖：' + JSON.stringify(sum3));
+        ok = false;
+    } else {
+        say('  OK   老接口的 brown 键不再被当成 corpus，摘要不凭空多一段');
     }
 
     // ---- 27.8 坏响应兜底：signals 缺失 / 字符串都不许让模板炸 ----

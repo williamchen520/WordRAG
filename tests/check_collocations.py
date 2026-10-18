@@ -317,15 +317,33 @@ def sec_invariants(conn, meta):
     print('   合并产物：don\'t 相关 %s 行（Brown 口径计入 `don\'t`，OANC 侧合并后不该消失）'
           % format(merged_n, ','))
     # ② 缩写残渣（`U.S.` / `P.S.` / `e.g.` / `’s` 切剩的单字母）按**字符邻接**清洗掉了。
-    #    剩下来的（`P & G` / `a k a`）形态上与真词 `a`/`I` 无法区分，所以这里钉的是
-    #    **上界 + 报数**，不是「必须为 0」——清洗前的实测值是 43,997 行。
+    #    剩下来的（`P & G` / `a k a` / `T cells`）形态上与真词 `a`/`I` 无法区分，
+    #    字符邻接那条判据到这里就失效了 —— V11.43 起**按名单删干净**
+    #    （`data_processing/clean_collocations_single_letter.py`，默认干跑 + 逐行 md5 校验）。
+    #    代价实测是 0：这个库里 a/I **一条都没有**（Brown 标 `at`、OANC 标 `DT`，
+    #    都进不了内容词的 target/colloc 名单），所以这里钉的是 0，不是上界。
     single_rows = conn.execute(
         'SELECT COUNT(*) FROM collocations WHERE LENGTH(colloc) = 1').fetchone()[0]
-    print('   单字母搭配词还剩 %s 行（清洗前实测 43,997；残留的是 P&G / a k a 这类'
-          '被空白包围的代号，形态上与真词 a/I 无法区分）' % format(single_rows, ','))
-    check(single_rows <= 12000,
-          '单字母搭配词 %d 行，超过清洗后的上界 12,000 —— 碎片判据可能被改坏了'
-          % single_rows)
+    single_targets = conn.execute(
+        'SELECT COUNT(*) FROM collocations WHERE LENGTH(word) = 1').fetchone()[0]
+    check(single_rows == 0,
+          '单字母搭配词还剩 %d 行 —— 应已按名单删干净' % single_rows)
+    check(single_targets == 0,
+          '单字母 target 还剩 %d 行 —— target 侧是同一批对的镜像，也该删干净'
+          % single_targets)
+    # 反向约束：**删干净 ≠ 把单字母词都删了**。真词 a/I 一条都不该有；
+    # 一旦哪天真的冒出来，说明词性过滤改了，那时「按名单删」就不再代价为 0，
+    # 必须先停手（清理脚本自己也验这一条，两处共用同一个判据）。
+    ai_rows = conn.execute(
+        "SELECT COUNT(*) FROM collocations WHERE colloc IN ('a', 'i') "
+        "OR word IN ('a', 'i')").fetchone()[0]
+    check(ai_rows == 0, '真词 a/I 冒出来 %d 行 —— 词性过滤可能被改坏了' % ai_rows)
+    # 删行是改了数据的，必须写进 meta（守卫 §1 拿它对账）
+    cleaned = meta.get('cleaned_single_letter_rows')
+    check(cleaned is not None and int(cleaned) >= 0,
+          'meta 没记 cleaned_single_letter_rows（删了行不记账 = 说不清来源）')
+    print('   单字母行已按名单删干净（meta 记：删行 %s / 删 target %s）'
+          % (cleaned, meta.get('cleaned_single_letter_targets')))
 
     n_words = conn.execute('SELECT COUNT(DISTINCT word) FROM collocations').fetchone()[0]
     check(n_words > 8000, '覆盖的词太少（%d），门槛可能被改坏了' % n_words)
