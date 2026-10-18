@@ -35,6 +35,7 @@ measure_kaikki_morph.py —— 量「【词素切分】段里那 58 万行 kaikk
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import os
 import sqlite3
@@ -166,14 +167,31 @@ def load_baseline(path):
         sys.path[:] = saved
 
 
-def _per_source_lines(ah, mbs, eds):
+def _per_source_lines(ah, word, mbs, eds):
     """按 source 拆开各渲染几行，**直接问两个版本的被测纯函数**。
 
     口径一致的关键：脚本不另写渲染逻辑 ——
     「改之前」问 baseline 模块的 `_render_morpheme_block`（它内部不筛 type），
     「改之后」问当前模块的同名函数（它内部自己筛）。
+
+    ⚠️ 签名按版本分发：V11.51 是 `(mbs, eds)`，V11.52 起是 `(word, mbs, eds)`
+    （多了查询词，用来剔 `three → three` 那种平凡切分）。
+    **本脚本记录的 93→80 / 285→204 是 V11.51 当时的数**；现在再跑，
+    「改之后」那一侧会连 V11.52 的平凡切分一起剔，数字会更小 —— 那是对的，
+    两个版本叠在一起才是线上真实行为。
     """
     render = ah.AIHelper._render_morpheme_block
+    try:
+        nargs = len(inspect.signature(render).parameters)
+    except (TypeError, ValueError):
+        nargs = 2
+    if nargs >= 3:
+        out = {}
+        for src, mlist in (mbs or {}).items():
+            out[src] = render(word, {src: mlist}, {})
+        for src, ed in (eds or {}).items():
+            out[src] = out.get(src, []) + render(word, {}, {src: ed})
+        return out
     out = {}
     for src, mlist in (mbs or {}).items():
         out[src] = render({src: mlist}, {})
@@ -222,7 +240,7 @@ def section_bc(helper, base_mod, words):
         eds = md.get('etymology_detail_by_source') or {}
 
         if base_helper is not None:
-            before = _per_source_lines(base_mod, mbs, eds)
+            before = _per_source_lines(base_mod, w, mbs, eds)
             b_all = [l for ls in before.values() for l in ls]
             before_lines += len(b_all)
             before_chars += sum(len(l) for l in b_all)
@@ -238,7 +256,7 @@ def section_bc(helper, base_mod, words):
             #    所以分两个口径报：**单词段**（= 总长 − 总纲）与**总纲**本身。
             ctx_before += len(base_helper.build_context(AI_Q, [w], [info])) - len(RULE_BEFORE)
 
-        after = _per_source_lines(ai_helper, mbs, eds)
+        after = _per_source_lines(ai_helper, w, mbs, eds)
         a_all = [l for ls in after.values() for l in ls]
         after_lines += len(a_all)
         after_chars += sum(len(l) for l in a_all)

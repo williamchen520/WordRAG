@@ -123,9 +123,15 @@ DEEP_ANALYSIS_RULE_V115 = """【V11.5 严格性总纲 - 最高优先级，必须
 8. **回答结构**：先给基于数据的核心结论，再展开分析；不要写"好的""当然可以"之类客套话。
    无话可说时就直说"数据库中没有相关信息"，不要硬凑篇幅。
 
-9. **【词素切分】段只列词素**：段内每条都带 root / prefix / suffix 标注。
-   库中另有一批屈折与异体形式（如 `take → takes`），它们**不是词素**，
-   **不会出现在该段**，别当成词素去讲；要讲屈折变化，用【补充数据】里 ECDICT 的变形。
+9. **【词素切分】段只列真正的构词成分**：段内每条都带 root / prefix / suffix 标注。
+   库里另有三类东西**不是构词分析**，**不会出现在该段**，别拿它们当词素去讲：
+   · 屈折与异体形式（`take → takes`、`three → thre`）；
+   · 平凡记录 —— 单词素且就是该词本身或其词干
+     （`three → three`、`gives → give`、`places → place`）；
+   · 上两类的计数视图（词素数 / PRS特征 / 切分）。
+   因此**该段为空 = 库里这个词没有可讲的结构**，直说没有，
+   不要用【词源】或【补充数据】里的东西顶替，也不要自己去猜词素。
+   要讲屈折变化，用【补充数据】里 ECDICT 的变形。
 """
 
 
@@ -184,6 +190,24 @@ MORPH_DETAIL_LABEL = {'nmorph': '词素数',
 # 三个源上都是 0% 或 100%，所以按条目筛（而不是按来源名拉黑）**零误伤、零漏筛**；
 # 而且哪天某个源改了形状，这条判别式仍然对，写死来源名就不对了。
 MORPHEME_TYPES = ('root', 'prefix', 'suffix')
+
+# V11.52：规则屈折词尾。单词素 + 这些词尾 = 「平凡切分」（该剔）。
+# 同样是**先量出来**的（tests/measure_trivial_morph.py A 节，全表 31,116 条
+# morpholex 单词素记录，`word` 与 `form` 的差值分布）：
+#   +s     7,317（23.5%）  +ing  2,133（6.9%）  +ed  2,002（6.4%）
+#   +d     1,252（4.0%）   +'s     727（2.3%）  +es    522（1.7%）
+#   +ings    145          其余 74 种尾巴共 920 行，全是双写末辅音 + ing/ed
+#   （zipping→zip、wetted→wet、yodelled→yodel、wrappings→wrap）
+# **81 种尾巴里没有一个是派生词尾**（没有 +ation / +ment / +ness / +er）——
+# 这是本判据的安全证词：派生词尾一出现，这条判别式就会误伤真词素。
+INFLECTION_TAILS = ('ings', 'ing', 'ed', 'es', 's', "'s", 'd')
+# 末辅音双写后再接 ing / ed / ings：
+#   `zipping  → zip`    先从 `zipping` 剥掉 `ing` 得 `zipp`，再去掉双写的末位得 `zip`
+#   `wettings → wet`    剥掉 `ings` 得 `wett`，再去末位得 `wet`
+#   `yodelled → yodel`  剥掉 `ed`  得 `yodell`，再去末位得 `yodel`
+# ⚠️ `ings` 必须在这里：光靠 INFLECTION_TAILS 剥 `wettings` 会得到 `wett` ≠ `wet`，
+#    这条是守卫 §8.0 抓出来的（第一版漏了它）。
+DOUBLING_TAILS = ('ings', 'ing', 'ed')
 
 # 每个来源的显示上限。**超过就要报数**，见下面 `_render_extra_sources`。
 EXTRA_CAPS = {
@@ -851,8 +875,52 @@ class AIHelper:
     # `words.etymology_detail` 这一列**全表 238 万行 100% 非空**（哪怕是只装了
     # `{"etymology_templates": [], "head_templates": [...]}`），于是标题
     # 100% 会打、内容 22.5% 为空（实测数见 tests/measure_morpheme_block.py）。
+    # ------------------------------------------------------------------ 判据
     @staticmethod
-    def _render_morpheme_block(morphemes_by_source, etym_detail_by_source):
+    def _is_inflection_of(word, form):
+        """`form` 是不是 `word` 去掉一个规则屈折词尾之后的词干。
+
+        三种形态：
+          `three  → three`   完全相同
+          `gives  → give`    +s
+          `zipping → zip`    末辅音双写 + ing
+
+        反过来这些**不算**（它们是有信息的真切分，必须留着）：
+          `decision → decide + ion`   （两条词素，根本进不来）
+          `helper   → help + er`      （同上）
+
+        ⚠️ 只认**屈折**词尾，不认派生词尾。否则 `-acal → -ac` 这种真词素关系
+           会被误剔（它是 `-ac` + 派生后缀 `-al`，不是 `-ac` 的屈折形式）。
+           实测 81 种尾巴里没有一个是派生词尾（见 `INFLECTION_TAILS` 上方注释）。
+        """
+        w = (word or '').strip().lower()
+        f = (form or '').strip().lower()
+        if not w or not f:
+            return False
+        if w == f:
+            return True
+        for suf in INFLECTION_TAILS:
+            if w.endswith(suf) and w[:-len(suf)] == f:
+                return True
+        for suf in DOUBLING_TAILS:
+            if w.endswith(suf):
+                stem = w[:-len(suf)]
+                if len(stem) >= 2 and stem[-1] == stem[-2] and stem[:-1] == f:
+                    return True
+        return False
+
+    @staticmethod
+    def _is_trivial_morph(word, forms):
+        """平凡切分判据：**单词素**，且那条词素就是查询词本身或其屈折前的词干。
+
+        `three → three`、`gives → give`、`places → place` 都属于这一类 ——
+        渲染出来是「three 由 three 构成」，对 AI 是零信息。
+        """
+        return len(forms) == 1 and AIHelper._is_inflection_of(word, forms[0])
+
+    # ---------------------------------------------------------------- 渲染
+    @staticmethod
+    def _render_morpheme_block(word, morphemes_by_source, etym_detail_by_source):
         """渲染【词素切分】段，**只返回内容行**（不含标题）。
 
         Returns:
@@ -866,8 +934,14 @@ class AIHelper:
         ⚠️ 这里同时也**只认真词素**（`type` ∈ `MORPHEME_TYPES`）：
            kaikki 的形态学列装的是屈折 / 异体形式（`take → takes`），
            拦在渲染之前，别指望调用方先过滤一遍 —— 那样又会变成两份判据。
+
+        ⚠️ V11.52 起还要剔**平凡切分**（`three → three`、`gives → give`）：
+           某个 source 的词素列表若是平凡的，它在这一段里**一行都不出** ——
+           词素行与详情行（词素数 / PRS特征 / 切分）是同一条记录的两个视图，
+           只剔一半会留下 `切分={(three)}` 这种换个写法的同义反复。
         """
         lines = []
+        trivial = set()
         for m_src, mlist in (morphemes_by_source or {}).items():
             if not mlist:
                 continue
@@ -878,10 +952,15 @@ class AIHelper:
                      if isinstance(m, dict)
                      and m.get('type') in MORPHEME_TYPES
                      and m.get('form')]
-            if forms:
-                lines.append(f"  {m_src} 词素：{' + '.join(forms)}")
+            if not forms:
+                continue
+            # V11.52：平凡的一整源都不出。剔掉的条数同样在总纲第 9 条讲一次。
+            if AIHelper._is_trivial_morph(word, forms):
+                trivial.add(m_src)
+                continue
+            lines.append(f"  {m_src} 词素：{' + '.join(forms)}")
         for m_src, ed in (etym_detail_by_source or {}).items():
-            if not isinstance(ed, dict):
+            if not isinstance(ed, dict) or m_src in trivial:
                 continue
             bits = []
             for k in MORPH_DETAIL_KEYS:
@@ -1383,8 +1462,9 @@ class AIHelper:
                 # 而 `etymology_detail` 列 100% 非空 → 标题 100% 会打、22.5% 底下是空的。
                 morphemes_by_source = metadata.get('morphemes_by_source', {}) or {}
                 etym_detail_by_source = metadata.get('etymology_detail_by_source', {}) or {}
-                morph_lines = self._render_morpheme_block(morphemes_by_source,
-                                                         etym_detail_by_source)
+                morph_lines = self._render_morpheme_block(word,
+                                                          morphemes_by_source,
+                                                          etym_detail_by_source)
                 if morph_lines:
                     word_part.append("\n" + MORPH_BLOCK_HEADER)
                     word_part.extend(morph_lines)

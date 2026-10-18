@@ -31,15 +31,21 @@
      根因是判据落在「容器是否非空」而不是「渲染出几行」。现在渲染与判据
      共用 `_render_morpheme_block`，§6 两头都盯（空的不许有标题、
      有的不许被写成缺失），并禁止旧判据的源码残留。
+  §7 **只认真词素**：V11.51 把 kaikki 那 58 万行屈折 / 异体形式剔出去。
+  §8 **不许有平凡切分**：V11.52 把 `three → three`、`gives → give`
+     这类同义反复剔出去（单词素且就是该词本身或其屈折前的词干），
+     并**只认屈折词尾、不认派生词尾** —— 认了派生词尾就会把
+     `-acal → -ac` 这种真词素关系误剔掉。
 
 用法：
-    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 6 节
+    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 8 节
 """
 import io
 import json
 import os
 import sqlite3
 import sys
+from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'web_service'))
@@ -89,16 +95,36 @@ MORPH_EMPTY_WORDS = ('visuals', 'parapeted', 'technosceptics',
                      # 剔掉假词素后它们就一条都不剩 —— 属于「该红的那一半」。
                      'healthcare', 'obamacare', 'regularizer', 'drugome',
                      'coguarantor')
-MORPH_FULL_WORDS = ('videos', 'programme', 'tweeted', 'gives',
-                    'three', 'space')
+# ⚠️ V11.52 换过一批：原来这儿的 `videos` / `programme` / `tweeted` / `gives`
+#    在 V11.52 里**全部变成空的** —— 它们的数据本身就是平凡切分
+#    （`videos → video`、`tweeted → tweet`，词素行 == 词干）。
+#    V11.51 挑它们时只看见「morpholex 有数据」，没看见「那条数据是同义反复」。
+#    → 挑夹具**不能只看「有没有数据」，还要看「那份数据下一版还站不站得住」**。
+#    现在这批全是真真切分出来的多词素词（decide+ion、treat+ment、teach+er…）。
+MORPH_FULL_WORDS = ('decision', 'treatment', 'helper', 'teacher',
+                    'kindness', 'three')
 # V11.51：kaikki 与真词素源**同时有记录**的词。
 # 这些词最要紧：旧代码会给它们多打一行「kaikki 词素：…」，
 # 且这行的内容根本不是词素（实测 `three → free/t'ree/thre`、`told → tolds`）。
+# （`programme` 已挪走 —— 它 V11.52 之后整段是空的。）
 MORPH_MIXED_WORDS = ('three', 'space', 'decision', 'ball', 'told',
-                     'programme', 'source', 'likely')
+                     'source', 'likely')
+# V11.52：平凡 source 被剔掉之后**整段变空**的词
+# （`gives → give`、`places → place`、`england → england`）。
+MORPH_TRIVIAL_EMPTY = ('gives', 'places', 'seems', 'ways',
+                       'england', 'states', 'began', 'went',
+                       'stressed', 'branding', 'schooling', 'tags')
+# V11.52：少了平凡行、但**仍留有真内容**的词（多为 PIE 词根链顶着）。
+MORPH_TRIVIAL_KEPT = ('three', 'space', 'source', 'ball', 'told',
+                      'media', 'won', 'standard', 'decision', 'treatment')
 # 守卫**自己**的期望值。不许直接循环被测代码的 MORPHEME_TYPES：
 # 那样改坏清单时循环也跟着变短，被摘掉的那个 type 就没人再验了（假绿检验 E 项）。
 EXPECTED_MORPHEME_TYPES = ('root', 'prefix', 'suffix')
+# 同理，屈折词尾清单也要由守卫自己钉住：
+# 谁往里面加一个**派生**词尾（如 `er`），`helper → help` 就会被误剔。
+# 参考值来自 tests/measure_trivial_morph.py A 节（全表 81 种尾巴里 0 个派生）。
+EXPECTED_INFLECTION_TAILS = ('ings', 'ing', 'ed', 'es', 's', "'s", 'd')
+EXPECTED_DOUBLING_TAILS = ('ings', 'ing', 'ed')
 MORPH_Q = '帮我深度分析一下这个单词：它的核心含义、常见搭配、使用频率和记忆方法。'
 
 # 每个键：一个有数据的探针词。选词原则（与铁律 28 一致）：**别挑极端值**，
@@ -441,27 +467,27 @@ def sec6_morpheme_block():
     render = AIHelper._render_morpheme_block
 
     # 6.0 纯函数自检：不碰真库，喂「旧判据会误判成有数据」的假形状
-    check(render({}, {}) == [], '两个容器都空却渲染出了内容')
+    check(render('', {}, {}) == [], '两个容器都空却渲染出了内容')
     # 下面这个形状就是 22.5% 空标题的元凶：容器**非空**，但装的键一个都不认
     kaikki_shape = {'etymology_templates': [{'name': 'en-noun', 'args': {}}],
                     'head_templates': [{'name': 'en-noun', 'args': {},
                                         'expansion': 'x (plural xs)'}]}
-    check(render({}, {'kaikki': kaikki_shape}) == [],
+    check(render('', {}, {'kaikki': kaikki_shape}) == [],
           'etymology_detail 只有模板（渲染不出任何内容）却算成了有词素数据')
     # 全表 155,287 行 wordnet 的 `morphemes` 值全是空列表
-    check(render({}, {'wordnet': {'morphemes': []}}) == [],
+    check(render('', {}, {'wordnet': {'morphemes': []}}) == [],
           "wordnet 的 morphemes 是空列表，却渲染出了内容")
     # form 是空串 → 不出行（空串拼进「a + b」会变成凭空的词素）
-    check(render({'kaikki': [{'form': '', 'tags': ['plural']}]}, {}) == [],
+    check(render('', {'kaikki': [{'form': '', 'tags': ['plural']}]}, {}) == [],
           'form 是空串却渲染出了内容行')
     # 真内容必须出得来
-    one = render({'morpholex': [{'form': 'video', 'type': 'root'}]}, {})
+    one = render('qqzz', {'morpholex': [{'form': 'video', 'type': 'root'}]}, {})
     check(one == ['  morpholex 词素：video'],
           'morpholex 的 form 没被渲染出来：%r' % (one,))
-    seg = render({}, {'morpholex': {'segmentation': 'un+happy+ness'}})
+    seg = render('unhappiness', {}, {'morpholex': {'segmentation': 'un+happy+ness'}})
     check(seg == ['  morpholex：切分=un+happy+ness'],
           'segmentation 键没被渲染出来：%r' % (seg,))
-    nm = render({}, {'morpholex': {'nmorph': 2, 'prs_signature': 'A'}})
+    nm = render('qqzz', {}, {'morpholex': {'nmorph': 2, 'prs_signature': 'A'}})
     check(len(nm) == 1 and '词素数=2' in nm[0] and 'PRS特征=A' in nm[0],
           'nmorph / prs_signature 没被渲染出来：%r' % (nm,))
 
@@ -515,13 +541,13 @@ def sec7_morpheme_types():
     # 7.0 纯函数自检：喂「kaikki 形状」与「真词素形状」，各走一遍
     #     kaikki 的完整形状就是 form + tags，**没有 type**（全表 988,643 条 0 有）
     kaikki_only = {'kaikki': [{'form': 'takes', 'tags': ['plural']}]}
-    check(render(kaikki_only, {}) == [],
+    check(render('take', kaikki_only, {}) == [],
           '只有 form+tags、没有 type 的屈折形式被当成了词素：%r'
-          % (render(kaikki_only, {}),))
+          % (render('take', kaikki_only, {}),))
     # 同一个词源里有真有假 → 只留真的
     mixed = {'kaikki': [{'form': 'takes', 'tags': ['plural']}],
              'morpholex': [{'form': 'take', 'type': 'root'}]}
-    got = render(mixed, {})
+    got = render('qqzz', mixed, {})
     check(got == ['  morpholex 词素：take'],
           '真假混在一起时没把 kaikki 那条剔掉：%r' % (got,))
     # 三个词素类型都要认。
@@ -533,14 +559,14 @@ def sec7_morpheme_types():
           'MORPHEME_TYPES 变成 %r 了 —— 改清单要同步本守卫的 EXPECTED 与总纲第 9 条'
           % (MORPHEME_TYPES,))
     for t in EXPECTED_MORPHEME_TYPES:
-        one = render({'morpholex': [{'form': 'zz', 'type': t}]}, {})
+        one = render('qqzz', {'morpholex': [{'form': 'zz', 'type': t}]}, {})
         check(one == ['  morpholex 词素：zz'],
               'type=%s 的真词素被剔掉了：%r' % (t, one))
     # 反向：加一条**不在**清单里的 type → 必须剔除（否则清单只是摆设）
-    bad = render({'x': [{'form': 'zz', 'type': 'stem'}]}, {})
+    bad = render('qqzz', {'x': [{'form': 'zz', 'type': 'stem'}]}, {})
     check(bad == [], 'type=stem 不在 MORPHEME_TYPES 里却渲染出来了：%r' % (bad,))
     # 边角：type 对但 form 空 → 不能渲染出空词素
-    check(render({'morpholex': [{'form': '', 'type': 'root'}]}, {}) == [],
+    check(render('qqzz', {'morpholex': [{'form': '', 'type': 'root'}]}, {}) == [],
           'type 对但 form 是空串，却渲染出了内容行')
 
     # 7.1 真库：kaikki 与真词素源都有的词 → 渲染结果里**不许**出现 kaikki 行
@@ -580,8 +606,9 @@ def sec7_morpheme_types():
     rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
     i9 = rule.find('9. **')
     item9 = rule[i9:] if i9 >= 0 else ''
-    check('9. **【词素切分】段只列词素**' in rule,
-          '总纲里没有第 9 条「只列词素」—— 剔掉的东西没跟 AI 报备（隐藏必须报数）')
+    check('9. **【词素切分】段只列真正的构词成分**' in rule,
+          '总纲里没有第 9 条「只列真正的构词成分」'
+          ' —— 剔掉的东西没跟 AI 报备（隐藏必须报数）')
     check('ECDICT' in item9,
           '第 9 条没告诉 AI 去【补充数据】找屈折形式 —— AI 会直接答「数据库中没有」')
 
@@ -615,9 +642,186 @@ def sec7_morpheme_types():
           % unknown)
 
 
+# ------------------------------------------------------------------ V11.52 §8
+def sec8_trivial_morph():
+    says('§8 词素切分不许有平凡切分：three → three、gives → give（V11.52）')
+    _configure()
+    from ai_helper import (AIHelper, MORPH_BLOCK_HEADER, MORPHEME_TYPES,
+                           INFLECTION_TAILS, DOUBLING_TAILS)
+    import ai_helper as _ah
+
+    render = AIHelper._render_morpheme_block
+    is_infl = AIHelper._is_inflection_of
+    is_triv = AIHelper._is_trivial_morph
+
+    # 8.0 纯函数自检：判据本身（先钉「认什么」，再钉「渲染怎么用」）
+    #     正向：词干 + 规则屈折尾巴
+    for w, f in (('three', 'three'), ('gives', 'give'), ('places', 'place'),
+                 ('cats', 'cat'), ('zipping', 'zip'), ('wetted', 'wet'),
+                 ('walked', 'walk'), ('wettings', 'wet'),
+                 ("anderson's", 'anderson'), ('algebras', 'algebra')):
+        check(is_infl(w, f),
+              '判据漏了：%s → %s 明明是「词干 + 规则屈折」' % (w, f))
+    #     反向：**派生**词尾不算屈折。认了就会误伤真正有内容的词素关系。
+    #     ⚠️ 这是本判据最要紧的一条：`-acal → -ac` 是 -ac 加派生后缀 -al，
+    #        不是 -ac 的屈折形式，剔掉就是丢数据。
+    for w, f in (('-acal', '-ac'), ('helper', 'help'), ('teacher', 'teach'),
+                 ('readable', 'read'), ('kindness', 'kind'),
+                 ('creation', 'create'), ('government', 'govern')):
+        check(not is_infl(w, f),
+              '判据把派生词尾当成屈折了：%s → %s 会被误剔' % (w, f))
+    #     边角
+    check(not is_infl('', ''), '空 word / 空 form 被判成了屈折')
+    check(not is_infl('three', ''), 'form 是空串却被判成屈折')
+    #     两条词素不可能平凡（否则 `decide + ion` 就没了）
+    check(not is_triv('helper', ['help', 'er']),
+          '两条词素被判成平凡了 —— 真切分会被整条剔掉')
+
+    # 8.1 渲染层：平凡 source **整源不出**（词素行 + 详情行一起剔）
+    triv_src = {'morpholex': [{'form': 'three', 'type': 'root'}]}
+    triv_det = {'morpholex': {'nmorph': 1, 'prs_signature': '0,1,0',
+                              'segmentation': '{(three)}'}}
+    got = render('three', triv_src, triv_det)
+    check(got == [], '平凡切分没剔干净（词素行或详情行还留着）：%r' % (got,))
+    #     只剔一半也不行：详情行里的 `切分={(three)}` 是同一条同义反复
+    check(render('three', triv_src, {}) == [],
+          '平凡切分的「词素行」还留着')
+    check(render('three', {}, triv_det) != [],
+          '没有词素列表时不该牵连详情行（无从判断平凡）')
+    #     反向：真切分必须两行都在
+    real = render('helper',
+                  {'morpholex': [{'form': 'help', 'type': 'root'},
+                                 {'form': 'er', 'type': 'suffix'}]},
+                  {'morpholex': {'nmorph': 2, 'prs_signature': '0,1,1',
+                                 'segmentation': '{(help)}>er>'}})
+    check(real == ['  morpholex 词素：help + er',
+                   '  morpholex：词素数=2, PRS特征=0,1,1, 切分={(help)}>er>'],
+          '真切分被当成平凡剔掉了：%r' % (real,))
+    #     单词素、但 form 与查询词**没有屈折关系** → 必须留着。
+    #     ⚠️ 这条盯着 `len(forms) == 1` 后面那半句：
+    #        只判「单词素」而不判屈折关系的实现，会把 `take` 这种
+    #        与查询词无关的真正词素也剔掉（假绿检验 B 项）。
+    unrelated = render('qqzz', {'morpholex': [{'form': 'take', 'type': 'root'}]}, {})
+    check(unrelated == ['  morpholex 词素：take'],
+          '与查询词无关的词素被当成平凡剔掉了：%r' % (unrelated,))
+    #     平凡 source 与真 source 并存时，只剔平凡的那一个
+    both = render('three',
+                  {'morpholex': [{'form': 'three', 'type': 'root'}],
+                   'etymology_db': [{'form': 'ine-pro', 'type': 'root'},
+                                    {'form': '*tréyes', 'type': 'root'}]},
+                  {'morpholex': {'nmorph': 1}})
+    check(both == ['  etymology_db 词素：ine-pro + *tréyes'],
+          '平凡 source 与真 source 并存时剔错了：%r' % (both,))
+
+    # 8.2 真库：只剩平凡切分的词 → 整段消失，且边界如实报缺失
+    h = AIHelper(db_path=MAIN_DB)
+    for w in MORPH_TRIVIAL_EMPTY:
+        info = h.query_word_info(w)
+        if not info or 'error' in info:
+            check(False, '平凡空夹具 %s 在主库里查不到 —— 断言会空转' % w)
+            continue
+        mbs = (info.get('metadata', {}) or {}).get('morphemes_by_source') or {}
+        if 'morpholex' not in mbs:
+            check(False, '%s 的 morphemes_by_source 里没有 morpholex'
+                         ' —— 这个夹具失效了，换词' % w)
+            continue
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        check(not body,
+              '%s 只剩平凡切分，prompt 里却还有【词素切分】段：%r' % (w, body))
+        check('词素切分' in _morph_boundary(ctx),
+              '%s 已经没有可讲的词素结构，【数据边界】却没报缺失' % w)
+
+    # 8.3 真库：少了平凡行但仍留真内容的词
+    for w in MORPH_TRIVIAL_KEPT:
+        info = h.query_word_info(w)
+        if not info or 'error' in info:
+            check(False, '平凡夹具 %s 在主库里查不到 —— 断言会空转' % w)
+            continue
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        check(body, '%s 剔掉平凡切分后一条都不剩了 —— 夹具该挪到空夹具' % w)
+        for l in body:
+            if ' 词素：' not in l:
+                continue
+            forms = [x.strip() for x in l.split('词素：', 1)[1].split('+')]
+            check(not is_triv(w, forms),
+                  '%s 的【词素切分】里还留着平凡行：%s' % (w, l.strip()))
+            check(' '.join(forms).lower() != w.lower(),
+                  '%s 的【词素切分】里还有「%s 词素：%s」这种同义反复'
+                  % (w, w, w))
+
+    # 8.4 源码口径：清单由守卫钉死，别的清单不许另立
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check(tuple(INFLECTION_TAILS) == EXPECTED_INFLECTION_TAILS,
+          'INFLECTION_TAILS 变成 %r 了 —— 往里加派生词尾会开始误伤真词素'
+          % (INFLECTION_TAILS,))
+    check(tuple(DOUBLING_TAILS) == EXPECTED_DOUBLING_TAILS,
+          'DOUBLING_TAILS 变成 %r 了' % (DOUBLING_TAILS,))
+    check('def _render_morpheme_block(word,' in src,
+          '_render_morpheme_block 的第一个参数不是 word —— 判平凡需要查询词')
+    check('AIHelper._is_trivial_morph(word, forms)' in src,
+          '渲染前没调 _is_trivial_morph —— 判据与渲染分叉了')
+    # 报数落点：总纲第 9 条（一次性，不逐词加长 prompt）
+    # ⚠️ 先抠出第 9 条再判断：总纲别处也提到 ECDICT，整份匹配会空转。
+    rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
+    i9 = rule.find('9. **')
+    item9 = rule[i9:] if i9 >= 0 else ''
+    check('9. **【词素切分】段只列真正的构词成分**' in rule,
+          '总纲里没有第 9 条 —— 剔掉的东西没跟 AI 报备（隐藏必须报数）')
+    check('平凡记录' in item9,
+          '第 9 条没跟 AI 讲清「平凡记录不在该段」—— AI 会以为漏了数据')
+    check('ECDICT' in item9,
+          '第 9 条没告诉 AI 去【补充数据】找屈折形式')
+
+    # 8.5 数据形态哨兵（**抽样**，每 60 行取 1 行；全表真值在
+    #     tests/measure_trivial_morph.py 的 A / B 节）。
+    #     这里只报数与兜底，**不拿被测判据当期望值**（那样是自证）：
+    #     真正钉住清单的是 8.4 那两条等值断言。
+    check(tuple(MORPHEME_TYPES) == EXPECTED_MORPHEME_TYPES,
+          'MORPHEME_TYPES 变成 %r 了' % (MORPHEME_TYPES,))
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    scanned = 0
+    single = 0
+    suppressed = 0
+    left = 0
+    tails = Counter()
+    for w, raw in conn.execute(
+            'SELECT word, morphemes FROM words WHERE (rowid % 60) = 0 '
+            "AND morphemes IS NOT NULL AND morphemes != '' AND morphemes != '[]'"):
+        try:
+            ms = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        keep = [m for m in ms if isinstance(m, dict)
+                and m.get('type') in MORPHEME_TYPES and m.get('form')]
+        if len(keep) != 1:
+            continue
+        single += 1
+        scanned += 1
+        ww = (w or '').lower()
+        f = keep[0].get('form', '').strip().lower()
+        if is_infl(ww, f):
+            suppressed += 1
+        elif ww.startswith(f) and ww != f:
+            left += 1
+            tails[ww[len(f):]] += 1
+    conn.close()
+    check(scanned > 50,
+          '哨兵只扫到 %d 条单词素记录 —— 抽样太稀，这条节会空转' % scanned)
+    check(suppressed > 20,
+          '哨兵只剔掉 %d 条 —— 判据在真库上几乎没生效，可能已经被绕过去了'
+          % suppressed)
+    print('      · 单词素记录 %d 条 → 判据剔 %d 条、留 %d 条（留的是派生/其他，'
+          '属于安全方向）' % (single, suppressed, left))
+    if tails:
+        print('      · 留着的那些尾巴（前 6）：%s'
+              % ', '.join('+%s×%d' % (t, n) for t, n in tails.most_common(6)))
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.50 AI 上下文守卫（6 节）')
+    print('check_ai_context —— V11.52 AI 上下文守卫（8 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -635,6 +839,7 @@ def main():
     sec5_source_text()
     sec6_morpheme_block()
     sec7_morpheme_types()
+    sec8_trivial_morph()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])
