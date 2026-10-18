@@ -36,7 +36,9 @@
     ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 6 节
 """
 import io
+import json
 import os
+import sqlite3
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,8 +84,21 @@ RENDERED_BLOCK_MARK = '\n【补充数据】（以下同样逐条来自本地数�
 #     屈折变位表，等 V11.51 把它们剔掉后，只有 morpholex 的行还站得住。
 #     （夹具不许选「下一版就会消失」的样本，否则守卫会突然失效。）
 MORPH_EMPTY_WORDS = ('visuals', 'parapeted', 'technosceptics',
-                     'duomining', 'untermeyer', 'underaids')
-MORPH_FULL_WORDS = ('videos', 'programme', 'tweeted', 'gives')
+                     'duomining', 'untermeyer', 'underaids',
+                     # V11.51：这 5 个词**只有 kaikki 的形态学记录**（屈折 / 异体形式），
+                     # 剔掉假词素后它们就一条都不剩 —— 属于「该红的那一半」。
+                     'healthcare', 'obamacare', 'regularizer', 'drugome',
+                     'coguarantor')
+MORPH_FULL_WORDS = ('videos', 'programme', 'tweeted', 'gives',
+                    'three', 'space')
+# V11.51：kaikki 与真词素源**同时有记录**的词。
+# 这些词最要紧：旧代码会给它们多打一行「kaikki 词素：…」，
+# 且这行的内容根本不是词素（实测 `three → free/t'ree/thre`、`told → tolds`）。
+MORPH_MIXED_WORDS = ('three', 'space', 'decision', 'ball', 'told',
+                     'programme', 'source', 'likely')
+# 守卫**自己**的期望值。不许直接循环被测代码的 MORPHEME_TYPES：
+# 那样改坏清单时循环也跟着变短，被摘掉的那个 type 就没人再验了（假绿检验 E 项）。
+EXPECTED_MORPHEME_TYPES = ('root', 'prefix', 'suffix')
 MORPH_Q = '帮我深度分析一下这个单词：它的核心含义、常见搭配、使用频率和记忆方法。'
 
 # 每个键：一个有数据的探针词。选词原则（与铁律 28 一致）：**别挑极端值**，
@@ -488,6 +503,118 @@ def sec6_morpheme_block():
     check(_ah.MORPH_BLOCK_HEADER == hdr, '守卫读到的标题常量与 ai_helper 不一致')
 
 
+# ------------------------------------------------------------------ V11.51 §7
+def sec7_morpheme_types():
+    says('§7 词素切分只认真词素：kaikki 的屈折形式不许混进来（V11.51）')
+    _configure()
+    from ai_helper import AIHelper, MORPHEME_TYPES, MORPH_BLOCK_HEADER
+    import ai_helper as _ah
+
+    render = AIHelper._render_morpheme_block
+
+    # 7.0 纯函数自检：喂「kaikki 形状」与「真词素形状」，各走一遍
+    #     kaikki 的完整形状就是 form + tags，**没有 type**（全表 988,643 条 0 有）
+    kaikki_only = {'kaikki': [{'form': 'takes', 'tags': ['plural']}]}
+    check(render(kaikki_only, {}) == [],
+          '只有 form+tags、没有 type 的屈折形式被当成了词素：%r'
+          % (render(kaikki_only, {}),))
+    # 同一个词源里有真有假 → 只留真的
+    mixed = {'kaikki': [{'form': 'takes', 'tags': ['plural']}],
+             'morpholex': [{'form': 'take', 'type': 'root'}]}
+    got = render(mixed, {})
+    check(got == ['  morpholex 词素：take'],
+          '真假混在一起时没把 kaikki 那条剔掉：%r' % (got,))
+    # 三个词素类型都要认。
+    # ⚠️ 循环必须走**守卫自己的期望值**，不能走 `MORPHEME_TYPES`：
+    #     那样「把清单缩成 ('root',)」这个改动会同时改掉循环本身，
+    #     suffix / prefix 就没人再验了 —— 守卫跟着被测代码一起变 = 自证。
+    #     清单本身的取值由下面那条等值断言钉住。
+    check(tuple(MORPHEME_TYPES) == EXPECTED_MORPHEME_TYPES,
+          'MORPHEME_TYPES 变成 %r 了 —— 改清单要同步本守卫的 EXPECTED 与总纲第 9 条'
+          % (MORPHEME_TYPES,))
+    for t in EXPECTED_MORPHEME_TYPES:
+        one = render({'morpholex': [{'form': 'zz', 'type': t}]}, {})
+        check(one == ['  morpholex 词素：zz'],
+              'type=%s 的真词素被剔掉了：%r' % (t, one))
+    # 反向：加一条**不在**清单里的 type → 必须剔除（否则清单只是摆设）
+    bad = render({'x': [{'form': 'zz', 'type': 'stem'}]}, {})
+    check(bad == [], 'type=stem 不在 MORPHEME_TYPES 里却渲染出来了：%r' % (bad,))
+    # 边角：type 对但 form 空 → 不能渲染出空词素
+    check(render({'morpholex': [{'form': '', 'type': 'root'}]}, {}) == [],
+          'type 对但 form 是空串，却渲染出了内容行')
+
+    # 7.1 真库：kaikki 与真词素源都有的词 → 渲染结果里**不许**出现 kaikki 行
+    h = AIHelper(db_path=MAIN_DB)
+    for w in MORPH_MIXED_WORDS:
+        info = h.query_word_info(w)
+        if not info or 'error' in info:
+            check(False, '混合夹具 %s 在主库里查不到 —— 后面两条断言会空转' % w)
+            continue
+        md = info.get('metadata', {}) or {}
+        srcs = (md.get('morphemes_by_source') or {}).keys()
+        if 'kaikki' not in srcs:
+            check(False, '%s 的 morphemes_by_source 里没有 kaikki'
+                         ' —— 这个夹具失效了，换词' % w)
+            continue
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        check(body, '%s 剔掉 kaikki 之后一条词素都没有了 —— 夹具该挪到空夹具' % w)
+        # 「X 词素：a + b」这种行本身也要在 —— 否则整段可能只剩
+        # 「morpholex：词素数=1, PRS特征=…」那种详情行，词素其实一条没给。
+        check(any(' 词素：' in l for l in body),
+              '%s 的【词素切分】里连一条「X 词素：……」都没有了：%r' % (w, body[:1]))
+        check(not any(l.startswith('kaikki') for l in body),
+              '%s 的【词素切分】里还留着 kaikki 行：%r' % (w, body[:1]))
+        # 顺带把被剔掉的那批形式挡在整段 prompt 之外（不只是本段）
+        check('kaikki 词素：' not in ctx,
+              '%s 的 prompt 里还有「kaikki 词素：」—— 屈折形式换个位置又混进来了' % w)
+
+    # 7.2 源码口径：判别式必须是常量，且渲染里真的用了它
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check('MORPHEME_TYPES' in src, 'ai_helper 里没有 MORPHEME_TYPES 常量')
+    check("m.get('type') in MORPHEME_TYPES" in src,
+          '_render_morpheme_block 里没用 MORPHEME_TYPES 筛 —— 判别式与渲染分叉了')
+    # 报数落点：总纲第 9 条（一次性，不逐词加长 prompt）
+    # ⚠️ 别写 `check('ECDICT' in rule)` —— 总纲第 1 条里就有 ECDICT 四个字母，
+    #    那样第 9 条被删干净它照样绿（假绿检验 H 项就是这么抓出来的）。
+    rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
+    i9 = rule.find('9. **')
+    item9 = rule[i9:] if i9 >= 0 else ''
+    check('9. **【词素切分】段只列词素**' in rule,
+          '总纲里没有第 9 条「只列词素」—— 剔掉的东西没跟 AI 报备（隐藏必须报数）')
+    check('ECDICT' in item9,
+          '第 9 条没告诉 AI 去【补充数据】找屈折形式 —— AI 会直接答「数据库中没有」')
+
+    # 7.3 数据形态哨兵：库里出现的 type 必须都在清单里。
+    #     否则「不在清单里就剔除」会静默吞掉一个新类型（隐藏必须报数）。
+    #     ⚠️ 这是**抽样**（每 60 行取 1 行），不是全表：
+    #        能挡住系统性出现的新类型，挡不住极个别的；全表真值在
+    #        tests/measure_kaikki_morph.py 的 A 节。
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    seen_types, typed_entries, scanned = set(), 0, 0
+    for (raw,) in conn.execute(
+            'SELECT morphemes FROM words WHERE (rowid % 60) = 0 '
+            "AND morphemes IS NOT NULL AND morphemes != '' AND morphemes != '[]'"):
+        scanned += 1
+        try:
+            ms = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for m in (ms if isinstance(ms, list) else []):
+            if isinstance(m, dict) and m.get('type'):
+                typed_entries += 1
+                seen_types.add(m['type'])
+    conn.close()
+    check(scanned > 100,
+          '哨兵只扫到 %d 行非空 morphemes —— 抽样太稀，这条断言会空转' % scanned)
+    check(typed_entries > 100,
+          '哨兵扫到 %d 条带 type 的记录 —— 太少，type 断言会空转' % typed_entries)
+    unknown = sorted(t for t in seen_types if t not in MORPHEME_TYPES)
+    check(not unknown,
+          '库里出现了 MORPHEME_TYPES 之外的新 type：%s —— 它会被静默剔除'
+          % unknown)
+
+
 def main():
     print('=' * 74)
     print('check_ai_context —— V11.50 AI 上下文守卫（6 节）')
@@ -507,6 +634,7 @@ def main():
     sec4_selfcheck()
     sec5_source_text()
     sec6_morpheme_block()
+    sec7_morpheme_types()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])

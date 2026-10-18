@@ -122,6 +122,10 @@ DEEP_ANALYSIS_RULE_V115 = """【V11.5 严格性总纲 - 最高优先级，必须
 
 8. **回答结构**：先给基于数据的核心结论，再展开分析；不要写"好的""当然可以"之类客套话。
    无话可说时就直说"数据库中没有相关信息"，不要硬凑篇幅。
+
+9. **【词素切分】段只列词素**：段内每条都带 root / prefix / suffix 标注。
+   库中另有一批屈折与异体形式（如 `take → takes`），它们**不是词素**，
+   **不会出现在该段**，别当成词素去讲；要讲屈折变化，用【补充数据】里 ECDICT 的变形。
 """
 
 
@@ -170,6 +174,16 @@ MORPH_DETAIL_KEYS = ('nmorph', 'prs_signature', 'segmentation')
 MORPH_DETAIL_LABEL = {'nmorph': '词素数',
                       'prs_signature': 'PRS特征',
                       'segmentation': '切分'}
+
+# V11.51：一条 morphemes 记录要算「词素」，必须带 `type` 且是这三个值之一。
+# 这条判别式是**先量出来**的（tests/measure_kaikki_morph.py 全表逐条扫描）：
+#   kaikki        988,643 条 → 带 type 的 **0 条**（100% 是 form + tags 的
+#                 屈折 / 异体形式：`take → takes`、`three → thre`）
+#   etymology_db  198,391 条 → 带 type 的 **100%**
+#   morpholex     120,681 条 → 带 type 的 **100%**
+# 三个源上都是 0% 或 100%，所以按条目筛（而不是按来源名拉黑）**零误伤、零漏筛**；
+# 而且哪天某个源改了形状，这条判别式仍然对，写死来源名就不对了。
+MORPHEME_TYPES = ('root', 'prefix', 'suffix')
 
 # 每个来源的显示上限。**超过就要报数**，见下面 `_render_extra_sources`。
 EXTRA_CAPS = {
@@ -848,12 +862,22 @@ class AIHelper:
            `build_context` 里打标题与【数据边界】两处都必须用 `bool(本函数的返回值)`，
            不许再拿 `bool(morphemes_by_source or etymology_detail_by_source)` 另判一次
            —— 两套判据必然分叉（铁律 1）。
+
+        ⚠️ 这里同时也**只认真词素**（`type` ∈ `MORPHEME_TYPES`）：
+           kaikki 的形态学列装的是屈折 / 异体形式（`take → takes`），
+           拦在渲染之前，别指望调用方先过滤一遍 —— 那样又会变成两份判据。
         """
         lines = []
         for m_src, mlist in (morphemes_by_source or {}).items():
             if not mlist:
                 continue
-            forms = [m.get('form', '') for m in mlist if m.get('form')]
+            # V11.51：只留**真词素**。kaikki 那 58 万行是屈折 / 异体形式，
+            # 挂在「词素切分」标题下会让 AI 把 `take → takes` 讲成词素切分。
+            # 剔掉的条数不逐词报（那样 prompt 反而变长），改在总纲第 9 条里讲一次。
+            forms = [m.get('form', '') for m in mlist
+                     if isinstance(m, dict)
+                     and m.get('type') in MORPHEME_TYPES
+                     and m.get('form')]
             if forms:
                 lines.append(f"  {m_src} 词素：{' + '.join(forms)}")
         for m_src, ed in (etym_detail_by_source or {}).items():
