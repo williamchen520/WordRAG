@@ -714,6 +714,58 @@
                                 </div>
                             </div>
 
+                            <!-- 共现网络（V11.45，T10 第 7 项）：**不是**上面那张搭配表的重复。
+                                 搭配回答「这个词跟谁一起出现」；这里回答「它的那群搭配词，
+                                 彼此之间谁跟谁抱团」—— 也就是语义场的骨架。
+                                 数据仍是 data/collocations.db（**不新建库**），网络是查询时算的
+                                 派生视图；边按 PMI 排（次数会被词频带跑：beliefs 按次数排第一是
+                                 many–people 529，按 PMI 排第一是 attitudes–knowledge 5.9）。
+                                 PMI 与次数**都显示**：PMI 是强度，次数是证据量。 -->
+                            <div v-if="wordInfo" class="section">
+                                <div class="section-head-row">
+                                    <h3>
+                                        🕸 共现网络
+                                        <span v-if="coocDensityText" class="cooc-density">
+                                            抱团密度 {{ coocDensityText }}
+                                        </span>
+                                    </h3>
+                                    <span v-if="coocLoading" class="colloc-loading">查询中…</span>
+                                </div>
+
+                                <div v-if="coocError" class="colloc-note colloc-note-warn">{{ coocError }}</div>
+
+                                <div v-else-if="coocEmptyText" class="colloc-note">{{ coocEmptyText }}</div>
+
+                                <div v-else-if="coocFound" class="cooc-body">
+                                    <div class="cooc-lead">
+                                        上面那些搭配词，<b>彼此之间</b>共现得最多的是：
+                                    </div>
+
+                                    <div class="cooc-edges">
+                                        <span
+                                            v-for="e in coocEdges"
+                                            :key="'ce-' + e.source + '-' + e.target"
+                                            class="cooc-edge"
+                                            :title="coocEdgeTitle(e)"
+                                        >{{ e.source }}<i>–</i>{{ e.target }}<span
+                                            class="cooc-edge-pmi">{{ e.pmi }}</span><span
+                                            class="cooc-edge-count">×{{ e.count }}</span></span>
+                                    </div>
+
+                                    <div v-if="coocHiddenText" class="cooc-foot">{{ coocHiddenText }}</div>
+
+                                    <div class="cooc-note">
+                                        ⚠ 数值是 <b>PMI</b>（越大越「抱团」，不是越大越常见）
+                                        与 <b>×次数</b>（证据量）。两者不成比例是常态：
+                                        <code>times–york</code> 两千多次但 PMI 一般，
+                                        因为它俩各自都很高频；<code>bbc–tv</code> 只有几次，
+                                        PMI 却很高。边只在一阶搭配词之间连 ——
+                                        <b>不是</b>「二阶扩展」（实测 90% 的二阶词只被 1 个
+                                        一阶词带出来，排出来全是通用词，故不做）。
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- ECDICT 补充信息（V11.37）：音标 / 屈折 / 中文兜底 / 考试难度 -->
                             <!-- ⚠ 这里的音标是 ECDICT 的**英式混排记法**（重音 '、长音 :，
                                  但混入 IPA 专用字符 ʃ/ə/ɑ，实测 69.59% 含这类字符）。

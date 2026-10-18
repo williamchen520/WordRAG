@@ -34,7 +34,7 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-var APP_VERSION = 'V11.44';
+var APP_VERSION = 'V11.45';
 
 // ==================== 图谱配置常量 ====================
 
@@ -303,6 +303,12 @@ createApp({
         var collocLoading = ref(false);
         var collocError = ref('');
         var collocWord = ref('');             // 这份数据属于哪个词（防旧词数据串台）
+        // V11.45：共现网络（collocation-module.js，与搭配同一张表、**不新建库**）
+        // 它回答的是「搭配词之间谁跟谁抱团」，不是「跟谁一起出现」—— 两件事两个接口。
+        var cooccurrence = ref({});           // 接口原样响应（含 nodes/edges/stats）
+        var coocLoading = ref(false);
+        var coocError = ref('');
+        var coocWord = ref('');               // 这份数据属于哪个词（防旧词数据串台）
         // V11.37：ECDICT 补充信息（ecdict-module.js）
         var ecdict = ref({});                 // 接口原样响应
         var ecdictLoading = ref(false);
@@ -1133,6 +1139,8 @@ createApp({
                     renderGraph(word, data);
                     // V11.36：搭配是「这个词怎么用」，跟词一起取（独立小库，单表单词查询）
                     if (ctx.loadCollocations) ctx.loadCollocations(word);
+                    // V11.45：共现网络（同一张搭配表，查询时算派生视图；与搭配是两件事）
+                    if (ctx.loadCooccurrence) ctx.loadCooccurrence(word);
                     // V11.37：ECDICT 补充信息（音标 / 屈折 / 中文离线兜底 / 考试标签）
                     if (ctx.loadEcdict) ctx.loadEcdict(word);
                     // V11.40：词网义项（义项级反义 / 同义词集合 / 例句 / 领域）
@@ -1762,6 +1770,11 @@ createApp({
             collocLoading: collocLoading,
             collocError: collocError,
             collocWord: collocWord,
+            // V11.45：共现网络
+            cooccurrence: cooccurrence,
+            coocLoading: coocLoading,
+            coocError: coocError,
+            coocWord: coocWord,
             // V11.37：ECDICT 补充信息
             ecdict: ecdict,
             ecdictLoading: ecdictLoading,
@@ -2359,6 +2372,11 @@ createApp({
             collocLoading: collocLoading,
             collocError: collocError,
             collocWord: collocWord,
+            // V11.45：共现网络
+            cooccurrence: cooccurrence,
+            coocLoading: coocLoading,
+            coocError: coocError,
+            coocWord: coocWord,
             // V11.37：ECDICT 补充信息
             ecdict: ecdict,
             ecdictLoading: ecdictLoading,

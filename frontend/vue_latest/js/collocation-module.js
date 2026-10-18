@@ -34,6 +34,12 @@ window.createCollocationModule = function(ctx) {
     var collocLoading = ctx.collocLoading;
     var collocError = ctx.collocError;
     var collocWord = ctx.collocWord;          // 这份数据属于哪个词（防止旧词数据串台）
+    // V11.45：共现网络 —— 与搭配**同一张表**、同一个降级方式，但是两件事：
+    //   搭配 = 「这个词跟谁一起出现」；共现网络 = 「它的搭配词之间谁跟谁抱团」。
+    var cooccurrence = ctx.cooccurrence;
+    var coocLoading = ctx.coocLoading;
+    var coocError = ctx.coocError;
+    var coocWord = ctx.coocWord;
 
     var _picked = function(list) { return Array.isArray(list) ? list : []; };
 
@@ -75,7 +81,119 @@ window.createCollocationModule = function(ctx) {
         collocWord.value = '';
         collocError.value = '';
         collocLoading.value = false;
+        cooccurrence.value = {};
+        coocWord.value = '';
+        coocError.value = '';
+        coocLoading.value = false;
     };
+
+    var loadCooccurrence = function(word) {
+        var w = (word || (ctx.searchWord && ctx.searchWord.value) || '').trim().toLowerCase();
+        if (!w) return Promise.resolve(null);
+        coocLoading.value = true;
+        coocError.value = '';
+        return fetch('/api/word/' + encodeURIComponent(w) + '/cooccurrence')
+            .then(function(r) { return _json(r); })
+            .then(function(d) {
+                cooccurrence.value = d || {};
+                coocWord.value = w;
+                coocLoading.value = false;
+                return d;
+            })
+            .catch(function(e) {
+                cooccurrence.value = {};
+                coocWord.value = w;
+                coocLoading.value = false;
+                coocError.value = '共现网络查询失败：' + (e && e.message ? e.message : e);
+                return null;
+            });
+    };
+
+    var coocMatchesWord = Vue.computed(function() {
+        var d = cooccurrence.value || {};
+        return !!d.word && d.word === (ctx.searchWord && ctx.searchWord.value || '').trim().toLowerCase();
+    });
+
+    var coocAvailable = Vue.computed(function() {
+        return !!(cooccurrence.value || {}).available;
+    });
+
+    var coocFound = Vue.computed(function() {
+        var d = cooccurrence.value || {};
+        return !!d.available && !!d.found && ((d.edges || []).length > 0);
+    });
+
+    var coocStats = Vue.computed(function() {
+        var d = cooccurrence.value || {};
+        return d.stats || {};
+    });
+
+    var coocEdges = Vue.computed(function() {
+        return _picked((cooccurrence.value || {}).edges);
+    });
+
+    // 每条边把「凭什么说它们抱团」显示出来：PMI 是强度、**次数是证据量**，
+    // 两个都必须出现 —— 只有 PMI 会让「共现 2 次」和「共现 30 次」长得一样。
+    var coocEdgeTitle = function(e) {
+        if (!e) return '';
+        return '在 ±' + (coocStats.value.window || 0) + ' 词窗口内共现 ' + e.count
+            + ' 次，PMI ' + e.pmi + '（越高说明这两个词越抱团）';
+    };
+
+    // 节点只取**确实连着边的**那些：孤立点列出来只会让「网络」变成一张词表
+    var coocLinkedNodes = Vue.computed(function() {
+        var d = cooccurrence.value || {};
+        var es = _picked(d.edges);
+        var ns = _picked(d.nodes);
+        var used = {};
+        es.forEach(function(e) { used[e.source] = true; used[e.target] = true; });
+        return ns.filter(function(n) { return used[n.word]; });
+    });
+
+    var coocEmptyReason = Vue.computed(function() {
+        var d = cooccurrence.value || {};
+        if (!d.available) return 'db-missing';
+        if (!d.found) return d.reason || 'no-data';
+        return '';
+    });
+
+    var coocEmptyText = Vue.computed(function() {
+        var r = coocEmptyReason.value;
+        var d = cooccurrence.value || {};
+        if (r === 'db-missing') return '搭配库尚未构建，共现网络随它一起不可用';
+        if (r === 'meta-broken') return '搭配库缺 meta 门槛键，拒绝用默认值猜口径';
+        if (r === 'too-few-nodes') {
+            return '「' + (d.word || '') + '」的实词搭配词不足 2 个，凑不出网络';
+        }
+        if (r === 'no-data') {
+            return '语料里没有「' + (d.word || '') + '」够门槛的搭配，'
+                + '共现网络建在搭配之上，也就没有';
+        }
+        return '';
+    });
+
+    // 隐藏必须报数（铁律 2）：滤掉的弱边、截断的节点/边都要说出来
+    var coocHiddenText = Vue.computed(function() {
+        var s = coocStats.value;
+        var parts = [];
+        if (s.nodes_total > s.nodes_shown) {
+            parts.push('一阶搭配词 ' + s.nodes_total + ' 个，取前 ' + s.nodes_shown + ' 个');
+        }
+        if (s.edges_total > s.edges_shown) {
+            parts.push('边 ' + s.edges_total + ' 条，显示 ' + s.edges_shown + ' 条');
+        }
+        if (s.dropped_low_pmi > 0) {
+            parts.push('滤掉 ' + s.dropped_low_pmi + ' 条弱边（PMI < ' + s.min_pmi + '）');
+        }
+        return parts.join(' · ');
+    });
+
+    // 密度：节点之间实际连了多少 —— 太高说明是一坨没结构的团，太低说明是散点
+    var coocDensityText = Vue.computed(function() {
+        var s = coocStats.value;
+        if (typeof s.density !== 'number') return '';
+        return Math.round(s.density * 100) + '%';
+    });
 
     // 当前词的数据是否就是这次查的词（避免上一位用户的残留数据被当成本词的数据）
     var collocMatchesWord = Vue.computed(function() {
@@ -265,6 +383,18 @@ window.createCollocationModule = function(ctx) {
     return {
         loadCollocations: loadCollocations,
         resetCollocations: resetCollocations,
+        loadCooccurrence: loadCooccurrence,
+        coocMatchesWord: coocMatchesWord,
+        coocAvailable: coocAvailable,
+        coocFound: coocFound,
+        coocEdges: coocEdges,
+        coocEdgeTitle: coocEdgeTitle,
+        coocLinkedNodes: coocLinkedNodes,
+        coocStats: coocStats,
+        coocEmptyReason: coocEmptyReason,
+        coocEmptyText: coocEmptyText,
+        coocHiddenText: coocHiddenText,
+        coocDensityText: coocDensityText,
         collocMatchesWord: collocMatchesWord,
         collocAvailable: collocAvailable,
         collocFound: collocFound,

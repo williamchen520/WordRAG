@@ -3219,6 +3219,104 @@ async function checkCollocations() {
 }
 
 
+// ---- 24-bis) 共现网络（V11.45）----
+// 为什么要单开一节：它和搭配共用一张表，但**不是同一件事**
+// （搭配 = 跟谁一起出现；共现网络 = 搭配词之间谁跟谁抱团）。
+// 前端最容易写错的三处：①把 PMI 当次数显示（两者不成比例是常态）
+// ②只显示 PMI 不显示次数（看不出证据量）③隐藏不报数。
+async function checkCooccurrence() {
+    say('\n=== 24-bis) 共现网络（V11.45）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const mkd = (nodes, edges, stats) => ({
+        word: 'orchestra', available: true, found: true, reason: '',
+        nodes: nodes, edges: edges, stats: stats
+    });
+    const nd = (w, count, pos) => ({ word: w, count: count, pos: pos, pos_label: pos, freq: 0 });
+    const ed = (a, b, count, pmi) => ({ source: a, target: b, count: count, pmi: pmi });
+
+    // 刻意造一个「PMI 与次数不成比例」的样本：
+    //   metropolitan–opera 30 次 / PMI 8.9（又多又抱团）
+    //   bbc–tv              3 次 / PMI 9.5（少但极抱团）→ **按 PMI 排应该在前**
+    //   times–york       2489 次 / PMI 6.2（多但不那么抱团）→ 按次数排会在前
+    const stats = {
+        nodes_total: 55, nodes_shown: 4, edges_total: 25, edges_shown: 3,
+        dropped_low_pmi: 4, density: 0.2083, min_pmi: 1.0, window: 4,
+        corpus: 'brown+oanc', corpus_tokens: 11601053, built_at: '2026-10-18 10:00:00'
+    };
+    ex.searchWord.value = 'orchestra';
+    ex.cooccurrence.value = mkd(
+        [nd('metropolitan', 30, 'nn'), nd('opera', 9, 'nn'),
+         nd('tv', 4, 'nn'), nd('times', 40, 'nn')],
+        [ed('bbc', 'tv', 3, 9.5), ed('metropolitan', 'opera', 30, 8.9),
+         ed('times', 'york', 2489, 6.2)],
+        stats
+    );
+
+    // ---- 1 顺序由后端给（PMI 降序），前端不许按次数重排 ----
+    const order = ex.coocEdges.value.map((e) => e.source + '–' + e.target).join(' ');
+    if (order !== 'bbc–tv metropolitan–opera times–york') {
+        say('  FAIL 边的顺序应保持后端给的 PMI 降序，实际 ' + order); ok = false;
+    } else {
+        say('  OK   保序：bbc–tv(3 次/PMI 9.5) 排在 times–york(2489 次/PMI 6.2) 前面'
+            + ' —— 前端没有按次数重排');
+    }
+
+    // ---- 2 只连着边的节点才列出来（孤立点会让「网络」变成一张词表）----
+    const linked = ex.coocLinkedNodes.value.map((n) => n.word).sort().join(',');
+    // 边里出现的词：bbc / tv / metropolitan / opera / times / york；
+    // 节点里只有 tv / metropolitan / opera / times 存在 → 孤立点（比如 york 不在节点里）
+    if (linked !== 'metropolitan,opera,times,tv') {
+        say('  FAIL 只该列出有边的节点，实际 ' + linked); ok = false;
+    } else {
+        say('  OK   孤立节点不列（只列 metropolitan/opera/times/tv）');
+    }
+
+    // ---- 3 隐藏必须报数 ----
+    const hid = ex.coocHiddenText.value;
+    if (hid.indexOf('55') < 0 || hid.indexOf('25') < 0 || hid.indexOf('4') < 0) {
+        say('  FAIL 隐藏报数应含节点 55 / 边 25 / 滤掉 4 条弱边，实际 ' + JSON.stringify(hid));
+        ok = false;
+    } else {
+        say('  OK   隐藏报数：' + hid);
+    }
+
+    // ---- 4 PMI 与次数都必须出现在 tooltip（只有 PMI 看不出证据量）----
+    const tip = ex.coocEdgeTitle({ source: 'bbc', target: 'tv', count: 3, pmi: 9.5 });
+    if (tip.indexOf('3') < 0 || tip.indexOf('9.5') < 0) {
+        say('  FAIL 边的 tooltip 必须同时给出次数与 PMI，实际 ' + JSON.stringify(tip));
+        ok = false;
+    } else {
+        say('  OK   tooltip 同时给出「共现 3 次」与「PMI 9.5」');
+    }
+
+    // ---- 5 空态分档：缺库 / 缺词 / 数据不足 三种文案不许合并 ----
+    ex.cooccurrence.value = { available: false, found: false, reason: 'db-missing' };
+    const t1 = ex.coocEmptyText.value;
+    ex.cooccurrence.value = { available: true, found: false, reason: 'no-data', word: 'zzz' };
+    const t2 = ex.coocEmptyText.value;
+    ex.cooccurrence.value = { available: true, found: false, reason: 'too-few-nodes', word: 'zzz' };
+    const t3 = ex.coocEmptyText.value;
+    if (t1 === t2 || t2 === t3 || !t1 || !t2 || !t3) {
+        say('  FAIL 三种空态文案必须不同：' + JSON.stringify([t1, t2, t3])); ok = false;
+    } else {
+        say('  OK   空态分三档：库没建 / 词不在库里 / 搭配词不足 2 个');
+    }
+
+    // ---- 6 坏形态兜底 ----
+    ex.cooccurrence.value = null;
+    if (ex.coocEdges.value.length !== 0 || ex.coocFound.value !== false) {
+        say('  FAIL cooccurrence=null 应给空边且 found=false'); ok = false;
+    } else {
+        say('  OK   坏形态兜底：null 退回空边、found=false，模板不炸');
+    }
+
+    ex.cooccurrence.value = {};
+    ex.searchWord.value = '';
+}
+
+
 async function checkEcdict() {
     say('\n=== 25) ECDICT 补充信息（V11.37）===');
     const ex = global.__EX;
@@ -3933,6 +4031,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkPolysemyGroups)
     .then(checkSenseTags)
     .then(checkCollocations)
+    .then(checkCooccurrence)
     .then(checkEcdict)
     .then(checkProsody)
     .then(checkWordFreq)

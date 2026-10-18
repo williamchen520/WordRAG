@@ -28,7 +28,6 @@
 """
 import argparse
 import datetime
-import math
 import os
 import sqlite3
 import sys
@@ -83,12 +82,10 @@ CREATE TABLE IF NOT EXISTS meta (
 """
 
 
-def pmi(c_pair, f_a, f_b, n_tok, window):
-    """窗口共现的 PMI（bit）。P(a,b)=c/(N·2W)，P(a)=f_a/N —— 两边同单位。"""
-    if c_pair <= 0 or f_a <= 0 or f_b <= 0:
-        return 0.0
-    return math.log((c_pair / float(n_tok * 2 * window)) /
-                    ((f_a / float(n_tok)) * (f_b / float(n_tok))), 2)
+# ⚠️ `pmi` **不在这里定义了**（V11.45 搬到 `web_service/brown_corpus.py`）：
+# 共现网络要在查询时算 PMI，查询层不该依赖 `data_processing/`。
+# 这里统一走 `bc.pmi(...)` —— 建库与查询必须是同一个函数，
+# 否则「库里的 PMI」和「网络边上的 PMI」会是两个数（铁律 1）。
 
 
 def target_tag_of(pos_cnt, min_freq=MIN_TARGET_FREQ):
@@ -263,7 +260,7 @@ def build_rows(data, min_count=MIN_COUNT):
             if pb not in COLLOC_POS:
                 dropped['pos:' + pb] += 1
                 continue
-            rows.append((a, side, b, c, pmi(c, freq[a], freq[b], n_tok, WINDOW), pb,
+            rows.append((a, side, b, c, bc.pmi(c, freq[a], freq[b], n_tok, WINDOW), pb,
                          freq[b]))
     rows.sort(key=lambda r: (r[0], r[1], -r[3], r[2]))
     return rows, dropped

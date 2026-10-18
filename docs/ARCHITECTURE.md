@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **5.65 万行**（frontend 17,057 = js 9,413 + css 5,154 + html 2,490 /
-  data_processing 11,300 / web_service 7,741 / tests 17,792 / morpheme_processing 1,954 /
-  tools 654 = **56,498**）
-  （2026-10-18 V11.44 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **5.83 万行**（frontend 17,343 = js 9,561 + css 5,240 + html 2,542 /
+  data_processing 11,297 / web_service 8,002 / tests 19,097 / morpheme_processing 1,954 /
+  tools 654 = **58,347**）
+  （2026-10-18 V11.45 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -160,7 +160,17 @@
   照搬则 `etymology` 仍排最前 = 修了等于没修；两边是不同判据，不是重复实现）。
   代价是扫该词的全部关系行再排序：单次 0.39 → **1.14 ms**（最坏 `time` 1,994 行 3.06 ms）。
   **本版前端零改动、九个库零改动**（接口返回结构一行没变），
-  `API_VERSION` V11.43 → **V11.44**）
+  `API_VERSION` V11.43 → **V11.44**）；
+  **V11.45 是连续第十二次真改后端**（新增查询层 `web_service/cooccurrence.py` + 接口
+  `/api/word/<w>/cooccurrence`，`pmi()` 从 `build_collocations.py` 搬到共享的
+  `brown_corpus.py`）—— 做的是 T10 第 7 项**共现网络**：回答的不是「这个词跟谁一起出现」
+  （那是 V11.36 的搭配网络），而是「**它的那群搭配词之间谁跟谁抱团**」。
+  **不新建库**（同一张 `collocations` 表的查询时派生视图，九个库一条没动）、
+  **不做二阶扩展**（实测 90% 的二阶词只被 1 个一阶词带出来，投票也压不住通用词）。
+  三条形态坑：表是定向的（`(a,'L',b)` 与 `(b,'R',a)` 是同一批事件，两边都加就翻倍）、
+  有 6,692 行自配对、`word` 列全是 target 而 `colloc` 有 28,078 个不是。
+  **边按 PMI 排**（与搭配词相反：端点平均 zipf 4.71 vs 5.10）。
+  `API_VERSION` V11.44 → **V11.45**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -971,12 +981,14 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    **V11.43 因为 `word_family.py` 的词频换成同一个 OANC 语料、`ranking` 代码从
    `zipf+brown` 改成 `zipf+corpus` 而第十二次递增**（→ **V11.43**）；
    **V11.44 因为 `web_api.py` 的 1 跳邻居取数改成轮转口径 `_NETWORK_SQL`
-   而第十三次递增**（→ **V11.44**）。
+   而第十三次递增**（→ **V11.44**）；
+   **V11.45 因为新增查询层 `cooccurrence.py` 与接口 `/api/word/<w>/cooccurrence`、
+   `pmi()` 从构建脚本搬到共享的 `brown_corpus.py` 而第十四次递增**（→ **V11.45**）。
    📌 计数口径 = 自 V11.19 起的**第几次递增**，不是「第几个版本号」：
    V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)
-   → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11) → V11.43(12) → V11.44(13)。
+   → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11) → V11.43(12) → V11.44(13) → V11.45(14)。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
-   所以 V11.44 在那里写「第十一次」、这里写「第十三次」，两个都对，**别把两套计数混着比**。）
+   所以 V11.45 在那里写「第十二次」、这里写「第十四次」，两个都对，**别把两套计数混着比**。）
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
    `curl /api/word/take/collocations` 有 `stats.min_count` 即 ≥ V11.36；
    `curl /api/word/bank/metadata` 有 `definition_tags` 即 ≥ V11.35；
@@ -990,7 +1002,10 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    （V11.39～V11.42 是 `zipf+brown`；`freq_words` = 68,847 才是真的换了语料，
    Brown 口径是 21,569）；
    `curl "/api/word/radio/network?max_nodes=50"` 的 `nodes` 里 **`type` 有 ≥ 8 种**即 V11.44
-   （V11.43 及以前只有 **1 种** —— 这个缺陷不报错：图谱照画、节点照 50 个）。
+   （V11.43 及以前只有 **1 种** —— 这个缺陷不报错：图谱照画、节点照 50 个）；
+   `curl /api/word/orchestra/cooccurrence` 有 `edges` 即 **V11.45**（这个接口 V11.44 及以前
+   根本不存在；它与 `/collocations` 是两件事 —— 返回的是「一阶搭配词之间谁跟谁抱团」，
+   如 `metropolitan–opera` PMI 8.9，**不新建库**，是同一张表的查询时派生视图）。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。

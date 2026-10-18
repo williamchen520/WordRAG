@@ -4552,6 +4552,92 @@ input, textarea, select {
     margin-top: 2px;
 }
 
+/* ===== 共现网络（V11.45）=====
+
+   与上面两套色系**都不同**：这里说的是「这两个词抱团的程度（PMI）」，
+   既不是证据硬度（次数色阶）也不是褒贬（极性色系）。用靛青一色到底，
+   深淺只表示 PMI 高低 —— 不新造第三种语义，免得看不出哪个是哪个。 */
+.cooc-density {
+    font-size: 11px;
+    font-weight: 400;
+    color: #a0a6bb;
+    margin-left: 6px;
+}
+
+.cooc-body {
+    padding: 10px 12px;
+    border: 1px solid #eceef5;
+    border-radius: 8px;
+    background: #fcfcff;
+}
+
+.cooc-lead {
+    font-size: 12px;
+    color: #6b7280;
+    margin-bottom: 7px;
+}
+
+.cooc-edges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.cooc-edge {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 14px;
+    font-size: 12px;
+    line-height: 18px;
+    background: #e7f4f1;
+    color: #20695c;
+    white-space: nowrap;
+    cursor: default;
+}
+
+/* 连接符刻意弱化成灰：它是「边」的记号，不是词的一部分 */
+.cooc-edge i {
+    font-style: normal;
+    color: #9fb8b1;
+}
+
+.cooc-edge-pmi {
+    font-size: 10px;
+    font-weight: 600;
+    color: #20695c;
+    opacity: .75;
+}
+
+.cooc-edge-count {
+    font-size: 10px;
+    color: #8aa8a1;
+}
+
+.cooc-foot {
+    font-size: 11px;
+    color: #a0a6bb;
+    margin-top: 8px;
+}
+
+.cooc-note {
+    font-size: 11px;
+    line-height: 1.7;
+    color: #8b91a3;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #eceef5;
+}
+
+.cooc-note code {
+    font-size: 11px;
+    padding: 0 3px;
+    border-radius: 3px;
+    background: #f2f4f8;
+    color: #6b7280;
+}
+
 /* ===== 极性 + 语义韵（V11.38）=====
 
    颜色语义与上面「共现次数」那套**刻意不同**：次数色阶说的是「证据多硬」，

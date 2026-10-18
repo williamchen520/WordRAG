@@ -77,6 +77,22 @@ def pos_label(base):
     """Brown 基础词性 → 中文。**表外返回 None**（不返回英文标识符当标签）。"""
     return POS_LABEL.get(base)
 
+
+def pmi(c_pair, f_a, f_b, n_tok, window):
+    """窗口共现的 PMI（bit）。`P(a,b)=c/(N·2W)`、`P(a)=f_a/N` —— **两边同单位**。
+
+    ⚠️ **全仓库只此一份**（V11.45 从 `data_processing/build_collocations.py` 搬过来）：
+    共现网络（V11.45）要在**查询时**对「无向边的合计次数」重算 PMI，
+    而查询层不能 import `data_processing/`（构建脚本不属于运行时依赖）。
+    搬到这里之后，构建侧 `bc.pmi(...)`、查询侧 `brown_corpus.pmi(...)`
+    用的是同一个函数 —— 否则「建库时的 PMI」和「查网络时的 PMI」会是两个数。
+    """
+    import math
+    if c_pair <= 0 or f_a <= 0 or f_b <= 0:
+        return 0.0
+    return math.log((c_pair / float(n_tok * 2 * window)) /
+                    ((f_a / float(n_tok)) * (f_b / float(n_tok))), 2)
+
 # 标注语料的判定门槛：一行里 >= 90% 的 whitespace token 带 `/` 就当标注语料。
 _TAGGED_RATIO = 0.9
 

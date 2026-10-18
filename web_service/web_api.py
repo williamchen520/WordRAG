@@ -61,6 +61,7 @@ import polarity as polarity_query   # V11.38 极性 / 语义韵（独立小库�
 import zipf as zipf_query           # V11.39 当代词频（独立小库；模块名不叫 wordfreq，避免撞 PyPI 同名包）
 import oewn as oewn_query           # V11.40 词网义项（独立小库；义项级反义/例句/领域）
 import us_pron as us_pron_query     # V11.41 美式读音（独立小库；模块名不叫 cmudict，避免撞 PyPI 同名包）
+import cooccurrence as cooccurrence_query   # V11.45 共现网络（**不新建库**：同一张搭配表的查询时派生视图）
 
 # 导入 AI 助手
 try:
@@ -74,7 +75,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.44'
+API_VERSION = 'V11.45'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -387,6 +388,38 @@ def api_word_collocations(word):
     # 语义韵：**只用实词**（介词/小品词没有褒贬），且用全量而不是前 8 条。
     data['prosody'] = polarity_query.compute_prosody(
         [(w, n) for w, n, _ in all_content])
+    return jsonify(data)
+
+
+@app.route('/api/word/<word>/cooccurrence')
+def api_word_cooccurrence(word):
+    """查询单词的**共现网络**（V11.45，T10 第 7 项）
+
+    与上面的 `/collocations` **不是一件事**：
+      `/collocations` 回答「这个词跟谁一起出现」（一阶，左右分侧）；
+      这个接口回答「**它的那群搭配词，彼此之间谁跟谁抱团**」（语义场骨架）。
+
+    数据源仍然是 `data/collocations.db`（**不新建库、不碰主库**），
+    网络是查询时算出来的派生视图 —— 再存一份就是「一个概念两套存储」（铁律 1）。
+    库不存在时返回 `available: false`，与搭配同一种降级方式。
+
+    `nodes` 按与中心词的共现次数排序；`edges` 按 **PMI 降序**（边的次数会被词频带跑，
+    实测端点平均 zipf 4.71 vs 5.10）。**边是派生的二次结论，PMI 与次数都下发**，
+    前端必须能把「凭什么说它们抱团」显示出来。
+    """
+    word = word.lower().strip()
+
+    def _int_arg(name, default, lo, hi):
+        try:
+            v = int(request.args.get(name, default))
+        except (TypeError, ValueError):
+            return default
+        return max(lo, min(v, hi))
+
+    nodes = _int_arg('max_nodes', cooccurrence_query.DEFAULT_MAX_NODES, 2, 40)
+    edges = _int_arg('max_edges', cooccurrence_query.DEFAULT_MAX_EDGES, 1, 80)
+    data = cooccurrence_query.get_cooccurrence(word, max_nodes=nodes,
+                                               max_edges=edges)
     return jsonify(data)
 
 
