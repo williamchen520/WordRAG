@@ -161,6 +161,16 @@ EXTRA_SOURCE_LABEL = {
     'polarity': '情感倾向（SentiWordNet）',
 }
 
+# V11.50：【词素切分】段落。标题文本单独拎成常量，是因为它同时被
+# 「打不打标题」和「【数据边界】算不算已提供」两处用到 ——
+# 两处各写一份字符串，改一处就会分叉（「清单不许手抄第二份」）。
+MORPH_BLOCK_HEADER = '词素切分（数据库形态学数据）：'
+# 只有这三个键能被渲染成内容，且它们**只来自 morpholex**。
+MORPH_DETAIL_KEYS = ('nmorph', 'prs_signature', 'segmentation')
+MORPH_DETAIL_LABEL = {'nmorph': '词素数',
+                      'prs_signature': 'PRS特征',
+                      'segmentation': '切分'}
+
 # 每个来源的显示上限。**超过就要报数**，见下面 `_render_extra_sources`。
 EXTRA_CAPS = {
     'ecdict': {'translation': 2, 'definition': 2, 'tags': 8, 'infl': 8},
@@ -822,6 +832,42 @@ class AIHelper:
                 out[key] = {'__error__': f'{type(e).__name__}: {e}'}
         return out
 
+    # V11.50：先把「词素切分」段**渲染成行**，再决定打不打标题 ——
+    # 顺序反过来的话，判据就只能落在「容器是不是空的」上，而
+    # `words.etymology_detail` 这一列**全表 238 万行 100% 非空**（哪怕是只装了
+    # `{"etymology_templates": [], "head_templates": [...]}`），于是标题
+    # 100% 会打、内容 22.5% 为空（实测数见 tests/measure_morpheme_block.py）。
+    @staticmethod
+    def _render_morpheme_block(morphemes_by_source, etym_detail_by_source):
+        """渲染【词素切分】段，**只返回内容行**（不含标题）。
+
+        Returns:
+            list[str]: 内容行。空列表 = 这个词根本没有词素数据。
+
+        ⚠️ 这一段是「有没有词素数据」的**唯一判据**：
+           `build_context` 里打标题与【数据边界】两处都必须用 `bool(本函数的返回值)`，
+           不许再拿 `bool(morphemes_by_source or etymology_detail_by_source)` 另判一次
+           —— 两套判据必然分叉（铁律 1）。
+        """
+        lines = []
+        for m_src, mlist in (morphemes_by_source or {}).items():
+            if not mlist:
+                continue
+            forms = [m.get('form', '') for m in mlist if m.get('form')]
+            if forms:
+                lines.append(f"  {m_src} 词素：{' + '.join(forms)}")
+        for m_src, ed in (etym_detail_by_source or {}).items():
+            if not isinstance(ed, dict):
+                continue
+            bits = []
+            for k in MORPH_DETAIL_KEYS:
+                v = ed.get(k)
+                if v is not None and v != '':
+                    bits.append(f"{MORPH_DETAIL_LABEL[k]}={v}")
+            if bits:
+                lines.append(f"  {m_src}：{', '.join(bits)}")
+        return lines
+
     # 纯函数：给定 `_query_extra_sources` 的输出，产出 (行列表, 缺失的源列表)。
     # 单独拎出来是为了能**无 Ollama、无网络**直接断言（见 tests/check_ai_context.py）。
     @staticmethod
@@ -1308,28 +1354,16 @@ class AIHelper:
                         word_part.append(f"\n例句：{examples}")
 
                 # V11.4：词素切分（形态学数据：MorphoLex 词素 + 词素数 + PRS 特征）
+                # V11.50：先渲染 → 有内容才打标题。
+                # 旧代码先判 `bool(morphemes_by_source or etymology_detail_by_source)`，
+                # 而 `etymology_detail` 列 100% 非空 → 标题 100% 会打、22.5% 底下是空的。
                 morphemes_by_source = metadata.get('morphemes_by_source', {}) or {}
                 etym_detail_by_source = metadata.get('etymology_detail_by_source', {}) or {}
-                if morphemes_by_source or etym_detail_by_source:
-                    word_part.append("\n词素切分（数据库形态学数据）：")
-                    for m_src, mlist in morphemes_by_source.items():
-                        if not mlist:
-                            continue
-                        forms = [m.get('form', '') for m in mlist if m.get('form')]
-                        if forms:
-                            word_part.append(f"  {m_src} 词素：{' + '.join(forms)}")
-                    for m_src, ed in etym_detail_by_source.items():
-                        if not isinstance(ed, dict):
-                            continue
-                        bits = []
-                        if ed.get('nmorph') is not None:
-                            bits.append(f"词素数={ed['nmorph']}")
-                        if ed.get('prs_signature'):
-                            bits.append(f"PRS特征={ed['prs_signature']}")
-                        if ed.get('segmentation'):
-                            bits.append(f"切分={ed['segmentation']}")
-                        if bits:
-                            word_part.append(f"  {m_src}：{', '.join(bits)}")
+                morph_lines = self._render_morpheme_block(morphemes_by_source,
+                                                         etym_detail_by_source)
+                if morph_lines:
+                    word_part.append("\n" + MORPH_BLOCK_HEADER)
+                    word_part.extend(morph_lines)
 
                 # 词源
                 etymology = metadata.get('etymology', '')
@@ -1434,7 +1468,8 @@ class AIHelper:
                 for _label, _flag in (('释义', bool(definitions)),
                                       ('例句', bool(examples)),
                                       ('词源文本', bool(etymology)),
-                                      ('词素切分', bool(morphemes_by_source or etym_detail_by_source)),
+                                      # V11.50：与上面「打不打标题」共用同一个判据。
+                                      ('词素切分', bool(morph_lines)),
                                       ('相关关系', bool(relations))):
                     (present_parts if _flag else missing_parts).append(_label)
 

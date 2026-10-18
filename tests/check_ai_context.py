@@ -27,9 +27,13 @@
      上限与报数 —— 否则「全绿」可能只是因为真库恰好没触发截断。
   §5 **口径一致**：守卫读的字段名与 `ai_helper` 渲染时用的是同一批
      （不许守卫另写一套 `data['items']` —— 第一版 measure 脚本就栽在这）。
+  §6 **词素切分不许空标题**：V11.50 体检查出主库那 22.5% 的空标题，
+     根因是判据落在「容器是否非空」而不是「渲染出几行」。现在渲染与判据
+     共用 `_render_morpheme_block`，§6 两头都盯（空的不许有标题、
+     有的不许被写成缺失），并禁止旧判据的源码残留。
 
 用法：
-    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 5 节
+    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 6 节
 """
 import io
 import os
@@ -70,6 +74,17 @@ KEYS = ('ecdict', 'zipf', 'colloc', 'family', 'oewn', 'cmudict', 'polarity')
 # 【补充数据】那一节的**整行开头**。用它当判据，而不是拿「【补充数据】」这四个字
 # 去 grep —— 严格性总纲第 1 条的文本里也有这四个字，用后者当判据会恒真。
 RENDERED_BLOCK_MARK = '\n【补充数据】（以下同样逐条来自本地数据库，'
+
+# V11.50：「词素切分」段的夹具。两类都必须用**真库里实测过**的词：
+#   空夹具 —— seed 20261018 抽样 120 词，这 6 个词有 etymology_detail 但
+#     三个 morpholex 键一个都没有（旧判据会给它们打 22.5% 的空标题）。
+#   有内容夹具 —— **只挑 morpholex 有数据的词**：kaikki 那批「词素」其实是
+#     屈折变位表，等 V11.51 把它们剔掉后，只有 morpholex 的行还站得住。
+#     （夹具不许选「下一版就会消失」的样本，否则守卫会突然失效。）
+MORPH_EMPTY_WORDS = ('visuals', 'parapeted', 'technosceptics',
+                     'duomining', 'untermeyer', 'underaids')
+MORPH_FULL_WORDS = ('videos', 'programme', 'tweeted', 'gives')
+MORPH_Q = '帮我深度分析一下这个单词：它的核心含义、常见搭配、使用频率和记忆方法。'
 
 # 每个键：一个有数据的探针词。选词原则（与铁律 28 一致）：**别挑极端值**，
 # 挑「普通用户真的会查」的词，否则守卫会因为样本特殊而空转。
@@ -365,9 +380,117 @@ def sec5_source_text():
           'family 返回里没有 signals.zipf.total —— 同族词报数会失效')
 
 
+# ------------------------------------------------------------------ V11.50 §6
+def _morph_ctx(h, w):
+    info = h.query_word_info(w)
+    if not info or 'error' in info:
+        return None
+    return h.build_context(MORPH_Q, [w], [info])
+
+
+def _morph_body(ctx, header):
+    """抠出「词素切分」标题下的内容行。
+
+    Returns:
+        None  = 没有这个标题；[] = 有标题但底下空的；[...] = 内容行。
+    """
+    lines = [l.rstrip() for l in ctx.split('\n')]
+    for i, l in enumerate(lines):
+        if l.strip() == header.strip():
+            body = []
+            for l2 in lines[i + 1:]:
+                if not l2.strip():
+                    continue
+                if l2.startswith('  '):     # 顶格 = 下一段开始
+                    body.append(l2.strip())
+                else:
+                    break
+            return body
+    return None
+
+
+def _morph_boundary(ctx):
+    for l in ctx.split('\n'):
+        if '【数据边界】' in l:
+            return l
+    return ''
+
+
+def sec6_morpheme_block():
+    says('§6 词素切分：先渲染 → 再决定打不打标题（V11.50）')
+    _configure()
+    from ai_helper import AIHelper, MORPH_BLOCK_HEADER
+    import ai_helper as _ah
+
+    hdr = MORPH_BLOCK_HEADER
+    render = AIHelper._render_morpheme_block
+
+    # 6.0 纯函数自检：不碰真库，喂「旧判据会误判成有数据」的假形状
+    check(render({}, {}) == [], '两个容器都空却渲染出了内容')
+    # 下面这个形状就是 22.5% 空标题的元凶：容器**非空**，但装的键一个都不认
+    kaikki_shape = {'etymology_templates': [{'name': 'en-noun', 'args': {}}],
+                    'head_templates': [{'name': 'en-noun', 'args': {},
+                                        'expansion': 'x (plural xs)'}]}
+    check(render({}, {'kaikki': kaikki_shape}) == [],
+          'etymology_detail 只有模板（渲染不出任何内容）却算成了有词素数据')
+    # 全表 155,287 行 wordnet 的 `morphemes` 值全是空列表
+    check(render({}, {'wordnet': {'morphemes': []}}) == [],
+          "wordnet 的 morphemes 是空列表，却渲染出了内容")
+    # form 是空串 → 不出行（空串拼进「a + b」会变成凭空的词素）
+    check(render({'kaikki': [{'form': '', 'tags': ['plural']}]}, {}) == [],
+          'form 是空串却渲染出了内容行')
+    # 真内容必须出得来
+    one = render({'morpholex': [{'form': 'video', 'type': 'root'}]}, {})
+    check(one == ['  morpholex 词素：video'],
+          'morpholex 的 form 没被渲染出来：%r' % (one,))
+    seg = render({}, {'morpholex': {'segmentation': 'un+happy+ness'}})
+    check(seg == ['  morpholex：切分=un+happy+ness'],
+          'segmentation 键没被渲染出来：%r' % (seg,))
+    nm = render({}, {'morpholex': {'nmorph': 2, 'prs_signature': 'A'}})
+    check(len(nm) == 1 and '词素数=2' in nm[0] and 'PRS特征=A' in nm[0],
+          'nmorph / prs_signature 没被渲染出来：%r' % (nm,))
+
+    # 6.1 真库：没词素数据的词 → **不许**打标题，且边界必须如实报缺失
+    h = AIHelper(db_path=MAIN_DB)
+    for w in MORPH_EMPTY_WORDS:
+        ctx = _morph_ctx(h, w)
+        if ctx is None:
+            check(False, '空夹具 %s 在主库里查不到 —— 后面两条断言会空转' % w)
+            continue
+        body = _morph_body(ctx, hdr)
+        check(body is None,
+              '根本没有词素数据，prompt 里却打了「词素切分」标题：%s' % w)
+        check('词素切分' in _morph_boundary(ctx),
+              '没有词素数据，【数据边界】却没把它列为缺失：%s' % w)
+
+    # 6.2 真库：有词素数据的词 → 标题在、内容在，且**不许**被写成缺失
+    for w in MORPH_FULL_WORDS:
+        ctx = _morph_ctx(h, w)
+        if ctx is None:
+            check(False, '正向夹具 %s 在主库里查不到 —— 后面两条断言会空转' % w)
+            continue
+        body = _morph_body(ctx, hdr)
+        check(body, '该词明明有词素数据，prompt 里却没有「词素切分」段：%s' % w)
+        b = _morph_boundary(ctx)
+        check('词素切分' not in b,
+              '该词有词素数据，却被写进【数据边界】的缺失里：%s（%s）' % (w, b[:40]))
+
+    # 6.3 源码口径：打标题与【数据边界】必须是**同一个**判据
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check('def _render_morpheme_block' in src, 'ai_helper 里找不到 _render_morpheme_block')
+    check('MORPH_BLOCK_HEADER' in src, 'ai_helper 里没有 MORPH_BLOCK_HEADER 常量')
+    check('if morph_lines:' in src, 'build_context 里打标题前没有判据（又会回到 100% 打标题）')
+    check("('词素切分', bool(morph_lines))," in src,
+          '【数据边界】没用 morph_lines 当判据 —— 与渲染分叉了')
+    check('bool(morphemes_by_source or etym_detail_by_source)' not in src,
+          '旧判据（容器是否非空）还留在源码里 —— 它会把空内容当成有数据')
+    # 守卫用的标题常量必须与被测代码同源
+    check(_ah.MORPH_BLOCK_HEADER == hdr, '守卫读到的标题常量与 ai_helper 不一致')
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.49 AI 上下文守卫（5 节）')
+    print('check_ai_context —— V11.50 AI 上下文守卫（6 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -383,6 +506,7 @@ def main():
     sec3_no_lying()
     sec4_selfcheck()
     sec5_source_text()
+    sec6_morpheme_block()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])
