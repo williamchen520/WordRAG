@@ -9,8 +9,8 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 5.55 万行（55,497），模块化单体**（不要因为规模考虑微服务）。
-（2026-10-18 V11.43 实测，`tests/measure_code_size.py` 可复现；
+**约 5.65 万行（56,498），模块化单体**（不要因为规模考虑微服务）。
+（2026-10-18 V11.44 实测，`tests/measure_code_size.py` 可复现；
 2026-10-16 清理前是 4.0 万，归档了 `static_old/` / `query_engine/` / 旧入口 `app.py`；
 精确数字与统计口径见 `docs/ARCHITECTURE.md` 第 1 节 / `docs/VERSION_HISTORY.md` 版本统计）
 
@@ -400,7 +400,9 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
   `/api/pron-us/status` 有 `arpabet_tokens` 且 `words` 为 126,052 = V11.41；
   `/api/word/take/collocations` 的 `stats.rows` ＞ 300 万 = V11.42（Brown 口径只有 149,123）；
   `/api/word-family/status` 的 `ranking` 为 `"zipf+corpus"` = V11.43
-  （`freq_words` = 68,847 才是真换了语料，Brown 口径是 21,569）。
+  （`freq_words` = 68,847 才是真换了语料，Brown 口径是 21,569）；
+  `/api/word/radio/network?max_nodes=50` 的 `nodes` 里 `type` 有 **≥ 8 种** = V11.44
+  （≤ V11.43 只有 1 种；**这个缺陷不报错**，只能靠探针发现）。
 - 反过来，**前端静态文件是 Flask 按请求读盘的**，改完立刻生效，**不需要重启服务**。
 
 ---
@@ -511,6 +513,10 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 | **数据源描述写进 UI 文案 = 手抄了第二份清单** | V11.43：词族徽标上写着「**1961** 48 次」（语料是 1961 年的 Brown）。语料换成 Brown+OANC 之后，数字一个没变、口径变了，那行字就成了假话。**改数据源时必须同时 grep 界面文案**：`check_wordfreq` §6 现在逐字查 `family-module.js` / `index.html` 里有没有 `1961`（连注释里都不许有 —— 这条也抓到过我自己写的注释）。**判据：凡是写死的年份 / 语料名 / 库规模，都算那件事的第二份清单。** |
 | **共用模块里「用哪些语料」只写一份，但用途不同就不能共用同一条路径** | V11.43：词频与搭配都读 Brown+OANC，清单收敛成 `brown_corpus.union_sources()`（一份）。但搭配侧**不能**用它 —— target 资格要**分语料**记账后投票（V11.42），把两个语料拼成一条句子流会让两套标签体系直接比较。所以 `build_collocations.corpora_factory` 保留。**判据：合并两条路径之前，先问「这个调用方需不需要知道数据来自哪个源」。** |
 | **死代码不是「没风险」：它的接口错没人知道** | V11.43：`brown_corpus.iter_sentences_union()` 是 V11.42 留下、没人调用的死代码，签名把同一个 `zip_path` **同时喂给 Brown 和 OANC**（传 OANC 路径会让 Brown 去开 334 MB 的包）。这次它才第一次被真正调用。**判据：准备启用一段死代码时，先按「它从来没被调过」重读一遍签名。** |
+| **「少了 `ORDER BY`」是不报错的缺陷，只能靠探针发现** | V11.44：`SELECT * FROM relations WHERE word = ? LIMIT ?` 没有 `ORDER BY`，SQLite 返回物理顺序 = 插入顺序 = 按类型分批导入的先后 → `derivation` 垄断前 50 行、`synonym` 可见率只有 **0.8%**。**图谱照画、节点照 50 个、日志一个错都没有**，所以它躲过了全部 44 个版本的机验。判据：凡是 `SELECT ... LIMIT` 后面没有 `ORDER BY`，都要问一句「用户看到的真的是最优的那一批吗」。修法是**轮转**（按类型轮流露面）而不是排序 —— 轮转不引入「哪类更重要」的主观判断。 |
+| **自己的测量脚本会造出假数字，且看起来很可信** | V11.44：量「network 截断」时抽了「关系最多的 4000 个词」当样本 → 截断率 **100%**，而它们必然被截断，那个数字是抽样造的（换成常用词后是 54%）；量「二阶噪声」时用「频次 ≤ 5」当判据 → 实测 **0%**，而表里每个词都过了门槛，判了个恒真。**量错了比不量更危险**，因为假数字会一路走进文档和决策。判据：出数之后先问「这个夹具是不是极端值」「这个判据是不是恒真/恒假」。 |
+| **反向约束的 marker 必须是那条断言特有的字符串** | V11.44：§7 反向约束用「轮转失效」当 marker，而它同时是 §7 **标题**里的字 → 标题还在，消息就永远"没消失"，这条约束自己空转了（MISS）。改成只有断言里才出现的「小库里后插入的 bbb 只露出」才通。**判据：写完反向约束，先 grep 那个 marker 在守卫源码里出现几次，> 1 次就要换。** |
+
 
 **已修（V11.31）**：两块换成 `node.hovering` / `edge.hovering` + `mouseover`/`mouseout` 切 class；`tooltip` 用无依赖 HTML div（`renderedPosition` 定位）；`cursor` 改容器元素的 `style.cursor`。实测：样式类告警 5 → 0，边三态回到 1.2/0.35、2.5/1、1.2/0.1。⚠️ 顺带发现同一类的另一处潜伏：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件（bundle 里 0 次）—— 那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。⚠️ 还有两个自己踩的坑：① 节点悬停的 `z-index` 必须**高于中心词的 9999**（cytoscape 同特异度时**后写的规则整体获胜**，写 1000 会把中心词压下去）；② **边没有 `position()`**（只有 `midpoint()`），定位拿不到就直接 `return` 会把提示内容一起吞掉 —— 文案要先写。**守卫（否则下次谁再写个 `:hover` 还是没人知道）**：无头回归新增**第 20 节**，把真实传给 `cytoscape()` 的样式表逐条比对属性名 + 伪类白名单（白名单由 `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取，CDN 版本一变就报错提醒重提）；`tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明它真的会红。 |
 

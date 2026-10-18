@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **5.55 万行**（frontend 17,057 = js 9,413 + css 5,154 + html 2,490 /
-  data_processing 11,300 / web_service 7,694 / tests 16,838 / morpheme_processing 1,954 /
-  tools 654 = **55,497**）
-  （2026-10-18 V11.43 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **5.65 万行**（frontend 17,057 = js 9,413 + css 5,154 + html 2,490 /
+  data_processing 11,300 / web_service 7,741 / tests 17,792 / morpheme_processing 1,954 /
+  tools 654 = **56,498**）
+  （2026-10-18 V11.44 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -148,7 +148,19 @@
   **排序口径一行没改**（Zipf 仍第一，语料大 10 倍也只多盖住 5 个百分点）。
   删行 3,365,017 → **3,344,360 行**，保留行逐行 md5 一致、a/I 一条没误伤。
   `word_family.db` 79.3 → **81.2 MB**，主库与另六个小库一条没动，
-  `API_VERSION` V11.42 → **V11.43**）
+  `API_VERSION` V11.42 → **V11.43**）；
+  **V11.44 是连续第十一次真改后端**（`web_service/web_api.py` 7,694 → 7,741 行：
+  1 跳邻居从「裸 `LIMIT`」改成**轮转口径** `_NETWORK_SQL` + 去重上限）——
+  修的是「**图谱里点节点展开，永远只看得到派生词**」：`SELECT * FROM relations
+  WHERE word = ? LIMIT ?` 没有 `ORDER BY`，物理顺序 = 插入顺序 = 按类型分批导入的先后，
+  `derivation` / `etymology_relation` 垄断前 50 行而 `synonym` 挤不进来（可见率 **0.8%**）。
+  改成按 `ROW_NUMBER() OVER (PARTITION BY relation_type)` 编号、`ORDER BY rn` 轮转之后
+  `synonym` 可见率 **37.6%**、每词可见类型数 **3.57 → 9.54 种**。
+  **⚠️ 刻意不共用 `query_full_network` 的 `type_priority`**（那边按价值截断且词源最值钱，
+  照搬则 `etymology` 仍排最前 = 修了等于没修；两边是不同判据，不是重复实现）。
+  代价是扫该词的全部关系行再排序：单次 0.39 → **1.14 ms**（最坏 `time` 1,994 行 3.06 ms）。
+  **本版前端零改动、九个库零改动**（接口返回结构一行没变），
+  `API_VERSION` V11.43 → **V11.44**）
 - **形态**：**模块化单体**。一个仓库、一个进程、一个前端。
   不用微服务——单人开发，运维成本扛不住；规模也未到（微服务的讨论线在 10 万行以上）。
 - **技术**：Python 3 / Flask（无框架升级计划）；前端 Vue 3 **CDN 方式，无构建步骤**。
@@ -957,12 +969,14 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    **V11.42 因为 `brown_corpus.py` 新增语料适配层、`build_collocations.py` 支持多语料句子流
    而第十一次递增**（→ **V11.42**）；
    **V11.43 因为 `word_family.py` 的词频换成同一个 OANC 语料、`ranking` 代码从
-   `zipf+brown` 改成 `zipf+corpus` 而第十二次递增**（→ **V11.43**）。
+   `zipf+brown` 改成 `zipf+corpus` 而第十二次递增**（→ **V11.43**）；
+   **V11.44 因为 `web_api.py` 的 1 跳邻居取数改成轮转口径 `_NETWORK_SQL`
+   而第十三次递增**（→ **V11.44**）。
    📌 计数口径 = 自 V11.19 起的**第几次递增**，不是「第几个版本号」：
    V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)
-   → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11) → V11.43(12)。
+   → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11) → V11.43(12) → V11.44(13)。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
-   所以 V11.43 在那里写「第十次」、这里写「第十二次」，两个都对，**别把两套计数混着比**。）
+   所以 V11.44 在那里写「第十一次」、这里写「第十三次」，两个都对，**别把两套计数混着比**。）
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
    `curl /api/word/take/collocations` 有 `stats.min_count` 即 ≥ V11.36；
    `curl /api/word/bank/metadata` 有 `definition_tags` 即 ≥ V11.35；
@@ -974,7 +988,9 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    `curl /api/word/take/collocations` 的 `stats.rows` ＞ 300 万即 V11.42（Brown 口径只有 149,123）；
    `curl /api/word-family/status` 的 `ranking == "zipf+corpus"` 即 V11.43
    （V11.39～V11.42 是 `zipf+brown`；`freq_words` = 68,847 才是真的换了语料，
-   Brown 口径是 21,569）。
+   Brown 口径是 21,569）；
+   `curl "/api/word/radio/network?max_nodes=50"` 的 `nodes` 里 **`type` 有 ≥ 8 种**即 V11.44
+   （V11.43 及以前只有 **1 种** —— 这个缺陷不报错：图谱照画、节点照 50 个）。
    判定规则见 `AGENTS.md` §1 规则 3。
    （本条原写作「同步五处，含 API_VERSION」，是错的：那会让纯前端版本也去改后端版本串。）
 8. **不要把没验过形态的外部数据整块写进状态**（localStorage **和**后端响应都算外部）。

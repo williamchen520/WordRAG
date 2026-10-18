@@ -74,7 +74,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.43'
+API_VERSION = 'V11.44'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1031,10 +1031,53 @@ def lemmatize(word):
     return result
 
 
+# V11.44：1 跳邻居的**轮转口径**（每个关系类型轮流露面，而不是先到先得）
+#
+# 为什么必须改：原来写成 `WHERE word = ? LIMIT ?`，**没有 `ORDER BY`**。
+#   SQLite 返回的是物理顺序 = 插入顺序 =「按类型分批导入」的先后，
+#   于是先导入的 `etymology_relation` / `derivation` 垄断了前 50 行，
+#   后导入的 `synonym` / `hyponym` 一条都挤不进来。
+#   实测（300 个常用词，`tests/measure_next_candidates.py` 可复现）：
+#     `synonym` 可见率 **12.1%**、`hyponym` **10.7%**，而 `derivation` 51.3%。
+#   「补了 30 万条关系但用户在网络里看不见」—— 补数据等于白补。
+#
+# ⚠️ 与 `query_full_network` 里的 `type_priority` 是**两个不同判据，不许共用**：
+#   - 那边是**全图**（max_nodes=500、深度 3），节点必然过多 → 必须按**价值**截断，
+#     而它认为词源/词素（3.0）最值钱、派生/同义（2.0）次之；
+#   - 这边是**1 跳**（max_nodes=50），要的是**多样性** —— 若照搬那份优先级，
+#     `etymology` 还是排最前面，本缺陷**修了等于没修**。
+#   两边解决的是不同的问题，共用一份只会让其中一个变错。
+#
+# 轮转的实现：内层给每个类型内部编号 `rn`（第几条），外层按 `rn` 排序 ——
+#   第 1 轮 = 每个类型的第 1 条，第 2 轮 = 每个类型的第 2 条……
+#   这样 50 个名额会**先铺满所有类型**再进入下一轮，任何类型都不会被饿死。
+#   内层 `rn <= ?` 是给扫描行数加上界（每类型最多取 max_nodes 条，绝不会全表扫）。
+#
+# 外层为什么多取一倍（`LIMIT` 取 2×max_nodes，但凑满 max_nodes 个节点就停）：
+#   轮转之后**同一个 target 会通过多种关系出现**（`time–clock` 同时是 synonym 与
+#   derivation），而下游按 target 去重 → 取 50 行只凑得出约 47 个节点（实测 -5.1%）。
+#   那 3 个节点是真信息，丢了就是退工。多取一倍让去重后仍能凑满 max_nodes；
+#   耗时几乎不变 —— 真正的成本在内层扫该词的全部关系行，与外层取多少行无关。
+#
+# ⚠️ 用到了窗口函数，**要求 SQLite ≥ 3.25**（仓库实测 3.49.1；守卫会钉这一条）。
+# 两处都带上 `id`：内层要用它编号、外层要用它做**同轮次内的 tie-break**
+# （少了它结果就不确定，同一个词两次查出来的邻居顺序可能不同，守卫没法判）。
+# `id` 只是排序用的，调用方按列名取数，多带一列不碍事。
+_NETWORK_SQL = (
+    'SELECT word, target, relation_type, sources, refs, id FROM ('
+    '  SELECT word, target, relation_type, sources, refs, id,'
+    '         ROW_NUMBER() OVER (PARTITION BY relation_type ORDER BY id) AS rn'
+    '  FROM relations WHERE word = ?{flt}'
+    ') WHERE rn <= ? ORDER BY rn, id LIMIT ?'
+)
+
+
 def query_network(conn, word, max_nodes=50, relation_types=''):
     """查询单词网络（探索模式，1跳邻居，用于点击节点增量扩展）
     支持短语自动拆分：如果 word 是短语（含空格）且精确查询不到，
     自动拆分成单词，优先用最后一个单词（英语核心词通常在最后）查询。
+
+    V11.44：取邻居改用**轮转口径**（见 `_NETWORK_SQL`），保证每种关系类型都露面。
     """
     nodes = {}
     edges = []
@@ -1047,18 +1090,22 @@ def query_network(conn, word, max_nodes=50, relation_types=''):
         if relation_types:
             types = relation_types.split(',')
             placeholders = ','.join(['?'] * len(types))
-            cursor.execute(
-                f'SELECT * FROM relations WHERE word = ? AND relation_type IN ({placeholders}) LIMIT ?',
-                [query_word] + types + [max_nodes]
-            )
+            flt = f' AND relation_type IN ({placeholders})'
+            params = [query_word] + types
         else:
-            cursor.execute('SELECT * FROM relations WHERE word = ? LIMIT ?', (query_word, max_nodes))
+            flt, params = '', [query_word]
+        # 多取一倍（见 `_NETWORK_SQL`）：轮转后同一个 target 会跨类型重复，
+        # 去重会吃掉几个名额，多取才能让「凑满 max_nodes 个节点」这件事成立。
+        cursor.execute(_NETWORK_SQL.format(flt=flt),
+                       params + [max_nodes, max_nodes * 2])
         rows = cursor.fetchall()
 
         found = False
         for row in rows:
             target = row['target']
             if target and target not in nodes:
+                if len(nodes) >= max_nodes:
+                    break       # 够了就停，不再吞后面的行
                 found = True
                 rel_type = row['relation_type']
                 sources = json.loads(row['sources']) if row['sources'] else []
