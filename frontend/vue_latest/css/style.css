@@ -55,6 +55,12 @@ body {
     border-radius: 6px;
 }
 
+/* V11.48：环布局放不下、没画出来的关系词数（不许静默隐藏，顶栏必须写出来） */
+.graph-ring-note {
+    color: #b45309;
+    margin-left: 2px;
+}
+
 /* ==================== 主体左右分栏 ==================== */
 .main-container {
     flex: 1;

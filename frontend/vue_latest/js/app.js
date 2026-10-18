@@ -36,7 +36,7 @@ var watch = Vue.watch;
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
 // ⚠️ V11.46 那一版两套号第一次分开过（只改前端 → `API_VERSION` 停在 V11.45）。
 //    V11.47 动了后端产物（oewn.db 的索引）与 `/wordnet/status` 的字段，两套号重新对齐。
-var APP_VERSION = 'V11.47';
+var APP_VERSION = 'V11.48';
 
 // ==================== 图谱配置常量 ====================
 
@@ -140,9 +140,10 @@ createApp({
         var selectedRelationTypes = ref([]);    // 多选关系类型筛选（空数组=全部显示）
         var showRelationFilter = ref(false);     // 是否显示关系筛选面板
         var graphStats = reactive({             // 图谱统计
-            nodes: 0,
+            nodes: 0,                           // V11.48：只数**画出来的**节点
             edges: 0,
-            depth: 0
+            depth: 0,
+            ringHidden: 0                       // V11.48：环布局放不下、被隐藏的节点数（必须显示）
         });
 
         // 视图优化控制变量

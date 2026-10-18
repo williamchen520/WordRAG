@@ -734,8 +734,160 @@ window.createGraphModule = function(ctx) {
                     loading.value = false;
                 });
         };
+        // ===== V11.48：星形图改用「椭圆环」布局，不再交给力导向 =====
+        //
+        // 实测（同一张 take 图：51 个节点、平均 143×32、最宽 440 是习语）：
+        //   cose 收敛出 820×2056 的**竖条**（长宽比 0.40），面板 761×411（1.85），
+        //   fit 之后 zoom 0.171、字号 ≈2.9px，**横向只用了 15.8%**。
+        // 排除掉的三个猜测（都量过，别再重做）：
+        //   ① 不是起点/随机性：起点改成全 (0,0)、半径 300 圆环、横条、竖条，五种都收敛到
+        //      0.36–0.41；randomize:true 前后 51 个节点全动，仍 0.382。
+        //      headless 合成星图（51 个 120px 节点、同一套参数）是 0.998 —— 引擎不背锅。
+        //   ② 不是间距：idealEdgeLength 150→90→70、nodeRepulsion 12000→3000，
+        //      zoom 只从 0.171 走到 0.180，等于没动。
+        //   ③ **是节点太宽**：把宽度强制成 200/120/60，同一套参数下长宽比
+        //      0.392 / 0.582 / 0.816 —— 力导向解横向碰撞最省事的办法就是把宽盒子往竖里堆。
+        //
+        // 所以星形图（中心词 + 一圈叶子）直接按**容器长宽比**摆椭圆环，k 取「放得下的最大个数」。
+        // 放不下的不删、只 display:none，并在顶栏如实报数（见 updateGraphStats）。
+        //
+        // ⚠️ 这个函数是**纯几何**（不碰 cytoscape），无头回归可直接调它算 k，
+        //    否则「哪个 k 不重叠」就只能靠浏览器里肉眼看 —— 那是不可复现的证据。
+        var computeRingLayout = function(spec) {
+            spec = spec || {};
+            var leaves = spec.leaves || [];
+            // 环的半径按**比例**内缩，不按固定像素：固定 pad 会把
+            // (w-2p)/(h-2p) 抬得比 w/h 大（701/351=2.00 vs 761/411=1.85），
+            // 椭圆就比面板更扁 —— 而那正是这次要修的东西。
+            var inset = (typeof spec.inset === 'number') ? spec.inset : GRAPH_CONFIG.ringInset;
+            var gap = (typeof spec.gap === 'number') ? spec.gap : GRAPH_CONFIG.ringGap;
+            var nodeH = (typeof spec.nodeHeight === 'number') ? spec.nodeHeight : GRAPH_CONFIG.nodeHeight;
+            var minW = (typeof spec.minWidth === 'number') ? spec.minWidth : GRAPH_CONFIG.nodeMinWidth;
+            var hubW = (spec.hub && spec.hub.width) || 0;
+            var hubH = (spec.hub && spec.hub.height) || nodeH;
+            var w = Math.max(60, spec.width || 0);
+            var h = Math.max(60, spec.height || 0);
+            var a = Math.max(24, (w / 2) * (1 - inset));
+            var b = Math.max(24, (h / 2) * (1 - inset));
+
+            var place = function(k) {
+                var out = [];
+                for (var i = 0; i < k; i++) {
+                    // 从正上方开始顺时针：视觉上和「中心往四周发散」一致
+                    var t = -Math.PI / 2 + (2 * Math.PI * i) / k;
+                    out.push({ id: leaves[i].id, x: a * Math.cos(t), y: b * Math.sin(t) });
+                }
+                return out;
+            };
+            var countOverlaps = function(placed) {
+                var boxes = [{ x: 0, y: 0, w: hubW, h: hubH }];
+                for (var i = 0; i < placed.length; i++) {
+                    boxes.push({
+                        x: placed[i].x, y: placed[i].y,
+                        w: leaves[i].width || minW, h: nodeH
+                    });
+                }
+                var n = 0;
+                for (var p = 0; p < boxes.length; p++) {
+                    for (var q = p + 1; q < boxes.length; q++) {
+                        var A = boxes[p], B = boxes[q];
+                        if (Math.abs(A.x - B.x) < (A.w + B.w) / 2 + gap
+                            && Math.abs(A.y - B.y) < (A.h + B.h) / 2 + gap) n++;
+                    }
+                }
+                return n;
+            };
+
+            var chosen = null;
+            for (var k = leaves.length; k >= 1; k--) {
+                var placed = place(k);
+                if (countOverlaps(placed) === 0) { chosen = placed; break; }
+            }
+            if (!chosen) {
+                // 容器小到连 1 个叶子都躲不开中心词（真会发生：面板被拖到很窄）。
+                // 至少画 1 个 —— 画白板比略微重叠更糟，重叠数量照样会体现在 hidden 的账上。
+                chosen = place(leaves.length > 0 ? 1 : 0);
+            }
+            return {
+                a: a, b: b,
+                k: chosen.length,
+                positions: chosen,
+                hidden: leaves.length - chosen.length
+            };
+        };
+
+        // 星形图判定：必须恰好一个 type=center，且其它每个节点都只连到它（度 1、邻居就是它）。
+        // 展开过第二层、或过滤后出现孤立点 → 不是星形，交回 cose（那条路径没被这次改动碰过）。
+        var starHubId = function() {
+            if (!ctx.cy) return null;
+            var nodes = ctx.cy.nodes();
+            if (nodes.length < 3) return null;
+            var hubId = null;
+            nodes.forEach(function(n) {
+                if (!hubId && n.data('type') === 'center') hubId = n.id();
+            });
+            if (!hubId) return null;
+            var isStar = true;
+            nodes.forEach(function(n) {
+                if (!isStar || n.id() === hubId) return;
+                var nb = n.neighborhood('node');
+                if (nb.length !== 1 || nb[0].id() !== hubId) isStar = false;
+            });
+            return isStar ? hubId : null;
+        };
+
+        var applyStarRingLayout = function(hubId) {
+            var container = (typeof ctx.cy.container === 'function') ? ctx.cy.container() : null;
+            var width = (container && container.clientWidth) || 800;
+            var height = (container && container.clientHeight) || 420;
+            var hubNode = ctx.cy.getElementById(hubId);
+            if (hubNode.length === 0) return false;
+
+            var leaves = [];
+            ctx.cy.nodes().forEach(function(n) {
+                if (n.id() === hubId) return;
+                leaves.push({ id: n.id(), width: n.width() });
+            });
+
+            var res = computeRingLayout({
+                width: width,
+                height: height,
+                pad: GRAPH_CONFIG.layoutPadding,
+                hub: { id: hubId, width: hubNode.width(), height: hubNode.height() },
+                leaves: leaves
+            });
+
+            hubNode.position({ x: 0, y: 0 });
+            var shown = {};
+            for (var i = 0; i < res.positions.length; i++) {
+                var p = res.positions[i];
+                var ele = ctx.cy.getElementById(p.id);
+                if (ele.length === 0) continue;
+                ele.position({ x: p.x, y: p.y });
+                ele.style('display', 'element');
+                shown[p.id] = true;
+            }
+            for (var j = 0; j < leaves.length; j++) {
+                if (shown[leaves[j].id]) continue;
+                ctx.cy.getElementById(leaves[j].id).style('display', 'none');
+            }
+
+            ctx.graphStats.ringHidden = res.hidden;
+            ctx.cy.fit(ctx.cy.elements(':visible'), GRAPH_CONFIG.layoutPadding);
+            return true;
+        };
+
         var runLayout = function() {
             if (!ctx.cy) return;
+            // V11.48：上一轮星形布局可能把放不下的节点设成了 display:none。
+            // 换词/展开/重建前必须复位 —— 否则那些节点「还在图里、却谁也不显示」，
+            // 而且没人报数（正是本项目最忌讳的静默隐藏）。
+            ctx.cy.nodes().style('display', 'element');
+            if (ctx.graphStats) ctx.graphStats.ringHidden = 0;
+
+            var hubId = starHubId();
+            if (hubId && applyStarRingLayout(hubId)) return;
+
             var layout = ctx.cy.layout({
                 name: 'cose',
                 padding: GRAPH_CONFIG.layoutPadding,
@@ -755,6 +907,11 @@ window.createGraphModule = function(ctx) {
         };
         var runIncrementalLayout = function() {
             if (!ctx.cy) return;
+
+            // V11.48：展开后图不再是星形，会走回 cose —— 必须先把上一轮环布局藏起来的
+            // 节点放出来，否则「双击展开」看起来像什么都没多。
+            ctx.cy.nodes().style('display', 'element');
+            if (ctx.graphStats) ctx.graphStats.ringHidden = 0;
 
             // 记录所有已有节点的位置（布局前）
             var oldPositions = {};
@@ -1126,8 +1283,19 @@ window.createGraphModule = function(ctx) {
         };
         var updateGraphStats = function() {
             if (!ctx.cy) return;
-            ctx.graphStats.nodes = ctx.cy.nodes().length;
-            ctx.graphStats.edges = ctx.cy.edges().length;
+            // V11.48：只数「画出来的」。环布局会把放不下的节点设成 display:none，
+            // 若照旧数全部，顶栏会写「节点: 51」而屏幕上只有 12 个 —— 数字和画面打架，
+            // 而且正好掩盖了「有东西没画」这件事。被藏起来的数量单独进 ringHidden，界面必须显示。
+            var visNodes = 0, visEdges = 0, hiddenNodes = 0;
+            ctx.cy.nodes().forEach(function(n) {
+                if (n.visible()) visNodes++; else hiddenNodes++;
+            });
+            ctx.cy.edges().forEach(function(e) {
+                if (e.visible()) visEdges++;
+            });
+            ctx.graphStats.nodes = visNodes;
+            ctx.graphStats.edges = visEdges;
+            ctx.graphStats.ringHidden = hiddenNodes;
 
             // 计算最大深度
             var maxD = 0;
@@ -1158,6 +1326,7 @@ window.createGraphModule = function(ctx) {
             ctx.graphStats.nodes = 0;
             ctx.graphStats.edges = 0;
             ctx.graphStats.depth = 0;
+            ctx.graphStats.ringHidden = 0;
             fullNetworkMode.value = false;
         };
         var toggleFullNetwork = function() {
@@ -1533,6 +1702,8 @@ window.createGraphModule = function(ctx) {
         addGraphEdge: addGraphEdge,
         expandNode: expandNode,
         runLayout: runLayout,
+        computeRingLayout: computeRingLayout,
+        starHubId: starHubId,
         runIncrementalLayout: runIncrementalLayout,
         runCollisionLight: runCollisionLight,
         runCollisionFull: runCollisionFull,

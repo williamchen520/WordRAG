@@ -20,6 +20,10 @@
             <div class="header-right">
                 <span class="graph-stats" v-if="graphReady">
                     节点: {{ graphStats.nodes }} | 边: {{ graphStats.edges }} | 深度: {{ graphStats.depth }}
+                    <!-- V11.48：环布局放不下的关系词不删只藏，**必须报数** -->
+                    <span v-if="graphStats.ringHidden > 0" class="graph-ring-note">
+                        ｜另有 {{ graphStats.ringHidden }} 个关系词放不下、未画（见左侧关系列表）
+                    </span>
                 </span>
             </div>
         </header>

@@ -15,6 +15,8 @@ var GRAPH_CONFIG = {
     nodeCharWidth: 10,      // 每个字符的宽度（字体变大了，宽度也要增加）
     fontSize: 16,           // 节点文字大小（放大）
     layoutPadding: 30,      // 布局内边距
+    ringGap: 6,            // V11.48 椭圆环布局：相邻节点之间至少留这么多像素（判重叠用）
+    ringInset: 0.08,       // V11.48 椭圆环半径按容器尺寸的比例内缩（按比例才能保持长宽比）
     idealEdgeLength: 120,   // 边的理想长度
     nodeRepulsion: 8000,    // 节点斥力
     gravity: 0.08           // 重力

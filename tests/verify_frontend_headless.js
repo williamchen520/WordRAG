@@ -4087,6 +4087,141 @@ async function checkRelationTruncation() {
     }
 }
 
+// ==================== V11.48：图谱椭圆环布局 ====================
+// 钉的是「图谱不再竖着长成一条」这件事。实测：take 图 51 个节点，cose 收敛出 820×2056
+// 的竖条（长宽比 0.40），面板 761×411（1.85），fit 后 zoom 0.171、字号 ≈2.9px、
+// 横向只用掉 15.8%。改法是星形图按容器长宽比摆椭圆环，k 取「放得下的最大个数」，
+// 放不下的只隐藏并报数。
+//
+// ⚠️ 这里的重叠是**独立复算**的（只用返回的坐标 + 相同宽度重新判一遍），
+//    不调用被测函数内部那套判据 —— 否则判据本身写错时，两边一起错、一起绿。
+function checkGraphRingLayout() {
+    say('\n=== 31) 图谱椭圆环布局（V11.48）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return false; }
+    if (typeof ex.computeRingLayout !== 'function') {
+        say('  FAIL 没暴露 computeRingLayout —— 布局判定不可复算，只能在浏览器里肉眼看'); ok = false;
+        return false;
+    }
+
+    const NODE_H = (typeof GRAPH_CONFIG !== 'undefined' && GRAPH_CONFIG.nodeHeight) || 32;
+    const GAP = (typeof GRAPH_CONFIG !== 'undefined' && GRAPH_CONFIG.ringGap) || 0;
+    const CW = 761, CH = 411, PAD = 30;
+    const CONT_AR = CW / CH;
+
+    // 独立复算重叠：不碰被测函数的判据，只拿坐标和宽度重算一遍
+    const countOverlap = (positions, widths, hub, gap) => {
+        const boxes = [{ x: 0, y: 0, w: hub.width, h: hub.height }];
+        for (let i = 0; i < positions.length; i++) {
+            boxes.push({ x: positions[i].x, y: positions[i].y, w: widths[i], h: NODE_H });
+        }
+        let n = 0;
+        for (let i = 0; i < boxes.length; i++) {
+            for (let j = i + 1; j < boxes.length; j++) {
+                const A = boxes[i], B = boxes[j];
+                // 独立复算时**不留 gap**：只要真的压上了就必须算重叠（比被测判据更严）
+                if (Math.abs(A.x - B.x) < (A.w + B.w) / 2
+                    && Math.abs(A.y - B.y) < (A.h + B.h) / 2) n++;
+            }
+        }
+        return n;
+    };
+    const bboxOf = (positions, widths, hub) => {
+        let x1 = -hub.width / 2, x2 = hub.width / 2, y1 = -hub.height / 2, y2 = hub.height / 2;
+        for (let i = 0; i < positions.length; i++) {
+            x1 = Math.min(x1, positions[i].x - widths[i] / 2);
+            x2 = Math.max(x2, positions[i].x + widths[i] / 2);
+            y1 = Math.min(y1, positions[i].y - NODE_H / 2);
+            y2 = Math.max(y2, positions[i].y + NODE_H / 2);
+        }
+        return { w: x2 - x1, h: y2 - y1 };
+    };
+    const fitZoom = (bb) => Math.min((CW - 2 * PAD) / bb.w, (CH - 2 * PAD) / bb.h);
+
+    // ---- 31.1 真实形状：50 个叶子，宽度按实测分布（最长三条是习语，440/370/310，
+    //          其余 60~180 循环）。三条宽节点**故意错开**放 —— 现实里它们分属不同类型的
+    //          关系，不会全挤在一个角度上；连号摆反而是个人造的最坏情况，不该拿来当基准。
+    const widths = [];
+    const cycle = [60, 90, 110, 130, 150, 170];
+    for (let i = 0; i < 50; i++) widths.push(cycle[i % cycle.length]);
+    widths[3] = 440; widths[21] = 370; widths[40] = 310;
+    const hub = { width: 120, height: NODE_H + 10 };
+    const r1 = ex.computeRingLayout({
+        width: CW, height: CH, pad: PAD, hub,
+        leaves: widths.map((w, i) => ({ id: 'L' + i, width: w }))
+    });
+    const placedW1 = widths.slice(0, r1.k);
+    const ov1 = countOverlap(r1.positions, placedW1, hub, GAP);
+    const bb1 = bboxOf(r1.positions, placedW1, hub);
+    const z1 = fitZoom(bb1);
+
+    if (!(r1.k >= 10)) {
+        say('  FAIL 真实形状只画出 ' + r1.k + ' 个节点 —— 「至少 10 个」是这条改动的存在意义'
+            + '（再少不如不做图，直接看关系列表）'); ok = false;
+    } else if (r1.hidden !== 50 - r1.k) {
+        say('  FAIL 账对不上：共 50 个，画了 ' + r1.k + ' 个，却报 hidden=' + r1.hidden); ok = false;
+    } else if (ov1 !== 0) {
+        say('  FAIL 画出来的 ' + r1.k + ' 个节点里有 ' + ov1 + ' 对重叠（环上摆不下就该少画几个）'); ok = false;
+    } else if (z1 < 0.6) {
+        say('  FAIL 拟合后 zoom 只有 ' + z1.toFixed(3) + '（要求 ≥0.60；旧 cose 是 0.171，'
+            + '这条断言的意义就是「别再退回那条竖线」）'); ok = false;
+    } else if (bb1.w / bb1.h < CONT_AR * 0.7 || bb1.w / bb1.h > CONT_AR * 1.5) {
+        say('  FAIL 内容长宽比 ' + (bb1.w / bb1.h).toFixed(2) + ' 离面板 ' + CONT_AR.toFixed(2)
+            + ' 太远 —— 又变成竖条/横条了'); ok = false;
+    } else {
+        say('  OK   真实形状：画 ' + r1.k + '/50 个、0 重叠、长宽比 ' + (bb1.w / bb1.h).toFixed(2)
+            + '（面板 ' + CONT_AR.toFixed(2) + '）、zoom ' + z1.toFixed(3));
+    }
+
+    // ---- 31.2 反方向的约束：小图 + 窄节点时**一个都不许藏** ----
+    const small = [];
+    for (let i = 0; i < 8; i++) small.push({ id: 'S' + i, width: 100 });
+    const r2 = ex.computeRingLayout({ width: CW, height: CH, pad: PAD, hub, leaves: small });
+    if (r2.k !== 8 || r2.hidden !== 0) {
+        say('  FAIL 8 个 100px 的窄节点本来放得下，却画了 ' + r2.k + ' 个、hidden=' + r2.hidden
+            + '（「少画几个」不能变成默认行为）'); ok = false;
+    } else if (countOverlap(r2.positions, small.map(s => s.width), hub, GAP) !== 0) {
+        say('  FAIL 窄节点算例里也出现了重叠'); ok = false;
+    } else {
+        say('  OK   窄节点小图：8/8 全画，0 重叠（不会为了好看而无故藏数据）');
+    }
+
+    // ---- 31.3 容器被压窄时必须真的少画（钉住「它确实在判重叠」） ----
+    const wide = [];
+    for (let i = 0; i < 20; i++) wide.push({ id: 'W' + i, width: 200 });
+    const r3 = ex.computeRingLayout({ width: 240, height: 160, pad: PAD, hub, leaves: wide });
+    if (r3.k >= 20) {
+        say('  FAIL 240×160 的容器放 20 个 200px 节点，居然判成「全放得下」——'
+            + '重叠判据没起作用，等于把整条逻辑空转了'); ok = false;
+    } else if (r3.k < 1) {
+        say('  FAIL 一个都没画（画白板比略微溢出更糟）'); ok = false;
+    } else if (countOverlap(r3.positions, wide.slice(0, r3.k).map(w => w.width), hub, GAP) !== 0) {
+        say('  FAIL 窄容器里保留下来的 ' + r3.k + ' 个仍有重叠'); ok = false;
+    } else {
+        say('  OK   窄容器：20 个只画 ' + r3.k + ' 个（确实在按宽度判重叠，不是无脑全画）');
+    }
+
+    // ---- 31.4 被藏的节点必须真的报出来，且每次重排要先复位 ----
+    const tpl = fs.readFileSync(INDEX_HTML, 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'frontend/vue_latest/js/graph-module.js'), 'utf8');
+    if (tpl.indexOf('graphStats.ringHidden > 0') < 0) {
+        say('  FAIL 模板里没报 ringHidden —— 被藏起来的关系词就成了静默隐藏（铁律 2）'); ok = false;
+    } else if (src.indexOf('ctx.graphStats.ringHidden = res.hidden') < 0) {
+        say('  FAIL graph-module 没把 hidden 写进 ringHidden'); ok = false;
+    } else if (src.indexOf("style('display', 'element');\n"
+            + "            if (ctx.graphStats) ctx.graphStats.ringHidden = 0;\n"
+            + "\n            var hubId = starHubId();") < 0) {
+        say('  FAIL 重排前没有把上一轮 display:none 的节点复位 —— 换词后它们会「在图里但看不见」');
+        ok = false;
+    } else if (src.indexOf('applyStarRingLayout(hubId)') < 0) {
+        say('  FAIL runLayout 里没有走星形环布局（改动被摘掉了？）'); ok = false;
+    } else {
+        say('  OK   顶栏报出未画的个数；重排前复位 display，星形环布局确实挂在 runLayout 上');
+    }
+
+    return true;
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -4102,6 +4237,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkWordNet)
     .then(checkUsPron)
     .then(checkRelationTruncation)
+    .then(checkGraphRingLayout)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);
