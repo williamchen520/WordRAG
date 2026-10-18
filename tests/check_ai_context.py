@@ -1,0 +1,399 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""AI 深度分析上下文（V11.49：6 个小库 + 词族库接入）守卫
+
+为什么要有这个守卫：
+在 V11.49 之前，**AI 只连了主库一个**，而这件事**不会报错**——
+`ai_helper.py` 只是不 import 那几个模块，prompt 照常生成、回答照常返回，
+用户在界面上看到的「数据库中没有相关信息」和「AI 偷懒」长得一模一样。
+
+`tests/measure_ai_context.py` 分层抽样 120 词量出来的缺口（seed 20261018）：
+小库里有 **3,671 条**事实 AI 一条都看不到，命中率
+    ecdict 74.2% / wordfreq 70.0% / cmudict 68.3% / word_family 61.7%
+    / collocations 54.2% / oewn 49.2% / polarity 20.0%
+最刺眼的一条：主库 `definitions` 含中文 **0.00%**（前 4000 行实测），
+而 ecdict 有 74.2% 的中文释义 —— AI 其实一直在自己翻译英文释义。
+
+所以这个守卫盯三件事：
+  §1 **接线**：7 个补充库真的被查了吗？关掉一个，它就**必须**从 prompt 里消失。
+  §2 **报数**：显示条数 < 总数时必须出现「共 N 条，显示前 M 条」。
+     静默截断是这个项目反复踩的坑（铁律 2）。
+  §3 **不撒谎**：没给内容就**不许打印标题**（主库那边「词素切分」22.5% 空标题
+     正是前车之鉴，见 `measure_ai_context.py` §D-1）；缺失的源必须写进
+     【补充数据边界】。
+
+外加两条自我保护：
+  §4 **判据自检**：`_render_extra_sources` 是纯函数，直接喂假数据验它自己的
+     上限与报数 —— 否则「全绿」可能只是因为真库恰好没触发截断。
+  §5 **口径一致**：守卫读的字段名与 `ai_helper` 渲染时用的是同一批
+     （不许守卫另写一套 `data['items']` —— 第一版 measure 脚本就栽在这）。
+
+用法：
+    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 5 节
+"""
+import io
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'web_service'))
+
+from console_io import make_console_safe  # noqa: E402
+
+make_console_safe()
+
+PASS = [0]
+FAIL = []
+
+
+def check(cond, msg):
+    if cond:
+        PASS[0] += 1
+    else:
+        FAIL.append(msg)
+
+
+def says(head):
+    print('\n' + '=' * 74)
+    print(head)
+    print('=' * 74)
+
+
+DATA = os.path.join(ROOT, 'data')
+MAIN_DB = os.path.join(DATA, 'unified_db', 'vocabulary.db')
+AI_SRC = os.path.join(ROOT, 'web_service', 'ai_helper.py')
+API_SRC = os.path.join(ROOT, 'web_service', 'web_api.py')
+
+# 与 ai_helper 里同一批键 —— 守卫不许另立一套名字
+KEYS = ('ecdict', 'zipf', 'colloc', 'family', 'oewn', 'cmudict', 'polarity')
+
+# 【补充数据】那一节的**整行开头**。用它当判据，而不是拿「【补充数据】」这四个字
+# 去 grep —— 严格性总纲第 1 条的文本里也有这四个字，用后者当判据会恒真。
+RENDERED_BLOCK_MARK = '\n【补充数据】（以下同样逐条来自本地数据库，'
+
+# 每个键：一个有数据的探针词。选词原则（与铁律 28 一致）：**别挑极端值**，
+# 挑「普通用户真的会查」的词，否则守卫会因为样本特殊而空转。
+PROBE = {
+    'ecdict': 'happy',      # 有中文释义 + 中考/高考标签 + 比较级变形
+    'zipf': 'happy',        # zipf 5.35，极常见
+    'colloc': 'happy',      # 左右搭配各 73/97 个实词 → 必然触发截断
+    'family': 'happy',      # 同族词 18 个，limit 8 → 必然触发截断
+    'oewn': 'happy',        # 4 个义项
+    'cmudict': 'happy',     # /ˈhæpi/
+    'polarity': 'happy',    # +0.695，4/4 义项带极性
+}
+
+
+def _configure():
+    """按 web_api.main() 的口径把各查询模块配好（**唯一一份**解析逻辑的镜像）。"""
+    import zipf as zipf_q
+    import ecdict as ecdict_q
+    import collocation as collocation_q
+    import polarity as polarity_q
+    import oewn as oewn_q
+    import us_pron as us_pron_q
+    import word_family as word_family_q
+    zipf_q.set_wordfreq_db(os.path.join(DATA, 'wordfreq.db'))
+    ecdict_q.set_ecdict_db(os.path.join(DATA, 'ecdict.db'))
+    collocation_q.set_colloc_db(os.path.join(DATA, 'collocations.db'))
+    polarity_q.set_polarity_db(os.path.join(DATA, 'polarity.db'))
+    oewn_q.set_oewn_db(os.path.join(DATA, 'oewn.db'))
+    us_pron_q.set_cmudict_db(os.path.join(DATA, 'cmudict.db'))
+    word_family_q.set_main_db(MAIN_DB)
+    word_family_q.set_family_db(os.path.join(DATA, 'word_family.db'))
+    word_family_q.set_zipf_db(os.path.join(DATA, 'wordfreq.db'))
+    return {
+        'ecdict': ecdict_q, 'zipf': zipf_q, 'colloc': collocation_q,
+        'family': word_family_q, 'oewn': oewn_q,
+        'cmudict': us_pron_q, 'polarity': polarity_q,
+    }
+
+
+def sec1_wiring():
+    says('§1 接线：7 个补充库真的被查了吗')
+    mods = _configure()
+    from ai_helper import AIHelper, EXTRA_SOURCE_ORDER
+
+    check(list(EXTRA_SOURCE_ORDER) == list(KEYS),
+          'EXTRA_SOURCE_ORDER 与守卫的 KEYS 不一致 —— 守卫与被测代码分叉了')
+
+    h = AIHelper(db_path=MAIN_DB)
+    for k in KEYS:
+        check(h.extra_source_enabled(k),
+              f'补充库 {k} 明明存在且已配置，extra_source_enabled() 却说没启用')
+
+    # 关掉一个 → 它必须从 prompt 里消失（「接口关了、AI 还在用」是静默不一致）
+    off = AIHelper(db_path=MAIN_DB,
+                   extra_db={k: 'off' for k in KEYS})
+    for k in KEYS:
+        check(not off.extra_source_enabled(k),
+              f'extra_db 把 {k} 关掉了，extra_source_enabled() 仍返回 True')
+    empty_lines, empty_missing = AIHelper._render_extra_sources(
+        {k: {'__error__': 'source-disabled'} for k in KEYS})
+    check(empty_lines == [], '全部关闭时【补充数据】不该有任何内容行')
+    check(sorted(empty_missing) == sorted(KEYS),
+          '全部关闭时 missing 应该等于全部 7 个源')
+
+    # 单个关闭：只影响那一个
+    only = dict.fromkeys(KEYS, None)
+    h2 = AIHelper(db_path=MAIN_DB, extra_db={'colloc': 'off'})
+    check(not h2.extra_source_enabled('colloc'), "extra_db={'colloc':'off'} 没生效")
+    check(h2.extra_source_enabled('ecdict'),
+          "只关 colloc 却把 ecdict 也一起关了")
+    check(all(v is None for v in only.values()), 'guard internal: only dict broken')
+
+    # 源码层面：web_api 必须把 extra_db 传进去
+    api = io.open(API_SRC, encoding='utf-8').read()
+    check('extra_db=EXTRA_DB_FOR_AI' in api,
+          'web_api.py 没有把 extra_db 传给 AIHelper —— AI 会退回「只连主库」')
+
+
+def sec2_accounting():
+    says('§2 报数：截断的地方必须写「共 N 条，显示前 M 条」')
+    _configure()
+    from ai_helper import AIHelper
+
+    h = AIHelper(db_path=MAIN_DB)
+    for w in ('happy', 'take', 'bank'):
+        extra = h._query_extra_sources(w)
+        lines, _missing = AIHelper._render_extra_sources(extra)
+        text = '\n'.join(lines)
+        if not lines:
+            check(False, f'{w} 一个补充数据行都没渲染出来 —— 接线或字段名有问题')
+            continue
+        # 搭配与同族词是本守卫已知「必然截断」的两处
+        for must in ('共', ):
+            pass
+        coll = extra.get('colloc') or {}
+        if coll.get('found'):
+            check('共' in text and '显示前' in text,
+                  f'{w} 的搭配被截断了却没报数（铁律 2：隐藏必须报数）')
+            # 逐行核对：每条搭配行都得带报数
+            for ln in lines:
+                if ln.strip().startswith(('左搭配', '右搭配')):
+                    check('共' in ln and '显示前' in ln,
+                          f'{w} 的搭配行没有报数：{ln.strip()[:60]}')
+        fam = extra.get('family') or {}
+        mem = fam.get('members') or []
+        if mem:
+            ok = any('同族词' in ln and '共' in ln and '显示前' in ln for ln in lines)
+            check(ok, f'{w} 的同族词被截断了却没报数')
+
+        # 报数里的数字必须**自洽**：显示的条数 ≤ 共 N 条
+        for ln in lines:
+            if '共' in ln and '显示前' in ln:
+                import re as _re
+                m = _re.search(r'共\s*(\d+)\s*条，显示前\s*(\d+)\s*条', ln)
+                check(m is not None, f'报数格式不对：{ln.strip()[:70]}')
+                if m:
+                    check(int(m.group(2)) <= int(m.group(1)),
+                          f'显示条数 {m.group(2)} 大于总数 {m.group(1)}：{ln.strip()[:70]}')
+
+
+def sec3_no_lying():
+    says('§3 不撒谎：没内容就不打标题，缺失要写进边界')
+    _configure()
+    from ai_helper import AIHelper, EXTRA_SOURCE_LABEL
+
+    h = AIHelper(db_path=MAIN_DB)
+
+    # 3.1 生造词：七个源全空 → 一行都不许有，且 missing = 全部
+    extra = h._query_extra_sources('zzznotaword')
+    lines, missing = AIHelper._render_extra_sources(extra)
+    check(lines == [], '生造词不该渲染出任何【补充数据】行')
+    check(sorted(missing) == sorted(KEYS),
+          f'生造词的 missing 应该是全部 7 个源，实际 {sorted(missing)}')
+
+    # 3.2 真词：绝不允许出现「标题在、内容空」
+    for w in ('happy', 'take', 'bank', 'people', 'aalto', 'zymurgy'):
+        ex = h._query_extra_sources(w)
+        ln2, _miss2 = AIHelper._render_extra_sources(ex)
+        for i, ln in enumerate(ln2):
+            if ln.startswith('【') and ln.endswith('】'):
+                nxt = ln2[i + 1] if i + 1 < len(ln2) else ''
+                check(nxt.startswith('  '),
+                      f'{w} 的「{ln}」标题下面没有内容行 —— 空标题（同 §D-1 那个坑）')
+        # 3.3 缺的源必须落进【补充数据边界】
+        ctx = h.build_context('帮我深度分析这个单词', [w],
+                              [h.query_word_info(w)], extras={w: ex})
+        if _miss2:
+            check('【补充数据边界】' in ctx,
+                  f'{w} 有 {len(_miss2)} 个源缺数据，prompt 里却没有【补充数据边界】')
+            for k in _miss2:
+                short = EXTRA_SOURCE_LABEL[k].split('（')[0]
+                check(short in ctx.split('【补充数据边界】')[-1][:400],
+                      f'{w} 的缺失源 {k} 没写进【补充数据边界】')
+
+    # 3.4 build_context 不传 extras 时行为不变（旧调用方不受影响）
+    #     ⚠️ 不能拿「prompt 里有没有『【补充数据】』这四个字」当判据 ——
+    #        严格性总纲第 1 条里就有这四个字（那是规则文本，不是数据段）。
+    #        要认**渲染出来的那一节的开头整行**。
+    info = h.query_word_info('happy')
+    old = h.build_context('帮我深度分析这个单词', ['happy'], [info])
+    check(RENDERED_BLOCK_MARK not in old,
+          'build_context 不传 extras 时不该渲染出【补充数据】那一节')
+
+
+def sec4_selfcheck():
+    says('§4 判据自检：_render_extra_sources 是纯函数，直接喂假数据验它')
+    from ai_helper import AIHelper
+
+    render = AIHelper._render_extra_sources
+
+    # 4.1 搭配：给 20 个、上限 6 → 必须只画 6 个并报「共 20 条，显示前 6 条」
+    def _items(n):
+        return [{'word': 'w%d' % i, 'count': 100 - i, 'pmi': 3.0,
+                 'pos': 'nn', 'pos_label': '名词', 'group': 'content'}
+                for i in range(n)]
+
+    fake = {
+        'colloc': {
+            'found': True,
+            'left': {'content': _items(20), 'function': [],
+                     'content_total': 20, 'function_total': 0},
+            'right': {'content': [], 'function': [],
+                      'content_total': 0, 'function_total': 0},
+        }
+    }
+    lines, missing = render(fake)
+    joined = '\n'.join(lines)
+    check('共 20 条，显示前 6 条' in joined,
+          '20 个搭配、上限 6，报数里却没写「共 20 条，显示前 6 条」')
+    check(joined.count('w0×100') == 1, '第一个搭配词没出现')
+    check('w6×94' not in joined, '第 7 个搭配词不该出现（上限 6 失效）')
+    check('colloc' not in missing, '搭配明明有数据却被算成缺失')
+
+    # 4.2 不截断时**不该**硬写报数（写了是噪音，也让「截断」这件事失去信号）
+    few = {
+        'colloc': {
+            'found': True,
+            'left': {'content': _items(3), 'function': [],
+                     'content_total': 3, 'function_total': 0},
+            'right': {'content': [], 'function': [],
+                      'content_total': 0, 'function_total': 0},
+        }
+    }
+    l2, _m2 = render(few)
+    joined2 = '\n'.join(l2)
+    check('共 3 条' not in joined2,
+          '3 个搭配、没截断，却写了「共 3 条」—— 报数只在截断时写')
+
+    # 4.3 空数据 → 不打标题
+    empty = {'colloc': {'found': True, 'left': {'content': [], 'function': []},
+                        'right': {'content': [], 'function': []}}}
+    l3, m3 = render(empty)
+    check(l3 == [], '搭配四段全空，却渲染出了内容')
+    check('colloc' in m3, '搭配四段全空，却没被算进 missing')
+
+    # 4.4 情感五态不许合并
+    for reason, exp in (('objective', '未标注'),
+                        ('low-share', '未达门槛')):
+        pass
+    st = {'polarity': {'available': True, 'found': True, 'reason': 'objective',
+                       'polarity': None, 'polarity_raw': None,
+                       'n_senses': 3, 'n_polar': 0, 'share': 0.0, 'usable': False}}
+    l4, _m4 = render(st)
+    check(any('未标注' in x for x in l4),
+          'objective（收录但全为 0）必须写明「不是中性，是未标注」')
+    check(not any('中性' in x and '未标注' not in x for x in l4),
+          'objective 状态不该出现「中性」字样')
+
+    ls = {'polarity': {'available': True, 'found': True, 'reason': 'low-share',
+                       'polarity': None, 'polarity_raw': 0.375,
+                       'n_senses': 18, 'n_polar': 1, 'share': 0.0556,
+                       'usable': False,
+                       'threshold': {'share_min': 0.25}}}
+    l5, _m5 = render(ls)
+    check(any('不可用' in x for x in l5),
+          'low-share 必须明说「库判定为不可用」，不能静默当成没数据')
+    check(any('0.375' in x for x in l5),
+          'low-share 要保留原始分，让 AI 知道「不是 0，是没过门槛」')
+
+    ok = {'polarity': {'available': True, 'found': True, 'reason': 'ok',
+                       'polarity': 0.695, 'polarity_raw': 0.695,
+                       'n_senses': 4, 'n_polar': 4, 'share': 1.0, 'usable': True}}
+    l6, _m6 = render(ok)
+    check(any('+0.695' in x for x in l6), '正值必须带 + 号（0.695 看不出褒贬）')
+    check(any('偏褒义' in x for x in l6), '要写明方向，别让 AI 自己猜正负')
+
+    # 4.5 反向约束：把上限放大到不截断 → 报数必须**消失**
+    #     （否则「报数」是写死的，改坏上限也照样绿）
+    import ai_helper as _ah
+    saved = _ah.EXTRA_CAPS['colloc']['content']
+    try:
+        _ah.EXTRA_CAPS['colloc']['content'] = 999
+        l7, _m7 = render(fake)
+        joined7 = '\n'.join(l7)
+        check('显示前' not in joined7,
+              '上限放到 999 之后仍在报「显示前 N 条」—— 报数是写死的')
+        check('w19×81' in joined7, '上限放到 999 之后第 20 个搭配词仍没出现')
+    finally:
+        _ah.EXTRA_CAPS['colloc']['content'] = saved
+
+
+def sec5_source_text():
+    says('§5 源码口径：守卫读的字段与 ai_helper 渲染时用的是同一批')
+    _configure()
+    from ai_helper import AIHelper
+
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check('def _render_extra_sources' in src, 'ai_helper 里找不到 _render_extra_sources')
+    check('def _query_extra_sources' in src, 'ai_helper 里找不到 _query_extra_sources')
+    # 严格性总纲必须同时承认【补充数据】，否则 AI 会以为它不算数据库事实
+    # ⚠️ `DEEP_ANALYSIS_RULE_V115 = """..."""` —— 正文在 `"""` 的第 1 段，
+    #    取 [0] 拿到的是 `=` 与开头引号之间的空串（第一版就是这里取错了段）。
+    rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
+    check('【补充数据】' in rule,
+          'DEEP_ANALYSIS_RULE_V115 里没提【补充数据】—— AI 会把它当「库外内容」不敢用')
+    # 关掉某个源时渲染层要能说出原因，不许静默
+    check("'__error__'" in src, "缺少 __error__ 通道（失败不许静默）")
+
+    # 守卫自己用的字段名必须真的存在于 getter 的返回里
+    h = AIHelper(db_path=MAIN_DB)
+    ex = h._query_extra_sources('happy')
+    coll = ex.get('colloc') or {}
+    check(coll.get('found'), '探针词 happy 的搭配没查到 —— 后面的字段断言会空转')
+    left = (coll.get('left') or {})
+    check(isinstance(left.get('content'), list) and left['content'],
+          "collocation 返回结构变了：left.content 不是非空 list")
+    check('content_total' in left,
+          "collocation 返回里没有 left.content_total —— 报数会失效")
+    fam = ex.get('family') or {}
+    check(isinstance(fam.get('members'), list) and fam['members'],
+          '探针词 happy 的同族词为空 —— 报数断言会空转')
+    check('zipf' in (fam.get('signals') or {}),
+          'family 返回里没有 signals.zipf.total —— 同族词报数会失效')
+
+
+def main():
+    print('=' * 74)
+    print('check_ai_context —— V11.49 AI 上下文守卫（5 节）')
+    print('=' * 74)
+    for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
+              os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
+              os.path.join(DATA, 'oewn.db'), os.path.join(DATA, 'cmudict.db'),
+              os.path.join(DATA, 'polarity.db'),
+              os.path.join(DATA, 'word_family.db')):
+        if not os.path.exists(f):
+            print('  缺少 %s —— 守卫无法运行' % f)
+            return 2
+
+    sec1_wiring()
+    sec2_accounting()
+    sec3_no_lying()
+    sec4_selfcheck()
+    sec5_source_text()
+
+    print('\n' + '-' * 74)
+    print('通过 %d 项' % PASS[0])
+    if FAIL:
+        print('失败 %d 项：' % len(FAIL))
+        for m in FAIL:
+            print('  ✗ ' + m)
+        return 1
+    print('全部通过 ✅')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

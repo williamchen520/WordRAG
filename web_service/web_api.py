@@ -66,7 +66,8 @@ import cooccurrence as cooccurrence_query   # V11.45 共现网络（**不新建�
 # 导入 AI 助手
 try:
     # TRANSLATE_TIMEOUT / TRANSLATE_KEEP_ALIVE 一并取出来，供本模块（含测试）自查
-    from ai_helper import AIHelper, TRANSLATE_TIMEOUT, TRANSLATE_KEEP_ALIVE
+    from ai_helper import (AIHelper, EXTRA_SOURCE_ORDER, TRANSLATE_TIMEOUT,
+                           TRANSLATE_KEEP_ALIVE)
 except ImportError:
     AIHelper = None
     TRANSLATE_TIMEOUT = None
@@ -75,7 +76,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.47'
+API_VERSION = 'V11.49'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1820,6 +1821,37 @@ def main():
         us_pron_query.set_cmudict_db(getattr(args, 'cmudict_db', None)
                                      or os.path.join(_PROJECT_ROOT, 'data', 'cmudict.db'))
 
+    # ------------------------------------------------------------------
+    # V11.49：把上面这一批「小库开关」的**解析结果**交给 AI 助手。
+    #
+    # ⚠️ 语义必须分三种，混了就会静默全关（第一版就是这么踩的）：
+    #   ① 命令行**没传**这个参数        → 不进这张表 → AIHelper 沿用查询模块自己的 `_DB`
+    #   ② 传了 `off`                    → 进表、值为 `None` → AI 侧关闭
+    #   ③ 传了具体路径                  → 进表、值为该路径 → AI 用这一个
+    # 第一版把 ① 也写成了「传 None」，于是 7 个源全被判成关闭，
+    # 启动日志打印「已启用 0/7」—— 这个数字救了这次，否则又是「看起来在跑其实没接上」。
+    #
+    # 这里**不重新算一份默认路径**：只有显式传了才落表，其余交给查询模块，
+    # 于是「库到底在哪」仍然只有一处定义。
+    #
+    # ⚠️ 已知未修（不属于本次改动）：`--xxx-db off` 对**主接口本身**其实不生效 ——
+    #    上面是**跳过 setter**，查询模块里的 `_DB` 仍是 None，而 `db_path()`
+    #    会退回默认路径。见 HANDOFF「已知未修」。
+    #    本次对齐的是「AI 侧要不要用」，走的是**显式传 None** 这条可靠路径，
+    #    不依赖上面那个有毛病的回退。
+    # ------------------------------------------------------------------
+    EXTRA_DB_FOR_AI = {}
+    for _key, _arg in (('ecdict', 'ecdict_db'),
+                       ('zipf', 'wordfreq_db'),
+                       ('colloc', 'colloc_db'),
+                       ('family', 'family_db'),
+                       ('oewn', 'oewn_db'),
+                       ('cmudict', 'cmudict_db'),
+                       ('polarity', 'polarity_db')):
+        _raw = getattr(args, _arg, None)
+        if _raw is not None:                       # ① 没传 → 不落表
+            EXTRA_DB_FOR_AI[_key] = None if _raw == 'off' else _raw
+
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)
     app.logger.info(f"日志文件: {log_file}")
@@ -1848,7 +1880,8 @@ def main():
             db_path=args.db,
             model=args.ai_model,
             ollama_base=args.ollama_url,
-            variant_rules_path=variant_rules_path
+            variant_rules_path=variant_rules_path,
+            extra_db=EXTRA_DB_FOR_AI,      # V11.49：6 个小库 + 词族库
         )
         app.logger.info("=" * 60)
         app.logger.info("🤖 AI 智能问答功能已启用（V11.2 - 引用来源 + 构词法）")
@@ -1856,6 +1889,19 @@ def main():
         app.logger.info(f"  模型: {args.ai_model}")
         app.logger.info("  接口: POST /api/ask")
         app.logger.info("  接口: POST /api/analyze_morphology (构词法分析)")
+        # ⚠️ 必须遍历 **EXTRA_SOURCE_ORDER 的全部 7 个键**，不能遍历 EXTRA_DB_FOR_AI ——
+        #    后者只在「命令行显式传了参数」时才有内容，平时是空字典，
+        #    遍历它会打印出「已启用 0/7」这种自相矛盾的日志（第一版就是这么骗过自己的）。
+        _ai_extra_on = [k for k in EXTRA_SOURCE_ORDER
+                        if AI_HELPER.extra_source_enabled(k)]
+        _ai_extra_off = [k for k in EXTRA_SOURCE_ORDER if k not in _ai_extra_on]
+        app.logger.info(f"  V11.49 补充库接入: 已启用 {len(_ai_extra_on)}/{len(EXTRA_SOURCE_ORDER)}"
+                        + (f"（{', '.join(_ai_extra_on)}）" if _ai_extra_on else "")
+                        + (f" | 关闭 {', '.join(_ai_extra_off)}" if _ai_extra_off else ""))
+        # 一个都没接上 = V11.49 之前那个病还在。启动日志必须红字警告，不许静默。
+        if not _ai_extra_on:
+            app.logger.warning("  ⚠️ 补充库一个都没接上 —— AI 又退回「只连主库」。"
+                               "检查 --xxx-db 参数与各小库是否已构建")
         if variant_rules_path:
             app.logger.info(f"  分类槽规则: 已加载 ({variant_rules_path})")
         else:

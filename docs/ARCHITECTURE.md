@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **6.04 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
-  data_processing 11,507 / web_service 8,007 / tests 20,643 / morpheme_processing 1,954 /
-  tools 654 = **60,401**）
-  （2026-10-18 V11.48 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **6.19 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
+  data_processing 11,507 / web_service 8,458 / tests 21,723 / morpheme_processing 1,954 /
+  tools 654 = **61,932**）
+  （2026-10-18 V11.49 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -180,6 +180,8 @@
   `API_VERSION` 于是从 V11.45 直接跳到 **V11.47**（第十五次递增），与 `APP_VERSION` 重新对齐。
   **V11.48 一行后端都没动**（只改前端：星形图从 `cose` 改为椭圆环布局、
   顶栏报出被隐藏的节点数）—— `API_VERSION` **停在 V11.47**，`APP_VERSION` 是 V11.48。
+  **V11.49 动了后端**（`ai_helper.py` 接入 6 个小库 + 词族库、`web_api.py` 传 `extra_db`）
+  → **第十六次递增**，`API_VERSION` = **V11.49**（API 号因此跳过 V11.48，不是漏号）。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，

@@ -25,6 +25,7 @@ from console_io import make_console_safe, safe_print
 make_console_safe()
 
 import json
+import os
 import re
 import sqlite3
 import time
@@ -80,9 +81,13 @@ DEEP_ANALYSIS_RULE_V115 = """【V11.5 严格性总纲 - 最高优先级，必须
 
 你的身份是「词源数据库检索结果的解释器」。你**不拥有**数据库之外的任何发言权。
 
-1. **唯一事实来源**：下面【单词数据】里的全部内容（释义、例句、相关关系、词素切分、词源）
+1. **唯一事实来源**：下面【单词数据】与【补充数据】里的全部内容
+   （释义、例句、相关关系、词素切分、词源，以及中文释义、语料词频、真实语料搭配、
+   同族词、词网义项、美式读音、情感倾向）
    就是本次回答**唯一**可用的事实。它们逐条来自 kaikki / wordnet / morpholex /
-   unimorph / etymology_db 等真实语料库。除此之外的一切，你都**不知道**。
+   unimorph / etymology_db / ECDICT / wordfreq / Brown+OANC / CMUdict /
+   Open English WordNet / SentiWordNet 等真实语料库。除此之外的一切，你都**不知道**。
+   V11.49 起【补充数据】也是数据库事实，与【单词数据】**同等可引用**。
 
 2. **严格禁止凭空编造**：任何在【单词数据】和【可引用数据】中找不到依据的说法都不得出现。
    - 不得编造数据库里没有的释义、例句、搭配、同义词、反义词、词根词缀
@@ -120,20 +125,107 @@ DEEP_ANALYSIS_RULE_V115 = """【V11.5 严格性总纲 - 最高优先级，必须
 """
 
 
+# ============================================================================
+# V11.49：把 6 个小库 + 词族库接进 AI 的上下文
+# ----------------------------------------------------------------------------
+# 背景（有量过的数字，别只听结论）：在 V11.49 之前，**AI 只连了主库一个**。
+# `tests/measure_ai_context.py` 分层抽样 120 个词（seed 20261018）实测：
+# 小库里共有 **3,671 条**事实 AI 一条都看不到，命中率分别是
+#   ecdict 74.2% / wordfreq 70.0% / cmudict 68.3% / word_family 61.7%
+#   / collocations 54.2% / oewn 49.2% / polarity 20.0%
+# 最刺眼的一条：主库 `definitions` 含中文 **0.00%**（前 4000 行实测），
+# 而 ecdict 有 74.2% 的中文释义 —— 也就是说 AI 一直在**自己翻译英文释义**。
+#
+# 设计取舍（三条，都写在代码里免得后来人推翻）：
+#   1. **不复制路径**：小库路径的唯一权威仍是各查询模块自己的 `_DB`，
+#      本文件只在 `extra_db` 里收一份**解析后的覆盖值**（`web_api.main()` 传入），
+#      调用 getter 时以 `path=` 显式传参。这样「库在哪」仍然只有一处定义。
+#      只有 `word_family` 必须走 setter（它的 getter 没有 `path=` 参数），
+#      那就调用它自己的 setter —— 值来自同一个 `main()`，不会分叉。
+#   2. **每个来源都要报数**（铁律 2：隐藏必须报数）：只要显示条数 < 总数，
+#      就必须写「共 N 条，显示前 M 条」。宁可 prompt 长一点，也不许静默截断。
+#   3. **缺失就明说**：某个源没命中时，写「（该库未提供该词）」并计入
+#      【数据边界】，不给 AI 留「看起来应该有」的想象空间。
+# ============================================================================
+
+# 7 个补充来源。顺序 = prompt 里的呈现顺序（按「对中文使用者最有用」排）。
+EXTRA_SOURCE_ORDER = ('ecdict', 'zipf', 'colloc', 'family', 'oewn', 'cmudict', 'polarity')
+
+EXTRA_SOURCE_LABEL = {
+    'ecdict': 'ECDICT 补充词条（中文释义 / 考纲标签 / 变形）',
+    'zipf': '当代语料词频（wordfreq）',
+    'colloc': '真实语料搭配（Brown + OANC 窗口共现）',
+    'family': '同族词（共享词干）',
+    'oewn': '词网义项（Open English WordNet 2025）',
+    'cmudict': '美式读音（CMUdict）',
+    'polarity': '情感倾向（SentiWordNet）',
+}
+
+# 每个来源的显示上限。**超过就要报数**，见下面 `_render_extra_sources`。
+EXTRA_CAPS = {
+    'ecdict': {'translation': 2, 'definition': 2, 'tags': 8, 'infl': 8},
+    'zipf': {},
+    'colloc': {'content': 6, 'function': 4},
+    'family': {'members': 8},
+    'oewn': {'senses': 5, 'examples': 2, 'domains': 4, 'antonyms': 4},
+    'cmudict': {'readings': 3},
+    'polarity': {},
+}
+
+# 小库查询模块：能 import 就用，不能就用 None 并**如实报缺失**（不许静默降级）。
+try:
+    import zipf as _zipf_q
+except Exception as _e:                                   # pragma: no cover
+    _zipf_q = None
+try:
+    import ecdict as _ecdict_q
+except Exception as _e:                                   # pragma: no cover
+    _ecdict_q = None
+try:
+    import collocation as _collocation_q
+except Exception as _e:                                   # pragma: no cover
+    _collocation_q = None
+try:
+    import polarity as _polarity_q
+except Exception as _e:                                   # pragma: no cover
+    _polarity_q = None
+try:
+    import oewn as _oewn_q
+except Exception as _e:                                   # pragma: no cover
+    _oewn_q = None
+try:
+    import us_pron as _us_pron_q
+except Exception as _e:                                   # pragma: no cover
+    _us_pron_q = None
+try:
+    import word_family as _word_family_q
+except Exception as _e:                                   # pragma: no cover
+    _word_family_q = None
+
+
 class AIHelper:
     """AI 智能问答助手"""
 
     def __init__(self, api_key=None, db_path=None, model="qwen2.5",
-                 ollama_base="http://localhost:11434", variant_rules_path=None):
+                 ollama_base="http://localhost:11434", variant_rules_path=None,
+                 extra_db=None):
         """
-        初始化 AI 助手（V11.6：后端 Ollama + 引用来源 + 构词法 + 严格只基于库内数据作答）
+        初始化 AI 助手（V11.6：后端 Ollama + 引用来源 + 构词法 + 严格只基于库内数据作答
+        V11.49：额外接入 6 个小库 + 词族库）
 
         Args:
             api_key: 已废弃，保留仅为兼容旧调用（Ollama 无需鉴权）
-            db_path: SQLite 数据库路径
+            db_path: SQLite 数据库路径（主库）
             model: Ollama 模型名称（默认 qwen2.5）
             ollama_base: Ollama 服务地址（默认 http://localhost:11434）
             variant_rules_path: 形态变化规则文件路径（morpheme_variant_rules.json）
+            extra_db: V11.49 补充库路径覆盖表，键取自 `EXTRA_SOURCE_ORDER`
+                      （`'ecdict' / 'zipf' / 'colloc' / 'family' / 'oewn' /
+                        'cmudict' / 'polarity'`），值为路径；
+                      **`None` 或 `'off'` 表示关闭该来源**。
+                      不传（或某个键不传）= 沿用各查询模块自己已配好的路径。
+                      `web_api.main()` 会把 `--xxx-db off` 解析成 `None` 传进来，
+                      这样「关掉某个库」在主接口和 AI 上下文里是**同一个开关**。
 
         用法：
             1) ollama serve        # 启动 Ollama
@@ -144,6 +236,10 @@ class AIHelper:
         self.model = model
         self.ollama_base = ollama_base.rstrip('/')
         self.api_url = f"{self.ollama_base}/api/chat"
+
+        # V11.49：补充库路径覆盖表（**不是**库路径的第二份拷贝 ——
+        # 真正的默认值仍在各查询模块里，这里只收 `main()` 解析出来的覆盖值）
+        self.extra_db = dict(extra_db) if extra_db else {}
 
         # 常见英语单词模式（用于从问题中提取单词）
         self.word_pattern = re.compile(r'\b[a-zA-Z][a-zA-Z\-]{1,30}\b')
@@ -654,7 +750,284 @@ class AIHelper:
                 pass
             return {'word': word, 'error': str(e)}
 
-    def build_context(self, question, keywords, word_infos):
+    # ---------------------------------------------------------------- V11.49
+    def extra_path(self, key):
+        """取某个补充库的路径；`'off'` / `None` / `False` 一律视为「关闭」。"""
+        v = self.extra_db.get(key, None)
+        if v is None or v is False or v == 'off':
+            return None
+        return v
+
+    def extra_source_enabled(self, key):
+        """这个来源这次要不要查。三道关：模块导入成功 / 没被显式关掉 / 库就绪。"""
+        mod = {
+            'ecdict': _ecdict_q, 'zipf': _zipf_q, 'colloc': _collocation_q,
+            'family': _word_family_q, 'oewn': _oewn_q,
+            'cmudict': _us_pron_q, 'polarity': _polarity_q,
+        }.get(key)
+        if mod is None:
+            return False
+        # 只有显式传了 `off`/None 才关；没传就沿用模块自己的配置
+        if key in self.extra_db and self.extra_path(key) is None:
+            return False
+        try:
+            if key == 'family':
+                # word_family.is_ready() 无参数（它读自己模块里的 `_FAMILY_DB`），
+                # 所以「关掉它」要靠显式 set_family_db(None)，见 `_query_extra_sources`。
+                return bool(mod.is_ready())
+            return bool(mod.is_ready(self.extra_path(key)))
+        except Exception:
+            return False
+
+    def _query_extra_sources(self, word):
+        """查 7 个补充库，返回 `{key: getter原始输出}`。
+
+        失败**不静默**：每个源要么给出原始输出，要么给出 `{'__error__': 原因}`，
+        渲染层据此写进【数据边界】。
+        """
+        out = {}
+        if not word:
+            return out
+
+        for key in EXTRA_SOURCE_ORDER:
+            if not self.extra_source_enabled(key):
+                out[key] = {'__error__': 'source-disabled'}
+                continue
+            try:
+                if key == 'ecdict':
+                    out[key] = _ecdict_q.get_reference(word, path=self.extra_path(key))
+                elif key == 'zipf':
+                    out[key] = _zipf_q.get_word(word, path=self.extra_path(key))
+                elif key == 'colloc':
+                    out[key] = _collocation_q.get_collocations(
+                        word, limit=EXTRA_CAPS['colloc']['content'],
+                        path=self.extra_path(key))
+                elif key == 'family':
+                    # word_family 的 getter 没有 path= 参数，只能走它自己的 setter。
+                    # 值与 `web_api.main()` 里的来自同一个来源，不会分叉。
+                    p = self.extra_path('family')
+                    if p:
+                        _word_family_q.set_family_db(p)
+                    out[key] = _word_family_q.get_family(
+                        word, limit=EXTRA_CAPS['family']['members'])
+                elif key == 'oewn':
+                    out[key] = _oewn_q.get_word(
+                        word, path=self.extra_path(key),
+                        limit=EXTRA_CAPS['oewn']['senses'])
+                elif key == 'cmudict':
+                    out[key] = _us_pron_q.get_word(word, path=self.extra_path(key))
+                elif key == 'polarity':
+                    out[key] = _polarity_q.get_word(word, path=self.extra_path(key))
+            except Exception as e:
+                out[key] = {'__error__': f'{type(e).__name__}: {e}'}
+        return out
+
+    # 纯函数：给定 `_query_extra_sources` 的输出，产出 (行列表, 缺失的源列表)。
+    # 单独拎出来是为了能**无 Ollama、无网络**直接断言（见 tests/check_ai_context.py）。
+    @staticmethod
+    def _render_extra_sources(extra):
+        """渲染【补充数据】段。
+
+        Returns:
+            (lines, missing): `lines` 是要插进 prompt 的文本行；
+            `missing` 是「本次没给 AI 任何内容」的来源 key 列表（供【数据边界】用）。
+
+        两条硬规矩：
+          - **有上限就必须报数**：显示条数 < 总数时写「共 N 条，显示前 M 条」。
+          - **没内容就不打标题**：不要出现「某某数据：」后面空一行那种
+            （V11.49 体检查出主库那边的「词素切分」22.5% 就是这么空的）。
+        """
+        lines = []
+        missing = []
+
+        def _cap(key, sub):
+            return int(EXTRA_CAPS.get(key, {}).get(sub, 0) or 0)
+
+        def _note(shown, total):
+            """报数：只在真的截断时写。"""
+            try:
+                if total is not None and int(total) > int(shown):
+                    return f"（共 {int(total)} 条，显示前 {int(shown)} 条）"
+            except (TypeError, ValueError):
+                pass
+            return ''
+
+        def _pct(v):
+            """0.25 → '25'。None / 非数字 → '—'。"""
+            try:
+                return '%g' % (float(v) * 100)
+            except (TypeError, ValueError):
+                return '—'
+
+        for key in EXTRA_SOURCE_ORDER:
+            data = (extra or {}).get(key) or {}
+            err = data.get('__error__')
+            block = []
+
+            if key == 'ecdict':
+                if err or not data.get('found'):
+                    missing.append(key)
+                else:
+                    trs = [t for t in (data.get('translation') or []) if t]
+                    if trs:
+                        n = _cap('ecdict', 'translation')
+                        block.append('中文释义：' + '；'.join(trs[:n]) + _note(len(trs[:n]), len(trs)))
+                    tags = [t for t in (data.get('tags') or []) if t]
+                    if tags:
+                        n = _cap('ecdict', 'tags')
+                        labs = [t.get('label') or t.get('code') for t in tags[:n] if isinstance(t, dict)]
+                        labs = [x for x in labs if x]
+                        if labs:
+                            block.append('考纲/语域标签：' + '、'.join(labs) + _note(len(labs), len(tags)))
+                    ranks = data.get('ranks') or {}
+                    if isinstance(ranks, dict) and (ranks.get('bnc') or ranks.get('frq')):
+                        block.append('词频排名：BNC %s / FRQ %s'
+                                     % (ranks.get('bnc') or '—', ranks.get('frq') or '—'))
+                    infl = data.get('infl') or {}
+                    if isinstance(infl, dict):
+                        n = _cap('ecdict', 'infl')
+                        forms = []
+                        for kind in ('as_lemma', 'as_form'):
+                            for it in (infl.get(kind) or [])[:n]:
+                                if isinstance(it, dict) and it.get('form'):
+                                    lab = it.get('label') or it.get('kind') or ''
+                                    forms.append(it['form'] + (f"（{lab}）" if lab else ''))
+                        if forms:
+                            tot = sum(len(infl.get(k) or []) for k in ('as_lemma', 'as_form'))
+                            block.append('变形：' + '、'.join(forms[:n]) + _note(len(forms[:n]), tot))
+                    if not block:
+                        missing.append(key)
+
+            elif key == 'zipf':
+                if err or not data.get('found') or data.get('zipf') is None:
+                    missing.append(key)
+                else:
+                    block.append('语料词频：zipf %s（%s）'
+                                 % (data.get('zipf'), data.get('band_label') or data.get('band') or '未分档'))
+
+            elif key == 'colloc':
+                if err or not data.get('found'):
+                    missing.append(key)
+                else:
+                    for side, side_cn in (('left', '左搭配'), ('right', '右搭配')):
+                        grp = (data.get(side) or {})
+                        for g, g_cn in (('content', '实词'), ('function', '虚词')):
+                            items = [i for i in (grp.get(g) or []) if isinstance(i, dict) and i.get('word')]
+                            if not items:
+                                continue
+                            n = _cap('colloc', g)
+                            shown = items[:n]
+                            total = grp.get(g + '_total')
+                            txt = '、'.join('%s×%s' % (i.get('word'), i.get('count')) for i in shown)
+                            block.append('%s%s：%s%s' % (side_cn, g_cn, txt, _note(len(shown), total)))
+                    if not block:
+                        missing.append(key)
+
+            elif key == 'family':
+                if err:
+                    missing.append(key)
+                else:
+                    mem = [m for m in (data.get('members') or []) if isinstance(m, dict) and m.get('word')]
+                    if mem:
+                        n = _cap('family', 'members')
+                        shown = mem[:n]
+                        txt = '、'.join(m.get('word') for m in shown)
+                        roots = data.get('roots') or []
+                        head = '同族词'
+                        if roots:
+                            head += '（共享词干 %s）' % '、'.join(str(r) for r in roots[:3])
+                        # get_family 只按 limit 返回，没有「总数」字段 → 用 signals 里的口径报
+                        sig = (data.get('signals') or {}).get('zipf') or {}
+                        total = sig.get('total')
+                        block.append('%s：%s%s' % (head, txt, _note(len(shown), total)))
+                    else:
+                        missing.append(key)
+
+            elif key == 'oewn':
+                if err or not data.get('found'):
+                    missing.append(key)
+                else:
+                    senses = [s for s in (data.get('senses') or []) if isinstance(s, dict)]
+                    n = _cap('oewn', 'senses')
+                    shown = senses[:n]
+                    for i, s in enumerate(shown):
+                        pos = s.get('pos_label') or s.get('pos') or ''
+                        gloss = (s.get('gloss') or '').strip()
+                        bits = [f"{i+1}. [{pos}] {gloss}" if gloss else f"{i+1}. [{pos}]"]
+                        ants = [a.get('word') for a in (s.get('antonyms') or [])
+                                if isinstance(a, dict) and a.get('word')]
+                        if ants:
+                            bits.append('反义：' + '、'.join(ants[:_cap('oewn', 'antonyms')]))
+                        doms = [d for d in (s.get('domains') or []) if d]
+                        if doms:
+                            bits.append('语义域：' + '、'.join(str(d) for d in doms[:_cap('oewn', 'domains')]))
+                        exs = [e for e in (s.get('examples') or []) if e]
+                        if exs:
+                            bits.append('例：' + '；'.join(str(e) for e in exs[:_cap('oewn', 'examples')]))
+                        block.append('  '.join(bits))
+                    if block:
+                        block[0] = '词网义项' + _note(len(shown), data.get('total')) + '：' + block[0]
+                    else:
+                        missing.append(key)
+
+            elif key == 'cmudict':
+                if err or not data.get('found'):
+                    missing.append(key)
+                else:
+                    ipa = data.get('ipa')
+                    if ipa:
+                        block.append('美式读音：%s' % ipa)
+                    rds = [r for r in (data.get('readings') or []) if isinstance(r, dict) and r.get('ipa')]
+                    if len(rds) > 1:
+                        n = _cap('cmudict', 'readings')
+                        block.append('异读：' + '、'.join(r.get('ipa') for r in rds[:n])
+                                     + _note(len(rds[:n]), len(rds)))
+                    if not block:
+                        missing.append(key)
+
+            elif key == 'polarity':
+                # 五态不许合并（抄 `polarity._row_to_result` 的口径）：
+                #   ok / low-share / objective / not-found / db-missing。
+                # 写「中性」是错的，写「未收录」也是错的 —— AI 那边同样不许含糊。
+                if err:
+                    missing.append(key)
+                elif not data.get('found'):
+                    missing.append(key)
+                elif data.get('reason') == 'objective':
+                    block.append('情感倾向：该词在 SentiWordNet 中收录，'
+                                 '但所有义项极性均为 0（这不是「中性」，是「未标注」）')
+                elif data.get('polarity') is None:
+                    # low-share：有原始分，但带极性的义项占比没过门槛 → 库判定不可用
+                    raw = data.get('polarity_raw')
+                    if raw is not None:
+                        block.append('情感倾向：该词有原始分 %s，但带极性的义项占比 %s%%'
+                                     ' 未达门槛（%s%%），库判定为**不可用**，'
+                                     '回答中不得把它当情感依据'
+                                     % (raw, _pct(data.get('share')),
+                                        _pct((data.get('threshold') or {}).get('share_min'))))
+                    else:
+                        missing.append(key)
+                else:
+                    # 铁律 24：聚合分数必须能解释自己 → 带上义项数与占比，并写明正负方向
+                    try:
+                        pv = float(data.get('polarity'))
+                        sign = '正值（偏褒义）' if pv > 0 else ('负值（偏贬义）' if pv < 0 else '零')
+                        val = '%+g' % pv
+                    except (TypeError, ValueError):
+                        sign, val = '未知', str(data.get('polarity'))
+                    block.append('情感倾向：%s，%s（%s 个义项，其中 %s 个带极性，占比 %s%%）'
+                                 % (val, sign,
+                                    data.get('n_senses') or '—',
+                                    data.get('n_polar') or '—',
+                                    _pct(data.get('share'))))
+
+            if block:
+                lines.append('【%s】' % EXTRA_SOURCE_LABEL[key])
+                lines.extend('  ' + b for b in block)
+
+        return lines, missing
+
+    def build_context(self, question, keywords, word_infos, extras=None):
         """
         构建传给 AI 的上下文（提示词）
 
@@ -662,10 +1035,14 @@ class AIHelper:
             question: 用户问题
             keywords: 提取到的关键词
             word_infos: 查询到的单词信息列表
+            extras: V11.49 补充库数据 `{word: {key: getter输出}}`，由
+                    `_query_extra_sources()` 产出。不传 = 不渲染【补充数据】段
+                    （单独跑 `build_context` 的旧调用方保持原样）。
 
         Returns:
             str: 构建好的提示词
         """
+        extras = extras or {}
         context_parts = []
 
         # 检测问题类型
@@ -1075,6 +1452,24 @@ class AIHelper:
                         + "。除此之外（例如派生词、同根词、词源关系、反义词等）数据库一概没有，不得编造。"
                     )
 
+                # V11.49：【补充数据】—— 6 个小库 + 词族库。
+                # 没内容就不打标题（主库那边「词素切分」22.5% 空标题就是前车之鉴）；
+                # 缺哪些源如实写进下面的【数据边界】。
+                extra_lines, extra_missing = self._render_extra_sources(extras.get(word))
+                if extra_lines:
+                    word_part.append("\n【补充数据】（以下同样逐条来自本地数据库，"
+                                     "与【单词数据】同等可引用）：")
+                    word_part.extend(extra_lines)
+                    if extra_missing:
+                        word_part.append("\n【补充数据边界】以下补充库**未提供**该词："
+                                         + "、".join(EXTRA_SOURCE_LABEL[k].split('（')[0]
+                                                   for k in extra_missing)
+                                         + "。回答中不得出现这部分内容，也不要用通用知识补写。")
+                elif extras.get(word) is not None:
+                    # 一个源都没给出内容 —— 也要说清楚，别让 AI 以为「没提就是有」
+                    word_part.append("\n【补充数据边界】7 个补充库均未提供该词的任何数据，"
+                                     "回答中不得出现词频、搭配、中文释义、同族词这类内容。")
+
                 context_parts.append('\n'.join(word_part))
 
         # 根据问题类型，添加强调说明
@@ -1265,6 +1660,16 @@ class AIHelper:
             if info:
                 word_infos.append(info)
 
+        # 3b. V11.49：查 6 个小库 + 词族库（**与主库同批词**，口径一致）。
+        #     失败不静默 —— 每个源要么给数据、要么给 `__error__`，渲染层会写进数据边界。
+        extras = {}
+        for keyword in keywords[:5]:
+            try:
+                extras[keyword] = self._query_extra_sources(keyword)
+            except Exception as e:
+                extras[keyword] = {k: {'__error__': f'{type(e).__name__}: {e}'}
+                                   for k in EXTRA_SOURCE_ORDER}
+
         # 4. V11.2 引用来源：从 word_infos 中提炼各源-分类槽-词条三元组
         citations = self._build_citations(word_infos)
 
@@ -1272,7 +1677,7 @@ class AIHelper:
         morphology = self._build_morphology_summary(word_infos)
 
         # 6. 构建上下文（原始），再注入 V11.2 引用规则 + 可引用数据 + 构词法数据
-        context = self.build_context(question, keywords, word_infos)
+        context = self.build_context(question, keywords, word_infos, extras=extras)
         context = self._inject_citations(context, citations, morphology)
 
         # 7. 调用 LLM
