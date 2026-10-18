@@ -1109,7 +1109,7 @@
                                                     class="rsub-words"
                                                 >
                                                     <span
-                                                        v-for="(it, i) in subData._items.slice(0, 30)"
+                                                        v-for="(it, i) in subData._items.slice(0, relationLimitOf(cat + '::' + sub))"
                                                         :key="'rcword-' + cat + '-' + sub + '-' + i"
                                                         @click="quickSearch(it.target)"
                                                         class="relation-word"
@@ -1118,6 +1118,15 @@
                                                         {{ it.target }}
                                                         <span class="rw-source">{{ it.source }}</span>
                                                     </span>
+                                                    <!-- V11.47：默认视图同样会截断，同样必须报数 -->
+                                                    <div v-if="relationHiddenCount(cat + '::' + sub, subData._items.length) > 0" class="relation-more">
+                                                        <span class="relation-more-hint">
+                                                            共 {{ subData._items.length }} 条，已显示 {{ relationLimitOf(cat + '::' + sub) }} 条
+                                                        </span>
+                                                        <button class="relation-more-btn" @click="expandRelationType(cat + '::' + sub, subData._items.length)">
+                                                            展开剩余 {{ relationHiddenCount(cat + '::' + sub, subData._items.length) }} 条
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>
@@ -1153,7 +1162,7 @@
                                         </h4>
                                         <div class="relation-words">
                                             <span
-                                                v-for="(item, i) in getRelationItems(type).slice(0, 30)"
+                                                v-for="(item, i) in getRelationItems(type).slice(0, relationLimitOf(type))"
                                                 :key="'rw-' + type + '-' + i"
                                                 @click="quickSearch(item.target)"
                                                 class="relation-word"
@@ -1167,6 +1176,17 @@
                                                 {{ item.target }}
                                                 <span class="rw-source">{{ item.source }}</span>
                                             </span>
+                                        </div>
+                                        <!-- V11.47：被截掉的条数必须说出来。之前这里只有
+                                             `slice(0, 30)`，标题写着「(342)」而只显示 30 条，
+                                             用户无从知道另外 312 条去哪了（铁律 2）。 -->
+                                        <div v-if="relationHiddenCount(type) > 0" class="relation-more">
+                                            <span class="relation-more-hint">
+                                                共 {{ getRelationItems(type).length }} 条，已显示 {{ relationLimitOf(type) }} 条
+                                            </span>
+                                            <button class="relation-more-btn" @click="expandRelationType(type)">
+                                                展开剩余 {{ relationHiddenCount(type) }} 条
+                                            </button>
                                         </div>
                                     </div>
                                 </template>
@@ -1186,12 +1206,21 @@
                                             <div class="rs-slot-name" :title="slot">{{ slot }}</div>
                                             <div class="relation-words">
                                                 <span
-                                                    v-for="(w, i) in words.slice(0, 30)"
+                                                    v-for="(w, i) in words.slice(0, relationLimitOf(src + '::' + slot))"
                                                     :key="'rs-word-' + i"
                                                     @click="quickSearch(w)"
                                                     class="relation-word rs-word"
                                                     :title="'点击查询 ' + w"
                                                 >{{ w }}</span>
+                                            </div>
+                                            <!-- V11.47：只有 source 视角拿不到 items 数组，总数就是 words.length -->
+                                            <div v-if="relationHiddenCount(src + '::' + slot, words.length) > 0" class="relation-more">
+                                                <span class="relation-more-hint">
+                                                    共 {{ words.length }} 条，已显示 {{ relationLimitOf(src + '::' + slot) }} 条
+                                                </span>
+                                                <button class="relation-more-btn" @click="expandRelationType(src + '::' + slot, words.length)">
+                                                    展开剩余 {{ relationHiddenCount(src + '::' + slot, words.length) }} 条
+                                                </button>
                                             </div>
                                         </div>
                                     </div>

@@ -129,7 +129,9 @@ def sec_schema(conn):
     idx = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'")}
     for need in ('idx_synset_word', 'idx_ant_word', 'idx_ant_tword',
-                 'idx_sense_off', 'idx_dom_word'):
+                 'idx_sense_off', 'idx_dom_word',
+                 # V11.47：查询层是按 (pos, off) 的 OR 链取义项的，上面那两个都覆盖不到
+                 'idx_dom_synset', 'idx_ant_synset'):
         check(need in idx, '缺少索引 %s（实际 %r）' % (need, sorted(idx)))
 
     meta = meta_of(conn)
@@ -202,6 +204,79 @@ def sec_schema(conn):
         f.close()
     print('  表 %d / 索引 %d / meta %d 键；计数与行数逐项对上'
           % (len(got), len(idx), len(meta)))
+
+
+# ---------------------------------------------------------------- §1b
+# 查询层的形状：一个词有 N 个义项 → 一条 `(pos=? AND off=?) OR …` 的链。
+# 12 项已经比绝大多数词的实际义项数还多（`take` 9 个、`light` 12 个），
+# 计划形状不会因为再多几项而变，所以拿它当稳定夹具。
+OR_CHAIN_N = 12
+
+# (表, 取的列, 额外的 AND 条件, 该用的索引)
+PROBES = [
+    ('synset_domain', 'pos, off, kind, label', '', 'idx_dom_synset'),
+    ('antonym', 'pos, off, word, t_pos, t_off, t_word', ' AND word=?', 'idx_ant_synset'),
+]
+
+
+def or_chain_sql(table, cols, extra=''):
+    """**只在这里拼一次**：真库检查与内建自测必须共用同一条 SQL（铁律 31.6）。"""
+    ors = ' OR '.join(['(pos=? AND off=?)'] * OR_CHAIN_N)
+    return 'SELECT %s FROM %s WHERE %s%s ORDER BY pos, off' % (cols, table, ors, extra)
+
+
+def or_chain_params(extra=None):
+    p = []
+    for i in range(OR_CHAIN_N):
+        p += ['n', i * 7919]
+    return p + list(extra or [])
+
+
+def plan_text(conn, sql, params):
+    return ' | '.join(str(r[3]) for r in conn.execute('EXPLAIN QUERY PLAN ' + sql, params))
+
+
+def sec_index_plans():
+    says('§1b 索引覆盖：义项查询必须是 SEARCH，不许 SCAN')
+    print('夹具：%d 项 (pos,off) 的 OR 链（比 take 的 9 个义项还多）' % OR_CHAIN_N)
+    conn = connect()
+    try:
+        for table, cols, extra, idxname in PROBES:
+            sql = or_chain_sql(table, cols, extra)
+            text = plan_text(conn, sql, or_chain_params(['take'] if extra else None))
+            check('SCAN %s' % table not in text,
+                  '§1b %s 在走全表扫描（缺 %s）：%s' % (table, idxname, text))
+            check(idxname in text,
+                  '§1b 执行计划里没用上 %s（那它就是个摆设）：%s' % (idxname, text))
+            print('  %-14s %s' % (table, text[:100]))
+
+        # 索引清单必须从 /status 里能看到 —— 少了索引查询结果不变、只是慢 20 倍，
+        # 光看数据判不出来（V11.47 加的探针）
+        st = oewn.get_status(DB)
+        idxs = st.get('indexes') or []
+        check('idx_dom_synset' in idxs and 'idx_ant_synset' in idxs,
+              '§1b /wordnet/status 没把索引报出来（实际 %r）' % (idxs[:6],))
+    finally:
+        conn.close()
+
+    # ---- 内建自测：把判据放到一张**没有索引**同形表上，它必须先红；
+    # 建好索引之后必须变绿。两步共用上面同一组函数 —— 各写一份的话，
+    # 改坏真库那条时自测照样全绿，反向约束就失效了。
+    mem = sqlite3.connect(':memory:')
+    try:
+        mem.executescript(DDL)
+        table, cols, extra, idxname = PROBES[0]
+        sql = or_chain_sql(table, cols, extra)
+        before = plan_text(mem, sql, or_chain_params())
+        check('SCAN %s' % table in before,
+              '§1b 自测：无索引的裸表居然没有 SCAN，判据抓不到东西（before=%s）' % before)
+        mem.execute('CREATE INDEX idx_dom_synset ON synset_domain(pos, off)')
+        after = plan_text(mem, sql, or_chain_params())
+        check('SCAN %s' % table not in after and idxname in after,
+              '§1b 自测：加了索引之后计划仍不对（after=%s）' % after)
+        print('  自测：无索引 → SCAN，建索引 → SEARCH（判据确实会红也会绿）')
+    finally:
+        mem.close()
 
 
 # ---------------------------------------------------------------- §2
@@ -652,6 +727,7 @@ def main():
         sec_invariants(conn)
     finally:
         conn.close()
+    sec_index_plans()
     sec_facts()
     sec_judge_selftest()
     sec_api()

@@ -34,9 +34,9 @@ var onMounted = Vue.onMounted;
 var watch = Vue.watch;
 
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
-// ⚠️ V11.46 起与 `API_VERSION` **不再同步**：这一版只改前端（模板少一个 `]` + 语料名改读
-//    `stats.corpus`），后端一行没动 → `API_VERSION` 停在 V11.45。两套号各自只对自己负责。
-var APP_VERSION = 'V11.46';
+// ⚠️ V11.46 那一版两套号第一次分开过（只改前端 → `API_VERSION` 停在 V11.45）。
+//    V11.47 动了后端产物（oewn.db 的索引）与 `/wordnet/status` 的字段，两套号重新对齐。
+var APP_VERSION = 'V11.47';
 
 // ==================== 图谱配置常量 ====================
 
@@ -111,6 +111,14 @@ createApp({
 
         // 展开的关系类型
         var expandedRelations = reactive({});
+
+        // V11.47：关系列表**每类先渲染这么多条**，超出的部分必须**报数**（铁律 2：隐藏必须报数）。
+        // 之前模板里直接写死 `slice(0, 30)`：`take` 有 927 条关系，每类只给 30 条，
+        // 标题上却写着「(342)」——用户看得见的和被告知的差 695 条，谁也不知道。
+        // 现在上限提成常量、超出的条数由 relationHiddenCount() 算出来显示，
+        // 并给「展开剩余」按钮（一次性放到全量）。
+        var RELATION_PAGE = 30;
+        var relationLimit = reactive({});
 
         // 关系筛选：数据源 / 分类槽 / 标签（五源联合索引，不合并展示）
         var sourceFilter = ref([]);           // 选中的数据源（空 = 全部）
@@ -1009,6 +1017,29 @@ createApp({
             return result;
         };
 
+        // ---------------- V11.47 关系列表的分页与「还剩多少」 ----------------
+        // 判据只有一处：`总数 - limitOf(key)`。模板里**不许**再出现 `.slice(0, 数字)`。
+        // ⚠️ 三个视图都会截断（按大类 / 按类型 / 按数据源），所以 key 必须区分视图：
+        //    按类型用 `type`、按大类用 `cat::sub`、按数据源用 `src::slot`。
+        //    只修一个视图 = 换个视图照样静默少一截（V11.47 第一版就漏了另外两个）。
+        var relationLimitOf = function(key) {
+            return relationLimit[key] || RELATION_PAGE;
+        };
+        var relationHiddenCount = function(key, total) {
+            var n = (typeof total === 'number') ? total : getRelationItems(key).length;
+            var hidden = n - relationLimitOf(key);
+            return hidden > 0 ? hidden : 0;
+        };
+        var expandRelationType = function(key, total) {
+            relationLimit[key] = (typeof total === 'number') ? total : getRelationItems(key).length;
+        };
+        // 换词时把「已展开」的状态清掉：上一个词展开了 417 条派生词，
+        // 下一个词不该一进来就是全展开（计数会跳，看起来像出了别的事）
+        var resetRelationLimits = function() {
+            var keys = Object.keys(relationLimit);
+            for (var i = 0; i < keys.length; i++) delete relationLimit[keys[i]];
+        };
+
         // 关系类型名称转换
         var relationTypeName = function(type) {
             var names = {
@@ -1135,6 +1166,8 @@ createApp({
                     translateDetailContent();
                     // 换词后清空关系筛选（筛选条件跟着上一个词走没有意义）
                     clearRelationFilters();
+                    // V11.47：同时复位「已展开」的分页状态（见 resetRelationLimits 的说明）
+                    resetRelationLimits();
                     // 添加到搜索历史
                     addToHistory(word);
                     // 渲染知识图谱
@@ -1611,6 +1644,9 @@ createApp({
             getMergedField: getMergedField,
             getRelationColor: getRelationColor,
             getRelationItems: getRelationItems,
+            relationLimitOf: relationLimitOf,
+            relationHiddenCount: relationHiddenCount,
+            expandRelationType: expandRelationType,
             getRelationWords: getRelationWords,
             getSourceRelationCount: getSourceRelationCount,
             graphExportErr: graphExportErr,
@@ -2223,6 +2259,9 @@ createApp({
             copyWord: copyWord,
             getRelationWords: getRelationWords,
             getRelationItems: getRelationItems,
+            relationLimitOf: relationLimitOf,
+            relationHiddenCount: relationHiddenCount,
+            expandRelationType: expandRelationType,
             relationTypeName: relationTypeName,
             getRelationColor: getRelationColor,
             toggleRelationType: toggleRelationType,

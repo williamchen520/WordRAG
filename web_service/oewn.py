@@ -306,6 +306,11 @@ def get_status(path=None):
             'normalization': meta.get('word_normalization'),
             'id_note': meta.get('id_note'),
             'sense_no_note': meta.get('sense_no_note'),
+            # V11.47：把索引清单也下发。原因是「库里的索引在不在」**没法从数据里看出来** ——
+            # 少了 (pos,off) 索引，查询结果一模一样、只是慢 20 倍（全表扫）。
+            # 探针/运维要能一眼判，所以这里如实报出来。
+            'indexes': sorted(r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'")),
         })
     finally:
         conn.close()

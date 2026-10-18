@@ -4023,6 +4023,70 @@ async function checkUsPron() {
     }
 }
 
+async function checkRelationTruncation() {
+    say('\n=== 30) 关系列表的分页与报数（V11.47）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const mk = (count) => {
+        const arr = [];
+        for (let i = 0; i < count; i++) {
+            arr.push({ target: 'w' + i, relation_type: 'derivation', sources: ['kaikki'], refs: [] });
+        }
+        return { word: 'x', relations_by_source: { kaikki: { '语义关系': { '派生': { '专类': arr } } } } };
+    };
+
+    // ---- 30.1 默认每类只渲染 30 条，**但必须把剩下的条数算出来** ----
+    ex.wordInfo.value = mk(45);
+    const got = ex.getRelationItems('derivation').length;
+    if (got !== 45) {
+        say('  FAIL 扁平项应为 45 条，实际 ' + got); ok = false;
+    } else if (ex.relationLimitOf('derivation') !== 30) {
+        say('  FAIL 默认上限应为 30，实际 ' + ex.relationLimitOf('derivation')); ok = false;
+    } else if (ex.relationHiddenCount('derivation') !== 15) {
+        say('  FAIL 被隐藏的条数应为 15，实际 ' + ex.relationHiddenCount('derivation')); ok = false;
+    } else {
+        say('  OK   45 条里先渲染 30 条，并报出「还剩 15 条」（不再是静默截断）');
+    }
+
+    // ---- 30.2 展开后必须真的全放出来，且隐藏数归零 ----
+    ex.expandRelationType('derivation');
+    if (ex.relationLimitOf('derivation') !== 45) {
+        say('  FAIL 展开后上限应为 45，实际 ' + ex.relationLimitOf('derivation')); ok = false;
+    } else if (ex.relationHiddenCount('derivation') !== 0) {
+        say('  FAIL 展开后不该再有隐藏条数，实际 ' + ex.relationHiddenCount('derivation')); ok = false;
+    } else {
+        say('  OK   展开后上限 = 全量 45，隐藏数归零');
+    }
+
+    // ---- 30.3 上限必须**按类型**独立：展开派生词不该把别的类型也撑开 ----
+    if (ex.relationLimitOf('synonym') !== 30) {
+        say('  FAIL 未展开的类型仍应是 30，实际 ' + ex.relationLimitOf('synonym')); ok = false;
+    } else {
+        say('  OK   上限按 relation_type 独立（展开一个类型不影响另一个）');
+    }
+
+    // ---- 30.4 模板层：三处视图都必须走同一对函数，且**任何**数字字面量截断都不许留 ----
+    const tpl = fs.readFileSync(INDEX_HTML, 'utf8');
+    const literal = tpl.match(/\.slice\(0,\s*\d+\)/g) || [];
+    const nLimit = (tpl.match(/relationLimitOf\(/g) || []).length;
+    const nHidden = (tpl.match(/relationHiddenCount\(/g) || []).length;
+    if (literal.length) {
+        say('  FAIL 模板里仍有数字字面量截断 ' + JSON.stringify(literal) + '（上限应由 relationLimitOf 下发）');
+        ok = false;
+    } else if (tpl.indexOf('relationHiddenCount(type)') < 0) {
+        say('  FAIL 「按类型」视图没有报出被隐藏的条数（铁律 2：隐藏必须报数）'); ok = false;
+    } else if (nLimit < 3 || nHidden < 3) {
+        // 三个视图（category / type / source）各要一处 —— 只修一个视图，
+        // 换个视图照样静默少一截（V11.47 第一版就漏了另外两个）。
+        say('  FAIL 只有 ' + nLimit + ' 处取上限 / ' + nHidden + ' 处报数，三个视图没覆盖全');
+        ok = false;
+    } else {
+        say('  OK   三个视图（大类/类型/数据源）都用 relationLimitOf 取上限、都报出剩余条数，'
+            + '模板 0 处数字字面量截断');
+    }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -4037,6 +4101,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkWordFreq)
     .then(checkWordNet)
     .then(checkUsPron)
+    .then(checkRelationTruncation)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

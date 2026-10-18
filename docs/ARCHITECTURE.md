@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **5.88 万行**（frontend 17,354 = js 9,572 + css 5,240 + html 2,542 /
-  data_processing 11,297 / web_service 8,002 / tests 19,569 / morpheme_processing 1,954 /
-  tools 654 = **58,830**）
-  （2026-10-18 V11.46 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **6.01 万行**（frontend 17,452 = js 9,611 + css 5,270 + html 2,571 /
+  data_processing 11,507 / web_service 8,007 / tests 20,524 / morpheme_processing 1,954 /
+  tools 654 = **60,098**）
+  （2026-10-18 V11.47 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -171,6 +171,13 @@
   有 6,692 行自配对、`word` 列全是 target 而 `colloc` 有 28,078 个不是。
   **边按 PMI 排**（与搭配词相反：端点平均 zipf 4.71 vs 5.10）。
   `API_VERSION` V11.44 → **V11.45**）；
+  **V11.47 动了后端产物与一个响应字段**：`oewn.db` 补两个 `(pos, off)` 索引
+  （`synset_domain` / `antonym` 原本被 OR 链查成 **SCAN**，8.80 / 4.80 ms → 0.29 / 0.29 ms；
+  `/wordnet` 端到端只省 3–8 ms，因为 Python 占大头）、`/wordnet/status` 新增 `indexes`
+  —— **索引在不在没法从数据里看出来**（查询结果一模一样、只是慢 20 倍），必须显式报；
+  另加一次性脚本 `data_processing/add_oewn_indexes.py`（默认干跑）。
+  同时把关系列表的静默截断改成如实报数（三个视图都有，`relationLimitOf` / `relationHiddenCount`）。
+  `API_VERSION` 于是从 V11.45 直接跳到 **V11.47**（第十五次递增），与 `APP_VERSION` 重新对齐。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，
@@ -995,9 +1002,12 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    `pmi()` 从构建脚本搬到共享的 `brown_corpus.py` 而第十四次递增**（→ **V11.45**）。
    📌 计数口径 = 自 V11.19 起的**第几次递增**，不是「第几个版本号」：
    V11.19 → V11.28(1) → V11.30(2) → V11.34(3) → V11.35(4) → V11.36(5) → V11.37(6) → V11.38(7)
-   → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11) → V11.43(12) → V11.44(13) → V11.45(14)。
+   → V11.39(8) → V11.40(9) → V11.41(10) → V11.42(11) → V11.43(12) → V11.44(13) → V11.45(14)
+   → V11.47(15)。
    ⚠️ **V11.46 没有递增**：那一版后端一行没动 → 计数仍是 **14**，`API_VERSION` 仍是 **V11.45**
    （`APP_VERSION` = V11.46）。这是 V11.19 起两套号第一次分开，**别当成漏改**。
+   **V11.47 递增到 15**（后端产物 `oewn.db` 与 `/wordnet/status` 的 `indexes` 字段），
+   两套号于是 **V11.47 重新同步** —— 注意 API 号**跳过了 V11.46**，这是对的，不是漏号。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
    所以 V11.45 在那里写「第十二次」、这里写「第十四次」，两个都对，**别把两套计数混着比**。）
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——

@@ -329,6 +329,14 @@ def build(rows_out, out_path, version):
             label TEXT NOT NULL
         )""")
     conn.execute("CREATE INDEX idx_dom_word ON synset_domain(kind, label)")
+    # V11.47：查询层是按「义项的 (pos, off)」去取领域与反义的，而且一次拼一条
+    # `(pos=? AND off=?) OR ...` 的链（一个词的多个义项）。idx_dom_word(kind,label)
+    # 和 idx_ant_word(word) 都覆盖不到这个形状 —— 实测 EXPLAIN 是 **SCAN**：
+    # synset_domain 8.8 ms、antonym 4.8 ms（占 /wordnet 路由的 53%）。
+    # 补上 (pos, off) 之后两者都变 MULTI-INDEX OR + SEARCH，各 0.29 ms。
+    # 代价：建索引 144 ms、库 +0.3 MB（39.5 → 39.8 MB）。
+    conn.execute("CREATE INDEX idx_dom_synset ON synset_domain(pos, off)")
+    conn.execute("CREATE INDEX idx_ant_synset ON antonym(pos, off)")
     conn.execute("""
         CREATE TABLE meta (
             key   TEXT NOT NULL PRIMARY KEY,

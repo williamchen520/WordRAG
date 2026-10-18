@@ -933,6 +933,36 @@ body {
     gap: 8px;
 }
 
+/* V11.47：列表被截断时必须把「还剩多少」说出来（铁律 2：隐藏必须报数）。
+   之前每类只渲染 30 条而标题写着全量计数，差多少全凭用户自己算。 */
+.relation-more {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 6px 2px 0;
+    border-top: 1px dashed #e0e3e8;
+}
+
+.relation-more-hint {
+    font-size: 12px;
+    color: #6b7280;
+}
+
+.relation-more-btn {
+    padding: 4px 10px;
+    font-size: 12px;
+    color: #1f6feb;
+    background: #eef4ff;
+    border: 1px solid #cfe0ff;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.relation-more-btn:hover {
+    background: #e2ecff;
+}
+
 .relation-word {
     padding: 6px 12px;
     background: #f8f9fa;
