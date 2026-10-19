@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **6.62 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
-  data_processing 11,507 / web_service 8,699 / tests 25,707 / morpheme_processing 1,954 /
-  tools 654 = **66,157**）
-  （2026-10-19 V11.54 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **6.70 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
+  data_processing 11,507 / web_service 8,743 / tests 26,491 / morpheme_processing 1,954 /
+  tools 654 = **66,985**）
+  （2026-10-19 V11.55 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -199,6 +199,10 @@
   **V11.54 又动了后端**（`ai_helper.py` 新增 `MORPH_MARKUP` 常量与 `_clean_morph_form`
   纯函数，【词素切分】把 form 里的模板标记剥掉：`-er<id:occupation>` 只显示 `-er`）
   → **第二十一次递增**，`API_VERSION` = **V11.54**。
+  **V11.55 又动了后端**（`ai_helper.py` 新增 `_is_gloss_morph_form` 纯函数，
+  【词素切分】把整串是英文释义的 form 剔掉：`agent-noun suffix`、`110-year old`；
+  ⚠️ 判据**不是**「含空白就剔」——那样会连坐 876 条真词素）
+  → **第二十二次递增**，`API_VERSION` = **V11.55**。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，

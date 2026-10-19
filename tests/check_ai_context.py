@@ -136,6 +136,20 @@ MORPH_MARK_KEPT = ('abactinal', 'abampere', 'abaxial', 'polar', 'refusal',
 # （`切分={<pre<(sume)}`，`<` 标记前缀边界），**与本版的模板标记是两套记法** ——
 # 剥标记时**不许连坐**到详情行。这批词专门盯这条。
 MORPH_DETAIL_KEEP = ('presumed', 'irregular', 'prohibition', 'recall', 'refusal')
+# V11.55：库里 form **带英文释义**、剔掉之后**仍留有真内容**的词
+# （`dilapidate → -ate + dis-`（剔掉 `verb-forming suffix`）、
+#   `carpenter → la-lat + cel-gau + …`（剔掉 `a two-wheeled carriage, coach, …`））。
+# ⚠️ 夹具要能活过下一版：这批词剩下的是**带连字符的真词缀 / PIE 词根链**，
+# 不是「下一版（括号释义 / `#etymology N` 锚点 / 语言码）会顺手剔掉的东西」。
+# 特意**没选** `mat` —— 它剩下的 `probably from french -mat- …` 本身就是下一版的靶子。
+MORPH_GLOSS_KEPT = ('dilapidate', 'carpenter', 'holstein', 'gurry', 'host',
+                    'undulate', 'connate', 'verdure')
+# V11.55：**只剩英文释义 form** 的词（`cobol → common business-oriented language`、
+# `osl → object-source lighting`、`amoled → active matrix organic light-emitting diode`），
+# 剔掉后整段变空。这批词在 morpholex 里**没有**词素记录（实测渲染后为空），
+# 所以以后再剔别的类别也不会把它们救回来。
+MORPH_GLOSS_EMPTY = ('vamachara', 'cobol', 'osl', 'dubstep', 'calamistrum',
+                     'amoled')
 # 守卫**自己**的期望值。不许直接循环被测代码的 MORPHEME_TYPES：
 # 那样改坏清单时循环也跟着变短，被摘掉的那个 type 就没人再验了（假绿检验 E 项）。
 EXPECTED_MORPHEME_TYPES = ('root', 'prefix', 'suffix')
@@ -1160,9 +1174,157 @@ def sec10_internal_markers():
           % (scanned, marked, emptied))
 
 
+def sec11_gloss_forms():
+    says('§11 词素切分不许有英文释义 form：agent-noun suffix、110-year old（V11.55）')
+    _configure()
+    from ai_helper import AIHelper, MORPHEME_TYPES, MORPH_BLOCK_HEADER
+
+    render = AIHelper._render_morpheme_block
+    clean = AIHelper._clean_morph_form
+    usable = AIHelper._usable_morph_form
+    gloss = AIHelper._is_gloss_morph_form
+
+    # 11.0 纯函数自检：这几条**是**英文释义，不是词素。
+    #      实测全表 3,075 条（活着的真词素里占 1.02%），抽两端各 12 条 +
+    #      中段随机 30 条（seed 20261019）人工核对过，**零误伤**才敢定判据。
+    for raw in ('agent-noun suffix', 'descriptor-form nominal suffix',
+                'third-person singular', 'verb-forming suffix',
+                'adjective-forming suffix', 'abstract noun-forming suffix',
+                '110-year old', '2-step garage', 'a curling-iron',
+                'from bed-related origins', 'from sacrifice-referent origins',
+                'probably from bottom-referent origins', '12 ce', '570 bce',
+                'β-adrenoceptor antagonist', 'common business-oriented language',
+                'active matrix organic light-emitting diode',
+                'object-source lighting', 'albert-lászló barabási',
+                'half-digested stomach contents; faeces; manure',
+                'the mating call of a tokay gecko (fuck-you gecko)',
+                'left (-hand) path; left-handed attainment'):
+        check(gloss(raw), '英文释义没被判出来：%r' % (raw,))
+
+    # 11.1 反向：**不许**判成释义的三类真词素 —— 这是本判据的头号假 Positive。
+    #      ① 逗号串（`-āx, -ācis`）：多个真词干，token 都以 `-` 开头；
+    #      ② PIE 重建形式（含 `*`）；
+    #      ③ 词根 + 括号释义 / 语言码 / `#etymology N` 锚点 —— 词根是真的，
+    #         括号里的脏东西是**下一版**的事，本版**不许顺手连坐**。
+    #      「含空白就剔」这条一刀切会连坐掉 **876 条**上面这种。
+    for raw in ('-āx, -ācis', '-andly, -andlike', '-ish, -ic, -esque',
+                '-ere, -er', '-est, -ast, -st', '*-istaz, *-ōstaz',
+                '*-kos, *-ḱos', '*-ingō, *-ungō', '*/da͡ɪ, bɹu/',
+                '*pel- (fold)', '*h₃ed- (bite)', '*ḱḗr ~ *ḱr̥d-',
+                '*mey- (change)', '*swer- (swear)',
+                '-ese en', 'stem pod-', 'same as; -some',
+                '-en#etymology 4', '-id#etymology 2', '-ose#etymology 1',
+                'ine-pro', '*kh₂eyd-', '-ate', 'dis-', 'la-lat:polāris',
+                'abactinal'):
+        check(not gloss(raw), '真词素被当成英文释义剔掉了：%r' % (raw,))
+    check(not gloss(None), 'None 被当成英文释义了')
+    check(not gloss(''), '空串被当成英文释义了')
+    check(not gloss('ine-pro'), '没有空白的单-token 词素被当成释义了')
+
+    # 11.2 渲染层：整源只剩释义 → **整源不出**（词素行 + 详情行）
+    only = {'etymology_db': [{'form': 'agent-noun suffix', 'type': 'suffix'}]}
+    check(render('dilapidate', only, {'etymology_db': {'nmorph': 1}}) == [],
+          '只剩英文释义的 source 还在出词素行/详情行：%r'
+          % (render('dilapidate', only, {'etymology_db': {'nmorph': 1}}),))
+    #      释义 + 真词素并存 → 只留真词素
+    mixed = render('dilapidate',
+                   {'etymology_db': [
+                       {'form': '-ate', 'type': 'suffix'},
+                       {'form': 'verb-forming suffix', 'type': 'suffix'},
+                       {'form': 'dis-', 'type': 'prefix'}]}, {})
+    check(mixed == ['  etymology_db 词素：-ate + dis-'],
+          '释义与真词素并存时没只留真词素：%r' % (mixed,))
+    #      ⚠️ 与查询词**无关**的真词素不许被当成释义连带剔掉
+    #         （V11.52 那次 MISS 的同一个形状：判据只盯前半、忘了后半）
+    unrelated = render('qqzz', {'morpholex': [
+        {'form': 'take', 'type': 'root'}]}, {})
+    check(unrelated == ['  morpholex 词素：take'],
+          '与查询词无关的真词素被当成释义剔掉了：%r' % (unrelated,))
+
+    # 11.3 真库：剔掉释义后**仍留内容**，且留下的每一段都不是英文释义
+    h = AIHelper(db_path=MAIN_DB)
+    for w in MORPH_GLOSS_KEPT:
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        if not body:
+            check(False, '%s 剔掉释义后一条都不剩了 —— 夹具该换词' % w)
+            continue
+        for l in body:
+            if ' 词素：' not in l:
+                continue
+            parts = l.split('词素：', 1)[1].split(' + ')
+            bad = [p for p in parts if gloss(p.strip())]
+            check(not bad,
+                  '%s 的【词素切分】行里还留着英文释义：%r' % (w, bad))
+
+    # 11.4 真库：**只剩释义**的词整段为空（且如实报缺失，不挂空标题）
+    for w in MORPH_GLOSS_EMPTY:
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER)
+        check(not body,
+              '%s 只剩英文释义，整段却还挂着内容：%r' % (w, body))
+
+    # 11.5 源码口径：判据的实现方式由真实事故倒逼，逐条钉住
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check('AIHelper._is_gloss_morph_form(cleaned)' in src,
+          '渲染前没调 _is_gloss_morph_form —— 判据与渲染分叉了')
+    check("if '*' in s:" in src,
+          '_is_gloss_morph_form 没有「含 `*` 就不算释义」—— '
+          'PIE 重建形式（`*pel- (fold)`）会被连坐')
+    check('tok.startswith(\'-\') or tok.endswith(\'-\')' in src,
+          '_is_gloss_morph_form 没有「token 像词缀就不算释义」—— '
+          '逗号串真词素（`-āx, -ācis`）会被连坐')
+    check("if ' ' not in s and '\\t' not in s:" in src,
+          '_is_gloss_morph_form 没有「没空白就不算释义」的前置判断 —— '
+          '单 token 词素会被误判')
+    rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
+    i9 = rule.find('9. **')
+    item9 = rule[i9:] if i9 >= 0 else ''
+    check('英文释义' in item9,
+          '第 9 条没跟 AI 讲清「英文说明文字不是词素」—— AI 会去解释它')
+
+    # 11.6 数据形态哨兵（**抽样**，每 60 行取 1 行；全表真值在
+    #      tests/measure_phrase_forms.py 的 A / B / C 节）。
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    scanned = n_gloss = 0
+    collateral = []
+    for _w, raw in conn.execute(
+            'SELECT word, morphemes FROM words WHERE (rowid % 60) = 0 '
+            "AND morphemes IS NOT NULL AND morphemes != '' AND morphemes != '[]'"):
+        try:
+            ms = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for m in ms:
+            if not isinstance(m, dict) or m.get('type') not in MORPHEME_TYPES:
+                continue
+            f = m.get('form')
+            scanned += 1
+            c = clean(f)
+            if not usable(c):
+                continue
+            if not gloss(c):
+                continue
+            n_gloss += 1
+            # 被判成释义的**不许**含真词素形态（`*` 或词缀 token）——
+            # 若出现，说明判据被改坏了（假绿检验 B 项专盯这条）
+            if '*' in c or any(t.startswith('-') or t.endswith('-')
+                               for t in c.replace(',', ' ').split()):
+                collateral.append(c)
+    conn.close()
+    check(scanned > 500,
+          '哨兵只扫到 %d 条真词素 —— 抽样太稀，这条节会空转' % scanned)
+    check(n_gloss > 10,
+          '哨兵只碰到 %d 条英文释义 —— 判据在真库上几乎没生效，'
+          '可能已经被绕过去了' % n_gloss)
+    check(not collateral,
+          '被判成「英文释义」的里头混进了真词素形态：%r' % (collateral[:3],))
+    print('      · 真词素 %d 条 → 英文释义剔 %d 条' % (scanned, n_gloss))
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.54 AI 上下文守卫（10 节）')
+    print('check_ai_context —— V11.55 AI 上下文守卫（11 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -1183,6 +1345,7 @@ def main():
     sec8_trivial_morph()
     sec9_placeholder_forms()
     sec10_internal_markers()
+    sec11_gloss_forms()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])

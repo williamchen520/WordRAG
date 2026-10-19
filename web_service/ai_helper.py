@@ -127,13 +127,15 @@ DEEP_ANALYSIS_RULE_V115 = """【V11.5 严格性总纲 - 最高优先级，必须
    且**已经剥掉了库里的模板标记**（`-er<id:occupation>` 只显示 `-er`）——
    段内不该出现尖括号，看见了也不要去解释它，那是库的**义项 id / 词源模板 /
    异体 / 释义**等内部记号，不是词素怎么写。
-   库里另有四类东西**不是构词分析**，**不会出现在该段**，别拿它们当词素去讲：
+   库里另有五类东西**不是构词分析**，**不会出现在该段**，别拿它们当词素去讲：
    · 屈折与异体形式（`take → takes`、`three → thre`）；
    · 平凡记录 —— 单词素且就是该词本身或其词干
      （`three → three`、`gives → give`、`places → place`）；
    · 占位符 —— 一个字母/数字都没有的形式
      （`decision → ine-pro + *kh₂eyd- + -` 末尾那个 `-`、`rickshaw → -`）；
-   · 前三类（以及剥完就空了的内部标记）的计数视图（词素数 / PRS特征 / 切分）。
+   · 英文释义 —— 整串是英文说明文字而不是一个词形
+     （`agent-noun suffix`、`third-person singular`、`110-year old`）；
+   · 前四类（以及剥完就空了的内部标记）的计数视图（词素数 / PRS特征 / 切分）。
    因此**该段为空 = 库里这个词没有可讲的结构**，直说没有，
    不要用【词源】或【补充数据】里的东西顶替，也不要自己去猜词素。
    要讲屈折变化，用【补充数据】里 ECDICT 的变形。
@@ -993,6 +995,37 @@ class AIHelper:
             return False
         return any(ch.isalnum() for ch in str(form))
 
+    @staticmethod
+    def _is_gloss_morph_form(form):
+        """这条 form 是不是**英文释义**而不是词素（`agent-noun suffix`、`110-year old`）。
+
+        判据是**形态**不是词典：本函数**不认识** "suffix" / "singular" / "old" 这些词，
+        只认「这个 token 像不像一个词缀 / 词根的书写形式」。三条同时成立才算释义：
+          ① 含空白（一个词素不会有空格）；
+          ② 不含 `*`（PIE 重建形式的标志）；
+          ③ **没有任何一个** token 以 `-` 开头或结尾（词缀形态）。
+
+        ⚠️ 反过来那三类**不许**判成释义 —— 它们是**真词素**，是 B 节量出来的：
+           · `-āx, -ācis`        逗号串，token 都以 `-` 开头 → 多个真词干
+           · `*-istaz, *-ōstaz`  含 `*`
+           · `*pel- (fold)`      PIE 词根 + 括号释义（词根是真的，括号里的脏东西
+                                 是**下一版**的事，本版不许顺手连坐）
+           「含空白就剔」这条一刀切会连坐掉 **876 条**上面这种真词素
+           （tests/measure_phrase_forms.py C-2 实测）。
+
+        ⚠️ 判据不是拍的：被它判成释义的 3,075 条，抽**两端各 12 条 + 中段随机 30 条**
+           （seed 20261019）逐条人工核对过，**零误伤**。
+        """
+        s = '' if form is None else str(form)
+        if ' ' not in s and '\t' not in s:
+            return False
+        if '*' in s:
+            return False
+        for tok in s.replace(',', ' ').split():
+            if tok.startswith('-') or tok.endswith('-'):
+                return False
+        return True
+
     # ---------------------------------------------------------------- 渲染
     @staticmethod
     def _render_morpheme_block(word, morphemes_by_source, etym_detail_by_source):
@@ -1028,6 +1061,13 @@ class AIHelper:
               这是**主动丢掉的信息**，不是噪声：这一段讲的是「词由什么构成」，
               一个 `+` 连接的列表里只有 11% 的元素夹着英文释义反而读不通。
               丢什么、丢多少，在总纲第 9 条里讲一次（隐藏必须报数）。
+
+        ⚠️ V11.55 起还要剔**英文释义 form**（`agent-noun suffix`、`110-year old`）：
+           库里有一批 form 整串是英文说明文字（3,075 条，活着的真词素里占 1.02%），
+           告诉 AI「X 由 `verb-forming suffix` 构成」跟没说一样。
+           ⚠️ 判据**不许**写成「含空白就剔」：那样会连坐掉 **876 条真词素**
+              （`-āx, -ācis` 逗号串 / `*-istaz, *-ōstaz` / `*pel- (fold)`），
+              判据见 `_is_gloss_morph_form`（形态规则，三条同时成立才算释义）。
         """
         lines = []
         # 记录「这一段一句话都说不上来」的 source。**不出词素行 ⇔ 不出详情行**：
@@ -1043,7 +1083,8 @@ class AIHelper:
             # 挂在「词素切分」标题下会让 AI 把 `take → takes` 讲成词素切分。
             # V11.53：占位符也不是词素。
             # V11.54：form 里的 `<…>` 是模板标记，先剥掉再判它是不是词。
-            # 三条剔的量都不逐词报（那样 prompt 反而变长），改在总纲第 9 条讲一次。
+            # V11.55：整串是**英文释义**的也不是词素（`agent-noun suffix`）。
+            # 四条剔的量都不逐词报（那样 prompt 反而变长），改在总纲第 9 条讲一次。
             forms = []
             for m in mlist:
                 if not isinstance(m, dict):
@@ -1051,8 +1092,11 @@ class AIHelper:
                 if m.get('type') not in MORPHEME_TYPES:
                     continue
                 cleaned = AIHelper._clean_morph_form(m.get('form'))
-                if AIHelper._usable_morph_form(cleaned):
-                    forms.append(cleaned)
+                if not AIHelper._usable_morph_form(cleaned):
+                    continue
+                if AIHelper._is_gloss_morph_form(cleaned):
+                    continue
+                forms.append(cleaned)
             if not forms:
                 silent.add(m_src)
                 continue
