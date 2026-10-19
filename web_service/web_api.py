@@ -84,7 +84,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.61'
+API_VERSION = 'V11.62'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -774,6 +774,15 @@ def query_word_metadata(conn, word):
 
     for row in rows:
         source = row['source']
+        # V11.62：**不再下发 `etymology_detail`**。
+        # 实测（tests/check_word_payload.py，12 个常用词）：
+        #   · 整个响应 2,430 KB，其中 etymology_detail 只有 64.5 KB = **2.7%**
+        #     （模板部分 15.7 KB = 0.6%）—— 它不是载荷大头，大头是 relations（60% + 40%）；
+        #   · 前端 **一次都没读过** 这个字段（`grep etymology_detail frontend/vue_latest` 零命中），
+        #     只读 `etymology_text`；
+        #   · AI 上下文是服务端直接从库里读的（`ai_helper`），不经过这个响应。
+        # 所以它是纯白传：删掉不减少任何可见信息。数据仍在 `words.etymology_detail` 列里，
+        # 将来要用（例如 T10 第 11 项要渲染「借自 …」）再**按需**加最小字段，别整块搬。
         metadata = {
             'source': source,
             'word': row['word'],
@@ -782,7 +791,6 @@ def query_word_metadata(conn, word):
             'definitions': json.loads(row['definitions']) if row['definitions'] else [],
             'examples': json.loads(row['examples']) if row['examples'] else [],
             'etymology_text': row['etymology_text'] or '',
-            'etymology_detail': json.loads(row['etymology_detail']) if row['etymology_detail'] else {},
             'morphemes': json.loads(row['morphemes']) if row['morphemes'] else [],
             'cognates': json.loads(row['cognates']) if row['cognates'] else [],
         }

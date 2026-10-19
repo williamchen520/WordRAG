@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **7.33 万行**（frontend 17,668 = js 9,793 + css 5,276 + html 2,599 /
-  data_processing 11,507 / web_service 9,438 / tests 32,108 / morpheme_processing 1,954 /
-  tools 654 = **73,329**）
-  （2026-10-19 V11.61 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **7.40 万行**（frontend 17,668 = js 9,793 + css 5,276 + html 2,599 /
+  data_processing 11,507 / web_service 9,446 / tests 32,814 / morpheme_processing 1,954 /
+  tools 654 = **74,043**）
+  （2026-10-19 V11.62 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -260,6 +260,17 @@
   ⚠️ 本版新增**两种**「标签」与「实现」的区分：卡片说「永远匹配不上」，实测字面样本
   **4/4 都能命中** —— 真问题是**意图覆盖为 0**，与「实现坏了」是两件事）
   → **第二十八次递增**，`API_VERSION` = **V11.61**。
+  **V11.62 也动了后端**（`web_api.py` 的 `query_word_metadata`）：把 `sources[source]` 里的
+  `etymology_detail`（整块 `{etymology_templates, etymology_text, …}` 原始结构）**从响应里删掉**
+  —— `grep -rn etymology_detail frontend/vue_latest` **0 命中**，它是纯白传；
+  **数据仍在 `words.etymology_detail` 列里，一行没动**，`etymology_text` 照旧下发。
+  ⚠️ 开工先量的结果**否掉了初判的一半**：12 个常用词整条响应 **2,430.3 KB**，
+  这一块只有 **64.5 KB = 2.7%**，大头是 `relations_by_source`（≈60%）+ `relations_flat`（≈40%）
+  —— 两者是同一批关系的两份投影但**都有消费者**（`app.js` 主用 + 兜底、`graph-module.js`），
+  删它们要改前端兜底 = **改契约**，所以**一个字节都没动**。删它的理由只有「**零消费**」这一条。
+  ⚠️ 附带一个**分母陷阱**：只算 `metadata` 那一块它占 **35.2%**（6 词 147.0 → 226.8 KB），
+  放回整条响应只剩 **2.7%** —— 同一个字段两个分母差 13 倍）
+  → **第二十九次递增**，`API_VERSION` = **V11.62**。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，
@@ -1349,6 +1360,14 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     真问题是「**意图覆盖为 0**」：判据方向写错，结论就会说成「实现坏了」。
     **判据：配置里每一条都要能被一条真实输入命中，且要报「命中的是哪条、跨度多少」；
     不许用「第一个命中胜出」——那让「谁写在前面」而不是「谁更具体」决定答案。**
+
+40. **删字段看「谁在读」，不看「它占多少」**（V11.62）。
+    `etymology_detail` 是纯白传，但实测它只占响应的 **2.7%** —— 而**体积真正大的**
+    `relations_by_source` + `relations_flat`（≈60% + 40%）**都有消费者**。
+    拿「占比」当删的依据，会把唯一有人用的那两块删掉、把没人读的留下。
+    **判据：先 `grep` 消费者（0 命中才能删），再看体积；两者不可互换。**
+    ⚠️ 同一个字段**两个分母差 13 倍**（只算 `metadata` 块 = 35.2%，放回整条响应 = 2.7%）——
+    **报占比必须同时说清分母**，否则两个都「对」，合起来就是虚报。
 
 ---
 
