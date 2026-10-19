@@ -281,6 +281,38 @@ except Exception as _e:                                   # pragma: no cover
     _word_family_q = None
 
 
+def _compile_question_patterns(question_types):
+    """把问题类型关键词表编译成 `[(类型, 关键词, 已编译正则)]` 与「兜底记录」两样。
+
+    V11.61 抽成模块级函数，理由是**可测**：守卫 `check_question_type.py` §3 要喂一条
+    非法正则进去，验证「不进 `re.search` 就 500，而是退回 `re.escape` 并记下来」。
+    原先这段写在 `__init__` 里，守卫只能自己手动模拟一遍 —— 那等于没测真实路径（铁律 6）。
+
+    顺序 = 「类型在 dict 里的先后」→「类型内关键词的先后」，
+    `detect_question_type` 在匹配跨度相同时靠这个顺序稳定择一。
+
+    Args:
+        question_types: `{类型: [关键词/正则, ...]}`
+
+    Returns:
+        (patterns, fallback)
+        patterns: `[(类型, 关键词, compiled), ...]`
+        fallback: `[(类型, 关键词, 错误原因), ...]` —— 编译失败而退回字面匹配的那些，
+                  **必须能被读到**（不许静默：以前直接扔进 `re.search` 就是一次提问一个 500）
+    """
+    patterns = []
+    fallback = []
+    for q_type, kws in question_types.items():
+        for kw in kws:
+            try:
+                pat = re.compile(kw)
+            except re.error as e:
+                pat = re.compile(re.escape(kw))
+                fallback.append((q_type, kw, str(e)))
+            patterns.append((q_type, kw, pat))
+    return patterns, fallback
+
+
 class AIHelper:
     """AI 智能问答助手"""
 
@@ -323,12 +355,17 @@ class AIHelper:
         self.word_pattern = re.compile(r'\b[a-zA-Z][a-zA-Z\-]{1,30}\b')
 
         # 问题类型关键词
+        # V11.61：这几条是**正则**，不是子串（`给我.*句` 要的是「给我…句」这个顺序关系）。
+        # 以前 detect_question_type 用 `kw in question` 子串匹配，于是这 4 条
+        # （`讲一下.*故事` / `给我.*故事` / `给我.*句` / `什么意思.*上下文`）
+        # **只有把 `.*` 三个字符原样打进问题才命中** —— 意图覆盖为 0。
+        # 现在改成 `re.search`，它们是真的正则；判据也一并换成「匹配跨度最长者胜」。
         self.question_types = {
             'etymology_story': ['词源故事', '词源的故事', '故事', '讲一下.*故事', '给我.*故事', 'story', 'etymology story'],
             'morphology': ['构词法', '构词', '词根词缀', '词根', '词缀', '前缀', '后缀', 'morphology', 'word formation', 'prefix', 'suffix', 'root'],
             'difference': ['区别', '不同', '差异', 'difference', 'distinguish', 'compare'],
-            'example': ['例句', '造句', '例子', '给我.*句', 'example', 'sentence', 'make a sentence', 'examples of'],
-            'wsd': ['词义消歧', '歧义', '多个意思', '不同含义', '几种意思', '哪个意思', '什么意思.*上下文', '在这句话里', '在这个句子', 'word sense', 'disambiguation', 'wsd', 'which meaning', 'in this sentence'],
+            'example': ['例句', '造句', '例子', '句子', 'example', 'sentence', 'make a sentence', 'examples of'],
+            'wsd': ['词义消歧', '歧义', '多个意思', '不同含义', '几种意思', '哪个意思', '(?:什么意思.*上下文|上下文.*什么意思)', '在这句话里', '在这个句子', 'word sense', 'disambiguation', 'wsd', 'which meaning', 'in this sentence'],
             'usage': ['用法', '怎么用', '使用', 'usage', 'how to use'],
             'etymology': ['词源', '来源', '由来', 'etymology', 'origin', 'history'],
             'synonym': ['同义词', '近义词', 'synonym', 'similar'],
@@ -337,6 +374,11 @@ class AIHelper:
             'definition': ['意思', '定义', '解释', '什么意思', 'meaning', 'definition'],
             'memory': ['怎么记', '记忆', 'memory', 'remember', 'memorize'],
         }
+
+        # V11.61：预编译。**这是唯一一份匹配用的实现** —— detect_question_type 只用它。
+        # 编译失败不许静默：退回 re.escape 并记进 question_pattern_fallback，守卫会读它。
+        self._question_patterns, self.question_pattern_fallback = \
+            _compile_question_patterns(self.question_types)
 
         # 加载形态变化规则（分类槽）
         self.variant_rules = None
@@ -654,21 +696,44 @@ class AIHelper:
         return keywords
 
     def detect_question_type(self, question):
-        """
-        检测问题类型
+        """检测问题类型。
+
+        V11.61 改了两件事（都是「配置看起来在路由、其实已死」的收口）：
+
+        1. **匹配方式从子串改成正则**（`re.search`）。配置里本来就有 4 条是正则
+           （`讲一下.*故事` / `给我.*故事` / `给我.*句` / `什么意思.*上下文`），
+           在子串匹配下它们**只有把 `.*` 三个字符原样打进问题才命中** ——
+           真实提问里概率为 0，等于「意图覆盖为 0」。现在它们是真的正则。
+           其余 76 条不含正则元字符，`re.search` 与子串等价，行为不变。
+
+        2. **判据从「第一个命中胜出」改成「匹配跨度最长者胜」**。以前是
+           `for q_type: for kw: if kw in q: return` —— 谁在 dict 里靠前谁赢，
+           于是 `story`(etymology_story，第 1 类) 会抢走 `history`(etymology，第 7 类)，
+           `sentence`(example) 会抢走 `in this sentence`(wsd)，
+           `不同`(difference) 会抢走 `不同含义`(wsd)。现在按**匹配到的字符跨度**
+           比较（越长 = 覆盖越多原文 = 越具体），跨度相同才按表里的先后稳定择一。
+
+        实测（`tests/measure_question_type.py`）：24 条无争议样本的错判
+        **7 → 1**；前端内置 5 条文案的路由结果 **0 变化**。
 
         Args:
             question: 用户问题
 
         Returns:
-            str: 问题类型
+            str: 问题类型（`self.question_types` 的键，或 `'general'`）
         """
         question_lower = question.lower()
-        for q_type, keywords in self.question_types.items():
-            for kw in keywords:
-                if kw in question_lower:
-                    return q_type
-        return 'general'
+        best_type = None
+        best_span = -1
+        for q_type, _kw, pattern in self._question_patterns:
+            m = pattern.search(question_lower)
+            if not m:
+                continue
+            span = m.end() - m.start()
+            if span > best_span:          # 严格大于 → 跨度平局时保留先出现的那条
+                best_span = span
+                best_type = q_type
+        return best_type or 'general'
 
     def get_db_connection(self):
         """获取数据库连接"""

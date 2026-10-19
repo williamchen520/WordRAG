@@ -1,0 +1,325 @@
+# -*- coding: utf-8 -*-
+"""V11.61 守卫：`detect_question_type` 的判据与配置必须是真的。
+
+背景（卡片 ⑦ / V11.49「已知未修 ⑤」）：
+
+    `detect_question_type` 用**子串匹配**，而 `question_types` 里有 4 条写成了正则
+    （`讲一下.*故事` / `给我.*故事` / `给我.*句` / `什么意思.*上下文`）→ **永远匹配不上**。
+
+实测（`tests/measure_question_type.py`）订正了两处：
+
+  ① 「永远匹配不上」**不成立** —— 字面打出 `.*` 三个字符照样命中（4/4）。
+     准确说法是「**意图覆盖为 0**」。判据方向写错，结论就会写成「实现坏了」（其实没坏）。
+  ② 卡片没提的更严重问题：**跨类型遮蔽 12 对**（3 对真遮蔽）。
+     `story` ⊂ `history`、`sentence` ⊂ `in this sentence`、`不同` ⊂ `不同含义`，
+     而判据是「第一个命中胜出」→ **谁在 dict 里靠前谁赢**，不是「谁更具体」。
+     24 条无争议样本错判 **7/24**。
+
+V11.61 改法：`re.search` + **匹配跨度最长者胜**（跨度相同按表里先后稳定择一）。
+
+本守卫 10 节：形状 / 预编译 / 判据两个方向 / 独立复算 / 已知缺口报数 / 性能。
+
+用法：./venv_rag/Scripts/python.exe tests/check_question_type.py
+"""
+import inspect
+import os
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'web_service'))
+
+try:
+    from console_io import make_console_safe
+    make_console_safe()
+except Exception:                                        # pragma: no cover
+    pass
+
+import ai_helper  # noqa: E402
+
+PASS = []
+FAIL = []
+
+
+def ok(cond, msg):
+    (PASS if cond else FAIL).append(msg)
+    print('  %s  %s' % ('PASS' if cond else 'FAIL', msg))
+
+
+def sec(title):
+    print('\n' + '-' * 74)
+    print(title)
+    print('-' * 74)
+
+
+def new_helper():
+    return ai_helper.AIHelper()
+
+
+# ══════════════════════════════════════════════════════════════ §1 判据形状
+def s1_source_shape():
+    sec('§1 detect_question_type 的源码形状：不许退回子串 + 第一个命中')
+    src = inspect.getsource(ai_helper.AIHelper.detect_question_type)
+    code = '\n'.join(l for l in src.split('\n')
+                     if l.strip() and not l.strip().startswith('#'))
+    body = code.split('"""')[-1] if '"""' in code else code
+
+    ok('kw in question_lower' not in body,
+       '§1.1 代码里没有 `kw in question_lower`（子串判据已移除）')
+    ok('pattern.search' in body,
+       '§1.2 用的是 `pattern.search`（正则，不是 `in`）')
+    ok('m.end() - m.start()' in body,
+       '§1.3 用 `m.end() - m.start()` 算跨度（判据是「最具体者胜」）')
+    ok('span > best_span' in body,
+       '§1.4 用严格的 `span > best_span`（跨度平局时保留先出现的那条，稳定）')
+    ok('return best_type or' in body,
+       '§1.5 没有命中时返回 general（不是 None）')
+
+    # 反向：注释里可以出现旧写法（说明历史），但代码行不许
+    ok(code.count('for q_type, keywords in self.question_types.items()') == 0,
+       '§1.6 不再按 `question_types.items()` 边遍历边 return（旧的双层循环）')
+
+
+# ══════════════════════════════════════════════════════════════ §2 预编译表
+def s2_patterns(helper):
+    sec('§2 预编译表必须与 question_types 一一对应')
+    flat = [(t, kw) for t, kws in helper.question_types.items() for kw in kws]
+    pats = helper._question_patterns
+    ok(len(pats) == len(flat),
+       '§2.1 `_question_patterns` 条数 = 关键词总数（%d / %d）' % (len(pats), len(flat)))
+    ok(len(flat) == 80, '§2.2 关键词总数仍是 **80**（%d）' % len(flat))
+    ok(len(helper.question_types) == 12,
+       '§2.3 类型数仍是 **12**（%d）' % len(helper.question_types))
+    same_order = all(pats[i][0] == flat[i][0] and pats[i][1] == flat[i][1]
+                     for i in range(min(len(pats), len(flat))))
+    ok(same_order, '§2.4 顺序完全一致（类型顺序 → 类型内顺序），跨度平局靠它稳定')
+    ok(all(hasattr(p, 'search') for _t, _k, p in pats),
+       '§2.5 每条都是编译好的正则（有 `.search`）')
+
+
+# ══════════════════════════════════════════════════════════════ §3 非法正则不许炸
+def s3_fallback():
+    sec('§3 非法正则不许炸服务，也不许静默（走**真实**的编译函数，不自己模拟）')
+    h = ai_helper.AIHelper()
+    ok(h.question_pattern_fallback == [],
+       '§3.1 当前表里没有非法正则（fallback 列表为空）')
+
+    # 喂一条真的非法正则给**被测的那个函数**（`_compile_question_patterns`）
+    pats, fb = ai_helper._compile_question_patterns({'_probe': ['C++(unclosed', '正常词']})
+    ok(len(pats) == 2, '§3.2 非法正则不会让编译中断（2 条都还在：%d）' % len(pats))
+    ok(len(fb) == 1 and fb[0][0] == '_probe',
+       '§3.3 失败的那条被记进 fallback，且带类型名（%r）' % (fb,))
+    ok(fb and fb[0][1] == 'C++(unclosed', '§3.4 记录里带原始关键词（事后查得到是谁）')
+    ok(fb and fb[0][2], '§3.5 记录里带错误原因（不是空字符串）')
+
+    # 退回后仍能按**字面**匹配（不是彻底丢掉这条配置）
+    probe_q = 'what about C++(unclosed here'
+    hit = [t for t, _k, p in pats if p.search(probe_q)]
+    ok(hit == ['_probe'], '§3.6 退回 re.escape 后仍能按字面命中（%s）' % hit)
+
+    # 正常词不受影响
+    ok('正常词' in probe_q or any(p.search('这是正常词') for _t, k, p in pats if k == '正常词'),
+       '§3.7 同表里的正常关键词照常工作')
+
+    # 源码断言：兜底那两行必须真的在函数里
+    src = inspect.getsource(ai_helper._compile_question_patterns)
+    ok('except re.error' in src, '§3.8 编译器里真的有 `except re.error`（不是别的异常）')
+    ok('re.escape(kw)' in src, '§3.9 兜底用的是 `re.escape`（退回字面语义，不炸）')
+    init_src = inspect.getsource(ai_helper.AIHelper.__init__)
+    ok('_compile_question_patterns(self.question_types)' in init_src,
+       '§3.10 `__init__` 真的调了它（不是另写一份编译逻辑，铁律 1）')
+
+
+# ══════════════════════════════════════════════════════════════ §4 表形状
+def s4_table(helper):
+    sec('§4 关键词表的形状约束')
+    flat = [(t, kw) for t, kws in helper.question_types.items() for kw in kws]
+
+    lower_bad = [(t, kw) for t, kw in flat if kw != kw.lower()]
+    ok(not lower_bad, '§4.1 关键词全小写（问题已被 lower，大写条目永远匹配不上）%s' % lower_bad)
+
+    empty_bad = []
+    for t, _kw, pat in helper._question_patterns:
+        if pat.search(''):
+            empty_bad.append((t, pat.pattern))
+    ok(not empty_bad, '§4.2 没有能匹配空串的正则（否则跨度 0 会污染比较）%s' % empty_bad)
+
+    dup = []
+    for t, kws in helper.question_types.items():
+        seen = set()
+        for kw in kws:
+            if kw in seen:
+                dup.append((t, kw))
+            seen.add(kw)
+    ok(not dup, '§4.3 同一类型内没有重复关键词 %s' % dup)
+
+    meta = [kw for _t, kw in flat if _re_meta(kw)]
+    ok(len(meta) <= 4,
+       '§4.4 含正则元字符的条目 ≤ 4 条（当前 %d：%s）' % (len(meta), meta))
+
+
+def _re_meta(kw):
+    import re
+    return bool(re.search(r'[.\\^$*+?{}\[\]|()]', kw))
+
+
+# ══════════════════════════════════════════════════════════════ §5 两个方向
+def s5_both_directions(helper):
+    sec('§5 判据的两个方向：该红的要红，不该红的不能红')
+
+    # 5A 该红的：跨类型遮蔽必须消失
+    red = [
+        ('what is the history of this word', 'etymology', 'story ⊂ history'),
+        ('the history of the word take', 'etymology', '同上'),
+        ('what does take mean in this sentence', 'wsd', 'sentence ⊂ in this sentence'),
+        ('这几个不同含义怎么分辨', 'wsd', '不同 ⊂ 不同含义'),
+        ('take 在这个上下文里什么意思', 'wsd', '上下文在 什么意思 之前（原正则方向反了）'),
+        ('take 在上下文中是什么意思', 'wsd', '同上'),
+        ('给我几个 take 的句子', 'example', '原 `给我.*句` 子串下必死'),
+        ('用 take 造几个句子', 'example', '同上，且句首不是「给我」'),
+    ]
+    for q, expect, why in red:
+        got = helper.detect_question_type(q)
+        ok(got == expect, '§5.1 [%s] %r → %s（期望 %s）' % (why, q[:34], got, expect))
+
+    # 5B 不该红的：内置 5 条 + 常规样本仍对
+    green = [
+        ('这个单词的词源故事是什么？', 'etymology_story'),
+        ('帮我分析这个单词的构词法', 'morphology'),
+        ('推荐几种记忆这个单词的方法', 'memory'),
+        ('用这个单词造几个例句', 'example'),
+        ('take 的同义词有哪些', 'synonym'),
+        ('take 的反义词是什么', 'antonym'),
+        ('take 的派生词有哪些', 'derivation'),
+        ('take 是什么意思', 'definition'),
+        ('take 的用法有哪些', 'usage'),
+        ('take 和 grasp 有什么区别', 'difference'),
+        ('take 的词源是什么', 'etymology'),
+        ('这个词有几种意思', 'wsd'),
+    ]
+    for q, expect in green:
+        got = helper.detect_question_type(q)
+        ok(got == expect, '§5.2 %-38r → %-16s（期望 %s）' % (q[:36], got, expect))
+
+
+# ══════════════════════════════════════════════════════════════ §6 独立复算
+def s6_recompute(helper):
+    sec('§6 独立复算：最大跨度必须等于它的选择（不调用被测函数，铁律 25）')
+    probes = ['what is the history of this word',
+              'what does take mean in this sentence',
+              '这几个不同含义怎么分辨',
+              'take 在这个上下文里什么意思',
+              '给我几个 take 的句子',
+              '用 take 造几个例句',
+              'take 的用法和意思']
+
+    def recompute(q):
+        ql = q.lower()
+        best = None                                  # (span, -order, type)
+        flat = [(t, kw) for t, kws in helper.question_types.items() for kw in kws]
+        for order, (t, kw) in enumerate(flat):
+            import re
+            m = re.search(kw, ql)
+            if not m:
+                continue
+            key = (m.end() - m.start(), -order)
+            if best is None or key > best[0]:
+                best = (key, t)
+        return best[1] if best else 'general'
+
+    bad = []
+    for q in probes:
+        a = recompute(q)
+        b = helper.detect_question_type(q)
+        if a != b:
+            bad.append((q, a, b))
+    ok(not bad, '§6.1 %d 条样本独立复算与实现一致 %s' % (len(probes), bad or ''))
+
+    # 跨度的具体值：必须真的是「越长越具体」，不是巧合
+    import re
+    m1 = re.search('story', 'what is the history of this word')
+    m2 = re.search('history', 'what is the history of this word')
+    ok(m2.end() - m2.start() > m1.end() - m1.start(),
+       '§6.2 `history`(%d) 跨度 > `story`(%d) → etymology 才该赢'
+       % (m2.end() - m2.start(), m1.end() - m1.start()))
+
+
+# ══════════════════════════════════════════════════════════════ §7 已知缺口报数
+def s7_known_gaps(helper):
+    sec('§7 已知缺口：如实报数，不许假装全修好')
+    got = helper.detect_question_type('这个词来自哪里')
+    ok(got == 'general',
+       '§7.1 `这个词来自哪里` 仍判 general（表里没有 `来自`，只有 `来源`/`由来`）→ %s' % got)
+    ok('来自' not in [kw for kws in helper.question_types.values() for kw in kws],
+       '§7.2 `来自` 确实不在表里（缺口是真的，不是脚本漏测）')
+
+    q = 'take 在这句话里是什么意思'
+    ok(helper.detect_question_type(q) == 'wsd',
+       '§7.3 「在这句话里」(wsd 活配置) 仍生效 → %s' % helper.detect_question_type(q))
+
+
+# ══════════════════════════════════════════════════════════════ §8 默认值
+def s8_default(helper):
+    sec('§8 无命中必须落到 general，不许抛错')
+    for q in ['', '   ', 'hello world', '12345', 'asdfghjkl']:
+        try:
+            got = helper.detect_question_type(q)
+            bad = got != 'general'
+        except Exception as e:
+            got = 'EXC:%s' % type(e).__name__
+            bad = True
+        ok(not bad, '§8.1 %r → %s' % (q, got))
+
+
+# ══════════════════════════════════════════════════════════════ §9 性能
+def s9_perf(helper):
+    sec('§9 性能：80 条正则 × 每次提问，不能成为瓶颈')
+    qs = ['take 这个词的词源故事是什么', 'what is the difference between prefix and suffix',
+          '帮我分析一下这个词的构词法', 'take 在这个上下文里什么意思'] * 25
+    t0 = time.time()
+    for q in qs:
+        helper.detect_question_type(q)
+    elapsed = (time.time() - t0) / len(qs) * 1000
+    ok(elapsed < 5.0, '§9.1 单次检测平均 **%.3f ms**（上界 5 ms，共 %d 次）' % (elapsed, len(qs)))
+
+
+# ══════════════════════════════════════════════════════════════ §10 文档订正
+def s10_docs():
+    sec('§10 顺手订正的过时自述')
+    p = os.path.join(ROOT, 'tests', 'measure_ai_context.py')
+    t = open(p, encoding='utf-8').read()
+    ok('三条写成了正则' not in t,
+       '§10.1 `measure_ai_context.py` 不再写「三条」（它自己列了 4 条）')
+    ok('4 条写成了正则' in t,
+       '§10.2 改成了「4 条写成了正则」')
+    ok('当前不影响四个内置按钮' not in t.replace('只对四个内置按钮成立', ''),
+       '§10.3 不再笼统说「当前不影响」—— 范围要说清（内置按钮 / 自由提问）')
+
+
+def main():
+    print('=' * 74)
+    print('V11.61 守卫：detect_question_type （正则 + 匹配跨度最长者胜）')
+    print('=' * 74)
+    helper = new_helper()
+    s1_source_shape()
+    s2_patterns(helper)
+    s3_fallback()
+    s4_table(helper)
+    s5_both_directions(helper)
+    s6_recompute(helper)
+    s7_known_gaps(helper)
+    s8_default(helper)
+    s9_perf(helper)
+    s10_docs()
+
+    print('\n' + '=' * 74)
+    if FAIL:
+        print('FAIL  %d 项失败 / 共 %d 项' % (len(FAIL), len(PASS) + len(FAIL)))
+        for m in FAIL:
+            print('   ✗ %s' % m)
+        sys.exit(1)
+    print('PASS  %d 项全部通过' % len(PASS))
+
+
+if __name__ == '__main__':
+    main()

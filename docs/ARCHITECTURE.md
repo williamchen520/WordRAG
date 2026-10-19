@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **7.23 万行**（frontend 17,668 = js 9,793 + css 5,276 + html 2,599 /
-  data_processing 11,507 / web_service 9,373 / tests 31,109 / morpheme_processing 1,954 /
-  tools 654 = **72,265**）
-  （2026-10-19 V11.60 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **7.33 万行**（frontend 17,668 = js 9,793 + css 5,276 + html 2,599 /
+  data_processing 11,507 / web_service 9,438 / tests 32,108 / morpheme_processing 1,954 /
+  tools 654 = **73,329**）
+  （2026-10-19 V11.61 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -249,6 +249,17 @@
   ⚠️ 修的过程中踩到两个卡片里没有的坑：① 关掉后接口**全线 500**（`os.path.exists(None)`，
   这条路径从没被走到过）；② 「被关掉」被报成「没建」→ 新增 `db-off` reason）
   → **第二十七次递增**，`API_VERSION` = **V11.60**。
+  **V11.61 又动了后端**（`ai_helper.py` 的 `detect_question_type` 与 `question_types`）：
+  旧判据是 `if kw in question_lower: return` —— **子串 + 第一个命中胜出**，于是配置里
+  4 条写成正则的条目（`讲一下.*故事` / `给我.*故事` / `给我.*句` / `什么意思.*上下文`）
+  **只有把 `.*` 原样打进问题才命中**（意图覆盖为 0）；更严重的是「谁在 dict 里靠前谁赢」
+  → `story` 抢走 `history`、`sentence` 抢走 `in this sentence`、`不同` 抢走 `不同含义`
+  （24 条无争议样本错判 **7/24**）。改成 `re.search` + **匹配跨度最长者胜**，并把编译
+  逻辑抽成模块级 `_compile_question_patterns()`（非法正则退回 `re.escape` 并记进
+  `question_pattern_fallback`，以前直接扔进 `re.search` 就是一次提问一个 500）。
+  ⚠️ 本版新增**两种**「标签」与「实现」的区分：卡片说「永远匹配不上」，实测字面样本
+  **4/4 都能命中** —— 真问题是**意图覆盖为 0**，与「实现坏了」是两件事）
+  → **第二十八次递增**，`API_VERSION` = **V11.61**。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，
@@ -1329,6 +1340,15 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     **判据：凡「有开关」，关闭与未设置必须是两个可区分的值；
     且「关掉之后那条代码路径」必须真的跑一次** —— 只判 `db_path() is None` 是不够的
     （那是判容器不是判产物，铁律 41）。
+
+39. **「配置看起来在路由」≠「它真的参与了路由」**（V11.61）。
+    `question_types` 里 4 条写成了正则（`给我.*句` 之类），而判据是 `kw in question_lower`
+    —— 配置**读起来有意图**、代码**从不执行它**。更贵的是它的下游：`detect_question_type`
+    的结果直接选 `system_prompt`（6 个专用分支 + 4 组【重要提醒】），判错**不是降级，是给错指令**。
+    ⚠️ 而「永远匹配不上」这个措辞**是错的** —— 字面打出 `.*` 就能命中（4/4）。
+    真问题是「**意图覆盖为 0**」：判据方向写错，结论就会说成「实现坏了」。
+    **判据：配置里每一条都要能被一条真实输入命中，且要报「命中的是哪条、跨度多少」；
+    不许用「第一个命中胜出」——那让「谁写在前面」而不是「谁更具体」决定答案。**
 
 ---
 
