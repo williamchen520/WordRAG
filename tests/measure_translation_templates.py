@@ -53,11 +53,15 @@ TEMPLATES = [
     # 注意：`[^.]{0,60}` 而不是 20 —— 真实句式会长到
     # "third-person singular simple present indicative of eat"（中间 25 个字符），
     # 卡 20 会把最长的那类漏掉（这类恰恰是 MT 最容易翻错的）。
+    # V11.64 修正：这里原来写的是 `inflection of`，而这条正则的模式是
+    # `(?:…|inflection of)\b[^.]{0,60}?\bof\b` —— 交替项自己吃掉了那个 `of`，
+    # 后面还要求再有一个 `of`，于是 `inflection of be able to:` 这类**真模板**
+    # 一条都进不了模板类、被算成自由文本（实测 41 条）。改成 `inflection`。
     ('屈折-of',      re.compile(
         r'^(?:plural|singular|comparative|superlative|past|past participle|present participle|'
         r'third-person singular|first-person singular|second-person singular|third-person plural|'
         r'first-person plural|simple past|simple past tense|past tense|past participle form|'
-        r'present participle form|gerund|inflection of)\b[^.]{0,60}?\bof\b', re.I)),
+        r'present participle form|gerund|inflection)\b[^.]{0,60}?\bof\b', re.I)),
     ('变体-of',      re.compile(
         r'^(?:alternative form|alternative spelling|alternative letter-case form|obsolete form|'
         r'obsolete spelling|archaic form|archaic spelling|misspelling|eye dialect|'
