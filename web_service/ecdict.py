@@ -170,6 +170,84 @@ def _empty(word, reason, meta=None, available=False):
     }
 
 
+# ---------------------------------------------------------------- 词条直查（V11.65）
+# `/api/translate` 的第 **①b** 层（`docs/TRANSLATION_PLAN.md` 的编号；运行时排在模板层之后）：
+# 「术语表 / 词表」那一格里**能查到的部分**。语义只有一句：整条输入**恰好是某个 ECDICT
+# 词条键**时，直接返回它的中文。
+#
+# 门槛的形状全部是量出来的（`tests/measure_dict_layer.py`），不是拍的：
+# - `entries.word` **唯一**（770,611 行 / 770,611 个 distinct，重复 0）→ `fetchone()`
+#   不会随行序变。守卫 §2 钉住这一条：哪天它不再唯一，本层结果就成了掷骰子（铁律 37）。
+# - 主库 2,525,917 条释义里「整条恰好等于某个键」只有 **36,663 条 = 1.451%**（去重 17,534），
+#   命中的键**最长 6 词 / 25 字符**（`on the spur of the moment`）；1 词 13,763、2 词 3,043。
+# - 8 词以上的键只有 **214** 个：33 个是 `[网络]`（机器抓的），其余 181 个**一半是成语、
+#   一半是语料整句** —— `a friend in need is a friend in deed`（成语）与
+#   `an elderly man rented the big red house`（整句）**形态上分不开**。
+#   所以门槛定 7 词：真实命中最多 6 词，8 词以上一律不查，中间正好一条缝。
+#   代价：约 302 个 8 词以上的长短语（`a default in the payment of a loan`）也交给 MT，明知而为之。
+# - 与 V11.64 模板层的重叠实测 **0 条**：模板认「A of B」这种框，本层认「整条等于某个键」，
+#   两套判据天然不相交（所以顺序怎么排结果都一样；仍然排模板在前，因为它更"确定"）。
+MAX_LOOKUP_WORDS = 7
+
+
+def normalize_lookup(text):
+    """把输入折成查询键：**小写 + 折叠空白 + 去尾部标点**，别的都不做。
+
+    不做词形还原、不剥冠词、不拆连字符。理由：本层的语义是「整条输入恰好是某个词条」，
+    任何推测性改写都会让 `to no degree` 撞上 `degree` 的词条，把「没有学位」当成
+    「绝不」的译文 —— 那是**静默错译**，比不译糟得多。
+    """
+    return ' '.join(str(text or '').lower().split()).rstrip('.:;,!?、。')
+
+
+def lookup_translation(text, path=None):
+    """整条输入是 ECDICT 词条时返回它的中文。
+
+    返回 `(entry, reason)`。`entry` 为 None 时 `reason` 说明**为什么没有**，
+    不许把「库没有这个词」和「库不在」混成一句（铁律 2）：
+
+        ''                命中
+        'empty'           输入为空
+        'too-long'        超过 `MAX_LOOKUP_WORDS` 词 → 当句子处理，不查
+        'db-off'          被 `--ecdict-db off` 显式关掉
+        'db-missing'      库没构建
+        'db-broken'       库在但打不开 / 表缺失
+        'no-key'          库正常，但没有这个键
+        'no-translation'  有键但没有中文译文
+
+    前三个是「本层不适用」，中间三个是「库不在」，最后一个是「查了没有」。
+    调用点只用 `db_switch.is_down()` 判后者，不自己写 `== 'off'`（V11.60 的教训）。
+    """
+    key = normalize_lookup(text)
+    if not key:
+        return None, 'empty'
+    if len(key.split()) > MAX_LOOKUP_WORDS:
+        return None, 'too-long'
+    p = path or db_path()
+    if not p or not os.path.exists(p):
+        return None, _db_reason(p)
+    try:
+        conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+        try:
+            row = conn.execute(
+                'SELECT word, translation FROM entries WHERE word = ? LIMIT 1',
+                (key,)).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None, 'db-broken'
+    if not row:
+        return None, 'no-key'
+    lines = _split_lines(row[1])
+    if not lines:
+        return None, 'no-translation'
+    return {
+        'key': row[0],
+        'translation': '\n'.join(lines),
+        'lines': lines,
+    }, ''
+
+
 def get_reference(word, path=None):
     """取一个词的 ECDICT 补充信息（音标 / 中文 / 排名 / 考试标签 / 屈折）。
 

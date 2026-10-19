@@ -15,7 +15,10 @@ test_translate_contract.py —— /api/translate 接口契约回归测试（V11.
 本测试固化修复后的契约：
     1. AI 成功            -> 200 + source=ai_qwen + success=True + 中文
     2. AI 失败 且 词典未命中 -> **不得**把英文当翻译返回；必须明确失败
-    3. AI 失败 但 词典命中   -> 允许返回词典里的中文（这是真兜底，不是撒谎）
+    3. AI 失败 但 词典/词库命中 -> 允许返回已有的中文（这是真兜底，不是撒谎）。
+       ⚠️ V11.65 起 `happy` 会先被 ECDICT 词条直查接走（`source='ecdict'`），
+       所以这里只断言「出中文 + 来源是 ecdict/local_dictionary」，
+       另加一条「把 ECDICT 关掉后迷你词典仍能兜住」—— 否则那 34 条会变成死配置
     4. AI_HELPER 为 None   -> 同 2/3 处理
     5. 边界：空文本
     6. 超时/存活配置：单次翻译的超时上限要够冷启动，且请求要带 keep_alive
@@ -130,13 +133,40 @@ def main():
           (body.get('success') is False) or (code != 200),
           'code=%s success=%s' % (code, body.get('success')))
 
-    # ---- 4. AI 不可用时，迷你词典真命中仍应给中文 ----
-    print('\n[4] AI 不可用 + 迷你词典命中（真兜底要保留）')
+    # ---- 4. AI 不可用时，真兜底仍应给中文 ----
+    #
+    # V11.65 改了这条的**判据形状**，原因要写清楚：`happy` 现在会先被
+    # ECDICT 词条直查接走（`source='ecdict'`），返回的是词典体
+    # `a. 快乐的, 幸福的, 愉快的, 恰当的`，而不是迷你词典那句 `快乐的`。
+    #
+    # 旧判据钉死 `translation == DICT_EXPECT`，等于把「**AI 挂了也要出中文**」
+    # 这件能力，和「**由哪一层出的**」混成一条 —— 能力没退化，判据却红了。
+    # （这是「改判据」还是「掩盖回归」的分界：能力本身必须另有一条断言盯着，
+    #   所以下面既断言「必须中文」，又单独断言「把 ECDICT 关掉后迷你词典仍能兜住」。）
+    print('\n[4] AI 不可用时的真兜底（能力：必须出中文，不许原样返回英文）')
     for label, helper in (('AI_HELPER=None', None), ('AI 超时', FakeAITimeout())):
         code, body = with_ai(helper, lambda: call(DICT_WORD))
-        check('%s : happy -> 中文释义' % label,
-              body.get('translation') == DICT_EXPECT,
-              body.get('translation'))
+        tr = body.get('translation') or ''
+        check('%s : happy 必须给出中文' % label, has_chinese(tr), tr)
+        check('%s : 不许把英文原样当翻译' % label, tr.strip().lower() != DICT_WORD, tr)
+        check('%s : 来源必须是 ecdict 或 local_dictionary' % label,
+              body.get('source') in ('ecdict', 'local_dictionary'),
+              body.get('source'))
+
+    # 子用例：把 ECDICT 关掉 → 迷你词典必须**仍然**兜得住。
+    # 不加这条，第 ①b 层就等于把 34 条迷你词典变成死配置：
+    # 日常全部走 ECDICT，谁也不会发现它们坏了（铁律 36：死代码启用前要重读签名）。
+    import db_switch
+    import ecdict as ecdict_query
+    ecdict_query.set_ecdict_db(db_switch.OFF)
+    try:
+        code, body = with_ai(None, lambda: call(DICT_WORD))
+        check('ECDICT 关掉后 : happy 仍由迷你词典兜住',
+              body.get('source') == 'local_dictionary'
+              and body.get('translation') == DICT_EXPECT,
+              '%s / %s' % (body.get('source'), body.get('translation')))
+    finally:
+        ecdict_query.set_ecdict_db(None)
 
     # ---- 5. 空文本边界 ----
     print('\n[5] 空文本')
