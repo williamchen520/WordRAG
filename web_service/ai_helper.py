@@ -974,6 +974,80 @@ class AIHelper:
             s = stripped
         return s
 
+    # Wiktionary 的**页面锚点**：`-en#etymology 4`、`-id#etymology 2`、`-i#english`。
+    # ⚠️ 尾部那个 ` \d+` 必须一起吃掉，否则 `-en#etymology 4` 会剩一个光秃秃的 `4`
+    #    （它还长得像一条「有字母数字」的真词素）。
+    MORPH_ANCHOR_RE = re.compile(r'#[A-Za-z_][A-Za-z0-9_]*(?:\s+\d+)?')
+
+    @staticmethod
+    def _strip_morph_annotation(form):
+        """剥掉**挂在真词根后面的注解**（`*pel- (fold)` → `*pel-`）。
+
+        V11.55 分桶时量到「含空白」的里有一批**词根是真的、脏的是后面那截注解**：
+        `*pel- (fold)`（括号释义）/ `-en#etymology 4`（页面锚点）/
+        `-archy: rule`（冒号释义）。V11.55/56 都把它们保下来了，本版才动。
+
+        三刀，每一刀都有**形状上的停手条件**：
+
+        1. `#anchor`（可带尾部序号）—— 锚点是**粘在**词素上的，整段删掉；
+        2. ` X: 释义` —— 只有 `:` **后面紧跟空白**才算释义分隔符。
+           `baris → bꜣjr b-ba-a-y:r*z1-p1` 里那个 `:` 后面是字母，
+           是埃及学转写的一部分，**不许动**；
+        3. `(...)` —— **只剥「独立成 token」的那一对**：`(` 前面是行首或空白、
+           `)` 后面是行尾或空白。
+
+        ⚠️ 第 3 条是本版的命门：**括号在本段里是两套记法**（铁律 50 的又一次）。
+           `*(s)ker-` 里的 `(s)` 是 **s-mobile 记法**，是词根拼写本身的一部分；
+           照「剥所有括号」写，实测会把 **54 条**真词根削成 `*ker-`（`circle` /
+           `crown` / `crest` / `corona` … 全是这条 PIE 根）。
+           所以判据不是「有没有括号」，而是「这对括号独不独立成 token」。
+
+        ⚠️ 配不成对的括号 → **整条原样返回**（铁律 49：削不动就原样返回，
+           不许硬截断 —— 硬截断会造出一个看着像词素的假词）。
+
+        剥完可能变空（`(fold)` 这种），所以调用方要拿返回值**再过一遍**
+        `_usable_morph_form`，不在本函数里顺手判一次（铁律 1）。
+        """
+        if not form:
+            return form
+        s = str(form)
+        t = AIHelper.MORPH_ANCHOR_RE.sub('', s)
+        # 冒号释义：`:` 后紧跟空白 → 从冒号起整段剁掉
+        m = re.search(r':\s', t)
+        if m:
+            t = t[:m.start()]
+        # 独立成 token 的括号对（带嵌套计数，配不成对就整条原样返回）
+        out = []
+        i = 0
+        n = len(t)
+        while i < n:
+            ch = t[i]
+            if ch == '(' and (i == 0 or t[i - 1].isspace()):
+                depth = 0
+                j = i
+                while j < n:
+                    if t[j] == '(':
+                        depth += 1
+                    elif t[j] == ')':
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                if j >= n or depth != 0:
+                    return s          # 配不成对 → 原样返回，不硬截断
+                if j + 1 >= n or t[j + 1].isspace():
+                    i = j + 1         # 独立成 token → 整段剥掉
+                    continue
+                # `)` 后面不是空白也不是行尾 → 它是 token 的一部分（`*(s)ker-`），不剥
+                out.append(ch)
+                i += 1
+                continue
+            out.append(ch)
+            i += 1
+        t = ''.join(out)
+        t = re.sub(r'\s+', ' ', t).strip()
+        return t
+
     @staticmethod
     def _usable_morph_form(form):
         """这条 form 能不能当词素讲 —— 占位符（`decision → … + -`）不算。
@@ -997,7 +1071,6 @@ class AIHelper:
             return False
         return any(ch.isalnum() for ch in str(form))
 
-    @staticmethod
     @staticmethod
     def _is_affix_shape(tok):
         """这个 token 是不是**词缀的写法**：以 `-` 开头或结尾（`-able`、`pod-`）。
@@ -1143,6 +1216,17 @@ class AIHelper:
            **36 条**一个词素形态都没有 → 整条剔（其中多数**根本不是词素，是语言码**
            如 `gmw-cfr,lb`）。
            主动丢的信息要报数：丢掉 **203 个成员**、整条剔 **36 条**，在总纲第 9 条讲一次。
+
+        ⚠️ V11.57 起 form 里**挂在真词根后面的注解**还要再剥一层：
+           `*pel- (fold)` → `*pel-`、`-en#etymology 4` → `-en`、`-archy: rule` → `-archy`。
+           当前 HEAD（V11.56 四道过滤后）活着的真词素 **299,772** 条里 **618 条（0.21%）**
+           带空白，**全在 etymology_db**，影响 **608 个词**；按记号分桶后本版剥掉
+           **399 条**的注解，剩下 **219 条**不动（其中 `stem pod-` / `-ese en` 那 141 条
+           要认语言码与形态标注，实测非词素 token 有 **87 种**，白名单不会自己长 → 留着报数；
+           `*in gagin` / `*ḱḗr ~ *ḱr̥d-` 那 71 条是**真 PIE 重建形式**，本来就该带空白）。
+           ⚠️ 判据**不许**写成「剥所有括号」：括号在本段是两套记法，`*(s)ker-` 的 `(s)`
+           是 **s-mobile**（词根拼写的一部分），那样写会削坏 **54 条**真词根
+           （`circle` / `crown` / `crest` / `corona` … 全是这一条 PIE 根）。
         """
         lines = []
         # 记录「这一段一句话都说不上来」的 source。**不出词素行 ⇔ 不出详情行**：
@@ -1168,13 +1252,19 @@ class AIHelper:
                 if m.get('type') not in MORPHEME_TYPES:
                     continue
                 cleaned = AIHelper._clean_morph_form(m.get('form'))
-                if not AIHelper._usable_morph_form(cleaned):
+                # V11.57：真词根后面挂着的注解先剥掉（`#etymology N` 锚点 /
+                # ` X: 释义` / 独立成 token 的 `(释义)`）。⚠️ 剥完要**再过一遍**
+                # `_usable_morph_form`（`(fold)` 这种剥完会变空），不在剥的函数里
+                # 顺手判一次（铁律 1）；⚠️ 必须排在 `_is_gloss_morph_form` **之前**：
+                # 剥完剩下的才是「词根本体」，拿它去判「整串是不是英文释义」才准。
+                stripped = AIHelper._strip_morph_annotation(cleaned)
+                if not AIHelper._usable_morph_form(stripped):
                     continue
-                if AIHelper._is_gloss_morph_form(cleaned):
+                if AIHelper._is_gloss_morph_form(stripped):
                     continue
                 # V11.56：逗号/分号串起来的先拆成员、只留像词素的，再用 `/` 归一；
                 # `None` = 一个都不剩（多半是语言码），这条整条剔。
-                norm = AIHelper._normalize_morph_variants(cleaned)
+                norm = AIHelper._normalize_morph_variants(stripped)
                 if norm is None:
                     continue
                 forms.append(norm)

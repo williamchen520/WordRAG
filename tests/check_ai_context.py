@@ -37,8 +37,13 @@
      并**只认屈折词尾、不认派生词尾** —— 认了派生词尾就会把
      `-acal → -ac` 这种真词素关系误剔掉。
 
+后面几节都是「词素切分」段的**逐类清零**，一类一节：
+  §9 占位符 `decision → … + -`（V11.53）/ §10 内部标记 `<id:occupation>`（V11.54）
+  §11 英文释义 `agent-noun suffix`（V11.55）/ §12 逗号串 `-āx, -ācis`（V11.56）
+  §13 **真词根后面挂着的注解** `*pel- (fold)` / `-en#etymology 4` / `-archy: rule`（V11.57）
+
 用法：
-    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 8 节
+    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 13 节
 """
 import inspect
 import io
@@ -171,6 +176,31 @@ EXPECTED_DOUBLING_TAILS = ('ings', 'ing', 'ed')
 MORPH_COMMA_KEPT = ('-acity', 'glandular', 'horse', '-son', '-y', '-s-',
                     'biology', 'velocious', 'relucent', 'jess')
 MORPH_COMMA_EMPTY = ('orh', 'alguazil', 'black plague')
+# V11.57：真词根后面**挂着注解**的夹具。同样是**真库实测过才钉**
+# （`tests/measure_dirty_suffix_forms.py --only d` 逐个看过输出，不是猜的）。
+#   KEPT —— 剥完之后仍有内容（剩下的都是**带连字符/星号的真词素**，
+#     不是下一版会顺手剔掉的东西）：
+#     `abolish`(*h₂el- (grow)→*h₂el-) / `acarid`(-id#etymology 2→-id) /
+#     `analysand` / `adipose` / `arrange`(*(s)ker- (turn)→*(s)ker-) /
+#     `-land`(*lendʰ- (land)) / `-odont`(*h₃ed- (bite)) /
+#     `-ino`(-ine, -o: forming diminutives→-ine/-o，V11.56 归一 + 本版剥注解两步) /
+#     `binarchy`(-archy: rule→-archy) / `speculator`(-er: forming agent nouns→-er)。
+MORPH_ANNO_KEPT = ('abolish', 'acarid', 'analysand', 'adipose', 'arrange',
+                   '-land', '-odont', '-ino', 'binarchy', 'speculator')
+#   （词, 必须从渲染结果里消失的脏片段）—— 逐个钉，不许写成「不许有 `(`」：
+#     `arrange` 剩下的 `*(s)ker-` 里**本来就有括号**（s-mobile），一刀切会误报。
+MORPH_ANNO_DIRTY = (('abolish', '(grow)'), ('acarid', '#etymology'),
+                    ('analysand', '#etymology'), ('adipose', '#etymology'),
+                    ('arrange', '(turn)'), ('-land', '(land)'),
+                    ('-odont', '(bite)'), ('-ino', ': forming'),
+                    ('binarchy', ': rule'), ('speculator', ': forming'))
+#   UNTOUCHED —— **不许被剥**的真数据（词, 必须原样留在渲染结果里的片段）：
+#     `accord`(*ḱḗr ~ *ḱr̥d-) / `carabao`(*(kr)puh) 属于「71 条真 PIE / 内嵌括号」，
+#     空白与括号都是**本体的一部分**；`baris`(bꜣjr b-ba-a-y:r*z1-p1) 的冒号后面
+#     是字母，属于埃及学转写，不是释义分隔符。
+MORPH_ANNO_UNTOUCHED = (('accord', '*ḱḗr ~ *ḱr̥d-'),
+                        ('carabao', '*(kr)puh'),
+                        ('baris', 'bꜣjr b-ba-a-y:r*z1-p1'))
 
 MORPH_Q = '帮我深度分析一下这个单词：它的核心含义、常见搭配、使用频率和记忆方法。'
 
@@ -1132,8 +1162,16 @@ def sec10_internal_markers():
     src = io.open(AI_SRC, encoding='utf-8').read()
     check('AIHelper._clean_morph_form(m.get(\'form\'))' in src,
           '渲染前没调 _clean_morph_form —— 判据与渲染分叉了')
-    check('AIHelper._usable_morph_form(cleaned)' in src,
+    #      ⚠️ V11.57 起「能不能用」那道判据吃的是**剥完注解**的 `stripped`，
+    #         不再是 `cleaned` —— 字面串换成 `(stripped)` 就红了，可判据没变。
+    #         改成判**语义**：`_usable_morph_form` 必须在渲染循环里被调用，
+    #         且不许出现「拿 cleaned 再判一次」那种两份判据（铁律 1 / 51）。
+    _loop = inspect.getsource(AIHelper._render_morpheme_block)
+    check('_usable_morph_form(' in _loop,
           '剥完标记后没再过一遍占位符判据 —— 剥空的那条会留下来')
+    check('_usable_morph_form(cleaned)' not in src,
+          '渲染循环里拿剥之前的 cleaned 又判了一次「能不能用」—— '
+          '`(fold)` 那种剥完会变空的照样漏过去')
     check('AIHelper.MORPH_MARKUP.sub' in src,
           '剥标记用的不是 MORPH_MARKUP 常量 —— 又抄了第二份正则')
     check('\'<[^<>]*>\'' in src or '"<[^<>]*>"' in src,
@@ -1280,8 +1318,11 @@ def sec11_gloss_forms():
 
     # 11.5 源码口径：判据的实现方式由真实事故倒逼，逐条钉住
     src = io.open(AI_SRC, encoding='utf-8').read()
-    check('AIHelper._is_gloss_morph_form(cleaned)' in src,
-          '渲染前没调 _is_gloss_morph_form —— 判据与渲染分叉了')
+    #      ⚠️ V11.57 起判据吃的是剥完注解的 `stripped`（顺序见 §13.5），
+    #         所以这里只许钉「在渲染循环里被调过」，不许钉参数名。
+    check('_is_gloss_morph_form(' in inspect.getsource(
+        AIHelper._render_morpheme_block),
+        '渲染前没调 _is_gloss_morph_form —— 判据与渲染分叉了')
     check("if '*' in s:" in src,
           '_is_gloss_morph_form 没有「含 `*` 就不算释义」—— '
           'PIE 重建形式（`*pel- (fold)`）会被连坐')
@@ -1432,8 +1473,11 @@ def sec12_comma_forms():
 
     # 12.5 源码口径
     src = io.open(AI_SRC, encoding='utf-8').read()
-    check('AIHelper._normalize_morph_variants(cleaned)' in src,
-          '渲染前没调 _normalize_morph_variants —— 判据与渲染分叉了')
+    #      ⚠️ 同上：V11.57 起它吃的是 `stripped`，§13.5 另有一条钉住
+    #         「两步串上了」的断言，这里只钉「在渲染循环里被调过」。
+    check('_normalize_morph_variants(' in inspect.getsource(
+        AIHelper._render_morpheme_block),
+        '渲染前没调 _normalize_morph_variants —— 判据与渲染分叉了')
     #      「词缀形态」这条概念**只许一份实现**，且两处**各用各的那一层**：
     #      `_is_gloss_morph_form` 用 `_is_affix_shape`（不含 `*`），
     #      `_normalize_morph_variants` 用 `_is_morpheme_shape`（含 `*`）。
@@ -1497,9 +1541,214 @@ def sec12_comma_forms():
           % (scanned, n_comma))
 
 
+def sec13_annotation_forms():
+    says('§13 真词根后面不许挂注解：*pel- (fold) → *pel-、-en#etymology 4 → -en（V11.57）')
+    _configure()
+    from ai_helper import AIHelper, MORPHEME_TYPES, MORPH_BLOCK_HEADER
+
+    render = AIHelper._render_morpheme_block
+    strip = AIHelper._strip_morph_annotation
+
+    # 13.0 纯函数自检：三刀各自的落点（数值来自
+    #      `tests/measure_dirty_suffix_forms.py` B/B2 节 +
+    #      `tests/measure_annotation_strip_scope.py` 全表扫描）。
+    #      ① `#anchor`（可带尾部序号）② ` X: 释义`（`:` 后紧跟空白才算）
+    #      ③ 独立成 token 的 `(...)`（括号前后都是空白 / 边界）
+    anchor = {'-en#etymology 4': '-en',
+              '-id#etymology 2': '-id',
+              '-ose#etymology 1': '-ose',
+              '-i#english': '-i',
+              # ⚠️ 锚点那刀**不吃空白**：这两种 form 里根本没有空格，
+              #    不在「含空白」那一桶里（全表 113 条都是这个形状）。
+              'al-#etymology_2': 'al-',
+              'an-#prefix_2': 'an-'}
+    colon = {'-archy: rule': '-archy',
+             '-er: forming agent nouns': '-er',
+             '-ine/-o: forming diminutives': '-ine/-o'}
+    paren = {'*pel- (fold)': '*pel-',
+             '*lendʰ- (land)': '*lendʰ-',
+             '*h₃ed- (bite)': '*h₃ed-',
+             '*h₂el- (grow)': '*h₂el-',
+             # ⚠️ s-mobile：剥掉的是后半个 ` (turn)`，前半个 `*(s)ker-` 不许动
+             '*(s)ker- (turn)': '*(s)ker-'}
+    #      ⚠️ 三刀各写各的消息字面量，不许用 `%s没剥干净` 拼出来：
+    #         拼出来的串在源码里 grep 不到，假绿检验就认不出**是哪一刀**坏了
+    #         （只能认出「有一条没剥干净」，A/B/C 三项会一起命中同一条 → 分不清）。
+    for raw, want in anchor.items():
+        got = strip(raw)
+        check(got == want, '锚点没剥干净：%r → %r（要 %r）' % (raw, got, want))
+    for raw, want in colon.items():
+        got = strip(raw)
+        check(got == want, '冒号释义没剥干净：%r → %r（要 %r）' % (raw, got, want))
+    for raw, want in paren.items():
+        got = strip(raw)
+        check(got == want, '独立括号没剥干净：%r → %r（要 %r）' % (raw, got, want))
+    #      反向（三刀共同的头号风险）：剥完之后**还得是个词素**
+    for raw, want in list(anchor.items()) + list(colon.items()) + list(paren.items()):
+        check(AIHelper._usable_morph_form(want),
+              '剥完连「有没有字母数字」都过不了：%r → %r' % (raw, want))
+
+    # 13.1 反向：这些**不许被剥**。每一条都对应一个「照直觉写就会误伤」的形状。
+    #      ⚠️ 消息按「这条为什么不许剥」分三段写死字面量，不许统一成
+    #         `'本不该被剥的 form 被改了（%s）' % why` —— `why` 拼出来的串
+    #         在源码里 grep 不到，假绿检验就分不清是哪一刀坏了（B 与 E 会
+    #         一起命中同一条消息，看着都 HIT，其实只知道「有东西被削了」）。
+    s_mobile = ('*(s)ker-', '*(kr)puh', 'chlo(ro)-', '-aci(ty)')
+    for raw in s_mobile:
+        got = strip(raw)
+        check(got == raw,
+              '本不该被剥的 form 被改了（括号不是独立 token → s-mobile / 行内缩写）：'
+              '%r → %r' % (raw, got))
+    got = strip('bꜣjr b-ba-a-y:r*z1-p1')
+    check(got == 'bꜣjr b-ba-a-y:r*z1-p1',
+          '本不该被剥的 form 被改了（冒号后面是字母 → 埃及学转写，不是释义分隔符）：'
+          '%r → %r' % ('bꜣjr b-ba-a-y:r*z1-p1', got))
+    for raw in ('*ḱḗr ~ *ḱr̥d-', '*in gagin'):
+        got = strip(raw)
+        check(got == raw,
+              '本不该被剥的 form 被改了（真 PIE：空白是本体的一部分）：%r → %r'
+              % (raw, got))
+    got = strip('*kawəs- / kawes-')
+    check(got == '*kawəs- / kawes-',
+          '本不该被剥的 form 被改了（V11.56 归一出来的异体，不许被再削）：'
+          '%r → %r' % ('*kawəs- / kawes-', got))
+    got = strip('*pel- (fold')
+    check(got == '*pel- (fold',
+          '括号配不成对时没原样返回，被硬截断成了假词根：%r → %r'
+          % ('*pel- (fold', got))
+
+    # 13.2 渲染层：三刀都真的走进了渲染循环
+    one = render('abolish', {'etymology_db': [
+        {'form': '*h₂el- (grow)', 'type': 'root'}]}, {})
+    check(one == ['  etymology_db 词素：*h₂el-'],
+          '括号释义在渲染路径上没剥：%r' % (one,))
+    two = render('range', {'etymology_db': [
+        {'form': '*(s)ker- (turn)', 'type': 'root'}]}, {})
+    check(two == ['  etymology_db 词素：*(s)ker-'],
+          's-mobile 在渲染路径上被削了：%r' % (two,))
+    thr = render('acarid', {'etymology_db': [
+        {'form': '-id#etymology 2', 'type': 'suffix'}]}, {})
+    check(thr == ['  etymology_db 词素：-id'],
+          '锚点在渲染路径上没剥：%r' % (thr,))
+    fou = render('binarchy', {'etymology_db': [
+        {'form': '-archy: rule', 'type': 'suffix'}]}, {})
+    check(fou == ['  etymology_db 词素：-archy'],
+          '冒号释义在渲染路径上没剥：%r' % (fou,))
+    #      两步流水线：`-ine, -o: forming diminutives` → 先剥注解 → 再归一成 `-ine/-o`
+    fif = render('-ino', {'etymology_db': [
+        {'form': '-ine, -o: forming diminutives', 'type': 'suffix'}]}, {})
+    check(fif == ['  etymology_db 词素：-ine/-o'],
+          'V11.56 归一 + 本版剥注解没串起来：%r' % (fif,))
+    #      整条剥空 → **整源不出**（词素行 + 详情行）
+    empty = render('broad', {'etymology_db': [
+        {'form': '(fold)', 'type': 'root'}]}, {'etymology_db': {'nmorph': 1}})
+    check(empty == [], '整条都是注解的 source 还在出词素行/详情行：%r' % (empty,))
+
+    # 13.3 真库：改完**仍有内容**，且那截脏注解必须消失
+    h = AIHelper(db_path=MAIN_DB)
+    cache = {}
+
+    def _body(w):
+        if w not in cache:
+            ctx = _morph_ctx(h, w)
+            cache[w] = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        return cache[w]
+
+    for w in MORPH_ANNO_KEPT:
+        body = _body(w)
+        if not body:
+            check(False, '%s 剥完注解后一条都不剩 —— 夹具该换词' % w)
+            continue
+        joined = '\n'.join(body)
+        for frag in [f for ww, f in MORPH_ANNO_DIRTY if ww == w]:
+            check(frag not in joined,
+                  '%s 的【词素切分】里还留着注解 %r：%r' % (w, frag, joined[:120]))
+
+    # 13.4 真库：**不许被剥**的那批（真 PIE / 内嵌括号 / 埃及学转写）
+    for w, frag in MORPH_ANNO_UNTOUCHED:
+        body = _body(w)
+        if not body:
+            check(False, '%s 整段空了 —— 夹具该换词' % w)
+            continue
+        joined = '\n'.join(body)
+        check(frag in joined,
+              '%s 的真数据被削了，找不到 %r：%r' % (w, frag, joined[:120]))
+
+    # 13.5 源码口径
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    body_src = inspect.getsource(AIHelper._render_morpheme_block)
+    i_strip = body_src.find('_strip_morph_annotation(')
+    i_gloss = body_src.find('_is_gloss_morph_form(')
+    i_usable = body_src.find('_usable_morph_form(stripped)')
+    check(i_strip >= 0, '渲染循环里没调 _strip_morph_annotation —— 判据与渲染分叉了')
+    #      ⚠️ 顺序本身就是设计：剥完剩下的才是「词根本体」，
+    #         拿它去判「整串是不是英文释义」才准（`*pel- (fold)` 剥前带空白，
+    #         但它是真词根；`-en#etymology 4` 剥完才不像释义串）。
+    check(0 <= i_strip < i_gloss,
+          '剥注解必须排在 _is_gloss_morph_form **之前**（现在是 %d / %d）'
+          % (i_strip, i_gloss))
+    check(0 <= i_strip < i_usable,
+          '剥完必须**再过一遍** _usable_morph_form（`(fold)` 剥完是空的）')
+    check('_normalize_morph_variants(stripped)' in src,
+          '归一用的还是剥之前的 cleaned —— 两步没串上')
+    #      铁律 1：剥的函数里不许顺手判一次「能不能用」—— 那会让 `(fold)`
+    #      在函数内部被静默丢弃，「剥完变空 1 条」这个数字再也没人报得出来。
+    #      ⚠️ 只查 docstring **之外**的代码：本函数的 docstring 里就该写明
+    #         「交给 `_usable_morph_form` 复判」（那是给人看的约定，不是第二份判据）。
+    strip_src = inspect.getsource(AIHelper._strip_morph_annotation)
+    strip_code = re.sub(r'"""[\s\S]*?"""', '', strip_src)
+    check('_usable_morph_form' not in strip_code,
+          '_strip_morph_annotation 里混进了 _usable_morph_form —— 判据两份了')
+
+    # 13.6 数据形态哨兵（**抽样**，每 20 行取 1 行；全表真值在
+    #      tests/measure_annotation_strip_scope.py）
+    #      ⚠️ 抽样密度要够：本版改动 514 条，1/20 抽大约能碰到 25 条（铁律 54）。
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    scanned = n_changed = 0
+    paren_before = paren_after = 0
+    embedded_after = 0
+    for _w, raw in conn.execute(
+            'SELECT word, morphemes FROM words WHERE (rowid % 20) = 0 '
+            "AND morphemes IS NOT NULL AND morphemes != '' AND morphemes != '[]'"):
+        try:
+            ms = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for m in ms:
+            if not isinstance(m, dict) or m.get('type') not in MORPHEME_TYPES:
+                continue
+            c = AIHelper._clean_morph_form(m.get('form'))
+            if not AIHelper._usable_morph_form(c):
+                continue
+            if AIHelper._is_gloss_morph_form(c):
+                continue
+            scanned += 1
+            paren_before += c.count('(')
+            s = strip(c)
+            if s != c:
+                n_changed += 1
+            paren_after += s.count('(')
+            if '(' in s:
+                embedded_after += 1
+    conn.close()
+    check(scanned > 5000,
+          '哨兵只扫到 %d 条真词素 —— 抽样太稀，本节会空转' % scanned)
+    check(n_changed >= 3,
+          '哨兵只碰到 %d 条被改的 —— 本节在真库上几乎没生效' % n_changed)
+    check(paren_after < paren_before,
+          '剥完之后左括号一个都没少（%d → %d）—— 这一刀在真库上没落下去'
+          % (paren_before, paren_after))
+    #      反向：内嵌括号必须**还在**。这一条要是红了，说明改成了「有括号就剥」
+    check(embedded_after >= 1,
+          '剥完之后一条内嵌括号都不剩了 —— s-mobile 那批（真库 1,217 行）被削了')
+    print('      · 真词素 %d 条 → 改动 %d 条；左括号 %d → %d；'
+          '仍含括号 %d 条（内嵌，不许剥）'
+          % (scanned, n_changed, paren_before, paren_after, embedded_after))
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.56 AI 上下文守卫（12 节）')
+    print('check_ai_context —— V11.57 AI 上下文守卫（13 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -1522,6 +1771,7 @@ def main():
     sec10_internal_markers()
     sec11_gloss_forms()
     sec12_comma_forms()
+    sec13_annotation_forms()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])
