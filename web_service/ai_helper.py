@@ -136,6 +136,8 @@ DEEP_ANALYSIS_RULE_V115 = """【V11.5 严格性总纲 - 最高优先级，必须
    · 英文释义 —— 整串是英文说明文字而不是一个词形
      （`agent-noun suffix`、`third-person singular`、`110-year old`）；
    · 前四类（以及剥完就空了的内部标记）的计数视图（词素数 / PRS特征 / 切分）。
+   段内一格若出现 `/`（如 `-āx/-ācis`、`-ize/-ise`），那是**同一个词素的几个异体写法**，
+   不是两个成分相加 —— 只有 ` + ` 才表示「由这几个成分构成」。
    因此**该段为空 = 库里这个词没有可讲的结构**，直说没有，
    不要用【词源】或【补充数据】里的东西顶替，也不要自己去猜词素。
    要讲屈折变化，用【补充数据】里 ECDICT 的变形。
@@ -996,6 +998,69 @@ class AIHelper:
         return any(ch.isalnum() for ch in str(form))
 
     @staticmethod
+    @staticmethod
+    def _is_affix_shape(tok):
+        """这个 token 是不是**词缀的写法**：以 `-` 开头或结尾（`-able`、`pod-`）。
+
+        ⚠️ 这是「词缀形态」这一条形态概念的**唯一实现**：V11.55 的
+           `_is_gloss_morph_form` 用它判「有没有一个 token 像词缀」。
+           V11.56 的 `_normalize_morph_variants` 用的是 `_is_morpheme_shape`。
+        """
+        if not tok:
+            return False
+        return tok.startswith('-') or tok.endswith('-')
+
+    @staticmethod
+    def _is_morpheme_shape(tok):
+        """这个 token 像不像一个词素的**书写形式**：词缀写法**或** PIE 重建形式。
+
+        ⚠️ 只在 `_is_affix_shape` 之上加一条「含 `*`」，**不许把 `*` 并进
+           `_is_affix_shape`** —— 并进去的话，V11.55 的 `_is_gloss_morph_form`
+           就等于有了**双重保护**：它自己那条「含 `*` 就不算释义」被删掉时，
+           循环里的判据会替它兜住 `*-istaz, *-ōstaz`，**删与不删一个样**
+           → 假绿检验 B 项失去鉴别力（2026-10-19 实测就是这个 MISS）。
+        """
+        if not tok:
+            return False
+        return '*' in tok or AIHelper._is_affix_shape(tok)
+
+    @staticmethod
+    def _normalize_morph_variants(form):
+        """把**逗号/分号串起来**的 form 拆成成员，只留像词素的那几个，用 `/` 归一。
+
+        Returns:
+            str | None: `None` = 这条里一个词素书写形式都没有 → **整条剔**；
+                        没有逗号/分号的原样返回（不该由本函数处理）。
+
+        由来（`tests/measure_comma_forms.py` 量的，别凭印象重做）：
+          当前 HEAD 三道过滤后还剩 **303 条**逗号串（不是上一版记的 759 ——
+          那一版判据已经顺手吃掉了 503 条）。它**不是一类东西，是三桶**：
+            F1 **156** 条全是词缀/PIE 形式 —— `-āx, -ācis`（拉丁后缀主格/属格）、
+               `*bʰerw-, *bʰrew-`、`-ize, -ise`、`-ar, -ary`：
+               **同一词素的几个异体**，一个都不该丢；
+            F2 **111** 条词缀 + 混进来的英文释义 —— `bio-, life`、`un-, not`、
+               `-logy, branch of study, to speak`：剥掉释义，保住词缀
+               （连带的 `salmō, salmōn-` 里留下的是**词干** `salmōn-`，正是构词要用那个）；
+            F3 **36** 条一个词素形态都没有 —— 多数**根本不是词素，是语言码**
+               （`gmw-cfr,lb` / `nds-de,lb` / `ar,fa-cls`），整条剔。
+
+        ⚠️ **方向是「归一」不是「拆成多条」**：段里 ` + ` 表示「组合」，
+           把 `-āx, -ācis` 拆成 `-āx + -ācis` 等于告诉 AI「这词由两者相加构成」，
+           而它们其实是同一个后缀的两个形式 —— 用 `/` 才不撒谎。
+        """
+        s = '' if form is None else str(form)
+        if ',' not in s and ';' not in s:
+            return s
+        parts = [p.strip() for p in s.replace(';', ',').split(',')]
+        parts = [p for p in parts if p]
+        if len(parts) < 2:
+            return s
+        keep = [p for p in parts if AIHelper._is_morpheme_shape(p)]
+        if not keep:
+            return None
+        return '/'.join(keep)
+
+    @staticmethod
     def _is_gloss_morph_form(form):
         """这条 form 是不是**英文释义**而不是词素（`agent-noun suffix`、`110-year old`）。
 
@@ -1022,7 +1087,8 @@ class AIHelper:
         if '*' in s:
             return False
         for tok in s.replace(',', ' ').split():
-            if tok.startswith('-') or tok.endswith('-'):
+            # V11.56：这条形态判据抽成了 `_is_affix_shape`，不许在这里再写一遍。
+            if AIHelper._is_affix_shape(tok):
                 return False
         return True
 
@@ -1068,6 +1134,15 @@ class AIHelper:
            ⚠️ 判据**不许**写成「含空白就剔」：那样会连坐掉 **876 条真词素**
               （`-āx, -ācis` 逗号串 / `*-istaz, *-ōstaz` / `*pel- (fold)`），
               判据见 `_is_gloss_morph_form`（形态规则，三条同时成立才算释义）。
+
+        ⚠️ V11.56 起 form 里**逗号/分号串起来的**还要再过一道 `_normalize_morph_variants`：
+           一格挤了不止一个书写形式时，先切成成员、只留像词素的几个，再用 `/` 归一
+           （`-āx, -ācis` → `-āx/-ācis`；`bio-, life` → `bio-`）。
+           共 **303 条**逗号串（活着的真词素里占 0.10%），三桶分别处置后：
+           **156 条**原样归一（一个成员都不丢）、**111 条**剥掉混进来的英文释义、
+           **36 条**一个词素形态都没有 → 整条剔（其中多数**根本不是词素，是语言码**
+           如 `gmw-cfr,lb`）。
+           主动丢的信息要报数：丢掉 **203 个成员**、整条剔 **36 条**，在总纲第 9 条讲一次。
         """
         lines = []
         # 记录「这一段一句话都说不上来」的 source。**不出词素行 ⇔ 不出详情行**：
@@ -1084,7 +1159,8 @@ class AIHelper:
             # V11.53：占位符也不是词素。
             # V11.54：form 里的 `<…>` 是模板标记，先剥掉再判它是不是词。
             # V11.55：整串是**英文释义**的也不是词素（`agent-noun suffix`）。
-            # 四条剔的量都不逐词报（那样 prompt 反而变长），改在总纲第 9 条讲一次。
+            # V11.56：逗号串起来的拆成员、只留像词素的，用 `/` 归一（`-āx, -ācis` → `-āx/-ācis`）。
+            # 五条剔/改的量都不逐词报（那样 prompt 反而变长），改在总纲第 9 条讲一次。
             forms = []
             for m in mlist:
                 if not isinstance(m, dict):
@@ -1096,7 +1172,12 @@ class AIHelper:
                     continue
                 if AIHelper._is_gloss_morph_form(cleaned):
                     continue
-                forms.append(cleaned)
+                # V11.56：逗号/分号串起来的先拆成员、只留像词素的，再用 `/` 归一；
+                # `None` = 一个都不剩（多半是语言码），这条整条剔。
+                norm = AIHelper._normalize_morph_variants(cleaned)
+                if norm is None:
+                    continue
+                forms.append(norm)
             if not forms:
                 silent.add(m_src)
                 continue

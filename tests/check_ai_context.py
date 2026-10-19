@@ -40,6 +40,7 @@
 用法：
     ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 8 节
 """
+import inspect
 import io
 import json
 import os
@@ -158,6 +159,19 @@ EXPECTED_MORPHEME_TYPES = ('root', 'prefix', 'suffix')
 # 参考值来自 tests/measure_trivial_morph.py A 节（全表 81 种尾巴里 0 个派生）。
 EXPECTED_INFLECTION_TAILS = ('ings', 'ing', 'ed', 'es', 's', "'s", 'd')
 EXPECTED_DOUBLING_TAILS = ('ings', 'ing', 'ed')
+# V11.56：逗号串 form 的夹具。同样是**真库实测过才钉**（写 §12 前逐个跑过
+# `_render_morpheme_block` 看输出，不是猜的）：
+#   KEPT —— 改完仍有内容，且**词素行里的逗号必须消失**：
+#     `-acity`(-āx/-ācis) / `glandular`(-ar/-ary) / `horse`(*hors/*hross) /
+#     `-son`(-son/-eson/-…) / `-y`(-y/-ic) / `-s-`(-s/-es) 都是「同一词素的异体」；
+#     `biology`(bio-, life→bio-) / `velocious` / `relucent` / `jess`(*iectus, jectus→*iectus)
+#     是「词缀 + 混进来的英文释义」，剥掉释义后保住词缀。
+#   EMPTY —— 唯一的词素是**语言码**（`nan-hbl,yue,cmn` / `es-ear,pt` /
+#     `gmq-oda,gmq-osw`），那根本不是词素，整条剔 → 整段为空。
+MORPH_COMMA_KEPT = ('-acity', 'glandular', 'horse', '-son', '-y', '-s-',
+                    'biology', 'velocious', 'relucent', 'jess')
+MORPH_COMMA_EMPTY = ('orh', 'alguazil', 'black plague')
+
 MORPH_Q = '帮我深度分析一下这个单词：它的核心含义、常见搭配、使用频率和记忆方法。'
 
 # 每个键：一个有数据的探针词。选词原则（与铁律 28 一致）：**别挑极端值**，
@@ -1271,7 +1285,13 @@ def sec11_gloss_forms():
     check("if '*' in s:" in src,
           '_is_gloss_morph_form 没有「含 `*` 就不算释义」—— '
           'PIE 重建形式（`*pel- (fold)`）会被连坐')
-    check('tok.startswith(\'-\') or tok.endswith(\'-\')' in src,
+    #      ⚠️ 2026-10-19 V11.56 把这条形态判据抽成了共享的 `_is_morpheme_shape`，
+    #         原来钉的**字面串**从此只活在 `_is_morpheme_shape` 里 —— 那就是空转：
+    #         把 `_is_gloss_morph_form` 的循环整段删掉，字面串照样在，这条照样判绿
+    #         （铁律 51：守卫报的是字形还是语义，每次都值得问一句）。
+    #         改看**这个函数自己的函数体**。
+    gsrc = inspect.getsource(AIHelper._is_gloss_morph_form)
+    check('_is_affix_shape(' in gsrc,
           '_is_gloss_morph_form 没有「token 像词缀就不算释义」—— '
           '逗号串真词素（`-āx, -ācis`）会被连坐')
     check("if ' ' not in s and '\\t' not in s:" in src,
@@ -1322,9 +1342,164 @@ def sec11_gloss_forms():
     print('      · 真词素 %d 条 → 英文释义剔 %d 条' % (scanned, n_gloss))
 
 
+def sec12_comma_forms():
+    says('§12 词素切分不许有逗号串 form：-āx, -ācis 归一成 -āx/-ācis（V11.56）')
+    _configure()
+    from ai_helper import AIHelper, MORPHEME_TYPES, MORPH_BLOCK_HEADER
+
+    render = AIHelper._render_morpheme_block
+    norm = AIHelper._normalize_morph_variants
+
+    # 12.0 纯函数自检：三桶各自的落点（`tests/measure_comma_forms.py` F/G 节实测）。
+    #      F1 全是词缀/PIE 形式（156 条）→ **一个成员都不许丢**，只把分隔符归一；
+    #      F2 词缀 + 混进来的英文释义（111 条）→ 剥掉释义，保住词缀；
+    #      F3 一个词素形态都没有（36 条，多是**语言码**）→ 整条剔（返回 None）。
+    f1 = {'-āx, -ācis': '-āx/-ācis',
+          '-ize, -ise': '-ize/-ise',
+          '-ar, -ary': '-ar/-ary',
+          '-self, -selves': '-self/-selves',
+          '-s, -es': '-s/-es',
+          '*bʰerw-, *bʰrew-': '*bʰerw-/*bʰrew-',
+          '-son, -eson, -esson, -essone, -essonne':
+              '-son/-eson/-esson/-essone/-essonne'}
+    f2 = {'bio-, life': 'bio-',
+          'un-, not': 'un-',
+          '-logy, branch of study, to speak': '-logy',
+          'salmō, salmōn-': 'salmōn-',
+          'vēlōci-, vēlōx': 'vēlōci-',
+          '*iectus, jectus': '*iectus',
+          'relūcent-, relūcēns': 'relūcent-'}
+    f3 = ('gmw-cfr,lb', 'nds-de,lb', 'ar,fa-cls', 'es-ear,pt',
+          'ca,roa-leo,pt', 'reed; small reed- or tube-shaped object')
+    for raw, want in f1.items():
+        got = norm(raw)
+        check(got == want, 'F1 逗号串没被正确归一：%r → %r（要 %r）' % (raw, got, want))
+        #      反向（本判据的头号风险）：归一**不许顺手丢成员**
+        check(got is not None and len(got.split('/')) == len(raw.split(',')),
+              'F1 归一后成员少了：%r → %r' % (raw, got))
+    for raw, want in f2.items():
+        got = norm(raw)
+        check(got == want, 'F2 词缀+释义没剥干净：%r → %r（要 %r）' % (raw, got, want))
+    for raw in f3:
+        got = norm(raw)
+        check(got is None, 'F3 语言码/纯释义没被整条剔：%r → %r' % (raw, got))
+
+    # 12.1 反向：没有逗号/分号的**原样返回**，不许凭空加 `/`、不许被削
+    for raw in ('pod-', '*kh₂eyd-', 'ine-pro', 'bio-', '-able', 'enm:-ist'):
+        got = norm(raw)
+        check(got == raw, '没有逗号的 form 被改了：%r → %r' % (raw, got))
+
+    # 12.2 渲染层
+    #      F1 → 渲染成**一个成分**（`-āx/-ācis`），不是 `-āx + -ācis`
+    one = render('acity', {'etymology_db': [
+        {'form': '-āx, -ācis', 'type': 'suffix'}]}, {})
+    check(one == ['  etymology_db 词素：-āx/-ācis'],
+          'F1 逗号串渲染错了：%r' % (one,))
+    #      F2 → 只剩词缀
+    two = render('biology', {'etymology_db': [
+        {'form': 'bio-, life', 'type': 'prefix'},
+        {'form': '-logy, branch of study, to speak', 'type': 'suffix'}]}, {})
+    check(two == ['  etymology_db 词素：bio- + -logy'],
+          'F2 词缀+释义渲染错了：%r' % (two,))
+    #      F3 → 整源只剩语言码 → **整源不出**（词素行 + 详情行）
+    lang = render('broad', {'etymology_db': [
+        {'form': 'gmw-cfr,lb', 'type': 'root'}]},
+        {'etymology_db': {'nmorph': 1}})
+    check(lang == [], '只剩语言码的 source 还在出词素行/详情行：%r' % (lang,))
+    #      ⚠️ 与查询词**无关**的真词素不许被连坐（V11.52 那次 MISS 的同一个形状）
+    unrelated = render('qqzz', {'morpholex': [
+        {'form': '-āx, -ācis', 'type': 'suffix'}]}, {})
+    check(unrelated == ['  morpholex 词素：-āx/-ācis'],
+          '与查询词无关的真词素被连坐了：%r' % (unrelated,))
+
+    # 12.3 真库：改完**仍有内容**，且词素行里**不许再出现逗号/分号**
+    h = AIHelper(db_path=MAIN_DB)
+    for w in MORPH_COMMA_KEPT:
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        if not body:
+            check(False, '%s 归一后一条都不剩了 —— 夹具该换词' % w)
+            continue
+        dirty = [l for l in body if ' 词素：' in l
+                 and (',' in l.split('词素：', 1)[1])]
+        check(not dirty, '%s 的【词素切分】行里还留着逗号：%r' % (w, dirty))
+
+    # 12.4 真库：唯一的词素是**语言码**的词 → 整段为空（如实报缺失，不挂空标题）
+    for w in MORPH_COMMA_EMPTY:
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER)
+        check(not body, '%s 只有语言码，整段却还挂着内容：%r' % (w, body))
+
+    # 12.5 源码口径
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check('AIHelper._normalize_morph_variants(cleaned)' in src,
+          '渲染前没调 _normalize_morph_variants —— 判据与渲染分叉了')
+    #      「词缀形态」这条概念**只许一份实现**，且两处**各用各的那一层**：
+    #      `_is_gloss_morph_form` 用 `_is_affix_shape`（不含 `*`），
+    #      `_normalize_morph_variants` 用 `_is_morpheme_shape`（含 `*`）。
+    #      ⚠️ 并成一个会让 V11.55 的「含 `*`」那条被双重保护 → 假绿 B 项失去鉴别力。
+    check('_is_affix_shape(' in inspect.getsource(AIHelper._is_gloss_morph_form),
+          '_is_gloss_morph_form 没走共享的 _is_affix_shape')
+    check('_is_morpheme_shape(' in inspect.getsource(AIHelper._normalize_morph_variants),
+          '_normalize_morph_variants 没走共享的 _is_morpheme_shape')
+    check("'*' in tok" in inspect.getsource(AIHelper._is_morpheme_shape),
+          '_is_morpheme_shape 少了 PIE 重建形式那条 —— `*-istaz, *-ōstaz` 会被丢')
+    check(not ('*' in inspect.getsource(AIHelper._is_affix_shape)
+               and "'*' in tok" in inspect.getsource(AIHelper._is_affix_shape)),
+          '_is_affix_shape 里混进了 `*` 判据 —— 会让 V11.55 的判据被双重保护')
+    rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
+    i9 = rule.find('9. **')
+    item9 = rule[i9:] if i9 >= 0 else ''
+    #      ⚠️ 判据不许用「异体」两个字：第 9 条里本来就有「屈折与异体形式」，
+    #         用它当判据会恒真（铁律 39：marker 必须特有）。
+    check('不是两个成分相加' in item9,
+          '第 9 条没跟 AI 讲清「`/` 是同一词素的异体、不是相加」')
+
+    # 12.6 数据形态哨兵（**抽样**，每 20 行取 1 行；全表真值在
+    #      tests/measure_comma_forms.py 的 A / F / G 节）
+    #      ⚠️ 抽样密度要够：逗号串全表只有 303 条（0.10%），
+    #         按 V11.55 那节的 1/60 抽可能抽到 0 条 → 本节空转（铁律 54）。
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    scanned = n_comma = 0
+    residual = []
+    for _w, raw in conn.execute(
+            'SELECT word, morphemes FROM words WHERE (rowid % 20) = 0 '
+            "AND morphemes IS NOT NULL AND morphemes != '' AND morphemes != '[]'"):
+        try:
+            ms = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for m in ms:
+            if not isinstance(m, dict) or m.get('type') not in MORPHEME_TYPES:
+                continue
+            scanned += 1
+            f = m.get('form')
+            c = AIHelper._clean_morph_form(f)
+            if not AIHelper._usable_morph_form(c):
+                continue
+            if AIHelper._is_gloss_morph_form(c):
+                continue
+            if ',' not in c and ';' not in c:
+                continue
+            n_comma += 1
+            got = norm(c)
+            if got is not None and (',' in got or ';' in got):
+                residual.append((c, got))
+    conn.close()
+    check(scanned > 5000,
+          '哨兵只扫到 %d 条真词素 —— 抽样太稀，这条节会空转' % scanned)
+    check(n_comma >= 3,
+          '哨兵只碰到 %d 条逗号串 —— 本节在真库上几乎没生效（抽样太稀或判据被绕过了）'
+          % n_comma)
+    check(not residual,
+          '归一半的逗号串里还剩逗号/分号：%r' % (residual[:3],))
+    print('      · 真词素 %d 条 → 逗号串命中 %d 条（全表真值 303 条）'
+          % (scanned, n_comma))
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.55 AI 上下文守卫（11 节）')
+    print('check_ai_context —— V11.56 AI 上下文守卫（12 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -1346,6 +1521,7 @@ def main():
     sec9_placeholder_forms()
     sec10_internal_markers()
     sec11_gloss_forms()
+    sec12_comma_forms()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])

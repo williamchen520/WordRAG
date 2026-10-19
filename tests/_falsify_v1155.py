@@ -40,13 +40,18 @@ MSG_WIRED = '渲染前没调 _is_gloss_morph_form'
 MSG_RULE9 = '第 9 条没跟 AI 讲清「英文说明文字不是词素」'
 
 # —— 改坏的目标（每处都必须**唯一**，否则改的不是那一处）
+# ⚠️ 2026-10-19 V11.56 把「token 像词缀」这条形态判据抽成了共享的
+#    `_is_morpheme_shape`，下面的字面片段**必须跟着源码更新** ——
+#    钉字面写法在代码换形状时会失效（铁律 51），而失效的表现是
+#    「预检未通过」而不是「假绿」，所以这里改完要立刻重跑本脚本确认 8/8。
 GLOSS_BODY = ("        s = '' if form is None else str(form)\n"
               "        if ' ' not in s and '\\t' not in s:\n"
               "            return False\n"
               "        if '*' in s:\n"
               "            return False\n"
               "        for tok in s.replace(',', ' ').split():\n"
-              "            if tok.startswith('-') or tok.endswith('-'):\n"
+              "            # V11.56：这条形态判据抽成了 `_is_affix_shape`，不许在这里再写一遍。\n"
+              "            if AIHelper._is_affix_shape(tok):\n"
               "                return False\n"
               "        return True\n")
 # A：判据恒 False
@@ -56,7 +61,8 @@ GLOSS_FALSE = ("        s = '' if form is None else str(form)\n"
 STAR_OLD = "        if '*' in s:\n            return False\n"
 # C：删掉「token 像词缀就不算释义」
 TOK_OLD = ("        for tok in s.replace(',', ' ').split():\n"
-           "            if tok.startswith('-') or tok.endswith('-'):\n"
+           "            # V11.56：这条形态判据抽成了 `_is_affix_shape`，不许在这里再写一遍。\n"
+           "            if AIHelper._is_affix_shape(tok):\n"
            "                return False\n")
 # D：删掉「没空白就不算释义」的前置判断
 BLANK_OLD = ("        if ' ' not in s and '\\t' not in s:\n"
