@@ -29,16 +29,20 @@
 """
 import os
 import sqlite3
+from db_switch import DbPath, is_down as _db_is_down, reason as _db_reason
 
-_DB = None
+# V11.60：三态（未设置 / **关闭** / 指定）—— 唯一实现在 `db_switch.py`。
+# ⚠️ 以前这里是 `_DB = None` + `db_path() = _DB or _default_db()`，
+#    `None` 同时表示「没设置」和「关闭」→ `--xxx-db off` **永远关不掉**（实测 6/6）。
+_DB = DbPath(lambda: _default_db())   # lambda：_default_db 定义在下方
 
 # 参与「语义韵」计算的搭配词最多回传几个（用于「分数是怎么来的」的可解释性）。
 DRIVER_LIMIT = 5
 
 
 def set_polarity_db(path):
-    global _DB
-    _DB = path
+    """路径三态：具体路径 / `db_switch.OFF`（关闭）/ `None`（恢复默认）。"""
+    _DB.set(path)
 
 
 def _default_db():
@@ -47,11 +51,14 @@ def _default_db():
 
 
 def db_path():
-    return _DB or _default_db()
+    # ⚠️ 关闭时返回 **None**，不是默认路径（以前那个 `or` 就是本版要修的 bug）。
+    return _DB.path()
 
 
 def is_ready(path=None):
-    return os.path.exists(path or db_path())
+    # V11.60：`db_path()` 在**关闭**时返回 None（三态 `DbPath`），不能喂给 `os.path.exists`。
+    p = path or db_path()
+    return bool(p) and os.path.exists(p)
 
 
 def read_meta(conn):
@@ -169,8 +176,8 @@ def _row_to_result(word, row, is_objective, meta, thr):
 def _open(path):
     """→ (conn, meta, thr, 错误结果)。调用方必须自己 close。"""
     p = path or db_path()
-    if not os.path.exists(p):
-        return None, None, None, 'db-missing'
+    if not p or not os.path.exists(p):
+        return None, None, None, _db_reason(p)
     conn = sqlite3.connect(p)
     try:
         meta = read_meta(conn)
@@ -188,7 +195,7 @@ def get_word(word, path=None):
     conn, meta, thr, err = _open(path)
     try:
         if err:
-            return _empty(word, err, meta, available=(err != 'db-missing'))
+            return _empty(word, err, meta, available=(not _db_is_down(err)))
         try:
             pol, obj = _batch_rows(conn, [word])
         except sqlite3.DatabaseError:
@@ -215,7 +222,7 @@ def get_words(words, path=None):
     conn, meta, thr, err = _open(path)
     try:
         if err:
-            return {k: _empty(k, err, meta, available=(err != 'db-missing')) for k in keys}
+            return {k: _empty(k, err, meta, available=(not _db_is_down(err))) for k in keys}
         try:
             pol, obj = _batch_rows(conn, keys)
         except sqlite3.DatabaseError:
@@ -262,8 +269,8 @@ def compute_prosody(items, path=None, driver_limit=DRIVER_LIMIT):
         'objective_words': 0,    # 词典收录但义项全客观
         'unknown_words': 0,      # 词典根本没有
     }
-    if not os.path.exists(p):
-        base['reason'] = 'db-missing'
+    if not p or not os.path.exists(p):
+        base['reason'] = _db_reason(p)
         return base
     conn = sqlite3.connect(p)
     try:

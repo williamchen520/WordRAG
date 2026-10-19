@@ -609,6 +609,12 @@
                                     （约 2 分钟，只读语料文件，不碰主库）后刷新本页。
                                 </div>
 
+                                <!-- 库被启动参数关掉：必须说清「是关的」，不是「没建」 -->
+                                <div v-else-if="collocEmptyReason === 'db-off'" class="colloc-note">
+                                    搭配库已用启动参数 <code>--colloc-db off</code> 关闭
+                                    （不是没构建）。去掉这个参数重启服务即可恢复。
+                                </div>
+
                                 <!-- 库在、这个词没有够门槛的搭配 —— 这是正常状态，不是错误 -->
                                 <div v-else-if="collocEmptyReason === 'no-data'" class="colloc-note">
                                     {{ collocCorpusLabel }} 里没有 <b>{{ collocWord }}</b> 够门槛（≥{{ collocStats.min_count }} 次）的搭配。
@@ -798,6 +804,12 @@
                                     （约 1 分钟，只读 ECDICT 导出文件，不碰主库）后刷新本页。
                                 </div>
 
+                                <!-- 库被启动参数关掉：必须说清「是关的」，不是「没建」 -->
+                                <div v-else-if="ecdictEmptyReason === 'db-off'" class="ecdict-note">
+                                    补充库已用启动参数 <code>--ecdict-db off</code> 关闭
+                                    （不是没构建）。去掉这个参数重启服务即可恢复。
+                                </div>
+
                                 <!-- 词不在 ECDICT：说清这是数据源范围，不是「没有补充信息」 -->
                                 <div v-else-if="ecdictEmptyReason === 'no-entry'" class="ecdict-note">
                                     ECDICT（77 万条）里没有 <b>{{ ecdictWord }}</b>。
@@ -918,6 +930,12 @@
                                     <code>python data_processing/build_cmudict.py --apply</code>
                                     后刷新本页（库在 <code>data/cmudict.db</code>，约 5 MB，不进版本库）。
                                 </div>
+
+                                <!-- 库被启动参数关掉：必须说清「是关的」，不是「没建」 -->
+                                <div v-else-if="usPronEmptyReason === 'db-off'" class="ecdict-note">
+                                    美式读音库已用启动参数 <code>--cmudict-db off</code> 关闭
+                                    （不是没构建）。去掉这个参数重启服务即可恢复。
+                                </div>
                                 <div v-else-if="usPronEmptyReason === 'no-entry'" class="ecdict-note">
                                     CMUdict（{{ usPronStats.words.toLocaleString('en-US') }} 个词形）里没有
                                     <b>{{ usPronWord }}</b> —— 它收的是**词**，词组与多数派生词不收。
@@ -949,6 +967,12 @@
                                     词网库还没构建。运行
                                     <code>python data_processing/build_oewn.py --apply</code>
                                     后重启服务即可（库在 <code>data/oewn.db</code>，约 41 MB，不进版本库）。
+                                </div>
+
+                                <!-- 库被启动参数关掉：必须说清「是关的」，不是「没建」 -->
+                                <div v-else-if="wordnetEmptyReason === 'db-off'" class="wordnet-note">
+                                    词网库已用启动参数 <code>--oewn-db off</code> 关闭
+                                    （不是没构建）。去掉这个参数重启服务即可恢复。
                                 </div>
 
                                 <div v-else-if="wordnetEmptyReason === 'not-found'" class="wordnet-note">

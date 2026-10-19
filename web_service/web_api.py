@@ -62,6 +62,14 @@ import zipf as zipf_query           # V11.39 当代词频（独立小库；模�
 import oewn as oewn_query           # V11.40 词网义项（独立小库；义项级反义/例句/领域）
 import us_pron as us_pron_query     # V11.41 美式读音（独立小库；模块名不叫 cmudict，避免撞 PyPI 同名包）
 import cooccurrence as cooccurrence_query   # V11.45 共现网络（**不新建库**：同一张搭配表的查询时派生视图）
+# V11.60：小库开关的**唯一**三态实现（未设置 / 关闭 / 指定）。
+# 以前这里用 `if raw != 'off': set_xxx(raw or 默认路径)` —— 传 off 时是**跳过 setter**，
+# 查询模块里的 `_DB` 仍是 None，而 `db_path()` 用 `_DB or _default_db()` 退回默认路径，
+# 于是 `--xxx-db off` 对主接口**根本不生效**（已知未修⑥）。现在改成把「关闭」当成一个
+# **能与「未设置」区分的状态**显式传下去，默认值只在查询模块里定义一处（铁律 1）。
+# 命令行那个 `off` 由 `db_switch.resolve()` 归一（它才是唯一一处认得 `off` 的代码）；
+# 本文件不做二次判断。
+import db_switch
 
 # 导入 AI 助手
 try:
@@ -76,7 +84,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.59'
+API_VERSION = 'V11.60'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1789,37 +1797,37 @@ def main():
         wf_set_main_db(DB_PATH)
         wf_set_family_db(FAMILY_DB_PATH)
 
-    # V11.36：搭配库（独立小库，需先跑 data_processing/build_collocations.py --apply）
-    if getattr(args, 'colloc_db', None) != 'off':
-        collocation_query.set_colloc_db(getattr(args, 'colloc_db', None)
-                                        or os.path.join(_PROJECT_ROOT, 'data', 'collocations.db'))
-
-    # V11.37：ECDICT 补充库（独立小库，需先跑 data_processing/build_ecdict.py --apply）
-    if getattr(args, 'ecdict_db', None) != 'off':
-        ecdict_query.set_ecdict_db(getattr(args, 'ecdict_db', None)
-                                   or os.path.join(_PROJECT_ROOT, 'data', 'ecdict.db'))
-    # V11.38：极性库（独立小库，需先跑 data_processing/build_polarity.py --apply）
-    if getattr(args, 'polarity_db', None) != 'off':
-        polarity_query.set_polarity_db(getattr(args, 'polarity_db', None)
-                                       or os.path.join(_PROJECT_ROOT, 'data', 'polarity.db'))
-    # V11.39：当代词频库（独立小库，需先跑 data_processing/build_wordfreq.py --apply）。
-    # 与词族库分开设置：它是**另一个来源、另一种单位**，不并进 word_family.db。
-    if getattr(args, 'wordfreq_db', None) != 'off':
-        zipf_query.set_wordfreq_db(getattr(args, 'wordfreq_db', None)
-                                   or os.path.join(_PROJECT_ROOT, 'data', 'wordfreq.db'))
+    # ------------------------------------------------------------------
+    # V11.36~41：六个小库（每个都是独立小库，需先跑各自的 data_processing/build_*.py --apply）。
+    #
+    # V11.60：开关从「跳过 setter」改成**三态直传**（`db_switch.OFF` 就是命令行那个 `off`）：
+    #
+    #     未传（None）   → 查询模块自己的默认路径（**本文件不抄第二份**，见下）
+    #     传 `off`       → 关闭，`db_path()` 返回 **None**
+    #     传具体路径     → 就用它
+    #
+    # 以前这里是 `if raw != 'off': set_xxx(raw or 默认路径)` —— 传 off 时**根本没调 setter**，
+    # 模块里的 `_DB` 仍是 None，而 `db_path()` 用 `_DB or _default_db()` 又退回默认路径，
+    # 于是 `--xxx-db off` 对主接口**一直不生效**（已知未修⑥：实测传 off 后仍开着 6/6）。
+    # 顺带把默认路径从本文件删掉：默认值只剩查询模块里那**一处**（铁律 1）。
+    # ------------------------------------------------------------------
+    collocation_query.set_colloc_db(db_switch.resolve(getattr(args, 'colloc_db', None)))
+    # V11.37：ECDICT（音标 / 屈折 / 中文离线兜底 / 考试标签）
+    ecdict_query.set_ecdict_db(db_switch.resolve(getattr(args, 'ecdict_db', None)))
+    # V11.38：极性 / 语义韵
+    polarity_query.set_polarity_db(db_switch.resolve(getattr(args, 'polarity_db', None)))
+    # V11.39：当代词频。与词族库分开设置：它是**另一个来源、另一种单位**，不并进 word_family.db。
+    _wordfreq_db = db_switch.resolve(getattr(args, 'wordfreq_db', None))
+    zipf_query.set_wordfreq_db(_wordfreq_db)
     if WORD_FAMILY_AVAILABLE:
-        wf_set_zipf_db(None if getattr(args, 'wordfreq_db', None) == 'off'
-                       else (getattr(args, 'wordfreq_db', None)
-                             or os.path.join(_PROJECT_ROOT, 'data', 'wordfreq.db')))
-    # V11.40：词网义项库（独立小库，需先跑 data_processing/build_oewn.py --apply）
-    if getattr(args, 'oewn_db', None) != 'off':
-        oewn_query.set_oewn_db(getattr(args, 'oewn_db', None)
-                               or os.path.join(_PROJECT_ROOT, 'data', 'oewn.db'))
-    # V11.41：美式读音库（独立小库，需先跑 data_processing/build_cmudict.py --apply）。
-    # 与 ECDICT 的英式音标**并存不合并**：两个源、两套记法、两行显示。
-    if getattr(args, 'cmudict_db', None) != 'off':
-        us_pron_query.set_cmudict_db(getattr(args, 'cmudict_db', None)
-                                     or os.path.join(_PROJECT_ROOT, 'data', 'cmudict.db'))
+        # 词族库那套 setter 还是旧的「None = 关闭」，**没有三态** → 关时传 None、未设置时补默认路径。
+        # ⚠️ 因此这里仍需默认路径（本文件唯一保留的一份），待 word_family 也换成 DbPath 后删。
+        wf_set_zipf_db(None if _wordfreq_db == db_switch.OFF
+                       else (_wordfreq_db or os.path.join(_PROJECT_ROOT, 'data', 'wordfreq.db')))
+    # V11.40：词网义项（义项级反义 / 例句 / 领域）
+    oewn_query.set_oewn_db(db_switch.resolve(getattr(args, 'oewn_db', None)))
+    # V11.41：美式读音。与 ECDICT 的英式音标**并存不合并**：两个源、两套记法、两行显示。
+    us_pron_query.set_cmudict_db(db_switch.resolve(getattr(args, 'cmudict_db', None)))
 
     # ------------------------------------------------------------------
     # V11.49：把上面这一批「小库开关」的**解析结果**交给 AI 助手。
@@ -1834,11 +1842,9 @@ def main():
     # 这里**不重新算一份默认路径**：只有显式传了才落表，其余交给查询模块，
     # 于是「库到底在哪」仍然只有一处定义。
     #
-    # ⚠️ 已知未修（不属于本次改动）：`--xxx-db off` 对**主接口本身**其实不生效 ——
-    #    上面是**跳过 setter**，查询模块里的 `_DB` 仍是 None，而 `db_path()`
-    #    会退回默认路径。见 HANDOFF「已知未修」。
-    #    本次对齐的是「AI 侧要不要用」，走的是**显式传 None** 这条可靠路径，
-    #    不依赖上面那个有毛病的回退。
+    # V11.60 补记：下面这张表当初刻意绕开上面的回退（走「显式传 None」），正是因为
+    # `--xxx-db off` 对主接口不生效（已知未修⑥）—— 现在上面已经修好（三态直传），
+    # 于是 **AI 侧与主接口侧用的是同一份解析结果**，不会再出现「主接口关了、AI 还开着」。
     # ------------------------------------------------------------------
     EXTRA_DB_FOR_AI = {}
     for _key, _arg in (('ecdict', 'ecdict_db'),

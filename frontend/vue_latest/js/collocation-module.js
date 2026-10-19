@@ -152,7 +152,8 @@ window.createCollocationModule = function(ctx) {
 
     var coocEmptyReason = Vue.computed(function() {
         var d = cooccurrence.value || {};
-        if (!d.available) return 'db-missing';
+        // V11.60：库可能是**被启动参数关掉**的，不许说成「没建」
+        if (!d.available) return d.reason === 'db-off' ? 'db-off' : 'db-missing';
         if (!d.found) return d.reason || 'no-data';
         return '';
     });
@@ -161,6 +162,7 @@ window.createCollocationModule = function(ctx) {
         var r = coocEmptyReason.value;
         var d = cooccurrence.value || {};
         if (r === 'db-missing') return '搭配库尚未构建，共现网络随它一起不可用';
+        if (r === 'db-off') return '搭配库已用启动参数 --colloc-db off 关闭，共现网络随它一起不可用';
         if (r === 'meta-broken') return '搭配库缺 meta 门槛键，拒绝用默认值猜口径';
         if (r === 'too-few-nodes') {
             return '「' + (d.word || '') + '」的实词搭配词不足 2 个，凑不出网络';
@@ -243,7 +245,8 @@ window.createCollocationModule = function(ctx) {
     var collocEmptyReason = Vue.computed(function() {
         var d = collocations.value || {};
         if (!d || !d.word) return '';
-        if (d.available === false) return 'db-missing';
+        // V11.60：同 coocEmptyReason —— 关掉 ≠ 没建
+        if (d.available === false) return d.reason === 'db-off' ? 'db-off' : 'db-missing';
         if (d.found === false) return d.reason || 'no-data';
         return '';
     });
@@ -309,6 +312,7 @@ window.createCollocationModule = function(ctx) {
         var p = collocProsody.value;
         if (collocProsodyUsable.value) return '';
         if (p.reason === 'db-missing') return 'db-missing';
+        if (p.reason === 'db-off') return 'db-off';
         if (p.reason === 'no-evidence') return 'no-evidence';
         if (p.reason === 'thin-evidence') return 'thin-evidence';
         return p.reason || 'no-data';
@@ -320,6 +324,7 @@ window.createCollocationModule = function(ctx) {
         if (collocProsodyUsable.value) return '';
         var r = p.reason;
         if (r === 'db-missing') return '极性库尚未构建';
+        if (r === 'db-off') return '极性库已用启动参数 --polarity-db off 关闭';
         if (r === 'no-evidence') return '这些搭配词一个都没拿到极性，算不出语义韵';
         if (r === 'thin-evidence') {
             return '证据不足：只有 ' + (p.evidence_tokens || 0) + ' 次搭配带极性'

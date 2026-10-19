@@ -34,8 +34,12 @@ import os
 import sqlite3
 
 from pos_norm import pos_label
+from db_switch import DbPath, is_down as _db_is_down, reason as _db_reason
 
-_DB = None
+# V11.60：三态（未设置 / **关闭** / 指定）—— 唯一实现在 `db_switch.py`。
+# ⚠️ 以前这里是 `_DB = None` + `db_path() = _DB or _default_db()`，
+#    `None` 同时表示「没设置」和「关闭」→ `--xxx-db off` **永远关不掉**（实测 6/6）。
+_DB = DbPath(lambda: _default_db())   # lambda：_default_db 定义在下方
 
 # WNDB ss_type → pos_norm 的规范词性。**只映射，不存中文**。
 SS_TO_POS = {'n': 'noun', 'v': 'verb', 'a': 'adj', 's': 'adj', 'r': 'adv'}
@@ -49,8 +53,8 @@ DEFAULT_LIMIT = 30
 
 
 def set_oewn_db(path):
-    global _DB
-    _DB = path
+    """路径三态：具体路径 / `db_switch.OFF`（关闭）/ `None`（恢复默认）。"""
+    _DB.set(path)
 
 
 def _default_db():
@@ -59,7 +63,8 @@ def _default_db():
 
 
 def db_path():
-    return _DB or _default_db()
+    # ⚠️ 关闭时返回 **None**，不是默认路径（以前那个 `or` 就是本版要修的 bug）。
+    return _DB.path()
 
 
 def is_ready(path=None):
@@ -133,8 +138,8 @@ def _stats(meta):
 def _open(path):
     """→ (conn, meta, err)。调用方负责 close。"""
     p = path or db_path()
-    if not os.path.exists(p):
-        return None, None, 'db-missing'
+    if not p or not os.path.exists(p):
+        return None, None, _db_reason(p)
     conn = sqlite3.connect(p)
     conn.row_factory = sqlite3.Row
     try:
@@ -161,7 +166,7 @@ def get_word(word, path=None, limit=DEFAULT_LIMIT):
     w = _norm_word(word)
     conn, meta, err = _open(path)
     if err:
-        return _empty(w, err, meta, available=(err != 'db-missing'))
+        return _empty(w, err, meta, available=(not _db_is_down(err)))
     try:
         try:
             limit = max(1, min(int(limit), 60))
@@ -282,7 +287,7 @@ def get_word(word, path=None, limit=DEFAULT_LIMIT):
 def get_status(path=None):
     """库状态（判「这份库在不在、多大、哪版」，也给前端显示覆盖规模）。"""
     p = path or db_path()
-    out = {'available': False, 'db': p, 'size': 0, 'reason': 'db-missing'}
+    out = {'available': False, 'db': p, 'size': 0, 'reason': _db_reason(p)}
     conn, meta, err = _open(path)
     if err:
         out['reason'] = err

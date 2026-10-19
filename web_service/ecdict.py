@@ -24,8 +24,12 @@
 """
 import os
 import sqlite3
+from db_switch import DbPath, reason as _db_reason
 
-_DB = None
+# V11.60：三态（未设置 / **关闭** / 指定）—— 唯一实现在 `db_switch.py`。
+# ⚠️ 以前这里是 `_DB = None` + `db_path() = _DB or _default_db()`，
+#    `None` 同时表示「没设置」和「关闭」→ `--xxx-db off` **永远关不掉**（实测 6/6）。
+_DB = DbPath(lambda: _default_db())   # lambda：_default_db 定义在下方
 
 # 屈折类型：编码 → 中文（**唯一出处**）。ECDICT 的 `exchange` 列用这套单字母编码，
 # 实际出现的键只有这 8 个（`f` 是不规则复数，如 `DJs` / `courts-martial` / `frescos`，
@@ -62,8 +66,8 @@ PHONETIC_SCHEME = "ECDICT 英式音标（重音写作 '、长音写作 :，与�
 
 
 def set_ecdict_db(path):
-    global _DB
-    _DB = path
+    """路径三态：具体路径 / `db_switch.OFF`（关闭）/ `None`（恢复默认）。"""
+    _DB.set(path)
 
 
 def _default_db():
@@ -72,7 +76,8 @@ def _default_db():
 
 
 def db_path():
-    return _DB or _default_db()
+    # ⚠️ 关闭时返回 **None**，不是默认路径（以前那个 `or` 就是本版要修的 bug）。
+    return _DB.path()
 
 
 def is_ready(path=None):
@@ -177,8 +182,8 @@ def get_reference(word, path=None):
     p = path or db_path()
     if not w:
         return _empty(w, 'empty-word')
-    if not os.path.exists(p):
-        return _empty(w, 'db-missing')
+    if not p or not os.path.exists(p):
+        return _empty(w, _db_reason(p))
 
     conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
     try:

@@ -120,7 +120,8 @@ window.createUsPronModule = function(ctx) {
     var usPronEmptyReason = Vue.computed(function() {
         var d = usPron.value || {};
         if (!d || !d.word) return '';
-        if (d.available === false) return 'db-missing';
+        // V11.60：库可能是**被启动参数关掉**的（reason='db-off'），不许说成「没建」
+        if (d.available === false) return d.reason === 'db-off' ? 'db-off' : 'db-missing';
         if (d.found === false) return d.reason || 'no-entry';
         return '';
     });

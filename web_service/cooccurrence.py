@@ -38,6 +38,7 @@ import sqlite3
 
 import brown_corpus
 import collocation
+import db_switch      # V11.60：reason() —— 「关掉」与「没建」不许说成同一句
 
 DEFAULT_MAX_NODES = 16      # 一阶搭配词取多少个当节点
 DEFAULT_MAX_EDGES = 24      # 返回多少条边（超出报数）
@@ -98,8 +99,9 @@ def get_cooccurrence(word, max_nodes=DEFAULT_MAX_NODES,
     p = path or db_path()
     if not w:
         return _empty(w, 'empty-word')
-    if not os.path.exists(p):
-        return _empty(w, 'db-missing')
+    # V11.60：`db_path()` 关闭时返回 None → 报 `db-off`，**不许说成「没建」**。
+    if not p or not os.path.exists(p):
+        return _empty(w, db_switch.reason(p))
 
     try:
         conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)

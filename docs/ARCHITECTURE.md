@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **7.13 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
-  data_processing 11,507 / web_service 9,208 / tests 30,335 / morpheme_processing 1,954 /
-  tools 654 = **71,294**）
-  （2026-10-19 V11.59 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **7.23 万行**（frontend 17,668 = js 9,793 + css 5,276 + html 2,599 /
+  data_processing 11,507 / web_service 9,373 / tests 31,109 / morpheme_processing 1,954 /
+  tools 654 = **72,265**）
+  （2026-10-19 V11.60 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -240,6 +240,15 @@
   本版**不换顺序、只说出来**；⚠️ 总数 20 会**饿死用户问的第二个词** ——
   最常用 60 个词里 **58 个（96.7%）单靠自己就吃满 20 条**）
   → **第二十六次递增**，`API_VERSION` = **V11.59**。
+  **V11.60 又动了后端**（7 个 `--xxx-db` 启动参数里 6 个**关不掉**：`db_path()` 里的
+  `or _default_db()` 让 `None` 无法表达「关闭」—— 实测传 off 后仍开着 **6/6**、
+  显式 `set_xxx_db(None)` 真关掉 **0/6**、接口层关不掉 **4/4**。新增
+  `web_service/db_switch.py` 三态 `DbPath`（未设置 / `OFF='off'` / 指定，关闭时 `path()`
+  返回 **None**），六个查询模块换掉 `_DB = None`，`web_api.py` 改成
+  `set_xxx_db(db_switch.resolve(raw))` 三态直传并**删掉 6 份手抄的默认路径**；
+  ⚠️ 修的过程中踩到两个卡片里没有的坑：① 关掉后接口**全线 500**（`os.path.exists(None)`，
+  这条路径从没被走到过）；② 「被关掉」被报成「没建」→ 新增 `db-off` reason）
+  → **第二十七次递增**，`API_VERSION` = **V11.60**。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，
@@ -1305,6 +1314,21 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     **修法（已进共用实现）**：`_falsify_v1126.run_checks` / `reverse_checks` 的预检从
     「`old` 在不在」升级为「**`old` 必须恰好出现一次**」，多次直接拒绝运行、不改任何文件。
     这是铁律 39 的变体：**缩进不同的同名行会互相包含**。
+
+38. **「关掉」和「没设置」必须是两个状态，不能都叫 `None`**（V11.60）。
+    六个查询模块以前都是 `_DB = None` + `db_path() = _DB or _default_db()`，
+    于是 `None` **同时**表示「启动时没传参数」和「传了 `off`」—— 两者不可区分，
+    结果就是 **`--xxx-db off` 一直关不掉**（实测仍开着 **6/6**、接口层 **4/4 关不掉**），
+    而 7 个参数的 help 全都写着「设为 off 可关闭 X」：**文档承诺了、代码做不到，且不报错**。
+    修法是三态 `DbPath`（未设置 / 关闭 / 指定），关闭时 `path()` 返回 **None**。
+    ⚠️ **修完之后踩到两个卡片里没有的坑**：
+    ① `db_path()` 第一次会返回 `None`，六个查询入口把 `None` 喂给 `os.path.exists()`
+    → **全线 500**；这条路径**从来没被走到过**（铁律 36 的正面例子）。
+    ② reason 只有 `db-missing` 一种，关掉时也报它 → 界面说「XX 库尚未构建」，**是撒谎**
+    （库明明在，是用户关的）→ 新增 `db-off`，判据只有 `db_switch.reason()` 一处。
+    **判据：凡「有开关」，关闭与未设置必须是两个可区分的值；
+    且「关掉之后那条代码路径」必须真的跑一次** —— 只判 `db_path() is None` 是不够的
+    （那是判容器不是判产物，铁律 41）。
 
 ---
 
