@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **6.93 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
-  data_processing 11,507 / web_service 8,914 / tests 28,659 / morpheme_processing 1,954 /
-  tools 654 = **69,324**）
-  （2026-10-19 V11.57 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **7.04 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
+  data_processing 11,507 / web_service 9,036 / tests 29,660 / morpheme_processing 1,954 /
+  tools 654 = **70,447**）
+  （2026-10-19 V11.58 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -218,6 +218,16 @@
   `(s)` 是 **s-mobile 记法**、是词根拼写本身，照「剥所有括号」写会削掉 **54 条**真词根；
   ⚠️ 配不成对**原样返回**，不许硬截断）
   → **第二十四次递增**，`API_VERSION` = **V11.57**。
+  **V11.58 又动了后端**（`ai_helper.py` 新增 `ETYM_CHAIN_MAX` / `ETYM_PIE_MAX` /
+  `ETYM_ORIGIN_MAX` 三个上限常量与 `_render_etymology_chain` 纯函数，`build_context`
+  在自由文本【词源】块之后接一段**「词源链」**：【数据边界】与标题判断**共用同一个
+  `chain_lines`**；⚠️ 三个字段名都是**谎**：`language_chain` **不是年代顺序**
+  （首次出现去重，PIE 在首位只 48.9% / 末位 3.5%）→ 标签叫**「涉及语言」**、**不画 `→`**；
+  `pie_roots` **78.0% 的元素是词缀形态** → 叫**「PIE 重建形式」**；
+  `origin_*` 依赖 link 顺序 → 叫**「直接来源」**；⚠️ 另测得单子上「`etymology_relations`
+  453,583 行 AI 看不到」**是旧结论** —— 它早被导成 `relations` 里
+  `etymology_relation` 类型 **1,530,274 行**，4,000 词逐词对账一致）
+  → **第二十五次递增**，`API_VERSION` = **V11.58**。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，
@@ -1241,6 +1251,23 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     而 CMUdict 已经全小写、连字符写法与主库一致，做「连字符→空格」**反而少命中 206 个词形**
     —— 同一件「归一化」，两个源两个相反结论。**别把上一项的结论当通则，先量再写**
     （复现：`tests/measure_cmudict_coverage.py` 把四种归一化方案并排列出）。
+
+35. **字段名是标签，不是证据；喂给 AI 的每一句都要按实测重命名**（V11.58）。
+    `etymology_detail` 里三个字段名全在暗示一种它们**并不具备**的结构：
+
+    | 字段 | 名字说它是 | 实测 |
+    |---|---|---|
+    | `language_chain` | 「链」＝年代顺序 | 构建脚本 `build_etymology_db_from_kaikki.py:157–174` 是**首次出现去重**；PIE 在首位 **48.9%**、末位 **3.5%**、两头都不是 **47.6%**，**15,255 条链以 `English` 开头** |
+    | `pie_roots` | 「词根」 | 构建脚本只要求「语言是 PIE 且以 `*` 开头」；去掉 `*` 后 **78.0%** 的元素是词缀形态（`*-tōr` / `*-os` / `*-éh₂`），**70.7%** 的词首元素就是词缀 |
+    | `origin_*` | 「源头 / 祖先」 | 同样取自 `etymology_links` 的顺序，不保证是真正的词源起点 |
+
+    于是段里的标签一律**按实测写**：「涉及语言」（**不画 `→`**）、「PIE 重建形式」、
+    「直接来源」。守卫 §14.2 / §14.3 把这三个说法**两个方向**都钉死
+    （必须有「涉及语言」「PIE 重建形式」，**不许**有 `→` / `PIE 词根` / `源头`）。
+    ⚠️ **同一个道理也适用于「已知未修」清单**：V11.57 的单子上写「`etymology_relations`
+    453,583 行 AI 看不到」，实测它早被 `build_unified_index_v2.py:559` 导成 `relations` 里
+    `etymology_relation` 类型 **1,530,274 行**，抽 4,000 个词逐词对账**完全一致** ——
+    **清单本身也会过时，动手前先量一遍它**。
 
 ---
 

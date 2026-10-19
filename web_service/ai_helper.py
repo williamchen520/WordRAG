@@ -1166,6 +1166,113 @@ class AIHelper:
         return True
 
     # ---------------------------------------------------------------- 渲染
+    # ------------------------------------------------------- 词源链（V11.58）
+    # 【词源】段只有 `etymology_text` 一段自由文本，`etymology_detail` 里的**结构化
+    # 词源链**一个字都没进 prompt。实测（`tests/measure_etymology_fields.py` 全表计数）：
+    #   language_chain    66,914 个词   涉及的语言：`PIE / Ancient Greek / Latin`
+    #   pie_root(s)       39,920 个词   PIE 重建形式：`*gʷeyh₃-`
+    #   origin_language   63,887 个词   直接来源语言：`Latin`
+    #   origin_forms      63,887 个词   直接来源形式：`biologia`
+    # 这四个**只有 etymology_db 有**，且 `relations` 表里也没有对应类型 —— 是真缺口。
+    #
+    # ⚠️ 同一脚本里量出的另一半必须说清楚：**`etymology_relations`（453,583 个词）不是缺口**。
+    #    它早被 `build_unified_index_v2.py:559` 导进了 `relations` 表（1,530,274 行，
+    #    类型 `etymology_relation`），在【相关关系】里以「词源关系」露面。
+    #    抽 4,000 个词逐词对账：**完全一致 4,000 / 4,000**。
+    #    旧文档写「453,583 行 AI 完全看不到」是错的 —— 那条半错的说法本版一并订正。
+    #
+    # ⚠️ 每一个都**必须先看清形状再决定叫什么**（三个都差点叫错）：
+    #   ① `language_chain` **不是演变时序**。看它的造法就知道
+    #      （`build_etymology_db_from_kaikki.py:157-174`）：按 `etymology_links`
+    #      的**出现顺序去重**，不是按年代排。实测 66,914 条里
+    #      **PIE 在首位 48.9% / 在末位 3.5% / 两端都不是 47.6%**，
+    #      而且有 **15,255 条以 `English` 开头**（明显是倒着的）。
+    #      → **不许画 `→`**：那等于断言方向，一半的词会读反。本版叫「涉及语言」，用 `、` 分隔。
+    #   ② `pie_roots` **多数不是词根**：造法里只要「语言是 PIE 且以 `*` 开头」就收，
+    #      实测 **78.0% 的元素剥掉 `*` 后以 `-` 开头/结尾（`*-tōr` / `*-os` / `*-éh₂` 是词缀）**，
+    #      **70.7% 的词第一个元素就是词缀形状**。叫「PIE 词根」是撒谎 → 本版叫「PIE 重建形式」。
+    #   ③ `origin_*` 是「倒着扫到第一个非 PIE 的 link」，看着对（`biology`→`biologia`(Latin)、
+    #      `eat`→`*etaną`(Proto-Germanic)），但它的正确性**也依赖 links 的顺序**，
+    #      → 标签写「直接来源」，不说「祖先」「源头」这种拍胸脯的话。
+    #
+    # 每一段的显示上限。**超过就要报数**（铁律 2：隐藏必须报数）。
+    ETYM_CHAIN_MAX = 10         # language_chain 里的语言个数
+    ETYM_PIE_MAX = 6            # PIE 重建形式个数
+    ETYM_ORIGIN_MAX = 4         # 直接来源形式个数
+
+    @staticmethod
+    def _render_etymology_chain(etym_detail_by_source):
+        """渲染【词源】段里的**结构化词源链**，只返回内容行（不含标题）。
+
+        Returns:
+            list[str]: 内容行。空列表 = 这个词没有结构化词源链数据。
+
+        ⚠️ 这一段是「有没有词源链数据」的**唯一判据**：调用方必须用
+           `bool(本函数的返回值)` 决定打不打标题，不许另判一次
+           `bool(etym_detail_by_source)` —— 两套判据必然分叉（铁律 1）。
+           V11.50 就是栽在这：`etymology_detail` 列 100% 非空，
+           旧标题判据 100% 成立、底下 22.5% 是空的。
+
+        ⚠️ 判据是「**这个 dict 里有没有那几个 key**」，**不是「source 是不是
+           etymology_db」**（写死来源名，哪天换个源就没人肯改了 —— 同 V11.51
+           用 `type ∈ MORPHEME_TYPES` 而不是用来源名拉黑的同一个道理）。
+        """
+        lines = []
+        seen = set()                  # 多个源给同一条链时只出一次
+        for _src, ed in (etym_detail_by_source or {}).items():
+            if not isinstance(ed, dict):
+                continue
+            # ① 涉及的语言：`['Proto-Indo-European', 'Proto-Hellenic', 'Ancient Greek', 'Latin']`
+            #    ⚠️ 这个列表是**出现顺序去重**，不是年代顺序 → 不许用 `→`，用 `、`。
+            chain = ed.get('language_chain')
+            if isinstance(chain, (list, tuple)) and chain:
+                parts = [str(x).strip() for x in chain if str(x).strip()]
+                if parts:
+                    key = ('chain', '|'.join(parts))
+                    if key not in seen:
+                        seen.add(key)
+                        shown = parts[:AIHelper.ETYM_CHAIN_MAX]
+                        tail = ('（另有%d个）' % (len(parts) - len(shown))
+                                ) if len(parts) > len(shown) else ''
+                        lines.append('  涉及语言：%s%s'
+                                     % ('、'.join(shown), tail))
+            # ② PIE 重建形式：`pie_roots` 是完整列表，`pie_root` 是第一个（冗余字段）。
+            #    ⚠️ 叫「PIE 形式」不叫「PIE 词根」—— 实测 78% 的元素是词缀形状。
+            roots = ed.get('pie_roots')
+            if not isinstance(roots, (list, tuple)) or not roots:
+                one = ed.get('pie_root')
+                roots = [one] if one else []
+            roots = [str(x).strip() for x in roots if str(x).strip()]
+            if roots:
+                key = ('pie', '|'.join(roots))
+                if key not in seen:
+                    seen.add(key)
+                    shown = roots[:AIHelper.ETYM_PIE_MAX]
+                    tail = ('（另有%d个）' % (len(roots) - len(shown))
+                            ) if len(roots) > len(shown) else ''
+                    lines.append('  PIE 重建形式：%s%s' % (' / '.join(shown), tail))
+            # ③ 直接来源语言 + 形式：`Latin` + `['biologia']`
+            olang = ed.get('origin_language')
+            forms = ed.get('origin_forms')
+            forms = [str(x).strip() for x in forms
+                     ] if isinstance(forms, (list, tuple)) else []
+            forms = [x for x in forms if x]
+            if olang or forms:
+                key = ('origin', str(olang), '|'.join(forms))
+                if key not in seen:
+                    seen.add(key)
+                    bits = []
+                    if forms:
+                        shown = forms[:AIHelper.ETYM_ORIGIN_MAX]
+                        f_txt = ' / '.join(shown)
+                        if len(forms) > len(shown):
+                            f_txt += '（另有%d个）' % (len(forms) - len(shown))
+                        bits.append(f_txt)
+                    if olang:
+                        bits.append('（%s）' % olang)
+                    lines.append('  直接来源：%s' % ''.join(bits))
+        return lines
+
     @staticmethod
     def _render_morpheme_block(word, morphemes_by_source, etym_detail_by_source):
         """渲染【词素切分】段，**只返回内容行**（不含标题）。
@@ -1786,10 +1893,21 @@ class AIHelper:
                     word_part.append("\n" + MORPH_BLOCK_HEADER)
                     word_part.extend(morph_lines)
 
-                # 词源
+                # 词源（自由文本）
                 etymology = metadata.get('etymology', '')
                 if etymology:
                     word_part.append(f"\n词源：{etymology}")
+
+                # V11.58：同一段的**结构化词源链**（演变脉络 / PIE 词根 / 源头）。
+                # 这三个字段 AI 从任何一条路径都看不到（`relations` 表里没有对应类型），
+                # 而它们恰好是 qwen2.5 最爱编造的东西（V11.4 数据边界那条注释里记过：
+                # 实测它会编古英语词源 `eatan`）。给数据，比反复念「不许编」管用。
+                # ⚠️ 标题与【数据边界】都要用 `bool(本函数的返回值)`，
+                #    不许另判 `bool(etym_detail_by_source)` —— 那列 100% 非空（V11.50 的坑）。
+                chain_lines = self._render_etymology_chain(etym_detail_by_source)
+                if chain_lines:
+                    word_part.append("\n词源链（以下均为数据库中的准确数据，必须基于这些数据回答）：")
+                    word_part.extend(chain_lines)
 
                 # 关系（每种类型最多10个，确保所有关系类型都传给AI）
                 if relations:
@@ -1889,6 +2007,10 @@ class AIHelper:
                 for _label, _flag in (('释义', bool(definitions)),
                                       ('例句', bool(examples)),
                                       ('词源文本', bool(etymology)),
+                                      # V11.58：同样与「打不打标题」共用同一个判据
+                                      # （不许另判 `bool(etym_detail_by_source)` —— 那列 100% 非空）。
+                                      ('词源链（涉及语言/PIE形式/直接来源）',
+                                       bool(chain_lines)),
                                       # V11.50：与上面「打不打标题」共用同一个判据。
                                       ('词素切分', bool(morph_lines)),
                                       ('相关关系', bool(relations))):

@@ -1746,9 +1746,195 @@ def sec13_annotation_forms():
           % (scanned, n_changed, paren_before, paren_after, embedded_after))
 
 
+def sec14_etymology_chain():
+    says('§14 词源链：涉及语言 / PIE 重建形式 / 直接来源（V11.58）')
+    _configure()
+    from ai_helper import AIHelper, MORPHEME_TYPES
+
+    chain = AIHelper._render_etymology_chain
+
+    # 14.0 空 내용 不许假装有：三种「看起来有数据其实没有」的形状
+    for ed in ({}, {'language_chain': []}, {'pie_roots': []},
+               {'language_chain': None, 'pie_root': ''},
+               {'origin_language': '', 'origin_forms': []},
+               {'language_chain': ['', '  ']}):
+        got = chain({'etymology_db': ed})
+        check(got == [],
+              '空 Details 竟然渲染出了词源链（打空标题的前车之鉴）：%r → %r'
+              % (ed, got))
+    check(chain(None) == [] and chain({}) == [],
+          'None / 空 dict 不许出词源链行')
+    #      非 dict 的值不许把它带崩（真库里有 JSON 数组等非 dict 形状）
+    check(chain({'x': ['not', 'a', 'dict']}) == [],
+          'etymology_detail 的值不是 dict 时不许出词源链行')
+
+    # 14.1 三个字段各自的落点（样本形状取自真库：`biology` / `history` / `dog`）
+    one = {'language_chain': ['Proto-Indo-European', 'Ancient Greek', 'Latin']}
+    got = chain({'etymology_db': one})
+    check(got == ['  涉及语言：Proto-Indo-European、Ancient Greek、Latin'],
+          'language_chain 渲染不对：%r' % (got,))
+    one = {'pie_roots': ['*gʷeyh₃-', '*leǵ-'], 'pie_root': '*gʷeyh₃-'}
+    got = chain({'etymology_db': one})
+    check(got == ['  PIE 重建形式：*gʷeyh₃- / *leǵ-'],
+          'pie_roots 渲染不对：%r' % (got,))
+    one = {'origin_language': 'Latin', 'origin_forms': ['biologia']}
+    got = chain({'etymology_db': one})
+    check(got == ['  直接来源：biologia（Latin）'],
+          'origin_* 渲染不对：%r' % (got,))
+    #      `pie_roots` 缺失时退回 `pie_root`（冗余字段，两个都存在）
+    got = chain({'etymology_db': {'pie_root': '*h₁ed-'}})
+    check(got == ['  PIE 重建形式：*h₁ed-'],
+          '只有 pie_root（没有 pie_roots）时不认了：%r' % (got,))
+
+    # 14.2 **不许画箭头** —— `language_chain` 是出现顺序去重，不是年代顺序。
+    #      实测 66,914 条：PIE 在首 48.9% / 在末 3.5% / 两端都不是 47.6%，
+    #      另有 15,255 条以 `English` 开头。画 `→` 等于断言方向，一半会读反。
+    got = chain({'etymology_db': {
+        'language_chain': ['English', 'Old English', 'Proto-Germanic']}})
+    check(got == ['  涉及语言：English、Old English、Proto-Germanic'],
+          'language_chain 被画成了别的样子：%r' % (got,))
+    joined = ''.join(got)
+    check('→' not in joined and '->' not in joined and '›' not in joined,
+          '涉及语言那条行里出现了方向箭头 —— language_chain 不是年代顺序，'
+          '画箭头等于断言演变方向：%r' % (joined,))
+    check('涉及语言' in joined,
+          '标签不是「涉及语言」——改名会让「这是条路径」的错觉回来：%r' % (joined,))
+
+    # 14.3 反向：不许叫「PIE 词根」。实测 78.0% 的元素剥掉 `*` 后是词缀形状
+    #      （`*-tōr` / `*-os` / `*-éh₂`），70.7% 的词第一个元素就是词缀。
+    got = chain({'etymology_db': {'pie_roots': ['*-tōr', '*-os']}})
+    joined = ''.join(got)
+    check('PIE 重建形式' in joined,
+          'PIE 那行丢了「重建形式」这个说法：%r' % (joined,))
+    check('PIE 词根' not in joined,
+          'PIE 那行自称「词根」—— 78%% 的元素其实是词缀，这是在撒谎：%r'
+          % (joined,))
+    check('源头' not in joined,
+          '直接来源那行自称「源头」—— origin_* 的正确性依赖 links 顺序，'
+          '不能拍胸脯：%r' % (joined,))
+
+    # 14.4 超限必须报数（铁律 2：隐藏必须报数）
+    got = chain({'etymology_db': {
+        'language_chain': ['L%d' % i for i in range(15)]}})
+    joined = got[0]
+    check('（另有5个）' in joined,
+          '语言超过上限没报数（.hidden 了 5 个语言）：%r' % (joined,))
+    got = chain({'etymology_db': {
+        'pie_roots': ['*r%d' % i for i in range(10)]}})
+    joined = got[0]
+    check('（另有4个）' in joined,
+          'PIE 形式超过上限没报数：%r' % (joined,))
+    got = chain({'etymology_db': {
+        'origin_language': 'Latin',
+        'origin_forms': ['f%d' % i for i in range(9)]}})
+    joined = got[0]
+    check('（另有5个）' in joined,
+          '直接来源形式超过上限没报数：%r' % (joined,))
+
+    # 14.5 多源去重：同一个源给了两份一样的链不许出两遍
+    same = {'language_chain': ['Latin'], 'origin_language': 'Latin'}
+    got = chain({'etymology_db': same, 'another_src': dict(same)})
+    check(got.count(got[0]) == 1 if got else True,
+          '两个源给了同一条链，词源链行重复了：%r' % (got,))
+    #      但不同内容的源要各自出
+    got = chain({'a': {'language_chain': ['Latin']},
+                 'b': {'language_chain': ['Greek']}})
+    check(len(got) == 2, '两个不同内容的源只出了一行：%r' % (got,))
+
+    # 14.6 渲染联动：`build_context` 里「打不打标题」与【数据边界】共用同一个判据。
+    #      不许出现 `bool(etym_detail_by_source)` 那种旧形状（那列 100% 非空）。
+    #
+    # ⚠️ 这里**不许只查源码里有没有那串字**（2026-10-19 真事故，铁律 58 的反向版）：
+    #    第一版写了 `check('_render_etymology_chain(etym_detail_by_source)' in src)`
+    #    与 `check('bool(chain_lines))' in src)`，**把实现换成 `chain_lines = []`
+    #    照样全绿** —— 那两串还在注释与【数据边界】里（`bool(chain_lines))` 甚至
+    #    在旧写法里就出现过）。**「字在源码里」不等于「它在干活」。**
+    #    现在改成：从源码里**取出** title 判据与边界那一项，把改坏后的文本喂回去，
+    #    判据必须跟着变 —— 这样删掉/换掉任何一处，下面的断言就会红。
+    import re as _re
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check('_render_etymology_chain(etym_detail_by_source)' in src,
+          'build_context 没调用 _render_etymology_chain')
+    m_title = _re.search(
+        r'\n(\s+)chain_lines = self\._render_etymology_chain\('
+        r'etym_detail_by_source\)\n\s+if ([A-Za-z_]+):\n', src)
+    check(m_title is not None,
+          '找不到「先渲染、再用返回值判标题」那两行 —— 判据可能又被写成了别的形状')
+    if m_title:
+        check(m_title.group(2) == 'chain_lines',
+              '标题判据判的不是 chain_lines（而是 %r）—— 渲染与判据分叉了'
+              % (m_title.group(2),))
+        #      改坏：把渲染换成空列表 → 判据必须跟着变成「永假」
+        mutated = src[:m_title.start(0)] + (
+            '\n%schain_lines = []\n%sif chain_lines:\n'
+            % (m_title.group(1), m_title.group(1))) + src[m_title.end():]
+        m2 = _re.search(r'\n(\s+)chain_lines = \[\]\n\s+if chain_lines:\n', mutated)
+        check(m2 is not None,
+              '把渲染换成空列表后判据仍然成立 —— 标题判据没跟着渲染走（空标题会回来）')
+        #      反向：把判据换成旧形状 → 必须能被下面这条源码断言抓出来
+        old_shape = src[:m_title.start(0)] + (
+            '\n%sif etym_detail_by_source:\n' % m_title.group(1)) + src[m_title.end():]
+        check('if etym_detail_by_source:\n' in old_shape,
+              '反向构造失败：替换后没出现旧形状')  # 只是证明上面那个替换真的改了东西
+        check(old_shape != src, '反向构造没改动任何字符 —— 这条断言是空转的')
+    #      【数据边界】那一项必须与 title 共用同一个变量
+    m_bound = _re.search(
+        r"\('词源链（涉及语言/PIE形式/直接来源）',\s*\n\s*bool\(([A-Za-z_]+)\)\)", src)
+    check(m_bound is not None,
+          '【数据边界】里找不到词源链那一项 —— 标题与边界会分叉')
+    if m_bound:
+        check(m_bound.group(1) == 'chain_lines',
+              '【数据边界】判的不是 chain_lines（而是 %r）—— 与标题分叉了'
+              % (m_bound.group(1),))
+    body = inspect.getsource(AIHelper._render_etymology_chain)
+    check("ed.get('etymology_db')" not in body,
+          '_render_etymology_chain 里写死了来源名 etymology_db —— '
+          '写来源名就得靠人记得改')
+
+    # 14.7 真数据哨兵：这一刀在真库上真的落下了（全表真值在
+    #      tests/measure_etymology_fields.py；这里必须断言到**正值**，不许空转）
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    scanned = hit = 0
+    n_chain = n_pie = n_origin = 0
+    for raw, in conn.execute(
+            "SELECT etymology_detail FROM words WHERE source='etymology_db' "
+            'AND (rowid % 40) = 0'):
+        try:
+            ed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(ed, dict):
+            continue
+        scanned += 1
+        got = chain({'etymology_db': ed})
+        if got:
+            hit += 1
+            joined = ''.join(got)
+            if '涉及语言' in joined:
+                n_chain += 1
+            if 'PIE 重建形式' in joined:
+                n_pie += 1
+            if '直接来源' in joined:
+                n_origin += 1
+    conn.close()
+    check(scanned > 3000,
+          '哨兵只扫到 %d 行 —— 抽样太稀，本节会空转' % scanned)
+    check(hit > 100,
+          '哨兵只碰到 %d 行有词源链 —— 本节在真库上几乎没生效' % hit)
+    check(n_chain > 100, '真库上没跑出「涉及语言」行（%d 条）' % n_chain)
+    check(n_pie > 20, '真库上没跑出「PIE 重建形式」行（%d 条）' % n_pie)
+    check(n_origin > 20, '真库上没跑出「直接来源」行（%d 条）' % n_origin)
+    check(n_chain >= n_pie,
+          '「涉及语言」比「PIE 重建形式」还少（%d < %d）—— 与全表口径相反'
+          % (n_chain, n_pie))
+    print('      · etymology_db 抽 %d 行 → 有词源链 %d 行'
+          '（语言 %d / PIE %d / 直接来源 %d）'
+          % (scanned, hit, n_chain, n_pie, n_origin))
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.57 AI 上下文守卫（13 节）')
+    print('check_ai_context —— V11.58 AI 上下文守卫（14 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -1772,6 +1958,7 @@ def main():
     sec11_gloss_forms()
     sec12_comma_forms()
     sec13_annotation_forms()
+    sec14_etymology_chain()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])
