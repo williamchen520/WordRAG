@@ -43,6 +43,7 @@
 import io
 import json
 import os
+import re
 import sqlite3
 import sys
 from collections import Counter
@@ -125,6 +126,16 @@ MORPH_PH_EMPTY = ('rickshaw', "'em", "'prentice")
 # V11.53：占位符剔掉之后**仍留真内容**的词（`decision → ine-pro + *kh₂eyd-`、
 # `take` / `helper` / `biology` 的 PIE 词根链）。
 MORPH_PH_KEPT = ('decision', 'take', 'helper', 'biology')
+# V11.54：库里 form **带模板标记**、剥完之后**仍留有真内容**的词
+# （`abactinal → ab-<id:away>` → `ab-`、`polar → la-lat:polāris + -ar<id:adjectival>`）。
+# ⚠️ 夹具要能活过下一版：这批词剥完剩下的都是**有字母的真词素**，
+# 不是「下一版会顺便剔掉的东西」—— 否则守卫会空转或误报。
+MORPH_MARK_KEPT = ('abactinal', 'abampere', 'abaxial', 'polar', 'refusal',
+                   'beatles', 'abasedly', 'abandonee')
+# V11.54：morpholex 的**详情行**里 `<` 是它自己的括号记法
+# （`切分={<pre<(sume)}`，`<` 标记前缀边界），**与本版的模板标记是两套记法** ——
+# 剥标记时**不许连坐**到详情行。这批词专门盯这条。
+MORPH_DETAIL_KEEP = ('presumed', 'irregular', 'prohibition', 'recall', 'refusal')
 # 守卫**自己**的期望值。不许直接循环被测代码的 MORPHEME_TYPES：
 # 那样改坏清单时循环也跟着变短，被摘掉的那个 type 就没人再验了（假绿检验 E 项）。
 EXPECTED_MORPHEME_TYPES = ('root', 'prefix', 'suffix')
@@ -606,8 +617,17 @@ def sec7_morpheme_types():
     # 7.2 源码口径：判别式必须是常量，且渲染里真的用了它
     src = io.open(AI_SRC, encoding='utf-8').read()
     check('MORPHEME_TYPES' in src, 'ai_helper 里没有 MORPHEME_TYPES 常量')
-    check("m.get('type') in MORPHEME_TYPES" in src,
+    #     ⚠️ 别钉死 `m.get('type') in MORPHEME_TYPES` 这种**字面写法**：
+    #        V11.54 把列表推导改成显式循环（`not in` → `continue`），
+    #        字面串一变这条就红了，可判据**根本没变** —— 守卫在报字形不在报语义。
+    #        改看**渲染器函数体内**有没有用这个常量（形状无关，且更严格：
+    #        钉的是「渲染器里用了」，不是「文件里某处出现过」）。
+    import inspect
+    _rb = inspect.getsource(AIHelper._render_morpheme_block)
+    check('MORPHEME_TYPES' in _rb,
           '_render_morpheme_block 里没用 MORPHEME_TYPES 筛 —— 判别式与渲染分叉了')
+    check(_rb.count('MORPHEME_TYPES') >= 1 and 'type' in _rb,
+          '渲染器里没有按 type 筛词素 —— 屈折形式会重新混进来')
     # 报数落点：总纲第 9 条（一次性，不逐词加长 prompt）
     # ⚠️ 别写 `check('ECDICT' in rule)` —— 总纲第 1 条里就有 ECDICT 四个字母，
     #    那样第 9 条被删干净它照样绿（假绿检验 H 项就是这么抓出来的）。
@@ -920,7 +940,11 @@ def sec9_placeholder_forms():
 
     # 9.4 源码口径：判据的实现方式由一个已经发生过的事故倒逼
     src = io.open(AI_SRC, encoding='utf-8').read()
-    check('AIHelper._usable_morph_form(m.get(\'form\'))' in src,
+    #     ⚠️ 同样别钉字面参数（V11.54 起传的是剥完标记的 `cleaned`）。
+    #        看渲染器函数体里有没有调这个函数，形状无关。
+    import inspect
+    _rb9 = inspect.getsource(AIHelper._render_morpheme_block)
+    check('_usable_morph_form(' in _rb9,
           '渲染前没调 _usable_morph_form —— 判据与渲染分叉了')
     #     ⚠️ 这条盯着「第一版写了 Latin-only 字符区间」那个 bug：
     #        用 `isalnum()` 才跨得动所有文字系统，用 re 字符区间必然漏趾给非拉丁词素。
@@ -977,9 +1001,168 @@ def sec9_placeholder_forms():
               % ', '.join('%r×%d' % (v or '<空>', n) for v, n in vals.most_common(6)))
 
 
+def sec10_internal_markers():
+    says('§10 词素切分不许有内部标记：-er<id:occupation> → -er（V11.54）')
+    _configure()
+    from ai_helper import AIHelper, MORPHEME_TYPES, MORPH_BLOCK_HEADER
+
+    render = AIHelper._render_morpheme_block
+    clean = AIHelper._clean_morph_form
+    usable = AIHelper._usable_morph_form
+
+    # 10.0 纯函数自检：**剥掉** `<…>`，只留书写形式。
+    #      尖括号里装的是义项 id / 词源模板 / 异体 / 释义 / 语言码 / HTML 残留，
+    #      实测真词素 319,072 条里有 **13,729 条（4.30%）**，形状 20 种。
+    for raw, want in (
+        ('-er<id:occupation>', '-er'),
+        ('la:-a<id:nominal>', 'la:-a'),
+        ('grc:-α<id:o-grade>', 'grc:-α'),
+        ('la:-āris<t:of, pertaining to>', 'la:-āris'),
+        ('enm:-able<id:able to>', 'enm:-able'),
+        # 嵌套：Wiktionary 的 {{der}}/{{af}} 模板会一层套一层
+        ('enm:-an<ety:der<fro:-ain>>', 'enm:-an'),
+        ('enm:-arie<ety:der<la:-ārius<id:adjective>>>', 'enm:-arie'),
+        ('frm:-cide<ety:der<la:-cīdium>>', 'frm:-cide'),
+        # 一个 form 挂两个标记
+        ('-o-<id:connective><pos:interconsonantal interfix>', '-o-'),
+        ("-n't<alt:-n’t>", "-n't"),
+        # HTML 残留：标签剥掉、**内容**要留下（那是真的书写形式）
+        ('<i class="latn mention" lang="egy">ꜣḫ-n-jtn</i>', 'ꜣḫ-n-jtn'),
+        ('<hiero>ab-b-dw:o49</hiero>', 'ab-b-dw:o49'),
+        # 整条都是模板 → 剥完为空，交给 _usable_morph_form 剔掉
+        ('beetles<ety:af<beetle<id:insect>><-s<id:plural>>>', 'beetles'),
+        ('<alt:beatals><ety:af<beat all><-s<id:plural>>>', ''),
+    ):
+        got = clean(raw)
+        check(got == want,
+              '模板标记没剥干净：%r → %r，应为 %r' % (raw, got, want))
+
+    # 10.1 反向：**不许剥**的三类。这几条是本判据的头号假 Positive。
+    #      ① 真的小于号 —— `gaijin` 的 form 是 'foreigner, outsider” < “non-relative'，
+    #         `<` 表示「源自」，配不成对；削掉它就等于把一条真词源改成半句胡话。
+    #      ② 源数据残缺 —— `-i-<id:latinate` 少了右尖括号，循环停在「削不动」，
+    #         按规矩**原样返回**：擅自截断会造出一个**看着像词素的假词**。
+    #      ③ 本来就没尖括号的（含非拉丁文字，钉住「不许连坐」）。
+    for raw in ('foreigner, outsider” < “non-relative', '-i-<id:latinate',
+                'ine-pro', '*-nós', '*kh₂eyd-', 'la-lat:polāris', 'grc:-α',
+                'ꜣḫ-n-jtn', ''):
+        got = clean(raw)
+        check(got == raw, '不该剥的也被剥了：%r → %r' % (raw, got))
+    check(clean(None) == '', 'None 没被当成空串处理')
+
+    # 10.2 渲染层：先剥标记、再判是不是词；剥完就空的那条剔掉
+    one = render('grammer', {'etymology_db': [{'form': '-er<id:occupation>',
+                                               'type': 'suffix'}]}, {})
+    check(one == ['  etymology_db 词素：-er'],
+          '内部标记没剥：%r' % (one,))
+    #      剥完变空的整条剔掉，剩下的照留
+    two = render('beatles',
+                 {'etymology_db': [
+                     {'form': '<alt:beatals><ety:af<beat all><-s<id:plural>>>',
+                      'type': 'root'},
+                     {'form': 'beetles<ety:af<beetle<id:insect>><-s<id:plural>>>',
+                      'type': 'root'}]}, {})
+    check(two == ['  etymology_db 词素：beetles'],
+          '剥完变空的那条没剔掉：%r' % (two,))
+    #      整源只剩模板标记 → 整源不出（沿用 V11.53 的 silent 规矩）
+    only = {'etymology_db': [{'form': '<alt:-el->', 'type': 'root'}]}
+    check(render('mycelium', only, {'etymology_db': {'nmorph': 1}}) == [],
+          '只剩模板标记的 source 还在出词素行/详情行：%r'
+          % (render('mycelium', only, {'etymology_db': {'nmorph': 1}}),))
+
+    # 10.3 真库：带标记的词，词素行里不许再出现尖括号
+    h = AIHelper(db_path=MAIN_DB)
+    for w in MORPH_MARK_KEPT:
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        if not body:
+            check(False, '%s 剥完标记后一条都不剩了 —— 夹具该换词' % w)
+            continue
+        for l in body:
+            if ' 词素：' not in l:
+                continue
+            check('<' not in l and '>' not in l,
+                  '%s 的【词素切分】行里还留着尖括号：%r' % (w, l.strip()))
+
+    # 10.4 真库：**详情行不许连坐**。
+    #      morpholex 的 `切分={<pre<(sume)}` 里 `<` 是它自己的括号记法
+    #      （标记前缀边界），跟 Wiktionary 的模板标记是**两套记法** ——
+    #      剥模板时连它一起剥，会把 morpholex 的切分结构毁掉。
+    #      （V11.42「同一套符号可能是两套记法」的同一个教训。）
+    for w in MORPH_DETAIL_KEEP:
+        ctx = _morph_ctx(h, w)
+        body = _morph_body(ctx, MORPH_BLOCK_HEADER) or []
+        detail = [l for l in body if ' 词素：' not in l]
+        if not detail:
+            check(False, '%s 没有详情行 —— 这条会空转，换词' % w)
+            continue
+        check(any('<' in l for l in detail),
+              '%s 的 morpholex 详情行里的 `<` 被连坐剥掉了：%r'
+              % (w, [l.strip() for l in detail]))
+
+    # 10.5 源码口径：本判据的实现方式由真实事故倒逼，逐条钉住
+    src = io.open(AI_SRC, encoding='utf-8').read()
+    check('AIHelper._clean_morph_form(m.get(\'form\'))' in src,
+          '渲染前没调 _clean_morph_form —— 判据与渲染分叉了')
+    check('AIHelper._usable_morph_form(cleaned)' in src,
+          '剥完标记后没再过一遍占位符判据 —— 剥空的那条会留下来')
+    check('AIHelper.MORPH_MARKUP.sub' in src,
+          '剥标记用的不是 MORPH_MARKUP 常量 —— 又抄了第二份正则')
+    check('\'<[^<>]*>\'' in src or '"<[^<>]*>"' in src,
+          'MORPH_MARKUP 的正则变了 —— `<[^<>]*>` 是「只削最内层」的关键，'
+          '换成 `<.*?>` 会把嵌套模板削坏')
+    #     从内往外循环剥 + 削不动就停（不许截断）
+    check("while '<' in s:" in src,
+          '_clean_morph_form 不循环了 —— 嵌套模板（<ety:der<la:-ārius<id:…>>>）剥不干净')
+    check('if stripped == s:' in src,
+          '_clean_morph_form 没有「削不动就停」—— 配不成对的 `<`（真小于号）会被削坏')
+    rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
+    i9 = rule.find('9. **')
+    item9 = rule[i9:] if i9 >= 0 else ''
+    check('尖括号' in item9,
+          '第 9 条没跟 AI 讲清「段内不该出现尖括号」—— AI 会去解释库的 id')
+
+    # 10.6 数据形态哨兵（**抽样**，每 60 行取 1 行；全表真值在
+    #      tests/measure_internal_markers.py 的 A / B / C 节）。
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    scanned = marked = emptied = 0
+    residual = []
+    for _w, raw in conn.execute(
+            'SELECT word, morphemes FROM words WHERE (rowid % 60) = 0 '
+            "AND morphemes IS NOT NULL AND morphemes != '' AND morphemes != '[]'"):
+        try:
+            ms = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for m in ms:
+            if not isinstance(m, dict) or m.get('type') not in MORPHEME_TYPES:
+                continue
+            f = m.get('form')
+            scanned += 1
+            if not isinstance(f, str) or '<' not in f:
+                continue
+            marked += 1
+            got = clean(f)
+            if not usable(got):
+                emptied += 1
+            # 剥完**不许**还剩配成对的 `<…>`
+            if re.search(r'<[^<>]*>', got):
+                residual.append((f, got))
+    conn.close()
+    check(scanned > 500,
+          '哨兵只扫到 %d 条真词素 —— 抽样太稀，这条节会空转' % scanned)
+    check(marked > 20,
+          '哨兵只碰到 %d 条带标记的 form —— 判据在真库上几乎没生效，'
+          '可能已经被绕过去了' % marked)
+    check(not residual,
+          '剥完还剩配成对的 `<…>`：%r' % (residual[:3],))
+    print('      · 真词素 %d 条 → 带标记 %d 条、剥完变空被剔 %d 条'
+          % (scanned, marked, emptied))
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.53 AI 上下文守卫（9 节）')
+    print('check_ai_context —— V11.54 AI 上下文守卫（10 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -999,6 +1182,7 @@ def main():
     sec7_morpheme_types()
     sec8_trivial_morph()
     sec9_placeholder_forms()
+    sec10_internal_markers()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])

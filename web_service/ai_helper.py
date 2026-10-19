@@ -123,14 +123,17 @@ DEEP_ANALYSIS_RULE_V115 = """【V11.5 严格性总纲 - 最高优先级，必须
 8. **回答结构**：先给基于数据的核心结论，再展开分析；不要写"好的""当然可以"之类客套话。
    无话可说时就直说"数据库中没有相关信息"，不要硬凑篇幅。
 
-9. **【词素切分】段只列真正的构词成分**：段内每条都带 root / prefix / suffix 标注。
+9. **【词素切分】段只列真正的构词成分**：段内每条都带 root / prefix / suffix 标注，
+   且**已经剥掉了库里的模板标记**（`-er<id:occupation>` 只显示 `-er`）——
+   段内不该出现尖括号，看见了也不要去解释它，那是库的**义项 id / 词源模板 /
+   异体 / 释义**等内部记号，不是词素怎么写。
    库里另有四类东西**不是构词分析**，**不会出现在该段**，别拿它们当词素去讲：
    · 屈折与异体形式（`take → takes`、`three → thre`）；
    · 平凡记录 —— 单词素且就是该词本身或其词干
      （`three → three`、`gives → give`、`places → place`）；
    · 占位符 —— 一个字母/数字都没有的形式
      （`decision → ine-pro + *kh₂eyd- + -` 末尾那个 `-`、`rickshaw → -`）；
-   · 前三类的计数视图（词素数 / PRS特征 / 切分）。
+   · 前三类（以及剥完就空了的内部标记）的计数视图（词素数 / PRS特征 / 切分）。
    因此**该段为空 = 库里这个词没有可讲的结构**，直说没有，
    不要用【词源】或【补充数据】里的东西顶替，也不要自己去猜词素。
    要讲屈折变化，用【补充数据】里 ECDICT 的变形。
@@ -928,6 +931,45 @@ class AIHelper:
         """
         return len(forms) == 1 and AIHelper._is_inflection_of(word, forms[0])
 
+    # 词素 form 里的**模板标记**。Wiktionary 用 `<…>` 装义项 id、词源模板、异体、
+    # 释义、语言码；库里还残留 HTML（`<i class=…>` / `<hiero>`）—— 同一类东西：
+    # 都**不是词素怎么写**，只是给程序看的元数据。
+    # 判据是形态（见到 `<…>` 就剥），**不是**「哪些 key 要剥」的清单 —— 清单不会自己长。
+    MORPH_MARKUP = re.compile(r'<[^<>]*>')
+
+    @staticmethod
+    def _clean_morph_form(form):
+        """剥掉 form 里的模板 / HTML 标记，只留词素的**书写形式**。
+
+        实测真词素 319,072 条里有 **15,672 条（4.91%）**带尖括号，形状 **20 种**：
+
+            -er<id:occupation>                  la:-a<id:nominal>
+            grc:-α<id:o-grade>                  la:-āris<t:of, pertaining to>
+            enm:-an<ety:der<fro:-ain>>          -n't<alt:-n’t>
+            -o-<id:connective><pos:interconsonantal interfix>
+            <i class="latn mention" lang="egy">ꜣḫ-n-jtn</i>
+            <hiero>ab-b-dw:o49</hiero>
+
+        尖括号里没有一个字是词素的写法，所以对 AI 来说 `-er<id:occupation>`
+        和 `grammer 由 -er<id:occupation> 构成` 一样是句废话 —— 它连
+        「这是个后缀」都得靠猜。剥完剩下的 `-er` / `la:-āris` / `grc:-α` 才是词素。
+
+        ⚠️ 嵌套的必须**从内往外循环剥**：`enm:-arie<ety:der<la:-ārius<id:adjective>>>`
+           只跑一次 `<[^<>]*>` 会把最外层削成 `enm:-arie<id:adjective>>>`。
+           循环到「再也削不动」为止；最后若还剩配不成对的 `<`（源数据残缺），
+           **原样返回**，不擅自截断 —— 截断会造出一个看着像词素的假词。
+
+        ⚠️ 剥完可能变空（`<alt:beatals><ety:af<beat all><-s<id:plural>>>`），
+           交给 `_usable_morph_form` 复判，不在本函数里顺手判一次（铁律 1）。
+        """
+        s = '' if form is None else str(form)
+        while '<' in s:
+            stripped = AIHelper.MORPH_MARKUP.sub('', s)
+            if stripped == s:
+                break  # 还有 `<` 但配不成对 → 源数据残缺，原样返回
+            s = stripped
+        return s
+
     @staticmethod
     def _usable_morph_form(form):
         """这条 form 能不能当词素讲 —— 占位符（`decision → … + -`）不算。
@@ -976,6 +1018,16 @@ class AIHelper:
         ⚠️ V11.53 起还要剔**占位符 form**（`decision → ine-pro + *kh₂eyd- + -`
            末尾那个 `-`，以及 `rickshaw → -`）。同一个规矩：某个 source 剩下的
            词素一条都说不通时，它在这一段里**整源不出**（词素行 + 详情行）。
+
+        ⚠️ V11.54 起 form 先**剥模板标记**再判：`-er<id:occupation>` → `-er`。
+           尖括号里是义项 id / 词源模板 / 异体 / 释义 / 语言码 / HTML 残留，
+           共 **15,672 条（真词素的 4.91%）**、**20 种**形状，
+           **没有一个是词素怎么写**。
+           ⚠️ 剥掉的里面有 **1,732 条是释义性内容**（`<t:of, pertaining to>` /
+              `<pos:suffix forming abstract nouns>` / `<gloss:…>` / `<lit:…>`）——
+              这是**主动丢掉的信息**，不是噪声：这一段讲的是「词由什么构成」，
+              一个 `+` 连接的列表里只有 11% 的元素夹着英文释义反而读不通。
+              丢什么、丢多少，在总纲第 9 条里讲一次（隐藏必须报数）。
         """
         lines = []
         # 记录「这一段一句话都说不上来」的 source。**不出词素行 ⇔ 不出详情行**：
@@ -990,11 +1042,17 @@ class AIHelper:
             # V11.51：只留**真词素**。kaikki 那 58 万行是屈折 / 异体形式，
             # 挂在「词素切分」标题下会让 AI 把 `take → takes` 讲成词素切分。
             # V11.53：占位符也不是词素。
-            # 两条剔的量都不逐词报（那样 prompt 反而变长），改在总纲第 9 条讲一次。
-            forms = [m.get('form', '') for m in mlist
-                     if isinstance(m, dict)
-                     and m.get('type') in MORPHEME_TYPES
-                     and AIHelper._usable_morph_form(m.get('form'))]
+            # V11.54：form 里的 `<…>` 是模板标记，先剥掉再判它是不是词。
+            # 三条剔的量都不逐词报（那样 prompt 反而变长），改在总纲第 9 条讲一次。
+            forms = []
+            for m in mlist:
+                if not isinstance(m, dict):
+                    continue
+                if m.get('type') not in MORPHEME_TYPES:
+                    continue
+                cleaned = AIHelper._clean_morph_form(m.get('form'))
+                if AIHelper._usable_morph_form(cleaned):
+                    forms.append(cleaned)
             if not forms:
                 silent.add(m_src)
                 continue
