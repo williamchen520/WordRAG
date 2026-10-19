@@ -84,7 +84,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.62'
+API_VERSION = 'V11.63'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -749,6 +749,10 @@ def query_word_metadata(conn, word):
         'sources': {},
         'merged': {
             'pos_list': [],
+            # V11.63：与 pos_list **同序对齐**的中文标签（pos_list 归一后去重，这里按同一个
+            # 列表生成）。前端顶部词性标签与行内 `def.pos` 都靠它显示中文，**不再自己存一份
+            # 英文→中文映射**（铁律 1：词性唯一权威仍是 pos_norm.pos_label）。
+            'pos_labels': [],
             'pronunciation': [],
             'definitions': [],
             'examples': [],
@@ -849,6 +853,9 @@ def query_word_metadata(conn, word):
         if not result['merged']['etymology_text'] and metadata['etymology_text']:
             result['merged']['etymology_text'] = metadata['etymology_text']
 
+    # V11.63：词性中文标签（与 pos_list 同序）。`pos_label()` 对没把握的值**原样返回**，
+    # 所以前端拿到的可能是 'encl' 这种码 —— 那是「宁可不译，不许猜」，不是漏配。
+    result['merged']['pos_labels'] = [pos_label(p) for p in result['merged']['pos_list']]
     _finalize_def_tags(result, def_tags, tags_available)
     return result
 

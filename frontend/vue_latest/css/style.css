@@ -538,6 +538,16 @@ body {
     background: #e8eaed;
 }
 
+/* V11.63：翻译模式选择（关 / 按需 / 总是）。沿用 .action-btn 的外观，
+   只补齐 <select> 的原生差异（默认箭头 + 字体不继承）。 */
+.action-btn.translate-mode-select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 10px;
+    font-family: inherit;
+    cursor: pointer;
+}
+
 .highlight-btn {
     background: linear-gradient(135deg, #667eea, #764ba2);
     color: white;

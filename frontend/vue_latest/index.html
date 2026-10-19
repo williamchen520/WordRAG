@@ -202,8 +202,20 @@
                                     </button>
                                 </div>
                                 <div class="word-actions">
-                                    <button @click="toggleBilingual" :class="['action-btn', { active: showBilingual }]" title="显示/隐藏中文翻译">
-                                        {{ showBilingual ? '🌐 双语中' : '🌐 双语' }}
+                                    <!-- V11.63：翻译从「显示开关」升级为「三态 + 请求闸门」。
+                                         模式只管「什么时候发请求」；能不能翻永远在。 -->
+                                    <select
+                                        :value="translateMode"
+                                        @change="setTranslateMode($event.target.value)"
+                                        class="action-btn translate-mode-select"
+                                        title="翻译模式：关 / 按需（默认，点了才翻）/ 总是（换词自动翻）。选择会记住。"
+                                    >
+                                        <option value="off">🌐 翻译：关</option>
+                                        <option value="ondemand">🌐 翻译：按需</option>
+                                        <option value="always">🌐 翻译：总是</option>
+                                    </select>
+                                    <button @click="onTranslateButton" :class="['action-btn', { active: showBilingual }]" :title="translateButtonTitle">
+                                        {{ translateButtonLabel }}
                                     </button>
                                     <button @click="toggleVocabBook" :class="['action-btn', { active: inVocabBook }]"
                                             title="加入 / 移出单词本（与「📚 单词本」标签页是同一份数据）">
@@ -218,10 +230,10 @@
                                 </div>
                             </div>
 
-                            <!-- 词性标签 -->
+                            <!-- 词性标签（V11.63：显示中文，来自后端 pos_labels） -->
                             <div v-if="posList.length > 0" class="pos-tags">
                                 <span v-for="pos in posList" :key="pos" class="pos-tag">
-                                    {{ pos }}
+                                    {{ posZh(pos) }}
                                 </span>
                             </div>
 
@@ -268,7 +280,7 @@
                                             <span
                                                 v-if="!hasMultipleDefinitionGroups && def.pos"
                                                 class="def-pos"
-                                            >{{ def.pos }}</span>
+                                            >{{ posZh(def.pos) }}</span>
                                             <div class="def-body">
                                                 <span class="def-text">{{ def.text }}</span>
                                                 <span

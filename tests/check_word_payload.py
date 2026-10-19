@@ -18,8 +18,12 @@
 不做阈值断言（比如「响应必须 < 40 KB」）：样本一换就假红，属于脆断言。
 体积只**打印**，不判定。
 
+V11.63 追加 §5：`merged.pos_labels` 与 `merged.pos_list` **同序等长**，
+且「有中文的必须真换成中文、没中文的必须原样」（前端顶部词性标签靠它显示中文，
+标签只能来自后端 pos_norm.pos_label，前端不许自己存第二份映射）。
+
 用法：
-    ./venv_rag/Scripts/python.exe tests/check_word_payload.py     # 4 节
+    ./venv_rag/Scripts/python.exe tests/check_word_payload.py     # 5 节
 """
 import json
 import os
@@ -65,7 +69,7 @@ def call(word):
 
 def main():
     print('=' * 68)
-    print('词条详情响应载荷守卫（V11.62）')
+    print('词条详情响应载荷守卫（V11.62 / V11.63）')
     print('=' * 68)
 
     # ─────────────────────────────── §1 该没的真的没了
@@ -149,6 +153,44 @@ def main():
     print('   ⚠️ 两个分母别混：整条 HTTP 响应还含 relations_by_source（≈60%）+')
     print('      relations_flat（≈40%），按那个口径它只占 **2.7%**（12 词样本 64.5 / 2,430 KB）——')
     print('      所以删它的理由是「零消费」，不是「它大」。')
+
+    # ─────────────────────────────── §5 词性中文标签（V11.63）
+    # 前端顶部词性标签与行内 def.pos 都改成显示中文，标签**只能来自后端**
+    # （pos_norm.pos_label 是词性的唯一权威）。所以这里钉三件事：
+    #   1) merged.pos_labels 必须存在，且与 merged.pos_list **同序等长** —— 前端是按下标配的；
+    #   2) 有中文的值必须真的换成中文（不能原样回英文码），没中文的必须原样（不许编）；
+    #   3) 判据自检：直接拿 pos_label() 对同一个码算一遍，两边必须一致。
+    sec('§5 词性中文标签与 pos_list 同序对齐（V11.63）')
+    import pos_norm  # noqa: E402  （sys.path 已含 web_service）
+    seen_codes = 0
+    for w, r in results.items():
+        m = r.get('merged') or {}
+        codes = m.get('pos_list') or []
+        labels = m.get('pos_labels')
+        ok(isinstance(labels, list), '§5.1 %s 没有 merged.pos_labels（前端会退回英文码）' % w)
+        if not isinstance(labels, list):
+            continue
+        ok(len(labels) == len(codes),
+           '§5.2 %s pos_labels 与 pos_list 不等长（%d vs %d）—— 前端按下标配会错位'
+           % (w, len(labels), len(codes)))
+        for i, code in enumerate(codes):
+            if i >= len(labels):
+                continue
+            lab = labels[i]
+            ok(bool(lab), '§5.3 %s 第 %d 个词性 %s 的标签是空的' % (w, i, code))
+            expect = pos_norm.pos_label(code)
+            ok(lab == expect,
+               '§5.4 %s 第 %d 个词性 %s 的标签 %r 与 pos_label() 算出的 %r 不一致'
+               % (w, i, code, lab, expect))
+            if code not in pos_norm.POS_LABELS:
+                ok(lab == code,
+                   '§5.5 %s 没配中文的词性 %s 被译成了 %r —— 铁律：宁可不译，不许猜'
+                   % (w, code, lab))
+            seen_codes += 1
+    ok(seen_codes > 0, '§5.6 一个词性都没看到（本节空转，判绿无效）')
+    # 判据自检：中文标签映射本身得真的在起作用（不是整表空转）
+    ok(pos_norm.pos_label('noun') == '名词' and pos_norm.pos_label('adj') == '形容词',
+       '§5.7 判据自检失败：pos_label() 连 noun/adj 都译不出来')
 
     print('\n' + '=' * 68)
     if FAIL:

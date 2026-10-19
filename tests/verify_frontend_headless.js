@@ -2907,6 +2907,9 @@ async function checkPolysemyGroups() {
     // 初始可见 0,1,10,11 —— 先按可见集合翻一遍
     await ex.translateVisibleDefinitions();
     const before = bodies.length;
+    // V11.63：补翻只在「正在显示中文」时发生 —— 按需模式下点「展开释义」不该偷偷发请求
+    // （这是本版的核心改动之一）。所以这里显式把模式置成 always，本节测的是「补翻」本身。
+    ex.translateMode.value = 'always';
     await ex.toggleAllDefinitionGroups();      // 展开全部 → 12,13,14 变可见
     await new Promise((r) => setTimeout(r, 0));
     const after = bodies.slice(before);
@@ -2928,6 +2931,7 @@ async function checkPolysemyGroups() {
     if (ex.isDefTranslationPending(0) || ex.isDefTranslationPending(14)) {
         say('  FAIL 翻译完成后 pendingDefs 没清干净'); ok = false;
     }
+    ex.translateMode.value = 'ondemand';       // 复位：后面的小节回到默认「按需」
 
     // ---- 22.9 异常输入：wordInfo 为空不许抛（computed 吞错会变成 null） ----
     ex.wordInfo.value = null;
@@ -4222,6 +4226,203 @@ function checkGraphRingLayout() {
     return true;
 }
 
+// ==================== V11.63：翻译三态与请求闸门 ====================
+// 动机：V11.3 起 `showBilingual` 只是**显示开关** —— 换词时 translateDetailContent()
+// 是无条件调用的，把它关掉只是把中文藏起来，请求照发（实测每换一次词 7 条：
+// 4 条可见释义 + 2 条例句 + 1 条词源）。V11.63 把「显示」与「请求」拆开。
+// 本节钉住：
+//   32.1 按需（默认）：换词 0 请求；点「翻译本词」才请求；收起 / 再展开不重复请求
+//   32.2 总是：换词即请求
+//   32.3 关：不请求不显示，但按钮一次点击就回到「按需」并立刻翻译（能力常驻）
+//   32.4 模式落 localStorage；非法值不许改状态
+//   32.5 词性中文来自后端 pos_labels，查不到就原样显示那个码（不猜）
+async function checkTranslateMode() {
+    say('\n=== 32) 翻译三态与请求闸门（V11.63）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const KEY = 'etymology_translate_mode';
+    const sent = [];
+    const json = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+
+    const wordPayload = () => ({
+        word: 'happy',
+        metadata: {
+            merged: {
+                pos_list: ['adj'],
+                pos_labels: ['形容词'],
+                definitions: [
+                    { pos: 'adj', text: 'Feeling pleasure and enjoyment.' },
+                    { pos: 'adj', text: 'Fortunate; lucky.' }
+                ],
+                examples: ['She was happy to see him.'],
+                etymology_text: 'From Middle English happy.'
+            },
+            entries: [{ source: 'kaikki', pos: ['adj'], pos_labels: ['形容词'],
+                        pos_rank: 0, def_indices: [0, 1] }]
+        },
+        sources: {},
+        relations_by_source: {},
+        relations_flat: {}
+    });
+
+    // 空壳响应：handleSearch 还会顺手拉搭配 / 共现 / ECDICT，给它们一个合法空形状，
+    // 免得本节被不相干的模块报错干扰（本节只数 /api/translate）。
+    const emptyOk = () => ({
+        success: true, items: [], data: [], relations: [], sources: {}, stats: {},
+        meta: {}, total: 0, relations_by_source: {}, relations_flat: {}
+    });
+
+    global.fetch = (url, opts) => {
+        const u = String(url);
+        if (u.indexOf('/api/translate') !== -1) {
+            const text = (opts && opts.body) ? JSON.parse(opts.body).text : '';
+            sent.push(text);
+            return json({ translation: 'zh:' + text, success: true, source: 'stub' });
+        }
+        if (u.indexOf('/api/word/') !== -1) return json(wordPayload());
+        return json(emptyOk());
+    };
+
+    const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
+    // 「换一次词」= 换上词条 + 复位缓存 + 走闸门。这三步就是 handleSearch 里跟翻译相关的
+    // 全部动作；handleSearch 后面还牵着图谱渲染（无头里是桩），所以这里直接调闸门函数，
+    // 「闸门确实挂在 handleSearch 上」由 32.0 静态钉住（行为 + 位置两头都验）。
+    const load = async () => {
+        sent.length = 0;
+        ex.wordInfo.value = wordPayload();
+        ex.resetDetailTranslation();
+        ex.applyTranslateModeOnWordLoad();
+        await settle();
+    };
+
+    // ---- 32.0 闸门必须真的挂在 handleSearch 上（位置断言） ----
+    try {
+        const src = fs.readFileSync(path.join(__dirname, '..', 'frontend/vue_latest/js/app.js'), 'utf8');
+        const i = src.indexOf('var handleSearch = function');
+        const j = i >= 0 ? src.indexOf('\n        };', i) : -1;
+        const seg = (i >= 0 && j > i) ? src.slice(i, j) : '';
+        if (!seg) {
+            say('  FAIL 找不到 handleSearch 的函数体（源码改了形状？）'); ok = false;
+        } else if (seg.indexOf('applyTranslateModeOnWordLoad()') < 0) {
+            say('  FAIL handleSearch 没调 applyTranslateModeOnWordLoad() —— 闸门没挂上换词路径');
+            ok = false;
+        } else if (seg.indexOf('translateDetailContent()') >= 0) {
+            say('  FAIL handleSearch 里仍有裸的 translateDetailContent() —— 换词会绕开闸门');
+            ok = false;
+        } else {
+            say('  OK   闸门挂在 handleSearch 上（且没有裸调用绕过它）');
+        }
+    } catch (e) { say('  FAIL 32.0 抛错: ' + e.message); ok = false; }
+
+    // ---- 32.1 按需：换词不请求；点了才请求；收起/再开不重复请求 ----
+    try {
+        ex.setTranslateMode('ondemand');
+        await load();
+        if (sent.length !== 0) {
+            say('  FAIL 按需模式换词就发了 ' + sent.length + ' 条翻译请求（闸门没生效）'); ok = false;
+        } else if (ex.showBilingual.value !== false) {
+            say('  FAIL 按需模式没点就显示了中文栏'); ok = false;
+        } else {
+            say('  OK   按需：换词 0 请求，中文栏默认不显示');
+        }
+
+        ex.onTranslateButton();
+        await settle();
+        const first = sent.length;
+        if (first !== 4) {
+            say('  FAIL 点「翻译本词」应翻 4 条（2 释义 + 1 例句 + 1 词源），实际 ' + first); ok = false;
+        } else if (ex.showBilingual.value !== true) {
+            say('  FAIL 点了之后中文栏仍未显示'); ok = false;
+        } else {
+            say('  OK   按需：点一下翻 4 条，中文栏出现');
+        }
+
+        ex.onTranslateButton();       // 收起
+        await settle();
+        if (sent.length !== first) {
+            say('  FAIL 收起中文时又发了 ' + (sent.length - first) + ' 条请求'); ok = false;
+        }
+        if (ex.showBilingual.value !== false) {
+            say('  FAIL 收起后中文栏仍显示'); ok = false;
+        }
+        ex.onTranslateButton();       // 再展开（译文已缓存）
+        await settle();
+        if (sent.length !== first) {
+            say('  FAIL 再展开时重复请求了 ' + (sent.length - first) + ' 条（缓存没起作用）'); ok = false;
+        } else {
+            say('  OK   按需：收起 / 再展开都不重复请求（缓存有效）');
+        }
+    } catch (e) { say('  FAIL 32.1 抛错: ' + e.message); ok = false; }
+
+    // ---- 32.2 总是：换词即请求 ----
+    try {
+        ex.setTranslateMode('always');
+        await load();
+        if (sent.length !== 4) {
+            say('  FAIL 总是模式换词后应翻 4 条，实际 ' + sent.length); ok = false;
+        } else if (ex.showBilingual.value !== true) {
+            say('  FAIL 总是模式换词后中文栏没显示'); ok = false;
+        } else {
+            say('  OK   总是：换词即翻 4 条');
+        }
+    } catch (e) { say('  FAIL 32.2 抛错: ' + e.message); ok = false; }
+
+    // ---- 32.3 关：不请求不显示；但一次点击就能回到可用 ----
+    try {
+        ex.setTranslateMode('off');
+        await load();
+        if (sent.length !== 0) {
+            say('  FAIL 关闭模式仍发了 ' + sent.length + ' 条请求'); ok = false;
+        } else if (ex.showBilingual.value !== false) {
+            say('  FAIL 关闭模式仍显示了中文栏'); ok = false;
+        } else {
+            say('  OK   关：换词 0 请求、中文栏不显示');
+        }
+        ex.onTranslateButton();
+        await settle();
+        if (ex.translateMode.value !== 'ondemand') {
+            say('  FAIL 关闭模式点按钮后应切到 ondemand，实际 ' + ex.translateMode.value); ok = false;
+        } else if (sent.length === 0) {
+            say('  FAIL 关闭模式点按钮后没有立刻翻译（能力被「关」死了）'); ok = false;
+        } else if (ex.showBilingual.value !== true) {
+            say('  FAIL 关闭模式点按钮后中文栏仍不显示'); ok = false;
+        } else {
+            say('  OK   关 ≠ 删除：一次点击回到按需并立刻翻译 ' + sent.length + ' 条');
+        }
+    } catch (e) { say('  FAIL 32.3 抛错: ' + e.message); ok = false; }
+
+    // ---- 32.4 模式落 localStorage；非法值不许改状态 ----
+    try {
+        ex.setTranslateMode('always');
+        const stored = global.localStorage.getItem(KEY);
+        ex.setTranslateMode('bogus-not-a-mode');
+        if (stored !== 'always') {
+            say('  FAIL 模式没写进 localStorage，实际 ' + JSON.stringify(stored)); ok = false;
+        } else if (ex.translateMode.value !== 'always') {
+            say('  FAIL 非法模式值把状态改成了 ' + ex.translateMode.value); ok = false;
+        } else {
+            say('  OK   模式落盘（' + KEY + '=' + stored + '），非法值被忽略');
+        }
+    } catch (e) { say('  FAIL 32.4 抛错: ' + e.message); ok = false; }
+
+    // ---- 32.5 词性中文：来自后端 pos_labels，查不到原样显示 ----
+    try {
+        const zh = ex.posZh('adj');
+        const unknown = ex.posZh('encl');
+        if (zh !== '形容词') {
+            say('  FAIL 词性 adj 应显示「形容词」，实际 ' + JSON.stringify(zh)); ok = false;
+        } else if (unknown !== 'encl') {
+            say('  FAIL 没有中文标签的词性应原样显示，实际 ' + JSON.stringify(unknown)); ok = false;
+        } else {
+            say('  OK   词性中文来自后端（adj → 形容词），没有标签就原样显示');
+        }
+    } catch (e) { say('  FAIL 32.5 抛错: ' + e.message); ok = false; }
+
+    // 复位到默认，别把模式漏给后面
+    ex.setTranslateMode('ondemand');
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -4238,6 +4439,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkUsPron)
     .then(checkRelationTruncation)
     .then(checkGraphRingLayout)
+    .then(checkTranslateMode)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

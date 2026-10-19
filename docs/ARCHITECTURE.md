@@ -13,10 +13,11 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **7.40 万行**（frontend 17,668 = js 9,793 + css 5,276 + html 2,599 /
-  data_processing 11,507 / web_service 9,446 / tests 32,814 / morpheme_processing 1,954 /
-  tools 654 = **74,043**）
-  （2026-10-19 V11.62 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **7.46 万行**（frontend 17,836 = js 9,939 + css 5,286 + html 2,611 /
+  data_processing 11,507 / web_service 9,453 / tests 33,197 / morpheme_processing 1,954 /
+  tools 654 = **74,601**）
+  （2026-10-19 V11.63 实测；V11.63 增量 **74,261 → 74,601（+340）**，基线取自 `c88fa49` 的
+  worktree 实测，不是 V11.62 段的 74,043 —— 拿旧的会算出虚的 +558。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -271,6 +272,14 @@
   ⚠️ 附带一个**分母陷阱**：只算 `metadata` 那一块它占 **35.2%**（6 词 147.0 → 226.8 KB），
   放回整条响应只剩 **2.7%** —— 同一个字段两个分母差 13 倍）
   → **第二十九次递增**，`API_VERSION` = **V11.62**。
+  **V11.63 后端也动了**（`web_api.py` 的 `query_word_metadata`）：`merged` 里补
+  `pos_labels`（与 `pos_list` **同序等长**，复用 `pos_norm.pos_label()` 这一份唯一权威）。
+  前端顶部词性标签与行内 `def.pos` 从此显示中文，**前端不存第二份英文→中文映射**；
+  没配中文的码原样返回（`pos_label()` 的设计就是「宁可不译，不许猜」）。
+  同一版把翻译的**显示**与**请求**拆开：`translateMode` = `off` / `ondemand`（默认）/ `always`，
+  唯一闸门 `applyTranslateModeOnWordLoad()` 只有 `always` 自动翻 —— 旧版在 `handleSearch` 里
+  **无条件**调 `translateDetailContent()`，关掉双语只是「看不见」，请求照发（每词 7 条））
+  → **第三十次递增**，`API_VERSION` = **V11.63**。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，
@@ -1368,6 +1377,17 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     **判据：先 `grep` 消费者（0 命中才能删），再看体积；两者不可互换。**
     ⚠️ 同一个字段**两个分母差 13 倍**（只算 `metadata` 块 = 35.2%，放回整条响应 = 2.7%）——
     **报占比必须同时说清分母**，否则两个都「对」，合起来就是虚报。
+
+41. **「开关」要分两层看：显示开关 ≠ 请求闸门**（V11.63）。
+    `showBilingual` 从 V11.3 起就是个**显示开关**（只挂在模板的 4 个 `v-if` 上），
+    而 `translateDetailContent()` 在 `handleSearch` 里**无条件**调用 —— 所以关掉它
+    只是把中文藏起来，请求一条不少（实测每换一次词 **7 条**、展开分组后 ≈43 条）。
+    **判据：凡是叫「关掉」的开关，必须先证明它真的减少了副作用**（数请求 / 数写库 /
+    数网络），而不是只改了一个 `ref` 的初值。
+    ⚠️ 只改初值、不动调用点 = **假开关**：用户省不到成本，却以为自己被省了 ——
+    这比「没有这个开关」更糟，因为它把「能不能省」这件事从待办里划掉了。
+    ⚠️ 反过来：**默认值可以改，「能力」不能删** —— 三态里 `off` 必须一屏内可切回并立刻可用
+    （见 `docs/TRANSLATION_PLAN.md` §5 判据 1/2/3）。
 
 ---
 

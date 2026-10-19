@@ -36,7 +36,7 @@ var watch = Vue.watch;
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
 // ⚠️ V11.46 那一版两套号第一次分开过（只改前端 → `API_VERSION` 停在 V11.45）。
 //    V11.47 动了后端产物（oewn.db 的索引）与 `/wordnet/status` 的字段，两套号重新对齐。
-var APP_VERSION = 'V11.62';
+var APP_VERSION = 'V11.63';
 
 // ==================== 图谱配置常量 ====================
 
@@ -443,6 +443,38 @@ createApp({
             }
             return result;
         });
+
+        // V11.63：词性的中文标签。**唯一来源是后端**（`merged.pos_labels` /
+        // `entries[].pos_labels`），后端 pos_norm.pos_label() 是词性的唯一权威 ——
+        // 前端不存第二份「英文码→中文」映射表（铁律 1），也不猜：查不到就原样显示那个码
+        // （后端对没把握的值也是原样返回，所以 'encl' 出现是「宁可不译」，不是漏配）。
+        var posZhMap = computed(function() {
+            var map = {};
+            var md = wordInfo.value && wordInfo.value.metadata;
+            var entries = (md && Array.isArray(md.entries)) ? md.entries : [];
+            var raw = getMergedField('pos_list');
+            var labs = getMergedField('pos_labels');
+            var i, j;
+            for (i = 0; i < entries.length; i++) {
+                var ps = (entries[i] && entries[i].pos) || [];
+                var ls = (entries[i] && entries[i].pos_labels) || [];
+                for (j = 0; j < ps.length; j++) {
+                    if (ps[j] && ls[j] && !map[ps[j]]) map[ps[j]] = ls[j];
+                }
+            }
+            if (Array.isArray(raw) && Array.isArray(labs)) {
+                for (i = 0; i < raw.length; i++) {
+                    if (raw[i] && labs[i] && !map[raw[i]]) map[raw[i]] = labs[i];
+                }
+            }
+            return map;
+        });
+
+        function posZh(code) {
+            var c = (code === null || code === undefined) ? '' : String(code).trim();
+            if (!c) return '';
+            return posZhMap.value[c] || c;
+        }
 
         // 释义列表（统一格式化为 {pos, text}）
         var definitionsList = computed(function() {
@@ -1162,9 +1194,12 @@ createApp({
             WordAPI.getWordInfo(word)
                 .then(function(data) {
                     wordInfo.value = data;
-                    // V11.3：换词后重置双语缓存与例句折叠，并自动翻译（默认双语，无需点按钮）
+                    // V11.3：换词后重置双语缓存与例句折叠
                     resetDetailTranslation();
-                    translateDetailContent();
+                    // V11.63：换词后的翻译策略（只有「总是」自动翻）—— 抽成
+                    // applyTranslateModeOnWordLoad() 是为了能被无头验证直接调用：
+                    // handleSearch 后面还牵着图谱渲染，整条链在无头里跑不全。
+                    applyTranslateModeOnWordLoad();
                     // 换词后清空关系筛选（筛选条件跟着上一个词走没有意义）
                     clearRelationFilters();
                     // V11.47：同时复位「已展开」的分页状态（见 resetRelationLimits 的说明）
@@ -1341,10 +1376,45 @@ createApp({
             }, 100);
         });
 
-        // ==================== 单词详情双语翻译（V11.3：默认开启，无需点按钮） ====================
-        var showBilingual = ref(true);          // V11.3 默认双语
+        // ==================== 单词详情双语翻译（V11.63：三态 + 请求闸门） ====================
+        // V11.3 是「默认全自动双语」，但那时 `showBilingual` 只是个**显示开关**：
+        // 换词时 translateDetailContent() 是**无条件**调用的（见 handleSearch），
+        // 把它关掉只是把中文藏起来，请求照发 —— 实测每换一次词 7 条
+        // （4 条可见释义 + 2 条例句 + 1 条词源；`happy`/`bank`/`time`/`dictionary` 都是 7）。
+        // V11.63 把「显示」与「请求」拆成两件事：
+        //   · translateMode = 'off' | 'ondemand'（默认）| 'always'，落 localStorage；
+        //   · **只有 'always'** 才会在换词时自动请求；
+        //   · 'ondemand' 点「翻译本词」才请求 —— 这是翻译记忆（TM）唯一的数据来源；
+        //   · 'off' 不请求也不显示，但那个按钮点一下就能切回 'ondemand' 并立刻翻译
+        //     （能力常驻，见 docs/TRANSLATION_PLAN.md §5 判据 1/2/3）。
+        var TRANSLATE_MODE_KEY = 'etymology_translate_mode';
+        var TRANSLATE_DEFAULT_MODE = 'ondemand';
+        var TRANSLATE_MODES = ['off', 'ondemand', 'always'];
+
+        // 铁律 4：外部数据（localStorage 也算外部）进状态前先验形态 ——
+        // 存了别的值就当没存，绝不把脏值当模式用。
+        function loadTranslateMode() {
+            try {
+                var raw = localStorage.getItem(TRANSLATE_MODE_KEY);
+                if (raw && TRANSLATE_MODES.indexOf(raw) !== -1) return raw;
+            } catch (e) {}
+            return TRANSLATE_DEFAULT_MODE;
+        }
+
+        var translateMode = ref(loadTranslateMode());
+        var zhRequestedForWord = ref(false);   // 按需：本词是否已经点过「翻译本词」
+        var alwaysHidden = ref(false);         // 总是：本词是否临时收起中文（不改变模式）
         var isDetailTranslating = ref(false);
         var translatedDefs = ref({});
+
+        // 「中文栏要不要显示」= 纯派生量，不再是可随手赋值的 ref。
+        // off 一律不显示；always 默认显示（可临时收起）；ondemand 点过才显示。
+        var showBilingual = computed(function() {
+            var m = translateMode.value;
+            if (m === 'off') return false;
+            if (m === 'always') return !alwaysHidden.value;
+            return zhRequestedForWord.value;
+        });
         // V11.34：正在翻译中的释义下标（"翻译中…"只在该显示的时候显示）
         var pendingDefs = ref({});
         var translatedExamples = ref({});
@@ -1391,12 +1461,64 @@ createApp({
             if (changed) translateDetailContent();
         }
 
-        function toggleBilingual() {
-            showBilingual.value = !showBilingual.value;
-            if (showBilingual.value) {
-                translateDetailContent();
-            }
+        function persistTranslateMode() {
+            try { localStorage.setItem(TRANSLATE_MODE_KEY, translateMode.value); } catch (e) {}
         }
+
+        // 切模式（模板 v-model 先改 translateMode，@change 再调这里落盘）。
+        // 也允许显式传值，方便无头测试与将来的设置面板。
+        function setTranslateMode(mode) {
+            if (typeof mode === 'string' && TRANSLATE_MODES.indexOf(mode) !== -1) {
+                translateMode.value = mode;
+            }
+            persistTranslateMode();
+            // 换模式后「本词已请求 / 已收起」都没意义了，复位到该模式的初态
+            zhRequestedForWord.value = false;
+            alwaysHidden.value = false;
+            if (translateMode.value === 'always') translateDetailContent();
+        }
+
+        // 那个 🌐 按钮在不同模式下的语义（同一个按钮，不新增控件）
+        function onTranslateButton() {
+            var m = translateMode.value;
+            if (m === 'off') {
+                // 判据 2：off ≠ 删除 —— 一次点击回到可用状态，并立刻翻译本词
+                translateMode.value = 'ondemand';
+                persistTranslateMode();
+                zhRequestedForWord.value = true;
+                translateDetailContent();
+                return;
+            }
+            if (m === 'always') {
+                alwaysHidden.value = !alwaysHidden.value;
+                if (!alwaysHidden.value) translateDetailContent();
+                return;
+            }
+            // ondemand：点一下翻译本词；再点一下收起（译文已缓存，不会重复请求）
+            zhRequestedForWord.value = !zhRequestedForWord.value;
+            if (zhRequestedForWord.value) translateDetailContent();
+        }
+
+        // V11.63：换词后的翻译策略 —— **唯一**决定「要不要自动请求」的地方。
+        // 旧版在 handleSearch 里无条件调 translateDetailContent()，所以「关掉双语」
+        // 只是不显示，请求照发（每次换词 7 条）。现在只有 always 会自动翻。
+        function applyTranslateModeOnWordLoad() {
+            if (translateMode.value === 'always') translateDetailContent();
+        }
+
+        var translateButtonLabel = computed(function() {
+            var m = translateMode.value;
+            if (m === 'off') return '🌐 打开翻译';
+            if (m === 'always') return alwaysHidden.value ? '🌐 显示中文' : '🌐 隐藏中文';
+            return zhRequestedForWord.value ? '🌐 收起中文' : '🌐 翻译本词';
+        });
+
+        var translateButtonTitle = computed(function() {
+            var m = translateMode.value;
+            if (m === 'off') return '翻译当前关着（能力一直在）：点一下切到「按需」并翻译本词';
+            if (m === 'always') return '总是：换词自动翻译。点一下临时收起 / 显示中文';
+            return '按需：点一下才翻译当前词，换词不会自动请求';
+        });
 
         // V11.3：切换单词时清空上一个词的翻译缓存，并把例句折叠状态复位
         function resetDetailTranslation() {
@@ -1404,6 +1526,10 @@ createApp({
             pendingDefs.value = {};
             translatedExamples.value = {};
             translatedEtymology.value = '';
+            // V11.63：本词的「已请求 / 已收起」跟着词走 —— 换词就复位，
+            // 否则按需模式下换到新词会沿用上一词的「已请求」，等于自动翻译
+            zhRequestedForWord.value = false;
+            alwaysHidden.value = false;
             examplesExpanded.value = false;
             // V11.34：换词后分组展开状态复位（上一个词的组 key 对新词没有意义）
             definitionGroupsExpanded.value = false;
@@ -1482,9 +1608,10 @@ createApp({
         }
 
         // V11.3：展开/收起例句（展开时才补翻剩余例句）
+        // V11.63：没在显示中文时不补翻 —— 展开例句是「多看点例子」，不是「要翻译」
         function toggleExamples() {
             examplesExpanded.value = !examplesExpanded.value;
-            if (examplesExpanded.value) {
+            if (examplesExpanded.value && showBilingual.value) {
                 var promises = translateVisibleExamples();
                 if (promises.length) {
                     isDetailTranslating.value = true;
@@ -1544,18 +1671,19 @@ createApp({
         }
 
         // 展开/收起某一组
+        // V11.63：只有正在显示中文时才补翻（否则「展开释义」会变成一次隐形翻译请求）
         function toggleDefinitionGroup(key) {
             var arr = (expandedDefinitionGroups.value || []).slice();
             var pos = arr.indexOf(key);
             if (pos === -1) arr.push(key); else arr.splice(pos, 1);
             expandedDefinitionGroups.value = arr;
-            translateVisibleDefinitions();
+            if (showBilingual.value) translateVisibleDefinitions();
         }
 
         // 展开/收起其余全部分组
         function toggleAllDefinitionGroups() {
             definitionGroupsExpanded.value = !definitionGroupsExpanded.value;
-            translateVisibleDefinitions();
+            if (showBilingual.value) translateVisibleDefinitions();
         }
 
         function getDefTranslation(index) {
@@ -1717,7 +1845,8 @@ createApp({
             tabs: tabs,
             tagFilter: tagFilter,
             tagOptions: tagOptions,
-            toggleBilingual: toggleBilingual,
+            // V11.63：原 toggleBilingual（纯显示开关）已被 onTranslateButton 取代
+            onTranslateButton: onTranslateButton,
             toggleCategory: toggleCategory,
             toggleExamples: toggleExamples,
             toggleFilterValue: toggleFilterValue,
@@ -1730,6 +1859,15 @@ createApp({
             toggleTagFilter: toggleTagFilter,
             translateDetailContent: translateDetailContent,
             translateVisibleExamples: translateVisibleExamples,
+            // V11.63：翻译三态（off / ondemand / always）+ 请求闸门
+            translateMode: translateMode,
+            setTranslateMode: setTranslateMode,
+            onTranslateButton: onTranslateButton,
+            translateButtonLabel: translateButtonLabel,
+            translateButtonTitle: translateButtonTitle,
+            applyTranslateModeOnWordLoad: applyTranslateModeOnWordLoad,
+            // V11.63：词性中文标签（唯一来源是后端 pos_labels）
+            posZh: posZh,
             translatedDefs: translatedDefs,
             translatedEtymology: translatedEtymology,
             translatedExamples: translatedExamples,
@@ -2310,13 +2448,19 @@ createApp({
                     });
             },
 
-            // 单词详情双语翻译（V11.3：默认双语 + 例句折叠）
+            // 单词详情双语翻译（V11.63：三态 + 请求闸门；例句折叠仍归这里）
             showBilingual: showBilingual,
             isDetailTranslating: isDetailTranslating,
             translatedDefs: translatedDefs,
             translatedExamples: translatedExamples,
             translatedEtymology: translatedEtymology,
-            toggleBilingual: toggleBilingual,
+            // V11.63：原来的 toggleBilingual（只切显示）换成 onTranslateButton（按模式决定动作）
+            translateMode: translateMode,
+            setTranslateMode: setTranslateMode,
+            onTranslateButton: onTranslateButton,
+            translateButtonLabel: translateButtonLabel,
+            translateButtonTitle: translateButtonTitle,
+            applyTranslateModeOnWordLoad: applyTranslateModeOnWordLoad,
             translateDetailContent: translateDetailContent,
             // V11.19：换词清空（含清掉上一次的失败标记）也暴露出来，与 ctx 保持一致
             resetDetailTranslation: resetDetailTranslation,
@@ -2329,6 +2473,8 @@ createApp({
             visibleExamples: visibleExamples,
             hiddenExamplesCount: hiddenExamplesCount,
             toggleExamples: toggleExamples,
+            // V11.63：词性中文标签（模板顶部的词性标签与行内 def.pos 都用它）
+            posZh: posZh,
 
             // 构词法分析（V11.6）
             morphologyLoading: morphologyLoading,
