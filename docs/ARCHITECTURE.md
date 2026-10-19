@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **7.04 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
-  data_processing 11,507 / web_service 9,036 / tests 29,660 / morpheme_processing 1,954 /
-  tools 654 = **70,447**）
-  （2026-10-19 V11.58 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
+- **规模**：约 **7.13 万行**（frontend 17,636 = js 9,785 + css 5,276 + html 2,575 /
+  data_processing 11,507 / web_service 9,208 / tests 30,335 / morpheme_processing 1,954 /
+  tools 654 = **71,294**）
+  （2026-10-19 V11.59 实测。口径：前端 = `frontend/` 下 `.js`+`.css`+`.html`；
   后端目录只数 `.py`；均**不含 `archive/` / `data/` / `logs/` / `venv_rag/`**。
   **复现：`./venv_rag/Scripts/python.exe tests/measure_code_size.py`**（V11.36 起有脚本，
   不再靠手抄 —— 上一版这里写的 shell 管道在 Windows 下会被反斜杠转义吃掉）
@@ -228,6 +228,18 @@
   453,583 行 AI 看不到」**是旧结论** —— 它早被导成 `relations` 里
   `etymology_relation` 类型 **1,530,274 行**，4,000 词逐词对账一致）
   → **第二十五次递增**，`API_VERSION` = **V11.58**。
+  **V11.59 又动了后端**（`ai_helper.py` 把 `_build_citations` 里两个**局部字面量**上限
+  提为模块常量 `CITATION_CAP_PER_TYPE=5` / `CITATION_CAP_TOTAL=20`，新增
+  `_build_citation_stats()`（**同一套循环再不截断地走一遍**，判据只有一份）与
+  `_render_citation_boundary()` 纯函数，`_inject_citations` 多一个 `citation_stats` 参数、
+  被截断时在【可引用数据】之后、【请回答】之前插一段**【引用边界】**；
+  `/api/ask` 新增 `citation_stats` 字段；⚠️ 实测（300 个关系最多的词）真截断 **97.0%**、
+  300/300 个词全被截、**93.7% 的词至少有一个关系类型一条都没进**，去重吃掉 0 条
+  （**截断与去重必须分两个数报**）；⚠️ 每类 5 条是按 **`relation_type` 的字母序**取的
+  （`SELECT * FROM relations WHERE word = ?` 无 `ORDER BY`，走 `idx_relations_word_type`），
+  本版**不换顺序、只说出来**；⚠️ 总数 20 会**饿死用户问的第二个词** ——
+  最常用 60 个词里 **58 个（96.7%）单靠自己就吃满 20 条**）
+  → **第二十六次递增**，`API_VERSION` = **V11.59**。
   **V11.46 没有任何后端改动**（只改前端两处：`index.html` 的 in-DOM 模板少一个 `]`、
   搭配语料名改读 `stats.corpus`）—— 那一版做的是**真实浏览器验收**（V11.32～V11.45），
   修的是**整站白屏**：那个 `]` 让 Vue 的**整份**模板编译失败，`App` 拿不到 render 函数，
@@ -1268,6 +1280,31 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     453,583 行 AI 看不到」，实测它早被 `build_unified_index_v2.py:559` 导成 `relations` 里
     `etymology_relation` 类型 **1,530,274 行**，抽 4,000 个词逐词对账**完全一致** ——
     **清单本身也会过时，动手前先量一遍它**。
+
+36. **「截断」和「去重」必须是两个数，混在一起就是虚报损失**（V11.59）。
+    `_build_citations` 的两个上限（每类 5 / 总 20）以前是**函数里的局部字面量**，
+    砍掉多少**一个字都不说** —— AI 拿到一份「看起来很完整」的列表，
+    于是把「**引用列表里没有**」讲成「**数据库里没有**」。实测（300 个关系最多的词）：
+    能引用 **195,665**、只给 **5,858**、**真截断 97.0%**、**300/300 个词全被截**、
+    **93.7% 的词至少有一个关系类型一条都没进**。⚠️ 同时去重（`seen`）吃掉的**只有 0 条** ——
+    因为 `slot` 恒等于 `f"{src} / {rel_type}"`，dedup key 里已经有 `(src, rel_type)`，
+    它只能抓到完全重复的行。**把 0 混进 189,807 里就是虚报**（铁律 38 的形态）。
+    ⚠️ 另外两件必须一起说：① 每类 5 条是按 **`relation_type` 的字母序**取的
+    （`SELECT * FROM relations WHERE word = ?` 无 `ORDER BY`，走 `idx_relations_word_type`
+    → `antonym` 永远第一、`derivation` 永远第二、`synonym` 永远最后），**不是价值序**；
+    ② 总数 20 会**饿死用户问的第二个词**（最常用 60 个词里 **58 个 = 96.7%** 单靠自己就吃满）。
+    **判据：凡是「有上限」，就必须同时输出 `available / kept / dropped` 三个数，
+    且 `kept + dropped == available` 由守卫钉住；没截断时**不许**打空标题。**
+
+37. **假绿检验的「改坏串」必须恰好出现一次，否则 `replace(...,1)` 会打在别人身上**（V11.59）。
+    本版真实事故：A 项的改坏串是 `"            'truncated': dropped > 0,"`（**12 空格**），
+    而 docstring 里有一行 **16 空格**的同一句 —— 前者是后者的**子串**，
+    于是 `str.replace(old, new, 1)` **只替换了第一处 = docstring**，真代码**一个字没动**，
+    驱动器报 MISS 假绿。反向约束同款再犯一次：`GUARD_RELAX` 缩进写成 4 空格（实为 10 空格），
+    「删掉判据」那一刀**一处都没删掉**。
+    **修法（已进共用实现）**：`_falsify_v1126.run_checks` / `reverse_checks` 的预检从
+    「`old` 在不在」升级为「**`old` 必须恰好出现一次**」，多次直接拒绝运行、不改任何文件。
+    这是铁律 39 的变体：**缩进不同的同名行会互相包含**。
 
 ---
 

@@ -237,6 +237,19 @@ EXTRA_CAPS = {
     'polarity': {},
 }
 
+# V11.59：引用条目（`[n]` 那个东西）的两个上限。
+# ⚠️ 这两个数以前是写在 `_build_citations` 里的局部变量，**砍掉了多少一个字都不说** ——
+#    实测（`tests/measure_citation_truncation.py`，300 个关系最多的词）：
+#    能引用 195,665 条，实际只给 **5,858** 条，**真截断 97.0%**，300/300 个词全被截，
+#    **93.7% 的词至少有一个关系类型一条都没进** citations。
+# ⚠️ 而且「每类 5 条」取的是 **`relation_type` 的字母序**前 5 条
+#    （`query_word_info` 的 `SELECT * FROM relations WHERE word = ?` 没有 `ORDER BY`，
+#    实测走 `idx_relations_word_type(word, relation_type)`）——
+#    `antonym` 永远第一、`derivation` 永远第二、`synonym` 永远最后，与信息量无关。
+#    **这不是要改顺序（改顺序是另一个决定），是要把它说出来。**
+CITATION_CAP_PER_TYPE = 5
+CITATION_CAP_TOTAL = 20
+
 # 小库查询模块：能 import 就用，不能就用 None 并**如实报缺失**（不许静默降级）。
 try:
     import zipf as _zipf_q
@@ -2249,14 +2262,17 @@ class AIHelper:
                                    for k in EXTRA_SOURCE_ORDER}
 
         # 4. V11.2 引用来源：从 word_infos 中提炼各源-分类槽-词条三元组
+        #    V11.59：同时算出「砍了多少」—— 两个上限以前是静默的。
         citations = self._build_citations(word_infos)
+        citation_stats = self._build_citation_stats(word_infos)
 
         # 5. V11.2 构词法摘要：morpholex 词素切分 + variant_rules 前后缀识别
         morphology = self._build_morphology_summary(word_infos)
 
         # 6. 构建上下文（原始），再注入 V11.2 引用规则 + 可引用数据 + 构词法数据
         context = self.build_context(question, keywords, word_infos, extras=extras)
-        context = self._inject_citations(context, citations, morphology)
+        context = self._inject_citations(context, citations, morphology,
+                                         citation_stats=citation_stats)
 
         # 7. 调用 LLM
         answer = self.call_qwen_api(context)
@@ -2269,6 +2285,9 @@ class AIHelper:
             'question': question,
             'answer': answer,
             'citations': citations,
+            # V11.59：引用条目被截断了多少 —— 前端目前不消费它，但 API 必须说出来
+            # （「隐藏必须报数」，铁律 2）。
+            'citation_stats': citation_stats,
             'morphology': morphology,
             'keywords': keywords,
             'question_type': q_type,
@@ -2282,17 +2301,21 @@ class AIHelper:
     def _build_citations(self, word_infos):
         """
         V11.2：从查询到的单词中提炼可引用条目（去重 + 限流）
+        V11.59：限流**必须报数** —— 见下面三个常量的说明。
 
         Returns:
-            list[dict]: [{index, source, slot, word, target, relation_type}, ...]
-                每个关系类型最多 5 条，总数上限 20
+            list[dict]: [{index, source, slot, word, target, relation_type, truncated}]
+                每个关系类型最多 `CITATION_CAP_PER_TYPE` 条，总数上限 `CITATION_CAP_TOTAL`。
+                ⚠️ 被截断的条目**不是**用 `truncated` 标出来的（它们根本不在返回里）——
+                   每条都带 `truncated: False`，真正的报数走 `_build_citation_stats()`。
+                   这样 `citations` 的结构对前端保持向后兼容。
         """
         if not word_infos:
             return []
         seen = set()
         out = []
-        cap_per_type = 5
-        cap_total = 20
+        cap_per_type = CITATION_CAP_PER_TYPE
+        cap_total = CITATION_CAP_TOTAL
         for info in word_infos:
             if not info or 'error' in info:
                 continue
@@ -2318,10 +2341,105 @@ class AIHelper:
                         'word': word,
                         'target': target,
                         'relation_type': rel_type,
+                        'truncated': False,
                     })
                     if len(out) >= cap_total:
                         return out
         return out
+
+    def _build_citation_stats(self, word_infos):
+        """
+        V11.59：`_build_citations` 到底砍了多少 —— **同一套循环，按不截断重算一遍**。
+
+        ⚠️ **为什么是「再走一遍」而不是「在截断时顺手计数」**：
+           引用条目 `_build_citations` 与这份统计必须是**同一条判据**（铁律 1）。
+           如果在截断分支里顺手 `+= 1`，两处逻辑就会各自演化；
+           这里复用的只有 `_citation_entries()` 这一个生成器，
+           「取前 N 条」和「全都要」都建立在它之上 —— 判据只有一份。
+
+        Returns:
+            dict: {
+                'cap_per_type': 5, 'cap_total': 20,
+                'available': 该次查询**能**引用的条目数（去重后、不截断）,
+                'kept': 实际进入 citations 的条数,
+                'dropped_per_type': 因「每类 5 条」被砍,
+                'dropped_total': 因「总数 20 条」被砍,
+                'dropped': 两者之和,
+                'truncated': dropped > 0,
+                'types_total' / 'types_kept' / 'types_starved':
+                    该词有哪些关系类型 / 其中有几条进了 citations / 几条一条没进,
+                'order': 'alphabetical'（relation_type 的字母序，**不是**价值序）,
+            }
+        """
+        if not word_infos:
+            return {'cap_per_type': CITATION_CAP_PER_TYPE,
+                    'cap_total': CITATION_CAP_TOTAL,
+                    'available': 0, 'kept': 0, 'dropped_per_type': 0,
+                    'dropped_total': 0, 'dropped': 0, 'truncated': False,
+                    'types_total': 0, 'types_kept': 0, 'types_starved': 0,
+                    'order': 'alphabetical'}
+
+        seen = set()
+        available = 0
+        kept = 0
+        drop_pt = 0
+        drop_total = 0
+        hit_total = False
+        types_total = 0      # 该词**真的有条目**的关系类型数
+        got = {}             # 其中进了 citations 的（type -> 条数）
+        for info in word_infos:
+            if not info or 'error' in info:
+                continue
+            word = info.get('word', '')
+            relations = info.get('relations', {}) or {}
+            for rel_type, rel_list in relations.items():
+                type_available = 0
+                type_kept = 0
+                count = 0
+                for r in (rel_list or []):
+                    target = (r or {}).get('target', '')
+                    src = (r or {}).get('source', '')
+                    slot = (r or {}).get('slot', '') or f"{src} / {rel_type}"
+                    key = (src, slot, word, target, rel_type)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    available += 1
+                    type_available += 1
+                    if count >= CITATION_CAP_PER_TYPE:
+                        drop_pt += 1
+                        continue
+                    if hit_total:
+                        drop_total += 1
+                        continue
+                    count += 1
+                    type_kept += 1
+                    kept += 1
+                    if kept >= CITATION_CAP_TOTAL:
+                        hit_total = True
+                # ⚠️ 分母只数「真的有条目」的类型：`relations` 里可能挂着空列表，
+                #    把空列表算进分母会让 `types_starved` 虚高（第一版就错在这里：
+                #    `take` 实有 10 个类型、却报成「12 个里 7 个没进」）。
+                if type_available:
+                    types_total += 1
+                    if type_kept:
+                        got[rel_type] = got.get(rel_type, 0) + type_kept
+
+        dropped = drop_pt + drop_total
+        return {
+            'cap_per_type': CITATION_CAP_PER_TYPE,
+            'cap_total': CITATION_CAP_TOTAL,
+            'available': available,
+            'kept': kept,
+            'dropped_per_type': drop_pt,
+            'dropped_total': drop_total,
+            'dropped': dropped,
+            'truncated': dropped > 0,
+            'types_total': types_total,
+            'types_kept': len(got),
+            'types_starved': max(0, types_total - len(got)),
+            'order': 'alphabetical',
+        }
 
     # V11.2 常见英文前后缀兜底（仅当 variant_rules 为空时使用）
     _COMMON_EN_SUFFIXES = [
@@ -2438,12 +2556,61 @@ class AIHelper:
                 })
         return {'items': items} if items else None
 
-    def _inject_citations(self, context, citations, morphology):
+    def _render_citation_boundary(self, stats):
+        """
+        V11.59：把「引用条目被截断了多少」渲染成 prompt 里的一段 —— 纯函数，可单独测。
+
+        ⚠️ **为什么必须说出来**：`_build_citations` 只给 20 条，而实测（300 个关系最多的词）
+           能引用 195,665 条、实际只给 5,858 条（**真截断 97.0%**）。
+           以前 AI 只看到一份「完整感的」列表，于是会把「引用列表里没有」讲成
+           「数据库里没有」——**这就是「降级不许静默」在 AI 层的形态**。
+
+        ⚠️ **三种情况必须分开，不能合并成一句「有截断」**：
+           ① 没截断 → **返回空列表，不打标题**（V11.50 的空标题事故：标题说有、下面没内容）；
+           ② 因「每类 N 条」截断 —— 这是**按字母序取前 N**，不是按信息量，
+              而且字母序是谁也想不到的（`antonym` 第一、`derivation` 第二、`synonym` 最后）；
+           ③ 因「总数 M 条」截断 —— 这个更狠：一满就停，**后面的词、后面的类型一条都进不来**。
+
+        Args:
+            stats: `_build_citation_stats()` 的返回值；`None` = 旧调用方，不渲染。
+
+        Returns:
+            list[str]: 0～4 行（含前导空行）。没截断时返回 `[]`。
+        """
+        if not stats or not stats.get('truncated'):
+            return []
+        available = stats.get('available', 0)
+        kept = stats.get('kept', 0)
+        cap_pt = stats.get('cap_per_type', CITATION_CAP_PER_TYPE)
+        cap_total = stats.get('cap_total', CITATION_CAP_TOTAL)
+        out = ["\n【引用边界】上面的可引用条目**被截断了**，"
+               "「引用列表里没有」不等于「数据库里没有」：",]
+        out.append(f"- 该次查询在数据库里共有 **{available}** 条可引用关系，"
+                   f"上面只列出 **{kept}** 条（被截断 **{stats.get('dropped', 0)}** 条）。")
+        reasons = []
+        if stats.get('dropped_per_type'):
+            reasons.append(f"每个关系类型最多 {cap_pt} 条"
+                           f"（砍掉 {stats['dropped_per_type']} 条）")
+        if stats.get('dropped_total'):
+            reasons.append(f"总数最多 {cap_total} 条"
+                           f"（砍掉 {stats['dropped_total']} 条）")
+        if reasons:
+            out.append("- 截断原因：" + "；".join(reasons) + "。")
+        if stats.get('types_starved'):
+            out.append(f"- 该词的 {stats.get('types_total', 0)} 个关系类型里，"
+                       f"有 **{stats['types_starved']}** 个在引用列表里一条都没有 —— "
+                       "它们仍然存在于数据库中，只是没进这份列表。")
+        out.append("- 「每个类型取前 N 条」是按类型名的**字母序**取的，不是按信息量取的。")
+        return out
+
+    def _inject_citations(self, context, citations, morphology, citation_stats=None):
         """
         V11.2：在 build_context 输出中注入引用规则 + 可引用数据 + 构词法数据
 
         - 引用规则放在上下文最前面（强指令）
         - 可引用数据 + 构词法数据放在「【请回答】」标记之前
+        - V11.59：若 `citation_stats` 显示被截断过，追加一段【引用边界】把它说出来
+          （传 `None` = 旧调用方，不渲染这一段）
         """
         citation_rule = (
             "\n【V11.2 引用规则 - 必读】\n"
@@ -2466,6 +2633,11 @@ class AIHelper:
                 )
         else:
             ref_lines.append("（无可引用的数据库关系）")
+
+        # V11.59：【引用边界】—— 两个上限以前是静默的。
+        # 「隐藏必须报数」（铁律 2）：AI 必须知道自己只看到了一小部分，
+        # 否则它会把「引用列表里没有」讲成「数据库里没有」。
+        ref_lines.extend(self._render_citation_boundary(citation_stats))
 
         morph_lines = ["\n【构词法数据】"]
         if morphology and morphology.get('items'):

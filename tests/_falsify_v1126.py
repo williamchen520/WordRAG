@@ -195,12 +195,29 @@ def run_checks(checks, files, label, runner=None, red_marker='=== 无头运行�
 
     # 先做**完整预检**再动任何文件：任何一条片段对不上就整体不跑。
     # 否则会「改坏前几条、后面才发现脚本过时」，把工作副本停在半坏状态。
+    # ⚠️ V11.59 加第二条：`old` 必须**恰好出现一次**。
+    #    `replace(old, new, 1)` 只换第一处 —— 如果 `old` 是某行的子串（缩进不同也算），
+    #    就会把**别人**改坏、真代码一个字没动，然后报 MISS 假绿。
+    #    本轮真实事故：`            'truncated': dropped > 0,`（12 空格）被 docstring 里
+    #    16 空格那行包含 → 探针打在 docstring 上，B 项"改坏"完全没生效（铁律 39 的变体）。
     staleness = []
+    ambiguous = []
     for name, target, old, _new, _expect in checks:
         path = files[target]
         text = open(path, 'rb').read().decode('utf-8').replace('\r\n', '\n')
-        if old not in text:
+        n = text.count(old)
+        if n == 0:
             staleness.append(name)
+        elif n > 1:
+            ambiguous.append('%s（出现 %d 次）' % (name, n))
+    if ambiguous:
+        print('预检未通过：以下 %d 项的「改坏片段」在源码里不唯一 —— '
+              'replace(old, new, 1) 只会换第一处，可能在改别的行（未改动任何文件）：'
+              % len(ambiguous))
+        for name in ambiguous:
+            print('  - ' + name)
+        print('\n%s假绿检验有问题：%d 项（未执行）' % (label, len(ambiguous)))
+        return 1
     if staleness:
         print('预检未通过：以下 %d 项在源码里找不到要改坏的片段（脚本已过时，未改动任何文件）：'
               % len(staleness))
@@ -265,13 +282,26 @@ def reverse_checks(cases, files, label, runner=None):
     runner = runner or run_suite
     _install_signal_handlers()
 
+    # ⚠️ 与 run_checks 同一道防护（V11.59 真实事故）：`old` 出现多次时
+    #    `replace(old, new, 1)` 只换第一处 —— 放过判据的那一刀可能砍在别处，
+    #    于是「消息还在」被误判成「判据空转」。缩进写错一个档也会这样。
     staleness = []
+    ambiguous = []
     for name, patches, _marker in cases:
         for target, old, _new in patches:
             path = files[target]
             text = open(path, 'rb').read().decode('utf-8').replace('\r\n', '\n')
-            if old not in text:
+            n = text.count(old)
+            if n == 0:
                 staleness.append('%s [%s]' % (name, target))
+            elif n > 1:
+                ambiguous.append('%s [%s]（出现 %d 次）' % (name, target, n))
+    if ambiguous:
+        print('预检未通过：以下 %d 处「改坏片段」不唯一 —— break 规则会打偏（未改动任何文件）：'
+              % len(ambiguous))
+        for s in ambiguous:
+            print('  - ' + s)
+        return 1
     if staleness:
         print('预检未通过：以下 %d 处找不到要改坏的片段（脚本已过时，未改动任何文件）：'
               % len(staleness))

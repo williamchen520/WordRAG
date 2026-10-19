@@ -41,9 +41,16 @@
   §9 占位符 `decision → … + -`（V11.53）/ §10 内部标记 `<id:occupation>`（V11.54）
   §11 英文释义 `agent-noun suffix`（V11.55）/ §12 逗号串 `-āx, -ācis`（V11.56）
   §13 **真词根后面挂着的注解** `*pel- (fold)` / `-en#etymology 4` / `-archy: rule`（V11.57）
+  §14 **词源链**：涉及语言 / PIE 重建形式 / 直接来源（V11.58，三个字段名都是谎）
+
+§15 换了个对象，但盯的是同一条铁律（「隐藏必须报数」）：
+  **引用条目 `[n]` 被砍掉了多少**。`_build_citations` 每类只给 5 条、总共只给 20 条，
+  以前**一个字都不说** —— 实测 300 个关系最多的词：能引用 195,665 条、只给 5,858 条，
+  **真截断 97.0%**，且 **93.7% 的词至少有一个关系类型一条都没进**列表。
+  AI 以为那就是全部，于是把「引用列表里没有」讲成「数据库里没有」。
 
 用法：
-    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 13 节
+    ./venv_rag/Scripts/python.exe tests/check_ai_context.py    # 15 节
 """
 import inspect
 import io
@@ -1753,7 +1760,7 @@ def sec14_etymology_chain():
 
     chain = AIHelper._render_etymology_chain
 
-    # 14.0 空 내용 不许假装有：三种「看起来有数据其实没有」的形状
+    # 14.0 空内容不许假装有：三种「看起来有数据其实没有」的形状
     for ed in ({}, {'language_chain': []}, {'pie_roots': []},
                {'language_chain': None, 'pie_root': ''},
                {'origin_language': '', 'origin_forms': []},
@@ -1932,9 +1939,175 @@ def sec14_etymology_chain():
           % (scanned, hit, n_chain, n_pie, n_origin))
 
 
+def sec15_citation_truncation():
+    says('§15 引用条目截断必须报数（V11.59）')
+    _configure()
+    from ai_helper import (AIHelper, CITATION_CAP_PER_TYPE, CITATION_CAP_TOTAL)
+
+    # 三个都是**普通方法**（第一个参数是 self），所以先造一个实例再取绑定方法；
+    # 直接取 AIHelper._build_citations 会少传 self（第一次就这么炸的）。
+    _h = [None]
+
+    def helper():
+        if _h[0] is None:
+            _h[0] = AIHelper(db_path=MAIN_DB)
+        return _h[0]
+
+    build = lambda infos: helper()._build_citations(infos)
+    stats_of = lambda infos: helper()._build_citation_stats(infos)
+    render = lambda st: helper()._render_citation_boundary(st)
+
+    def wi(word, relations):
+        return {'word': word, 'metadata': {}, 'relations': relations}
+
+    def rel(target, source='kaikki'):
+        return {'target': target, 'source': source,
+                'slot': '%s / x' % source}
+
+    # 15.0 两个上限必须是**常量**，不许又写回函数里的局部变量
+    #      （写回局部变量 = 第二份实现；改常量却不改用法 = 守卫看不见）
+    src = inspect.getsource(AIHelper._build_citations)
+    check('cap_per_type = CITATION_CAP_PER_TYPE' in src,
+          '「每类 N 条」的上限不是从常量读的（又写成了字面量）')
+    check('cap_total = CITATION_CAP_TOTAL' in src,
+          '「总数 M 条」的上限不是从常量读的（又写成了字面量）')
+    check((CITATION_CAP_PER_TYPE, CITATION_CAP_TOTAL) == (5, 20),
+          '两个上限被改成了 %r —— 与文档/实测口径不符'
+          % ((CITATION_CAP_PER_TYPE, CITATION_CAP_TOTAL),))
+
+    # 15.0b 结构契约：citations 里**每一条**都必须带 `truncated: False`。
+    #       这是前端 / 旧调用方的向后兼容面 —— 少了这个键，老代码读 `c['truncated']`
+    #       会 KeyError；而「被砍的那些不在列表里」这件事由 stats 负责说，不靠这个键。
+    #       （哨兵放 15.8 的真数据上一起验，这里只钉结构。）
+
+    # 15.1 空输入：三个函数都得给「干净的 0」，不许抛异常、不许假装有截断
+    check(build([]) == [], '空 word_infos 时 citations 必须为空列表')
+    st0 = stats_of([])
+    check(st0['available'] == 0 and st0['kept'] == 0
+          and st0['dropped'] == 0 and st0['truncated'] is False,
+          '空 word_infos 的 stats 不是干净 0：%r' % (st0,))
+    check(render(None) == [], 'stats 传 None（旧调用方）时不许渲染边界')
+    check(render({}) == [], 'stats 是空 dict 时不许渲染边界')
+    check(render(st0) == [], '没截断（全 0）时不许渲染边界 —— 打空标题是 V11.50 的事故')
+
+    # 15.2 未截断：`truncated` 必须是 False，边界行数必须是 0
+    small = wi('demo', {'antonym': [rel('a1'), rel('a2')],
+                        'synonym': [rel('s1', 'wordnet')]})
+    st = stats_of([small])
+    check(st['available'] == 3 and st['kept'] == 3 and st['dropped'] == 0,
+          '小样本 stats 不对：available=%r kept=%r dropped=%r'
+          % (st['available'], st['kept'], st['dropped']))
+    check(st['truncated'] is False, '小样本明明没截断，却标了 truncated')
+    check(len(build([small])) == 3, '小样本 citations 条数不对')
+    check(all(c.get('truncated') is False for c in build([small])),
+          'citations 的每条都必须带 truncated: False（后端向前兼容面）')
+    check(render(st) == [], '小样本明明没截断，却渲染了【引用边界】')
+
+    # 15.3 per-type 截断：每类 5 条，第 6 条起砍 —— 且**要报出来**
+    many = wi('demo', {'synonym': [rel('s%d' % i) for i in range(9)]})
+    check(len(build([many])) == CITATION_CAP_PER_TYPE,
+          '每类 5 条的上限没生效：%d 条' % len(build([many])))
+    st = stats_of([many])
+    check(st['available'] == 9, 'per-type 截断时 available 不认了：%r' % (st['available'],))
+    check(st['kept'] == CITATION_CAP_PER_TYPE, 'per-type 截断时 kept 不对：%r' % (st['kept'],))
+    check(st['dropped_per_type'] == 4,
+          'per-type 砍掉 4 条没数对：%r（应 9−5=4）' % (st['dropped_per_type'],))
+    check(st['dropped_total'] == 0, 'per-type 截断不该记到 total 头上')
+    check(st['truncated'] is True, 'per-type 截断了却标 truncated=False')
+    joined = '\n'.join(render(st))
+    check('每个关系类型最多 5 条' in joined,
+          'per-type 截断没在边界里说清「每类 5 条」：%r' % (joined,))
+    check('砍掉 4 条' in joined, 'per-type 截断没报出被砍的条数：%r' % (joined,))
+    # 15.3b 三个类型数：9 条同义词只来自 1 个类型 → 分母是 1，饿死 0
+    check((st['types_total'], st['types_kept'], st['types_starved']) == (1, 1, 0),
+          '关系类型数不对：total=%r kept=%r starved=%r（应 1/1/0）'
+          % (st['types_total'], st['types_kept'], st['types_starved']))
+
+    # 15.4 total 截断：总数 20 —— 而且**一个词就能吃满**（实测 96.7% 的常用词如此）
+    wide = wi('demo', {'t%s' % c: [rel('%s%d' % (c, i)) for i in range(5)]
+                       for c in 'abcdef'})
+    check(len(build([wide])) == CITATION_CAP_TOTAL,
+          '总数 20 的上限没生效：%d 条' % len(build([wide])))
+    st = stats_of([wide])
+    check(st['available'] == 30, 'total 截断时 available 不认了：%r' % (st['available'],))
+    check(st['kept'] == CITATION_CAP_TOTAL, 'total 截断时 kept 不对：%r' % (st['kept'],))
+    check(st['dropped_total'] == 10,
+          'total 砍掉 10 条没数对：%r（应 30−20=10）' % (st['dropped_total'],))
+    check(st['dropped_per_type'] == 0, 'total 截断不该记到 per-type 头上')
+    joined = '\n'.join(render(st))
+    check('总数最多 20 条' in joined, 'total 截断没在边界里说清「总数 20」：%r' % (joined,))
+    check('砍掉 10 条' in joined, 'total 截断没报出被砍的条数：%r' % (joined,))
+    # 15.4b 被砍掉的类型也是「一条都没进」—— 不能只数词内饿死，还要数被总数挤掉的
+    check((st['types_total'], st['types_kept']) == (6, 4),
+          'total 截断下的类型数不对：total=%r kept=%r（应 6/4）'
+          % (st['types_total'], st['types_kept']))
+    check(st['types_starved'] == 2,
+          '总数为 20 时后两个类型一条都没进，types_starved 却是 %r' % (st['types_starved'],))
+
+    # 15.5 **饿死**：20 条被吃满之后，后面的词一条都进不来 —— 这个必须报
+    two = [wi('first', {'t%s' % c: [rel('%s%d' % (c, i)) for i in range(5)]
+                        for c in 'abcde'}),          # 25 条，够吃满 20
+           wi('second', {'synonym': [rel('x1')]})]   # 一条都进不来
+    got = build(two)
+    check(len(got) == CITATION_CAP_TOTAL, '两词合计应正好 20 条：%d' % len(got))
+    check(all(c['word'] == 'first' for c in got),
+          '第二个词竟然挤进了 citations —— 与「总数满就 return」的实测不符')
+    st = stats_of(two)
+    check(st['types_starved'] >= 1,
+          '第二个词的关系类型全被饿死，types_starved 却是 %r' % (st['types_starved'],))
+    check('一条都没有' in '\n'.join(render(st)),
+          '「有类型一条都没进引用列表」没在边界里说明')
+
+    # 15.6 反方向：**不许虚报**。没被截断时不许出现任何边界文字
+    check('\n'.join(render(stats_of([small]))) == '',
+          '没截断时不许产出任何边界文字')
+
+    # 15.7 恒等式：kept + dropped 必须等于 available（三个数不许各自漂）
+    for name, sample in (('per-type', [many]), ('total', [wide]), ('two', two)):
+        s = stats_of(sample)
+        check(s['kept'] + s['dropped'] == s['available'],
+              '%s 装配不守恒：kept %r + dropped %r != available %r'
+              % (name, s['kept'], s['dropped'], s['available']))
+        check(s['dropped'] == s['dropped_per_type'] + s['dropped_total'],
+              '%s 的 dropped 不等于两个分项之和' % name)
+
+    # 15.8 真库哨兵：caps 在真数据上确实生效，而且这两个数**永远**对得上
+    conn = sqlite3.connect(MAIN_DB)
+    rows = conn.execute(
+        'SELECT word FROM relations GROUP BY word ORDER BY COUNT(*) DESC LIMIT 40'
+    ).fetchall()
+    conn.close()
+    h = helper()
+    scanned = hit = capped = 0
+    bad = []
+    for (w,) in rows:
+        info = h.query_word_info(w)
+        if not info:
+            continue
+        scanned += 1
+        cits = build([info])
+        st = stats_of([info])
+        if st['available']:
+            hit += 1
+        if len(cits) != st['kept']:
+            bad.append('%s: citations %d != kept %d' % (w, len(cits), st['kept']))
+        if st['kept'] + st['dropped'] != st['available']:
+            bad.append('%s: 不守恒 %r' % (w, st))
+        if st['truncated']:
+            capped += 1
+    check(not bad, '真库上 citations 与 stats 对不上：%s' % ('；'.join(bad[:3]),))
+    check(scanned > 30, '真库哨兵只扫到 %d 个词' % scanned)
+    check(hit > 30, '真库哨兵里有可引用条目的词只有 %d 个' % hit)
+    check(capped > 30,
+          '真库上被截断的词只有 %d 个 —— 与实测（关系最多的词 100%% 被截断）相反'
+          % capped)
+    print('      · 真库抽 %d 个关系最多的词 → %d 个有可引用条目、%d 个被截断'
+          % (scanned, hit, capped))
+
+
 def main():
     print('=' * 74)
-    print('check_ai_context —— V11.58 AI 上下文守卫（14 节）')
+    print('check_ai_context —— V11.59 AI 上下文守卫（15 节）')
     print('=' * 74)
     for f in (MAIN_DB, os.path.join(DATA, 'collocations.db'),
               os.path.join(DATA, 'ecdict.db'), os.path.join(DATA, 'wordfreq.db'),
@@ -1959,6 +2132,7 @@ def main():
     sec12_comma_forms()
     sec13_annotation_forms()
     sec14_etymology_chain()
+    sec15_citation_truncation()
 
     print('\n' + '-' * 74)
     print('通过 %d 项' % PASS[0])
