@@ -62,6 +62,9 @@ import zipf as zipf_query           # V11.39 当代词频（独立小库；模�
 import oewn as oewn_query           # V11.40 词网义项（独立小库；义项级反义/例句/领域）
 import us_pron as us_pron_query     # V11.41 美式读音（独立小库；模块名不叫 cmudict，避免撞 PyPI 同名包）
 import cooccurrence as cooccurrence_query   # V11.45 共现网络（**不新建库**：同一张搭配表的查询时派生视图）
+# V11.64：受控翻译第 ② 层（释义模板）。纯函数、不查库、不联网 —— 命中即固定译法，
+# 命中后 MT **不得**覆盖（判据 5）。规则表**唯一一份**在这个模块里，前端不存第二份。
+import def_template
 # V11.60：小库开关的**唯一**三态实现（未设置 / 关闭 / 指定）。
 # 以前这里用 `if raw != 'off': set_xxx(raw or 默认路径)` —— 传 off 时是**跳过 setter**，
 # 查询模块里的 `_DB` 仍是 None，而 `db_path()` 用 `_DB or _default_db()` 退回默认路径，
@@ -84,7 +87,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.63'
+API_VERSION = 'V11.64'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -594,6 +597,28 @@ def api_translate():
             'source': 'empty',
             'success': True
         })
+
+    # ------------------------------------------------------------------
+    # 受控层优先（V11.64，docs/TRANSLATION_PLAN.md 判据 5）
+    #
+    # 模板句（`plural of pie` / `a surname from German` …）有**固定译法**，
+    # 一旦命中就**绝不**再交给 MT —— 否则同一句每次措辞不同，而且实测错法很稳定
+    # （`Old French` → 「旧法语」）。顺序必须是「受控层 → MT → 迷你词典」：
+    # 模板在前面，MT 才会真的**不被调用**（守卫 check_def_template §6 用
+    # 「把 AI_HELPER.translate 换成一调用就抛异常的桩」来证明这一点）。
+    #
+    # 只在 en→zh 时生效：其它语言对模板没有意义，硬套中文会是静默错译。
+    # ------------------------------------------------------------------
+    if str(source_lang).lower().startswith('en') and str(target_lang).lower().startswith('zh'):
+        tpl = def_template.render(text)
+        if tpl:
+            return jsonify({
+                'original': text,
+                'translation': tpl['zh'],
+                'source': 'template',
+                'rule': tpl['rule'],
+                'success': True
+            })
 
     # 优先使用AI大模型翻译
     # V11.3 修复：V11.1 切到本地 Ollama 后不再需要 api_key，但这里仍用
