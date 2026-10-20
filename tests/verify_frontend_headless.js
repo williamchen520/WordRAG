@@ -2504,8 +2504,9 @@ async function checkCloze() {
 //   事实：`graph-module.js` 就带着 `node:hover` / `edge:hover` 与无效的 `tooltip`、`cursor`
 //   属性跑了几个版本，「边默认淡化」和「点节点→其他边淡化」两个设计从未生效过。
 // 白名单**不许手抄**：
-//   curl -sL -o /tmp/cy.js https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js
-//   python tests/extract_cy_style_whitelist.py /tmp/cy.js
+//   python tests/extract_cy_style_whitelist.py frontend/vue_latest/vendor/cytoscape.min.js
+//   （V11.80 起 bundle 就在仓库里，别再 curl ——「白名单依据的那份库」必须是
+//    「页面真正加载的那份库」。两边版本不一致由 tests/check_offline_assets.py §7 钉住。）
 const CY_LIB_VERSION = '3.28.1';
 const CY_STYLE_PROPS = [
     'label', 'text-rotation', 'text-margin-x', 'text-margin-y', 'source-label',
@@ -2599,17 +2600,27 @@ const cyStyleProblems = (ss) => {
 function checkCyStyleSheet() {
     say('\n=== 20) 图谱样式表合法性（V11.31：属性名 + 伪类白名单）===');
 
-    // 20.1 CDN 版本核对：版本一升白名单就可能过期 —— 必须报错提醒重新提取，
+    // 20.1 版本核对：版本一升白名单就可能过期 —— 必须报错提醒重新提取，
     //      不能拿着旧名单继续放行（「假装还在校验」比不校验更糟）。
-    const m = HTML.match(/cytoscape@([0-9]+\.[0-9]+\.[0-9]+)/);
-    const ver = m ? m[1] : null;
+    // V11.80：版本来源从「index.html 里的 CDN URL」改成 vendor/MANIFEST.json ——
+    //      页面现在加载的是仓库里的固定副本，那份 URL 里已经没有版本号了。
+    //      ⚠️ 解析不到时**不许跳过**这条断言：宁可红，也不能拿着来路不明的白名单放行。
+    let ver = null;
+    try {
+        const man = JSON.parse(fs.readFileSync(path.join(
+            __dirname, '..', 'frontend', 'vue_latest', 'vendor', 'MANIFEST.json'), 'utf8'));
+        const entry = (man.files || []).filter((f) => /cytoscape\.min\.js$/.test(f.path || ''))[0];
+        ver = entry ? String(entry.version) : null;
+    } catch (e) {
+        ver = null;
+    }
     if (ver !== CY_LIB_VERSION) {
-        say('  FAIL 白名单是按 cytoscape@' + CY_LIB_VERSION + ' 提取的，index.html 现在钉的是 '
+        say('  FAIL 白名单是按 cytoscape@' + CY_LIB_VERSION + ' 提取的，vendor/MANIFEST.json 登记的是 '
             + (ver || '（解析不到）')
-            + ' —— 跑 tests/extract_cy_style_whitelist.py 重新提取并更新本节常量');
+            + ' —— 跑 tests/extract_cy_style_whitelist.py frontend/vue_latest/vendor/cytoscape.min.js 重新提取并更新本节常量');
         ok = false;
     } else {
-        say('  OK   index.html 钉的 cytoscape@' + ver + ' 与白名单提取版本一致');
+        say('  OK   vendor/ 里那份 cytoscape@' + ver + ' 与白名单提取版本一致');
     }
 
     // 20.2 必须真的抓到东西 —— 抓不到说明这条守卫在空转

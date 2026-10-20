@@ -4,10 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>词源智能RAG - Vue版</title>
-    <!-- Vue 3 CDN引入 -->
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <!-- Cytoscape.js CDN引入 -->
-    <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+    <!-- V11.80：两个第三方库改成**本地固定副本**，不再从 unpkg CDN 引。
+         原来那两行是 https://unpkg.com/...，断网 / CDN 被墙 / 公司防火墙拦 CDN 时
+         **整站白屏**，而所有无头测试都发现不了 —— 它们用 vm 直接 require js/*.js，
+         根本不加载这两个文件。桌面安装版最怕这个：用户双击图标看到白底，只会说「装了打不开」。
+         版本与 sha256 登记在 vendor/MANIFEST.json，守卫 tests/check_offline_assets.py（一节：0 外链）。
+         ⚠️ 顺序就是依赖顺序：cytoscape 之后才允许有 graph 模块，Vue 必须最先。 -->
+    <script src="vendor/vue.global.prod.js"></script>
+    <script src="vendor/cytoscape.min.js"></script>
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>

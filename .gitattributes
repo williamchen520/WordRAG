@@ -1,0 +1,7 @@
+# 第三方固定副本按**字节**存储（V11.80）
+#   理由：frontend/vue_latest/vendor/ 里那两个 .js 的 sha256 是它们的一部分契约
+#   （vendor/MANIFEST.json 登记、tests/check_offline_assets.py §3 校验）。
+#   本仓库 core.autocrlf=true，默认会在 checkout 时把 LF 换成 CRLF ——
+#   那会让「同一份文件在不同机器上哈希不同」。这里钉死：不转换、不猜类型。
+#   ⚠️ 守卫本身也做了 CRLF→LF 归一再算（双保险），但双保险不该是唯一保障。
+frontend/vue_latest/vendor/*.js  -text

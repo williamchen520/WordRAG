@@ -4,12 +4,12 @@
 第 20 节（图谱样式表合法性守卫）使用。
 
 为什么要有这个脚本：白名单**不许手抄**。手抄一份就迟早和实际库不一致，
-而那条守卫的意义恰恰是「别让我猜」。升级 CDN 版本时用这里重新产出即可：
+而那条守卫的意义恰恰是「别让我猜」。升级 cytoscape 时用这里重新产出即可
+（V11.80 起 bundle 就在仓库里，**不用再 curl**，否则「白名单依据的那份库」
+和「页面真正加载的那份库」可能是两个东西）：
 
-    # 1. 拿到跟 index.html 里钉的同版本的 bundle
-    curl -sL -o /tmp/cy.js https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js
-    # 2. 提取（打印成可直接粘进 harness 的 JS 数组）
-    python tests/extract_cy_style_whitelist.py /tmp/cy.js
+    # 一步到位：提取（打印成可直接粘进 harness 的 JS 数组）
+    python tests/extract_cy_style_whitelist.py frontend/vue_latest/vendor/cytoscape.min.js
 
 输出四份：
     PROPS      静态注册的样式属性（{name:"x",type:a.y}）

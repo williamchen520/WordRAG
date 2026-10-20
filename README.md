@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.79**　|　**更新日期：2026-10-20**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.80**　|　**更新日期：2026-10-21**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -16,8 +16,11 @@
 > AI 只负责组织语言，**不产生事实性内容**：数据库里没有的，就直说「数据库中没有相关信息」，
 > 禁止推测、禁止用通用知识补位（连标注「以下为 AI 通用知识」也不行）。
 
-规模：**约 9.54 万行**（前端 1.91 万 = js 1.06 / css 0.58 / html 0.28 万 / 后端 Python 7.63 万 / 其中服务层 1.42 万、数据构建 1.18 万、词素 0.20 万、测试 4.77 万、工具 0.07 万，2026-10-20 V11.79 实测 **95,431 行**，`tests/measure_code_size.py` 可复现）。
-> ⚠️ 口径：`measure_code_size.py` 的 `.js` **只统计 `frontend/` 递归**，`tests/*.js`
+规模：**约 9.61 万行**（2026-10-21 V11.80 实测 **96,066 行**，`tests/measure_code_size.py` 可复现：
+后端 Python 76,911「web_service 14,211 / data_processing 11,800 / morpheme_processing 1,954 /
+tests 48,292 / tools 654」+ 前端 19,155「js 10,560 / css 5,772 / html 2,823」。
+⚠️ `frontend/vue_latest/vendor/` 是第三方固定副本（Vue / Cytoscape），**不计入**本项目行数。
+> ⚠️ 口径：`measure_code_size.py` 的 `.js` **只统计 `frontend/` 递归**（V11.80 起 `frontend/vue_latest/vendor/` 也排除），`tests/*.js`
 > （4,090 行，含 `verify_frontend_headless.js`）**不在内** —— 所以「按文件加总」会比
 > 这个数多出前端回归脚本的改动量，不是算错。
 形态：**模块化单体** —— 一个仓库、一个进程、一个前端（单人开发，不上微服务）。
@@ -1193,6 +1196,7 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | **V11.46** | **真人验收：修掉「整站白屏 19 个版本」+ 搭配语料名写死**。`index.html` 里 `:class="['cz-blank', { revealed: quizAnswered }"` **少一个 `]`**（V11.27 `85385b3` 引入）：Vue 的 in-DOM 模板是**整份**编译的，一个表达式写坏 → `App` 拿不到 render 函数 → 真实浏览器里**一张全白页面**。它躲过了当时**所有**检查：`/` 一直 200、HTML 一直完整、后端探针全绿、无头自查读代码不编译模板、控制台只有一条 `[Vue warn]`、`pageerror` 为空；唯一痕迹是 `#app.innerHTML` 长度 **0**，只有真浏览器量得到。第二处：搭配面板把语料名写死成「Brown」，而 V11.42 起后端 `stats.corpus` 报 `brown.zip+OANC`（同一页词族徽章写着「Brown + OANC」，自相矛盾）→ 新增 `collocCorpusLabel` 读 `stats.corpus`，模板三处改用，「约 97% 在百万词语料里没出现过」这句已不可复现的数字撤掉。**后端一行没动** → `API_VERSION` 停在 **V11.45**、`APP_VERSION` **V11.46**（**V11.19 以来两套号第一次分开**）。新增守卫 `check_template_expressions.py` **22 项**（配平 div 深度取模板 / 607 个表达式查配对 / 5 坏 6 好内建自测 / 历史缺陷不回潮 / 语料名不写死），假绿检验 **5 项**（3 正向 + 2 反向）全 HIT |
 
+| **V11.80** | **前端不再依赖 CDN**（**断网白屏**修复）。`index.html` 头两行原来从 `unpkg.com` 引 Vue 与 Cytoscape —— 断网 / CDN 被墙 / 公司防火墙拦 CDN 时**整站白屏**，而**所有无头测试都发现不了**（`verify_frontend_headless.js` 用 `vm` 直接 require `js/*.js`，那两个文件它根本不加载）。桌面安装版最怕这个：用户双击图标看到白底，`--windowed` 连控制台都没有。改法：两个库落成**本地固定副本** `frontend/vue_latest/vendor/`（Vue **3.5.44** prod 170,605 B / Cytoscape **3.28.1** 365,827 B + 两份 MIT 全文 + `MANIFEST.json` 登记 sha256），`index.html` 两行 `<script src>` 指过去、顺序不变。**两个顺带纠正的事实**：原来引的是**开发构建** `vue.global.js`（发布版不该带警告与 devtools；`vue.global` 家族都含模板编译器，in-DOM 模板照旧）；`vue@3` 是**浮动标签**（当时 302 到 3.5.44），CDN 升版会让前端在没人改过任何代码的情况下变样。**真断网前后对照**（`msedge --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"`）：改前 `data-v-app` **0** 次、dump 321,289 B（未编译模板原样留着 = 白屏）；改后 **1** 次、9,662 B（只剩 v-if 为真的分支）。守卫 `check_offline_assets.py` **7 节 22 项**（0 外链 / 资源存在 / sha256 / 双向闭合 / 加载顺序 / 体积报告 / 白名单版本联动），假绿 `_falsify_v1180` **9 个变异 28/28 HIT**。**后端一行没动** → `API_VERSION` 停在 V11.78、`APP_VERSION` = V11.80（V11.19 起**第五次**两套号分开）；规模 95,431 → **96,066**（+635 = `tests` +629 / js +2 / html +4；vendor 不计入）。 |
 | **V11.79** | **「AI 设置」按钮 + 弹窗**（纯前端；后端一行没动，`API_VERSION` 因此**停在 V11.78**）。上一版把四种模式、三个后端、真探针都做完了，但用户**没有命令行就配不了** —— 顶栏现在多一个 ⚙️ 按钮：模式四选一（`auto/local/online/off`）/ **7 个服务商预设** / 本地地址与模型 / 在线地址与模型与 Key / **测试连接** / 保存 / 清除配置 / 当前状态（模式 + 来源 + **实际在用** + 降级原因 + key 是否已配 + 配置文件路径）。**三条安全边界是这一版的重点**，而且都是**静态钉住的**：① **前端不直连第三方** —— 全仓 22 个出网调用点，实参里 0 个绝对地址，真正的出网仍只有后端 `ai/providers.py` 一处；② **Key 只活在内存** —— 只随「保存 / 测试」发给本机后端，存完或关窗立刻清空，**不写 localStorage / cookie**、模板里也没有 `{{ apiKey }}` 回显；③ **只显示固定掩码 `••••••••`** —— 后端只回 `key_set`，前端**根本没有真 key 可截**，所以守卫直接禁掉 `slice/substring` 处理掩码。⚠️ **两处必须如实说明的限制**（不是 bug，是后端有意为之）：**「测试连接」做不到「只测不生效」** —— 后端没有独立的探活接口，只能走 `POST /api/ai/config` + `persist:false`（不写盘、但**会临时生效**），所以界面明写「已临时生效、未写盘」，并且 `testApplied` 单独置位；**「清除配置」也清不干净** —— 后端拒绝空 `model`（400），能清的只有 Key + 模式回 `auto`，在线地址与模型名会留在配置文件里（想彻底不用就选「无 AI」），这一点写在确认框里。**新增 `ai-settings-module.js`（318 行，模块里 0 处 `fetch`）** + `api.js` 的 `AIConfigAPI` + 顶栏按钮 + 弹窗（168 行模板 / 393 行样式）。守卫 `check_ai_settings_frontend.py` **10 节 44 项**、假绿 `_falsify_v1179` **10 个变异 10/10 HIT**、无头回归**新增第 35 节 9 项**（真发请求、真看 body：`persist:false`、空字段不发、关窗清空、0 次第三方请求）。ctx 快照 +1 条依赖（`checkAIStatus`，保存后让聊天页状态跟上）、hub 基线 179 → **180**。**后端未动** → `API_VERSION` 停在 **V11.78**、`APP_VERSION` = **V11.79**（V11.19 起第四次两套号分开，前三次是 V11.46 / V11.48 / V11.67）；规模 93,706 → **95,431**（+1,725 = 前端 js +407 / css +393 / html +168 / `tests` +757）。**没有新库、没有新路由、没有动任何后端文件。** |
 | **V11.78** | **三种 AI 模式兼容**（无 AI / 本地 AI / 在线 AI）。以前「有没有模型」是**隐式的**：代码里到处都是 `requests.post(11434)`，Ollama 没开就抛异常、界面上一句「⚠️ 无法连接」，用户既不知道这是配置问题还是故障，也没法**主动**选择不要模型。新增 **`web_service/ai/` 包**（`config.py` / `providers.py` / `__init__.py`，**不碰数据库、不碰 prompt**）：`--ai off\|local\|online\|auto`（`auto` = 本地 → 在线 → 无 AI 的降级链，**默认值**）、`--ai-model` / `--ollama-url` / `--ai-base-url` / `--ai-online-model` / `--ai-key` / `--ai-timeout` / `--ai-config`。**三件必须做对的事**：① **优先级 CLI > `ai.json` > 默认，唯一实现 `apply_cli()`**，判别式是 `None` = 没传 —— 所以 7 个新参数 `default` **全部 `None`**，否则文件里设的模型每次重启都被悄悄冲掉（§2.11/§2.12 两个真进程断言钉住）；② **key 只写不读**：`describe()` / `/api/ai/status` / `GET /api/ai/config` 只报 `key_set: true/false`，**连长度都不报**，`save_config(persist_key=False)` 是默认（一次性的 `--ai-key` 不该落盘），只有 `POST /api/ai/config` 传 `True`；③ **探针是真探针**：`GET {local}/api/tags` + `GET {online}/v1/models`，1.5 s 超时、10 s 缓存、改配置 `reset_probe_cache()`，`LocalProvider.probe` 还区分 `model-missing`（Ollama 在、模型没拉）与 `unreachable`（服务不在）—— 把假服务关掉 `ready` 立刻翻 False。`Resolution`（`mode/active/chain/degraded/reason/cached/probed_at`）里 **`degraded` 只在「要的不是拿到的」时为真**，主动选 `off` **不算降级**。⚠️ **loopback 必须绕系统代理**（`trust_env=False`）：本地代理一开，127.0.0.1 的探测就报 `unreachable`，整站静默降级还不报错。**无 AI 是一等公民**：`/api/search` 与 `/api/word/<w>` 的响应在 `off` 与 `local` 下**逐字节相同**，模板 / 术语表 / 翻译记忆 / 词条直查照样工作，假 Ollama 调用次数 delta **= 0**；`/api/ask` 返回 **`answer: null` + `answer_available: false`（HTTP 200）**，`citations`/`morphology`/`keywords` 照旧填 —— 与「⚠️ 失败文本」严格区分。**`AI_HELPER is None`（import 失败，400）与 `ai.enabled == False`（没后端 / 模式 off）是两件事**，以前都压成 400 + 「装 Ollama」，对 `--ai off` 的用户是纯误导。`start_warmup()` 在 off / 仅在线时直接 `unavailable`，不空转一个注定失败的线程。⚠️ **`'off'` 从此有两个无关含义**（`--xxx-db off` 关库 / `--ai off` 没模型），为让 `check_db_switch.py` 那条「除 `db_switch.py` 外不许出现 `== 'off'` 字面量」的 AST 规则**保持锋利**，AI 侧只比 `MODE_OFF` / `OffProvider.name` / `REASON_OFF`，不写字面量。新路由 **2 个**（`GET`/`POST /api/ai/config`，后者 **仅本机回环**）；**没有新库**。守卫 `check_ai_modes.py` **9 节 108 项**、假绿 `_falsify_v1178` **10 个变异 10/10 HIT**；`check_warmup` 52 项跟着改（`FakeHelper` 补 `chain`）。**后端动了、前端也动了** → `API_VERSION` = `APP_VERSION` = **V11.78**（第四十四次）；规模 90,701 → **93,706**（+3,005 = `web_service` +1,742「`ai/` 1,181 + 两个改造」/ `tests` +1,205 / 前端 js +58）。 |
 | **V11.77** | **把「路径」收成一条出口**（V11.76 那条副作用的直接修复，也是 Windows 打包的地基）。13 个模块各自写过 `root = dirname(dirname(abspath(__file__)))`——实测 **19 处**；源码运行时它**永远是对的**，只在**打包后**（`__file__` 在 `_internal/` 里）和**装进 Program Files**（普通用户不可写）才炸，而那时已经出不了包了。新增 `web_service/paths.py`（唯一实现）：`resource_root()`（只读资源根，源码树根 / PyInstaller `_MEIPASS`）、`data_root()`、`user_dir()`（Windows `%LOCALAPPDATA%\EtymologyRAG` / macOS `Application Support` / Linux `$XDG_DATA_HOME`）、`log_dir()`、`user_db()`。**两个可写库（单词本 `vocab_user.db`、翻译记忆 `translation_tm.db`）迁出安装目录**，老位置有数据就**搬一次**（只复制不删原件、目标已存在不覆盖；实测搬完仍报「4 行 / 命中 6 次」）。**V11.76 的日志位置跟着改**：上一版从「CWD 相对」改成「项目根绝对路径」，修了漂移却钉到了安装目录上——装进 Program Files 就是**启动即失败**；现在统一落用户目录，源码 / onedir / 三种部署同一个答案。顺手收掉 `FEEDBACK_FILE` 的 CWD 相对路径，以及形态规则那 5 条候选里的 **3 条永远命中不了的死路径** + 2 条 CWD 相对（实测全仓只有 `rules/morpheme_variant_rules.json` 一份）。⚠️ 新增守卫时又踩一次「测试的坑自己踩」：`§5` 里先调 `user_db()` 触发接管、再 `CREATE TABLE`，直接 `table t already exists`。**新守卫 `check_paths.py` 8 节 40 项**，核心是两条**源码模式下就能红**的判据：① 全工程只有 `paths.py` 能读 `__file__`（AST 查名字引用，注释/docstring 天然不算）；② `user_dir()`/`log_dir()` **不在** `resource_root()` 之下（=「装到 Program Files 写不进去」的可执行形式）；§7 还**真起一次进程**，断言日志出现在用户目录、仓库 `logs/` 一个文件都没多。假绿 `_falsify_v1177` **8 个变异 8/8 HIT**，每个都验「退出码翻转 + 打中指定 §编号 + md5 逐字节还原」，为此给守卫加了 `--only 1,6`（只跑该负责的章节，才证明得了是**这一节**抓到的）。**后端动了、前端只改版本号** → `API_VERSION` = `APP_VERSION` = **V11.77**（第四十三次）；规模 89,699 → **90,701**（+1,002 = `web_service` +245 / `tests` +757）。**没有新库、没有新路由、没有新前端模块。** |
@@ -1246,7 +1250,26 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
 
 | **V11.47** | **体检后的两项修复（先量后改）**。① `oewn.db` 的 `synset_domain` / `antonym` 缺 `(pos,off)` 索引 —— 查询层是按义项的 `(pos=? AND off=?) OR …` 链取的，`EXPLAIN` 出来是 **SCAN**（8.80 / 4.80 ms），补索引后 **0.29 / 0.29 ms**；但端到端只省 **3–8 ms（5–15%）**，因为该路由 Python 开销占大头 —— 不夸大。② 关系列表在**三个视图**（按大类/按类型/按数据源）里都 `slice(0, 30)` **静默截断**：`take` 有 927 条只显示 214 条、标题却写「(342)」→ 改成 `relationLimitOf` / `relationHiddenCount` 统一取上限并**报出剩余条数**、点「展开剩余 N 条」全量放出（真浏览器实测 223 → 463 条，正好 +240）。**先量掉的**：三支测量脚本证明**连接池上限只有 4%**（开满 8 个库 3.5 ms）、主路由 **SQL 8 ms vs Python 93 ms**，所以这两项没做。`API_VERSION` V11.45 → **V11.47**（第十五次），`/wordnet/status` 新增 `indexes` 让「索引在不在」可探。守卫 `check_oewn` 185 → **194**（新增 §1b：真库必须 SEARCH + 无索引裸表必须先红的内建自测）、无头 harness 新增**第 30 节**，假绿检验 **7/7** 全 HIT（含**在真库上 DROP INDEX** 的产物级改坏）|
 
-### 8.3 当前最新版本：V11.79
+### 8.3 当前最新版本：V11.80
+- **这一版只修一个缺陷，但它是"只在断网时出现、而且所有测试都看不见"的那种**：
+  `index.html` 头两行从 `unpkg.com` 引 Vue 与 Cytoscape，**断网 / CDN 被墙时整站白屏**。
+  桌面安装版把它变成致命问题 —— 双击图标 → 白底，而 `--windowed` 打包版**没有控制台**。
+
+  | 改前 | 改后 |
+  |---|---|
+  | `<script src="https://unpkg.com/vue@3/dist/vue.global.js">` | `<script src="vendor/vue.global.prod.js">` |
+  | `<script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js">` | `<script src="vendor/cytoscape.min.js">` |
+
+  - **两个库进了仓库**：`frontend/vue_latest/vendor/`，Vue 3.5.44（prod，170,605 B）/
+    Cytoscape 3.28.1（365,827 B），随附两份 MIT 全文，版本与 sha256 登记在 `MANIFEST.json`。
+  - **为什么以前照不出来**：`verify_frontend_headless.js` 用 `vm` 直接 require `js/*.js`，
+    根本不加载那两个 CDN 文件，cytoscape 还是桩 —— 35 节全绿与"页面能不能起来"是两件事。
+  - **真断网前后对照**（Edge 无头，只放行 127.0.0.1）：改前 `data-v-app` 0 次 / dump 321 KB（白屏），
+    改后 1 次 / 9.6 KB（`Vue版 V11.79` 正常渲染，实测时还没升版本号）。
+  - **守卫**：`tests/check_offline_assets.py` 7 节 22 项；假绿 `_falsify_v1180.py` 9 个变异 28/28。
+  - **顺带**：`measure_code_size.py` 把 `vendor/` 排除出工程量（第三方代码不算本项目行数）。
+
+### 8.4 上一版：V11.79
 - **上一版把「有没有模型」做成了四种状态，这一版把它搬到界面上** —— 没有命令行的人
   以前**根本配不了 AI**：`--ai local` 这种参数只存在于文档里，界面上只有一个
   「⚠️ 无法连接」。现在顶栏多一个 **⚙️ AI 设置**，点开是一个弹窗：
@@ -1291,7 +1314,7 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   耦合面变化：hub **179 → 180** 个点，模块↔模块 **48 → 50** 个点（新增的那条是
   `ai-settings-module → checkAIStatus`：保存后要让聊天页的状态跟上真实情况）。
 
-### 8.4 上一版：V11.78
+### 8.5 上一版：V11.78
 - **这一版解决的是「有没有模型」这件事从来没被当成一个状态**。以前它散在代码各处：
   `ai_helper` 直连 `11434`、Ollama 没开就抛异常、界面上一句「⚠️ 无法连接」——
   **用户分不清这是配置错了还是真出故障，也没法主动选择「我不要模型」**。
@@ -1353,7 +1376,7 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   规模 **90,701 → 93,706**（+3,005 = `web_service` **+1,742**「`ai/` 1,181 + 两个改造 561」/
   `tests` **+1,205** / 前端 js **+58**）。
 
-### 8.5 再上一版：V11.77
+### 8.6 再上一版：V11.77
 - **这一版把「路径」这件事收成了一条出口** —— 13 个模块各自写过同一行：
   `root = dirname(dirname(abspath(__file__)))`（实测 **19 处**）。源码运行时它**永远是对的**，
   所以这个洞在开发期一次都不会暴露；它只在两种场合炸：**打包后**（`__file__` 在 `_internal/` 里，
@@ -1391,7 +1414,7 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   规模 **89,699 → 90,701**（+1,002 = `web_service` **+245**（`paths.py` 223 新增）/
   `tests` **+757**）。**没有新库、没有新路由、没有新前端模块。**
 
-### 8.6 更早：V11.76
+### 8.7 更早：V11.76
 - **这一版修的是四个「不报错」的缺陷** —— 它们都是在追「`data/vocabulary.db` 为什么是 0 字节」
   这条线索上串出来的：
 

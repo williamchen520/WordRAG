@@ -6,6 +6,10 @@
   · `.js`：`frontend/` **递归**（含 `js/` 与 `css/` 下的）
   · `.css` / `.html`：`frontend/` 递归
   · **不含** `archive/`、`data/`、`logs/`、`venv_rag/`、`.codebuddy/`
+  · **不含** `frontend/vue_latest/vendor/`（V11.80 起是第三方固定副本：Vue / Cytoscape，
+    一行都不是本项目写的。算进去会让「本项目多少行」这个数字失去意义 ——
+    和 `venv_rag/` 被排除是同一个理由。它们的版本与哈希由
+    `tests/check_offline_assets.py` 管，不由这里管）
 为什么要有它：V11.32 曾把「39,000 行」手抄进 6 份文档，改完代码后谁也不知道
 哪份是对的。数字有脚本，才谈得上「每个数字都能复现」。
 
@@ -16,7 +20,8 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY_DIRS = ('web_service', 'data_processing', 'morpheme_processing', 'tests', 'tools')
-SKIP_DIRS = {'archive', 'data', 'logs', 'venv_rag', '.codebuddy', '__pycache__', '.git'}
+SKIP_DIRS = {'archive', 'data', 'logs', 'venv_rag', '.codebuddy', '__pycache__', '.git',
+             'vendor'}   # V11.80：frontend/vue_latest/vendor 是第三方固定副本，不是本项目代码
 
 
 def walk(sub, exts):

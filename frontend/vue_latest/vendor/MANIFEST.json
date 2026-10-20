@@ -1,0 +1,54 @@
+{
+  "_note": [
+    "离线固定依赖清单。index.html 只许引这里的文件，不许出现 http(s) 外链。",
+    "sha256 由 tests/check_offline_assets.py 校验（**先做 CRLF→LF 归一再算**：",
+    "本仓库 core.autocrlf=true，同一份文件在不同 clone 的行尾可能不同，但内容不变）。",
+    "升级流程：下载新版本 → 改这里的 version / sha256 / license → 跑 check_offline_assets.py",
+    "→ 跑 verify_frontend_headless.js → 在浏览器里确认图谱与各标签页没坏。"
+  ],
+  "generated": "2026-10-21",
+  "files": [
+    {
+      "path": "vue.global.prod.js",
+      "package": "vue",
+      "version": "3.5.44",
+      "build": "global production build（含模板编译器）",
+      "source": "https://unpkg.com/vue@3.5.44/dist/vue.global.prod.js",
+      "sha256": "e0a2a0866a8de8887542e24f3c218aad3d907b88f30966068792ba992296dc9f",
+      "bytes": 170605,
+      "license": "MIT",
+      "license_file": "LICENSE.vue.txt"
+    },
+    {
+      "path": "cytoscape.min.js",
+      "package": "cytoscape",
+      "version": "3.28.1",
+      "build": "minified UMD",
+      "source": "https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js",
+      "sha256": "92d752b48ea949720675865197fd2a0001c95bc5888545e990af60321712d4c6",
+      "bytes": 365827,
+      "license": "MIT",
+      "license_file": "LICENSE.cytoscape.txt"
+    },
+    {
+      "path": "LICENSE.vue.txt",
+      "package": "vue",
+      "version": "3.5.44",
+      "source": "https://unpkg.com/vue@3.5.44/LICENSE",
+      "sha256": "1bb85cc9b13b81ef41c81c51866172fc345e0503c86726a6755b796590b70175",
+      "bytes": 1091,
+      "license": "MIT",
+      "license_file": null
+    },
+    {
+      "path": "LICENSE.cytoscape.txt",
+      "package": "cytoscape",
+      "version": "3.28.1",
+      "source": "https://unpkg.com/cytoscape@3.28.1/LICENSE",
+      "sha256": "ac2a446d6e1b489d9568def4ba7790ab81f5023ebba335d49a77dbff1960232e",
+      "bytes": 1082,
+      "license": "MIT",
+      "license_file": null
+    }
+  ]
+}
