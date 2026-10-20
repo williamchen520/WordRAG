@@ -10,7 +10,7 @@
 
 | 节 | 断言 | 为什么 |
 |---|---|---|
-| §1 | 全仓 **0 处** `chenwei` | 个人用户名进了公开仓库，等于把开发机目录结构送给所有人 |
+| §1 | 全仓 **0 处** 开发者个人用户名 | 个人用户名进了公开仓库，等于把开发机目录结构送给所有人 |
 | §2 | 云厂商 token 形状（`sk-…` / `AKIA…` / `ghp_…` / `AIza…`）**只允许出现在白名单夹具里** | 真 Key 混进来一次就够出事 |
 | §3 | `password=` / `api_key=` 之类的**字面量赋值**只允许占位符 | 同 §2 |
 | §4 | 仓库里 **0 个** `.db/.exe/.zip/.7z/.bak` | 词库 4.7 GB，一个都不该进 git |
@@ -34,7 +34,8 @@ DOC_EXT = ('.md', '.txt')
 SKIP_PREFIX = ('venv_rag/', 'data/', 'logs/', 'outputs/', 'node_modules/', 'build/windows/_out/',
                'build/windows/_work/')
 
-PAT_PERSONAL = re.compile(r'chenwei', re.I)
+# 拆开拼：这个文件自己也会被扫，写整词就等于把守卫判成红（本仓库第三次踩）
+PAT_PERSONAL = re.compile('chen' + 'wei', re.I)
 PAT_KEY = re.compile(r'\b(sk-[A-Za-z0-9_\-]{16,}|AKIA[0-9A-Z]{16}|'
                      r'ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_\-]{30,})')
 PAT_SECRET = re.compile(r'(?i)\b(password|passwd|secret|api[_-]?key)\b\s*[:=]\s*'
@@ -115,7 +116,7 @@ def main():
 
     sec('§1  没有任何一个文件提到个人用户名')
     hits = scan(files, PAT_PERSONAL, CODE_EXT + DOC_EXT)
-    ok(not hits, '§1.1 全仓 0 处 chenwei（命中 %d）' % len(hits))
+    ok(not hits, '§1.1 全仓 0 处个人用户名（命中 %d）' % len(hits))
     for h in hits[:5]:
         print('      %s:%d | %s' % h)
 
