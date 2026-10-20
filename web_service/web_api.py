@@ -81,6 +81,10 @@ import db_switch
 # 下次原样返回，不再经过模型（`docs/TRANSLATION_PLAN.md` §0「受控」的字面含义）。
 # 独立小库 `data/translation_tm.db`（主库只读，不往里写），`--tm-db off` 能真关掉。
 import tm_store
+# V11.69：翻译链路账本（阶段 3）。**不是新功能**，是把 `/api/translate` 已有的
+# 7 个出口各记一个名字 —— 否则「只翻没命中的」这句话永远无法核对：
+# 一页 7 条里几条真的进了模型，只有账本能回答。纯内存计数，不落库。
+import translate_ledger
 
 # 导入 AI 助手
 try:
@@ -95,7 +99,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.68'
+API_VERSION = 'V11.69'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -265,10 +269,23 @@ def after_request_log(response):
     elif '/api/ask' in path:
         req_type = 'ai_ask'
         request_stats['ai_ask'] += 1
-    elif '/api/translate' in path:
+    # ⚠️ 必须**精确**匹配：原来是 `'/api/translate' in path`，于是
+    # `/api/translate/memory`（查账本这个动作本身）也被算成一次翻译请求 ——
+    # 查一次账、账上的请求数就 +1。账本要拿来对账，分母就不能自己骗自己。
+    # 这条修复是 V11.69 账本能成立的**前提**，不是顺手优化。
+    elif path.rstrip('/') == '/api/translate':
         req_type = 'translate'
         request_stats['translate'] += 1
-
+        # 兜底记账：正常出口都会在函数里 hit() 过一次（那里能分辨是哪一层）。
+        # 走到这里还没记，说明有出口漏记了 —— 或者函数中途抛了异常。
+        # 两种都要暴露，不许让它悄悄不计入总数（否则守恒律永远成立、永远抓不到 bug）。
+        try:
+            from flask import g
+            recorded = getattr(g, 'tx_recorded', False)
+        except Exception:
+            recorded = True
+        if not recorded:
+            translate_ledger.hit('unrecorded')
     request_stats['total'] += 1
 
     # 详细日志写到文件（DEBUG级别，终端不显示）
@@ -644,6 +661,7 @@ def api_translate():
     target_lang = data.get('target_lang', 'zh')
 
     if not text or not text.strip():
+        translate_ledger.hit('empty')
         return jsonify({
             'original': text,
             'translation': text,
@@ -666,6 +684,7 @@ def api_translate():
     if str(source_lang).lower().startswith('en') and str(target_lang).lower().startswith('zh'):
         tpl = def_template.render(text)
         if tpl:
+            translate_ledger.hit('template')
             return jsonify({
                 'original': text,
                 'translation': tpl['zh'],
@@ -692,6 +711,7 @@ def api_translate():
         # --------------------------------------------------------------
         entry, why = ecdict_query.lookup_translation(text)
         if entry:
+            translate_ledger.hit('ecdict')
             return jsonify({
                 'original': text,
                 'translation': entry['translation'],
@@ -738,6 +758,7 @@ def api_translate():
         # --------------------------------------------------------------
         tm_zh, tm_why = tm_store.lookup(text)
         if tm_zh:
+            translate_ledger.hit('tm')
             return jsonify({
                 'original': text,
                 'translation': tm_zh,
@@ -759,6 +780,7 @@ def api_translate():
             if gplan is not None and not gplan['masked']:
                 # 整条输入只有一个括号（`(law)` 这种）：没有散文要翻，
                 # MT **不该被调用**（判据 5 在这一层的边界情形）。
+                translate_ledger.hit('glossary')
                 return jsonify({
                     'original': text,
                     'translation': gplan['zh'],
@@ -768,7 +790,13 @@ def api_translate():
                 })
             # 术语表命中时送 MT 的是**去掉标签**的英文（滤镜），不是原文
             mt_input = gplan['masked'] if gplan is not None else text
-            translation = AI_HELPER.translate(mt_input, source_lang=source_lang, target_lang=target_lang)
+            # 计时用 try/finally：抛异常也要记 —— 超时/报错是**真实占用**，
+            # 只统计「成功的调用」会让账本上的 MT 耗时永远好看，那是假数据。
+            _mt_t0 = time.time()
+            try:
+                translation = AI_HELPER.translate(mt_input, source_lang=source_lang, target_lang=target_lang)
+            finally:
+                translate_ledger.note_mt((time.time() - _mt_t0) * 1000)
             # 如果翻译结果不是错误提示，就返回AI翻译结果
             if translation and not translation.startswith('⚠️'):
                 # 受控层拼装**只做一次**，写回与响应共用同一个值 —— 否则「库里存的」
@@ -797,6 +825,7 @@ def api_translate():
                 if gplan is not None:
                     # 让「这一条被术语表改过」在响应里看得见，不用猜（铁律 2）
                     body['glossary'] = [gplan['term']]
+                translate_ledger.hit('mt')
                 return jsonify(body)
             # 如果是错误提示，记录日志，继续尝试迷你词典兜底
             ai_error = translation or 'AI 返回了空翻译'
@@ -810,6 +839,7 @@ def api_translate():
     # 迷你词典兜底：只在**真的收录**这个词时返回（这是真译文）
     hit = _MINI_TRANSLATIONS.get(text.strip().lower())
     if hit:
+        translate_ledger.hit('mini_dict')
         return jsonify({
             'original': text,
             'translation': hit,
@@ -819,6 +849,7 @@ def api_translate():
 
     # 没命中：如实报失败，绝不把英文原文塞进 translation 字段
     app.logger.warning(f'翻译失败且迷你词典无此词条: {text[:60]!r}')
+    translate_ledger.hit('fail')
     return jsonify({
         'original': text,
         'translation': '',
@@ -826,6 +857,45 @@ def api_translate():
         'success': False,
         'error': ai_error or '翻译服务暂不可用',
     }), 503
+
+
+@app.route('/api/translate/stats', methods=['GET'])
+def api_translate_stats():
+    """翻译链路的**账本**（V11.69，阶段 3）：每一层命中多少次、MT 花了多少毫秒。
+
+    为什么单开一个接口而不并进 `/api/translate/memory`：那个接口回答的是
+    「库里攒了多少」（TM 的持久数据），这个回答的是「这次运行里，多少请求真的
+    进了模型」。两个问题的时间尺度不同，混在一个响应里会被当成同一件事。
+
+    **对账（`conserved`）是本接口的重点**：
+    分子 = 各层桶之和（本模块记的），分母 = `request_stats['translate']`
+    （`after_request` 按路径独立累加的）。两条独立的路子相等，才说明每个出口都
+    真的记了名字。不等就是有出口漏记（新增分支忘了记账）或重记。
+
+    ⚠️ 分母口径：`after_request` 在视图返回**之后**才跑，所以在视图里读到的
+    `request_stats['translate']` 是「本次请求之前」的累计 —— 正好和桶的口径对齐
+    （查账本这个动作本身不进任何桶，也不进分母。V11.69 之前它是进分母的，
+    见 `after_request_log` 里的注释）。
+
+    ⚠️ 并发窗口：7 条并发时，某条刚 `hit()` 完、`after_request` 还没跑，
+    读数会短暂「分子多 1」。这是采样时刻的偏差，不是记账错误；串行请求下恒等。
+    """
+    snap = translate_ledger.snapshot()
+    requests_seen = request_stats['translate']
+    mt = snap['mt']
+    return jsonify({
+        'layers': snap['layers'],
+        'order': snap['order'],
+        'total': snap['total'],
+        'mt': mt,
+        'since': snap['since'],
+        'uptime_s': snap['uptime_s'],
+        'requests': requests_seen,
+        'conserved': snap['total'] == requests_seen,
+        'mt_share': (round(float(snap['layers']['mt']) / snap['total'], 4)
+                     if snap['total'] else None),
+        'version': API_VERSION,
+    })
 
 
 @app.route('/api/translate/memory', methods=['GET'])
