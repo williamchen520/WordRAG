@@ -4098,6 +4098,129 @@ async function checkOriginLine() {
     }
 }
 
+async function checkDegreeScale() {
+    say('\n=== 34) 程度级阶面板（V11.73，T10 第 9 项）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const chain = (self) => ({
+        source: 'wilkinson', source_label: 'Wilkinson 2018',
+        n_levels: 5, index: self, position_text: '第 ' + (self + 1) + ' 档 / 共 5 档',
+        levels: [
+            { rank: 0, forms: ['big'], is_self: self === 0 },
+            { rank: 1, forms: ['large'], is_self: false },
+            { rank: 2, forms: ['huge'], is_self: false },
+            { rank: 3, forms: ['enormous'], is_self: false },
+            { rank: 4, forms: ['gigantic'], is_self: false }
+        ]
+    });
+
+    // ---- 34.1 正常：3 条链、说明与「另有 N 条」直接透传 ----
+    ex.wordInfo.value = { word: 'big', metadata: { degree_scale: {
+        available: true, note: '档位从左到右程度依次加深；三套来源各自独立标注',
+        count: 3, total: 6, more_text: '另有 3 条',
+        chains: [chain(0), chain(1), chain(2)]
+    } } };
+    if (ex.degreeScaleChains.value.length !== 3) {
+        say('  FAIL 应取到 3 条链，实际 ' + ex.degreeScaleChains.value.length); ok = false;
+    } else if (ex.degreeScaleHasContent.value !== true) {
+        say('  FAIL 有链时 degreeScaleHasContent 应为 true'); ok = false;
+    } else if (ex.degreeScaleMoreText.value !== '另有 3 条') {
+        say('  FAIL 「另有 N 条」没透传：' + JSON.stringify(ex.degreeScaleMoreText.value)); ok = false;
+    } else if (ex.degreeScaleNote.value.indexOf('档位') < 0) {
+        say('  FAIL 总说明没透传（note 应由后端给）'); ok = false;
+    } else {
+        say('  OK   3 条链 + note + 「另有 3 条」全部从 metadata.degree_scale 取到');
+    }
+
+    // ---- 34.2 没有这个字段：不显示（绝大多数词都是这样，库只覆盖 447 个词形）----
+    ex.wordInfo.value = { word: 'computer', metadata: {} };
+    if (ex.degreeScaleChains.value.length !== 0 || ex.degreeScaleHasContent.value !== false
+        || ex.degreeScaleMoreText.value !== '') {
+        say('  FAIL 没有 degree_scale 时没退回空：'
+            + JSON.stringify([ex.degreeScaleChains.value.length,
+                              ex.degreeScaleHasContent.value, ex.degreeScaleMoreText.value]));
+        ok = false;
+    } else {
+        say('  OK   没有 degree_scale 字段 → 空链、区块不显示（不写「暂无」）');
+    }
+
+    // ---- 34.3 **反向约束**：available=true 但 chains 为空，也不许显示空壳 ----
+    ex.wordInfo.value = { word: 'x', metadata: { degree_scale: {
+        available: true, count: 0, total: 0, more_text: '', chains: [] } } };
+    if (ex.degreeScaleHasContent.value !== false) {
+        say('  FAIL chains 为空时仍判定有内容（会露一个空面板）'); ok = false;
+    } else {
+        say('  OK   chains 为空 → 判定无内容（闸门看的是链、不是 available）');
+    }
+
+    // ---- 34.4 形状异常不许炸（`chains` 是字符串时 `|| []` 兜不住）----
+    let bad = '';
+    try {
+        ex.wordInfo.value = null;
+        bad = String(ex.degreeScaleHasContent.value);
+        ex.wordInfo.value = 'oops';
+        bad += '|' + String(ex.degreeScaleChains.value.length);
+        ex.wordInfo.value = { metadata: { degree_scale: 'oops' } };
+        bad += '|' + String(ex.degreeScaleHasContent.value);
+        ex.wordInfo.value = { metadata: { degree_scale: { chains: 'oops' } } };
+        bad += '|' + String(ex.degreeScaleChains.value.length)
+             + '|' + String(ex.degreeScaleHasContent.value);
+    } catch (e) { bad = 'THROW:' + e.message; }
+    if (bad !== 'false|0|false|0|false') {
+        say('  FAIL 形状异常时没兜住：' + bad); ok = false;
+    } else {
+        say('  OK   wordInfo 为 null / 字符串 / degree_scale 为字符串 / chains 为字符串都不炸');
+    }
+
+    // ---- 34.5 点自己不发请求（同名短路）----
+    ex.wordInfo.value = { word: 'big', metadata: { degree_scale: { chains: [chain(0)] } } };
+    try {
+        ex.searchWord.value = 'big';
+        ex.openDegreeWord('big');
+        if (ex.searchWord.value !== 'big') {
+            say('  FAIL 点自己把查询词改掉了：' + JSON.stringify(ex.searchWord.value)); ok = false;
+        } else {
+            say('  OK   点链上就是当前词时短路（不重复发一次 handleSearch）');
+        }
+    } catch (e) { say('  FAIL 34.5 抛错: ' + e.message); ok = false; }
+
+    // ---- 34.6 **铁律 12**：源名映射表不许出现在前端 ----
+    // ⚠️ 先把**注释**剥掉再查：本模块头部正举着 `deMelo 2013` / `Cocos 2018（众包）`
+    //    当例子说明「源名在后端」。不剥注释，这条守卫会把讲解当成违规
+    //    （V11.72 的 `_ZIPF_DB or …` 就是这个假红，那次是改成 token 级匹配）。
+    const mod = fs.readFileSync(path.join(D, 'degree-scale-module.js'), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+    const leaks = ['demelo', 'crowd', 'wilkinson'].filter(x => mod.toLowerCase().indexOf(x) >= 0);
+    if (leaks.length) {
+        say('  FAIL 前端出现源名（应由后端 source_label 下发）：' + JSON.stringify(leaks));
+        ok = false;
+    } else if (mod.indexOf('total -') >= 0 || mod.indexOf('- count') >= 0) {
+        say('  FAIL 前端自己算「另有 N 条」（截断时会算错，应由后端 more_text 下发）');
+        ok = false;
+    } else if (mod.indexOf('handleSearch') < 0) {
+        say('  FAIL 点击跳转没接 handleSearch'); ok = false;
+    } else {
+        say('  OK   源名与「另有 N 条」全在后端，前端 0 处映射表 / 0 处减法（已剥注释）');
+    }
+
+    // ---- 34.7 模板锚点 ----
+    const html = fs.readFileSync(INDEX_HTML, 'utf8');
+    const need = ['degree-scale-module.js', 'degreeScaleChains', 'degreeScaleHasContent',
+                  'degreeScaleNote', 'degreeScaleMoreText', 'openDegreeWord'];
+    const miss = need.filter(x => html.indexOf(x) < 0);
+    if (miss.length) {
+        say('  FAIL index.html 缺：' + JSON.stringify(miss)); ok = false;
+    } else if (html.indexOf('degree-levels') < 0 || html.indexOf("'degree-level'") < 0) {
+        // 外层容器是 `class="degree-levels"`、每一档是 `:class="['degree-level', …]"` ——
+        // 一个是静态 class、一个是绑定数组里的字面量，不能用同一种写法数
+        say('  FAIL 档位缺两层 class（外层 degree-levels / 每档 degree-level）'); ok = false;
+    } else {
+        say('  OK   模板锚点齐全，档位两层 class 都在');
+    }
+}
+
 async function checkRelationTruncation() {
     say('\n=== 30) 关系列表的分页与报数（V11.47）===');
     const ex = global.__EX;
@@ -4512,6 +4635,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkGraphRingLayout)
     .then(checkTranslateMode)
     .then(checkOriginLine)
+    .then(checkDegreeScale)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

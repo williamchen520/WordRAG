@@ -62,6 +62,10 @@ import polarity as polarity_query   # V11.38 极性 / 语义韵（独立小库�
 import zipf as zipf_query           # V11.39 当代词频（独立小库；模块名不叫 wordfreq，避免撞 PyPI 同名包）
 import oewn as oewn_query           # V11.40 词网义项（独立小库；义项级反义/例句/领域）
 import us_pron as us_pron_query     # V11.41 美式读音（独立小库；模块名不叫 cmudict，避免撞 PyPI 同名包）
+# V11.73：程度级阶（T10 第 9 项）。与上面六个同构：独立小库、只读、三态开关。
+# ⚠️ 它**不进** `EXTRA_DB_FOR_AI`：AI 侧还没写【程度级阶】的 prompt 块，
+#    只塞路径就是「传了但没人读」（V11.62 删白传字段的同一条理由）。
+import degree_scale as degree_query
 import cooccurrence as cooccurrence_query   # V11.45 共现网络（**不新建库**：同一张搭配表的查询时派生视图）
 # V11.64：受控翻译第 ② 层（释义模板）。纯函数、不查库、不联网 —— 命中即固定译法，
 # 命中后 MT **不得**覆盖（判据 5）。规则表**唯一一份**在这个模块里，前端不存第二份。
@@ -105,7 +109,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.72'
+API_VERSION = 'V11.73'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -575,6 +579,16 @@ def api_word_pron_us(word):
 def api_pron_us_status():
     """美式读音库状态（V11.41）：判「库在不在 / 多大 / 哪一版」，也供前端显示覆盖规模。"""
     return jsonify(us_pron_query.get_status())
+
+
+@app.route('/api/degree-scale/status')
+def api_degree_scale_status():
+    """程度级阶库状态（V11.73）：规模 / 三源条数 / 上游与许可 / 排序口径。
+
+    「范围」比「可用」重要得多：这个库只覆盖 **447 个词形**，
+    所以这一条接口存在的意义就是让「为什么随手查一个词看不到级阶」有据可查。
+    """
+    return jsonify(degree_query.status())
 
 
 @app.route('/api/word/<word>/network')
@@ -1074,6 +1088,14 @@ def query_word_metadata(conn, word):
         [r['etymology_detail'] for r in rows])
     if _origin:
         result['origin'] = _origin
+
+    # V11.73：程度级阶（「sizeable < big/large < huge < colossal」）。
+    # 数据在独立小库 `data/degree_scale.db`（447 个词形 / 187 条刻度），
+    # **不并进主库**。绝大多数词在这里是 None → 字段整个不出现（铁律 41：
+    # 「没有级阶数据」和「级阶是空的」不是一回事，前端不该去猜）。
+    _degree = degree_query.build_block(word)
+    if _degree:
+        result['degree_scale'] = _degree
 
     # V11.35：整词一次取完，不在释义循环里逐条查（`bank` 有 13 行）
     tags_by_row, tags_available = _fetch_sense_tags(conn, [r['id'] for r in rows])
@@ -2224,6 +2246,9 @@ def main():
                         help='V11.40 词网义项库路径（默认 data/oewn.db；设为 off 可关闭词网义项块）')
     parser.add_argument('--cmudict-db', default=None,
                         help='V11.41 美式读音库路径（默认 data/cmudict.db；设为 off 可关闭美式音标行）')
+    parser.add_argument('--degree-scale-db', default=None,
+                        help='V11.73 程度级阶库路径（默认 data/degree_scale.db；'
+                             '设为 off 可关闭词条页的级阶面板）')
     parser.add_argument('--tm-db', default=None,
                         help='V11.68 翻译记忆库路径（默认 data/translation_tm.db，首次启动自动建表；'
                              '设为 off 可关闭翻译记忆——关掉后每次翻译都会重新调 MT）')
@@ -2310,6 +2335,9 @@ def main():
     # V11.41：美式读音。与 ECDICT 的英式音标**并存不合并**：两个源、两套记法、两行显示。
     _cmudict_db = db_switch.resolve(getattr(args, 'cmudict_db', None))
     us_pron_query.set_cmudict_db(_cmudict_db)
+    # V11.73：程度级阶（四位数的小库：187 条刻度 / 447 个词形）
+    _degree_db = db_switch.resolve(getattr(args, 'degree_scale_db', None))
+    degree_query.set_degree_scale_db(_degree_db)
 
     # ------------------------------------------------------------------
     # V11.68：翻译记忆（唯一**可写**的库 —— 其它六个小库和主库都只读）。
@@ -2433,6 +2461,19 @@ def main():
         app.logger.info(f"  词族: {FAMILY_DB_PATH}（{'已建索引' if _ready else '未建索引，需跑 word_family.py --build'}）")
     else:
         app.logger.info("  词族: 未启用")
+    # V11.73：程度级阶库 —— 三种状态都打一行。
+    # 它**只覆盖 447 个词形**（占主库 0.03%），不打这一行的话，
+    # 「连着查十几个词都没看到级阶面板」会被当成 bug（其实只是数据本来就这么窄）。
+    _degree_s = degree_query.status()
+    if _degree_s.get('reason') == 'db-off':
+        app.logger.warning("  程度级阶: 已关闭（--degree-scale-db off）")
+    elif not _degree_s.get('available'):
+        app.logger.info("  程度级阶: 未构建（%s）—— 跑 data_processing/build_degree_scale.py --apply"
+                        % _degree_s.get('reason'))
+    else:
+        app.logger.info("  程度级阶: %s（%d 条刻度 / %d 个词形 / %d 源）"
+                        % (_degree_s['db'], _degree_s['scales'], _degree_s['forms'],
+                           len(_degree_s['sources'])))
     # V11.68：翻译记忆的状态必须打进启动日志 —— 关掉 / 建不出来 / 从没写过
     # 三种状态看起来都正常（翻译照样出中文），差别只在「措辞会不会变」和「要不要重花钱」。
     if _tm_db is db_switch.OFF:

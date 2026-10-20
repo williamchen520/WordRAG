@@ -127,6 +127,11 @@ Miller 的 WordNet 原始论文（○，§Gradation）原文：
 **「有现成小数据（MIT 许可）可挂，增量是补方向箭头、覆盖几百词」**。
 是否落地（做一个 `degree_scale.db` 小库 + 查询层 + 前端展示），等用户点名。
 
+> ✅ **2026-10-20 已落地（V11.73）**：`data/degree_scale.db`（84 KB，`scales` 187 / `members` 649 /
+> 447 个词形）+ `web_service/degree_scale.py` 查询层（`--degree-scale-db off` 可关）+ 词条页面板。
+> 三个「开工再定」的取舍答案与实测数字见 `docs/RELATION_ROADMAP.md` §16.8；
+> 本文件第 4 节的两个数（187 条 scale / 755 个有序词对）都已进库。
+
 ---
 
 ## 6 落地时的三个必须决定的取舍（预留给开工）

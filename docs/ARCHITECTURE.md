@@ -13,14 +13,20 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **8.56 万行**（frontend 17,928 = js 10,002 + css 5,307 + html 2,619 /
-  data_processing 11,507 / web_service 11,735 / tests 41,785 / morpheme_processing 1,954 /
-  tools 654 = **85,563**）
-  （2026-10-20 V11.72 实测；V11.72 增量 **84,751 → 85,563（+812）** = `web_service` **+180**
+- **规模**：约 **8.71 万行**（frontend 18,122 = js 10,092 + css 5,379 + html 2,651 /
+  data_processing 11,795 / web_service 12,013 / tests 42,570 / morpheme_processing 1,954 /
+  tools 654 = **87,108**）
+  （2026-10-20 V11.73 实测；V11.73 增量 **85,563 → 87,108（+1,545）** = `data_processing` **+288**
+  （`build_degree_scale.py` 新增）+ `web_service` **+278**（`degree_scale.py` **237 新增** /
+  `web_api.py` +41）+ `tests` **+785**（`check_degree_scale.py` **406 新增** /
+  `measure_degree_scale_build.py` **197 新增** / `_falsify_v1173.py` **182 新增**）
+  + 前端 **+194**（`degree-scale-module.js` **85 新增** / `app.js` +5 / `style.css` +72 /
+  `index.html` +32）。**本版新建了 `data/degree_scale.db`（84 KB），主库一条没动。**
+  ⚠️ V11.72 的增量是 **84,751 → 85,563（+812）** = `web_service` **+180**
   （`word_family.py` +69 / `vocab_sync.py` +63 / `web_api.py` +32 / `db_switch.py` +12 /
   `ai_helper.py` +4）+ `tests` **+632**（`check_db_switch.py` **+145** /
   `measure_db_switch_gaps.py` **314 新增** / `_falsify_v1172.py` **173 新增**）
-  + 前端 **+0**（`app.js` 只换一行版本号）。**本版没建库、没新增数据。**
+  + 前端 **+0**（`app.js` 只换一行版本号）。
   ⚠️ V11.71 的增量是 **82,578 → 84,751（+2,173）**，其中 **+366 不属于该版**
   —— 那是无版本号的评估提交 `9b70e4d` 的 `measure_degree_scale_verdict.py`；该版自身 **+1,807**
   = `web_service` **+470**（`etymology_origin.py` **454 新增** + `web_api.py` **+16**）
@@ -386,7 +392,8 @@
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
   展开进 return，暴露给模板（当前 **472** 个名字 / **149** 项关键接口）。
 - ⚠️ **耦合的真实形状（2026-10-17 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
-  **176 个点 / 19 个模块**（V11.72 复测；V11.29 首次量是 171 / 18），
+  **179 个点 / 20 个模块**（V11.73 复测；V11.29 首次量是 171 / 18；V11.72 是 176 / 19 ——
+  本版新增的 `degree-scale-module.js` 读 `wordInfo` / `searchWord` / `handleSearch` 三个点），
   而模块↔模块只有 **49 个点**。也就是说 `ctx` 主要是
   **共享状态中心**（ref 全声明在 app.js 是刻意的约定），不是网状依赖。
   （复现：`tests/measure_ctx_surface.py` / 冻结契约 `tests/ctx_peer_contract.json`）
@@ -978,6 +985,7 @@ Anki 会丢掉多余列）；`#separator` 必须写在 `#columns` **之前**。
 | `data/wordfreq.db`（**9.6MB**，V11.39） | **当代词频**：`word_zipf` **289,023** 行（`word` 主键 + `zipf` + `band`）+ `meta` **21** 键（版本、许可、分档阈值、丢弃计数、`zipf_min/max/distinct`） | `data_processing/build_wordfreq.py --apply`（读 wordfreq 3.1.1 词表，约 30 秒；**默认干跑**；`--wordfreq-db off` 可让排序退回 Brown 口径） | 可随时重建（**不与主库 JOIN / 不落进 `word_family.db`**，键是词形文本） |
 | `data/oewn.db`（**41.5MB**，V11.40） | **词网义项**：`synset` 107,519 / `sense` 185,129（对齐失败 0、重复 0）/ `synset_word` 185,129（去重后 127,311 词形）/ `antonym` 7,988 / `synset_example` 48,707 / `synset_domain` 14,699 + `meta` **27** 键。**义项级**是本库存在的唯一理由 | `data_processing/build_oewn.py --apply --oewn <解压目录>`（读 9.6 MB WNDB 文本，约 40 秒；**默认干跑**；`--oewn-db off` 可整体关掉词网义项块） | 可随时重建（**不与主库 JOIN**，键是「词 + 词性 + 义项序号」的**文本**；offset 只是内部检索列，**不是 ID**） |
 | `data/cmudict.db`（**5.2MB**，V11.41） | **美式读音**：`pron` **135,166** 行（126,052 词形 + 9,114 条 `variant` 变体；`word` + `variant` 主键，`arpabet` 与 `phones` 两列）+ `meta` **22** 键（许可、源 sha256、音素表、音节首组合、口径说明）。**源生是 ARPAbet，查询层才转成 IPA** —— 库里一个 IPA 字符都没有，这样重转写不用重建库 | `data_processing/build_cmudict.py --apply`（读 3.6 MB 文本，约 5 秒；**默认干跑**；`--cmudict-db off` 可整体关掉美式音标行） | 可随时重建（**不与主库 JOIN**，键是词形文本；**不做归一化** —— 源已全小写且连字符写法与主库一致，实测「连字符→空格」反而少命中 206 个） |
+| `data/degree_scale.db`（**84KB**，V11.73） | **程度级阶**：`scales` **187** 行（demelo 87 / crowd 79 / wilkinson 21）+ `members` **649** 行（447 个独立词形；`big \|\| large` 是同一档两行）+ `meta` 11 键（上游、许可、排序口径、三个总数、极词佐证数）。**档位 `rank` 升序 = 该极程度越深**；`pole` 是从文件名推的，只留库内**不下发接口**（佐证率仅 74.3%，铁律 52） | `data_processing/build_degree_scale.py --apply`（读 14 MB `scalar_adjs`，约 1 秒；**默认干跑**；`--degree-scale-db off` 可整体关掉级阶面板） | 可随时重建（**不与主库 JOIN**，键是词形文本；**不做归一化** —— 447 个词形全小写，仅 3 个带连字符） |
 
 ⚠️ 主库规模的**复现口径**（2026-10-17 V11.32 实测，别凭记忆写）：
 ```python
@@ -1161,8 +1169,12 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    两套号于是 **V11.47 重新同步** —— 注意 API 号**跳过了 V11.46**，这是对的，不是漏号。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
    所以 V11.45 在那里写「第十二次」、这里写「第十四次」，两个都对，**别把两套计数混着比**。）
-   📌 V11.48 起每一次递增（含 V11.49～V11.72）都逐条记在 `AGENTS.md` §1 规则 3 那一行里，
-   本表不再复制。**最新一次是 V11.72（自 V11.19 起第三十八次）**：9 个 `--*-db` 开关
+   📌 V11.48 起每一次递增（含 V11.49～V11.73）都逐条记在 `AGENTS.md` §1 规则 3 那一行里，
+   本表不再复制。**最新一次是 V11.73（自 V11.19 起第三十九次）**：新增
+   `web_service/degree_scale.py` 查询层 + `--degree-scale-db` 开关 + `/api/degree-scale/status`
+   + `metadata.degree_scale` 字段（**不碰主库，新建 `data/degree_scale.db`**）。
+   ⚠️ 只在 `metadata` 下发、顶层不许有第二份（守卫 §6 钉住）。
+   上上次是 V11.72（第三十八次）：9 个 `--*-db` 开关
    全部并进 `db_switch` 三态、`vocab_sync` 关掉之后 6 条路由 0 个 500、
    `word_family` 的 `/status` 关闭时 `zipf_db` 是 `null`（以前是字符串 `'off'` 且仍报可用）。
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
@@ -1587,6 +1599,24 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
       「命令行没传这个开关」的**历史语义可能是「用默认库」**，不是「关掉」。
       本版真踩过：把 `_FAMILY_DB` 写成 `DbPath(None)` 之后，「未设置」等于「关闭」，
       词族默认被关掉 —— 启动日志从「已启用 7/7」掉到 6/7 才发现。
+
+52. **从文件名 / 目录约定推出来的标签，必须先量「佐证率」再决定上不上界面**（V11.73）。
+    程度级阶的数据集把「这一极」编在文件名里：`XXbig-little.rankings` 是 big 那一极、
+    `big-littleXX.rankings` 是 little 那一极。看起来 `XX` 前缀 = 前者、后缀 = 后者，
+    187 条**全部**都能这么推 —— 于是第一版就想把「极名」当标题显示。
+    **实测：只有 139 / 187（74.3%）的极词真在链里**。剩下 25.7% 不是数据错，是
+    「这一极的同义词链本来就不含那个词」（`XXcomprehensive-incomprehensive` 的成员是
+    `thorough / complete / …`）。而且极词位置也不固定：第 0 档 48 条、末档 45 条、中间 46 条。
+    所以：
+    - **标签的出处要能写进一句话**。界面上最终显示的是「这条链的两端是什么」
+      （`sizeable → colossal`），那是**数据本身给的**，不需要解释文件名；
+      而 `rank 升序 = 该极越强` 可以当依据 —— 三套源的定义如此，且实测 **187/187** 的 rank
+      都是连续 `0..n-1`（是**数据自身的排序**，不是从文件名猜的）。
+    - **推得出来的标签 ≠ 可展示的标签**。分界线是「有没有找到佐证」，不是「推理通不通」。
+      跟铁律 8（字段名是标签不是证据）、铁律 41（判产物不判容器）是同一条线上的第三个案例。
+    - 配套：`pole` 与 `pole_in_chain` **照存库里**（溯源要用），但**不下发接口** ——
+      一旦下发，迟早有人拿它当标注来显示。守卫 §2 把这个计数（139）和「接口不许出现
+      `pole`」一起钉住。
       修法是**库模块保持「未设置 = 没配」，由调用方明确写「没传 → `default_xxx_db()`」**。
     - **这条 bug 的破坏方式是「悄悄换个地方写」**：改坏检验时 `path()` 返回字符串 `'off'`，
       `sqlite3.connect('off')` 就**在工作目录真的建了一个 45 KB 的、叫 `off` 的库**

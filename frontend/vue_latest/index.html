@@ -384,6 +384,36 @@
                                 </p>
                             </div>
 
+                            <!-- 程度级阶（V11.73，T10 第 9 项）
+                                 只在库里有这个词时才出现（447 个词形，绝大多数词没有）；
+                                 档位说明与「另有 N 条」都是后端拼好的句子，这里只排版。 -->
+                            <div v-if="degreeScaleHasContent" class="section">
+                                <h3>📐 程度级阶</h3>
+                                <p class="degree-scale-note">{{ degreeScaleNote }}</p>
+                                <div v-for="(chain, ci) in degreeScaleChains" :key="'ds' + ci" class="degree-chain">
+                                    <div class="degree-chain-head">
+                                        <span class="degree-source">{{ chain.source_label }}</span>
+                                        <span class="degree-pos">{{ chain.position_text }}</span>
+                                    </div>
+                                    <div class="degree-levels">
+                                        <span
+                                            v-for="(lv, li) in chain.levels"
+                                            :key="'dslv' + ci + '-' + li"
+                                            :class="['degree-level', { 'degree-self': lv.is_self }]"
+                                        >
+                                            <span v-if="li > 0" class="degree-arrow">›</span>
+                                            <span
+                                                v-for="(f, fi) in lv.forms"
+                                                :key="'dsw' + ci + '-' + li + '-' + fi"
+                                                class="degree-word"
+                                                @click="openDegreeWord(f)"
+                                            >{{ f }}</span>
+                                        </span>
+                                    </div>
+                                </div>
+                                <p v-if="degreeScaleMoreText" class="degree-more">{{ degreeScaleMoreText }}</p>
+                            </div>
+
                             <!-- 构词法分析（V11.6：专用面板，与 AI 问答区分） -->
                             <div class="section">
                                 <div class="section-head-row">
@@ -2613,6 +2643,8 @@
     <script src="js/uspron-module.js"></script>
     <!-- V11.71：跨语言来源（「借自 / 同源」两行；句子由后端拼好，本模块只取字段） -->
     <script src="js/origin-module.js"></script>
+    <!-- V11.73：程度级阶（只读 ctx.wordInfo.metadata.degree_scale） -->
+    <script src="js/degree-scale-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

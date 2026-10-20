@@ -296,16 +296,20 @@ def s8():
     # 它不是「查询源」，所以不进 SOURCES（那 6 个还带着 setter / AI 侧映射的契约），
     # 但同样必须经 `resolve()` 归一 —— 否则 `--tm-db off` 会关不掉（V11.60 那个病）。
     # V11.72：`--user-db` / `--family-db` 也并进来了 → 开关总数 7 → **9**。
-    # 判据改成「**从 argparse 数出来**再和 resolve 对上」，并且把 9 这个数字**钉死**：
+    # V11.73：新增第 10 个 `--degree-scale-db`（程度级阶）→ **10**。
+    # 判据改成「**从 argparse 数出来**再和 resolve 对上」，并且把 10 这个数字**钉死**：
     # 以后谁再加一个 `--xxx-db`，这里必红，逼他顺手接上三态（铁律 39）。
-    flags = re.findall(r"add_argument\('--([a-z_]+-db)'", src)
-    check(len(flags) == 9,
-          '`--*-db` 开关数变成 %d 个（应为 9）—— 新增开关必须同时接上 `db_switch.resolve()`，'
+    # ⚠️ 字符类必须带 `-`：V11.73 的 `--degree-scale-db` 里带连字符，
+    #    用 `[a-z_]+-db` 数出来只有 9 个 —— 会漏掉新开关却报「应为 9」，
+    #    于是「新增开关必须接三态」这条网就漏了（本版实测踩到）。
+    flags = re.findall(r"add_argument\('--([a-z][a-z-]*-db)'", src)
+    check(len(flags) == 10,
+          '`--*-db` 开关数变成 %d 个（应为 10）—— 新增开关必须同时接上 `db_switch.resolve()`，'
           '并更新本守卫与量测脚本' % len(flags))
     check(n_resolve == len(flags),
           '`db_switch.resolve(` 出现 %d 次，而开关有 %d 个 —— 有开关没走唯一实现'
           % (n_resolve, len(flags)))
-    print('  九个启动参数全部经 `db_switch.resolve(...)` 归一，跳过式写法 0 处')
+    print('  十个启动参数全部经 `db_switch.resolve(...)` 归一，跳过式写法 0 处')
 
 
 # ================================================================== §9

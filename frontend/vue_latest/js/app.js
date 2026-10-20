@@ -36,7 +36,7 @@ var watch = Vue.watch;
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
 // ⚠️ V11.46 那一版两套号第一次分开过（只改前端 → `API_VERSION` 停在 V11.45）。
 //    V11.47 动了后端产物（oewn.db 的索引）与 `/wordnet/status` 的字段，两套号重新对齐。
-var APP_VERSION = 'V11.72';
+var APP_VERSION = 'V11.73';
 
 // ==================== 图谱配置常量 ====================
 
@@ -2031,6 +2031,10 @@ createApp({
         // 不建 ref、不额外发请求 —— 数据跟着 `/api/word/<word>` 一起来。
         var originModule = window.createOriginModule(ctx);
         for (var k4 in originModule) { ctx[k4] = originModule[k4]; }
+        // V11.73：程度级阶（T10 第 9 项）。与 origin 同一套：只读
+        // ctx.wordInfo.metadata.degree_scale，不建 ref、不额外发请求。
+        var degreeScaleModule = window.createDegreeScaleModule(ctx);
+        for (var k5 in degreeScaleModule) { ctx[k5] = degreeScaleModule[k5]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2283,6 +2287,7 @@ createApp({
         ...wordnetModule,       // V11.40：词网义项（义项级反义/同义词/例句/领域）
         ...usPronModule,        // V11.41：美式读音（CMUdict → IPA，与英式并列）
         ...originModule,        // V11.71：跨语言来源（借自 / 同源，句子由后端拼）
+        ...degreeScaleModule,   // V11.73：程度级阶（链与档位说明由后端给）
             // 版本号
             appVersion: APP_VERSION,
 

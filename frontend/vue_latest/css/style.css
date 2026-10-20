@@ -801,6 +801,78 @@ body {
     color: #56566b;
 }
 
+/* V11.73：程度级阶面板。
+   一条链一行：表头（来源 + 第几档）→ 档位序列（词可点）。
+   刻意做得比词源散文更「表格化」：级阶本身是结构化数据，不读故事。 */
+.degree-scale-note {
+    margin: 0 0 10px 0;
+    color: #7a7a8c;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.degree-chain {
+    margin-bottom: 12px;
+}
+
+.degree-chain-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.degree-source {
+    color: #3a4a63;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.degree-pos {
+    color: #9a9aac;
+    font-size: 12px;
+}
+
+.degree-levels {
+    line-height: 1.9;
+    word-break: break-word;
+}
+
+.degree-level {
+    display: inline;
+}
+
+/* 命中的那一档：底色 + 加粗，让它自己跳出来（不靠「第 2 档」让人自己去数） */
+.degree-self {
+    background: #fff7d6;
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-weight: 600;
+    color: #6b4d00;
+}
+
+.degree-arrow {
+    color: #c2c2d0;
+    margin: 0 4px;
+}
+
+.degree-word {
+    cursor: pointer;
+    color: #2c6bd4;
+    border-bottom: 1px dashed transparent;
+}
+
+.degree-word:hover {
+    border-bottom-color: #2c6bd4;
+}
+
+.degree-more {
+    margin: 2px 0 0 0;
+    color: #9a9aac;
+    font-size: 12px;
+}
+
 /* 构词法分析（V11.6：专用面板） */
 .morph-btn {
     background: #f0fff4;
