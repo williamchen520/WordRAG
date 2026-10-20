@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.76**　|　**更新日期：2026-10-20**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.77**　|　**更新日期：2026-10-20**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -16,7 +16,7 @@
 > AI 只负责组织语言，**不产生事实性内容**：数据库里没有的，就直说「数据库中没有相关信息」，
 > 禁止推测、禁止用通用知识补位（连标注「以下为 AI 通用知识」也不行）。
 
-规模：**约 8.97 万行**（前端 1.81 万 = js 1.01 / css 0.54 / html 0.27 万 / 后端 Python 7.16 万 / 其中服务层 1.22 万、数据构建 1.18 万、词素 0.20 万、测试 4.49 万、工具 0.07 万，2026-10-20 V11.76 实测 **89,699 行**，`tests/measure_code_size.py` 可复现）。
+规模：**约 9.07 万行**（前端 1.81 万 = js 1.01 / css 0.54 / html 0.27 万 / 后端 Python 7.26 万 / 其中服务层 1.25 万、数据构建 1.18 万、词素 0.20 万、测试 4.57 万、工具 0.07 万，2026-10-20 V11.77 实测 **90,701 行**，`tests/measure_code_size.py` 可复现）。
 > ⚠️ 口径：`measure_code_size.py` 的 `.js` **只统计 `frontend/` 递归**，`tests/*.js`
 > （4,090 行，含 `verify_frontend_headless.js`）**不在内** —— 所以「按文件加总」会比
 > 这个数多出前端回归脚本的改动量，不是算错。
@@ -1177,6 +1177,7 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | **V11.46** | **真人验收：修掉「整站白屏 19 个版本」+ 搭配语料名写死**。`index.html` 里 `:class="['cz-blank', { revealed: quizAnswered }"` **少一个 `]`**（V11.27 `85385b3` 引入）：Vue 的 in-DOM 模板是**整份**编译的，一个表达式写坏 → `App` 拿不到 render 函数 → 真实浏览器里**一张全白页面**。它躲过了当时**所有**检查：`/` 一直 200、HTML 一直完整、后端探针全绿、无头自查读代码不编译模板、控制台只有一条 `[Vue warn]`、`pageerror` 为空；唯一痕迹是 `#app.innerHTML` 长度 **0**，只有真浏览器量得到。第二处：搭配面板把语料名写死成「Brown」，而 V11.42 起后端 `stats.corpus` 报 `brown.zip+OANC`（同一页词族徽章写着「Brown + OANC」，自相矛盾）→ 新增 `collocCorpusLabel` 读 `stats.corpus`，模板三处改用，「约 97% 在百万词语料里没出现过」这句已不可复现的数字撤掉。**后端一行没动** → `API_VERSION` 停在 **V11.45**、`APP_VERSION` **V11.46**（**V11.19 以来两套号第一次分开**）。新增守卫 `check_template_expressions.py` **22 项**（配平 div 深度取模板 / 607 个表达式查配对 / 5 坏 6 好内建自测 / 历史缺陷不回潮 / 语料名不写死），假绿检验 **5 项**（3 正向 + 2 反向）全 HIT |
 
+| **V11.77** | **把「路径」收成一条出口**（V11.76 那条副作用的直接修复，也是 Windows 打包的地基）。13 个模块各自写过 `root = dirname(dirname(abspath(__file__)))`——实测 **19 处**；源码运行时它**永远是对的**，只在**打包后**（`__file__` 在 `_internal/` 里）和**装进 Program Files**（普通用户不可写）才炸，而那时已经出不了包了。新增 `web_service/paths.py`（唯一实现）：`resource_root()`（只读资源根，源码树根 / PyInstaller `_MEIPASS`）、`data_root()`、`user_dir()`（Windows `%LOCALAPPDATA%\EtymologyRAG` / macOS `Application Support` / Linux `$XDG_DATA_HOME`）、`log_dir()`、`user_db()`。**两个可写库（单词本 `vocab_user.db`、翻译记忆 `translation_tm.db`）迁出安装目录**，老位置有数据就**搬一次**（只复制不删原件、目标已存在不覆盖；实测搬完仍报「4 行 / 命中 6 次」）。**V11.76 的日志位置跟着改**：上一版从「CWD 相对」改成「项目根绝对路径」，修了漂移却钉到了安装目录上——装进 Program Files 就是**启动即失败**；现在统一落用户目录，源码 / onedir / 三种部署同一个答案。顺手收掉 `FEEDBACK_FILE` 的 CWD 相对路径，以及形态规则那 5 条候选里的 **3 条永远命中不了的死路径** + 2 条 CWD 相对（实测全仓只有 `rules/morpheme_variant_rules.json` 一份）。⚠️ 新增守卫时又踩一次「测试的坑自己踩」：`§5` 里先调 `user_db()` 触发接管、再 `CREATE TABLE`，直接 `table t already exists`。**新守卫 `check_paths.py` 8 节 40 项**，核心是两条**源码模式下就能红**的判据：① 全工程只有 `paths.py` 能读 `__file__`（AST 查名字引用，注释/docstring 天然不算）；② `user_dir()`/`log_dir()` **不在** `resource_root()` 之下（=「装到 Program Files 写不进去」的可执行形式）；§7 还**真起一次进程**，断言日志出现在用户目录、仓库 `logs/` 一个文件都没多。假绿 `_falsify_v1177` **8 个变异 8/8 HIT**，每个都验「退出码翻转 + 打中指定 §编号 + md5 逐字节还原」，为此给守卫加了 `--only 1,6`（只跑该负责的章节，才证明得了是**这一节**抓到的）。**后端动了、前端只改版本号** → `API_VERSION` = `APP_VERSION` = **V11.77**（第四十三次）；规模 89,699 → **90,701**（+1,002 = `web_service` +245 / `tests` +757）。**没有新库、没有新路由、没有新前端模块。** |
 | **V11.76** | **四个「不报错」的缺陷一次性收口**（都是在追 `data/vocabulary.db` 为什么是 0 字节时串出来的）。① **主库 create 模式 + `--db` 零校验**：路径写错会静默造 0 字节空库，服务照常启动、第一条查询才 500 —— 新增 `web_service/db_guard.py`（`connect_ro()` 只读 + `validate()` **五道闸门**：存在 / 非 0 字节 / 是 SQLite / 有 `words` 表 / 行数 > 0，不过就 `exit(2)`），`get_db()` 与 `AIHelper.get_db_connection()` 都改走它。② **`--host` 默认 `0.0.0.0`** → `127.0.0.1`（要对外必须显式传，让"暴露到局域网"成为看得见的决定）。③ **`--api-key` 空转**：`AIHelper.api_key` 自 V11.1 起 0 处使用，却让 `/api/ai/status` 报 `api_key_configured=true` → 删参数、改报 `auth_required:false`。④ **日志目录 CWD 相对**（`web_service/logs/` 那个多出来的目录就是这么来的）→ 项目根绝对路径。**顺带**：`build_vocabulary_db_multi.py` 的 `--db-path` 改必填（写库路径不许有默认值）、归档查询工具补 `os.path.exists` + 只读、7 处旧路径清到只剩注释、`ai_usage.md` 加"已过期"横幅并重写、前端两处"AI 未启用"提示改成 Ollama 三步。⚠️ 写守卫时又踩一次"注释当代码"：第一版在源码文本里找 `sqlite3.connect`，被 `get_db` 文档里那句话打红 → 改用 `tokenize` 抹注释 + `ast` 找**调用**。**后端动了、前端只改文案与版本号** → `API_VERSION` = `APP_VERSION` = **V11.76**（第四十二次）；规模 88,953 → **89,699**（+746 = `web_service` +176 / `tests` +564）。守卫 `check_startup_guards` **9 节 33 项**，假绿 `_falsify_v1176` **7/7 HIT** |
 | **V11.75** | **补掉最后三个覆盖洞**（前两版审计量出来、一直如实钉在守卫里的那些）。H1 `这个词来自哪里` → `general`（表里只有 `来源`/`由来`/`词源`，没有 `来自`）；H2 `what does take mean 在这个上下文里` → `general`（中英混写：`mean` 与中文上下文词各说各话）；H3 `what does take mean in this context` → `general`（英文只有 `in this sentence`）。⚠️ **仍然一条裸词都没加**：裸 `来自` 跨度 2 与 `意思`(2) 持平，按表内先后 etymology 在前 → `来自 的意思是什么` 被判成 etymology（实测抢 1 条探针）；裸 `在这个上下文里`(7) 会把 `用 take 在这个上下文里造个句子` 从 example 抢成 wsd（实测 1 条翻面）。定选四条**结构**：`来自(?!\s*的)` / `借自(?!\s*的)`（「X 的…」里 X 是被查的词，不是意图）与 `mean\s*[^\w]{0,3}(?:在这个上下文里|在这句话里|在这个句子里)` / `(?:mean|meaning)\s+in this context`（**把英文 mean 与上下文词绑在一起**，没有 mean 的提问完全不受影响）。顺带收同族 6 条（`怎么来的`/`起源于`/`借用自`/`借来的`/`借词`/`\bcomes? from` —— 最后一条是 `come from` 漏了 `comes from`，又是「关键词不是子串」）。量测 `tests/measure_question_type_gaps2.py`（三节，54 条语料 / 9 条探针）：三个洞全修、**洞外 0 翻面**、**0 抢探针**、8 条相邻类型全保；守卫新增 §12 共 18 项（§7 改成如实报「还剩 3 条没修」）。⚠️ **本版踩到一个新坑**：把几个假绿脚本放进 `for f in ...; do ...; done` 批量跑，被 SIGTERM 杀掉时「已改坏、还没还原」→ **改坏被留在生产代码里**（`span > best_span` 变成「第一个命中胜出」）。新脚本已装信号还原；守卫 §1.4 本来就守这条，**是流程杀的，不是守卫没看出来**。**后端动了、前端只改版本号** → `API_VERSION` = `APP_VERSION` = **V11.75**（第四十一次）；规模 88,237 → **88,953**（+716 = `web_service` +19 / `tests` +697）。守卫 **89 项**，假绿 `_falsify_v1175` **6 正向 + 1 反向全 HIT** |
 | **V11.74** | **补掉两个英文覆盖洞**（上一版审计量出来的）。`what does take mean` / `what are the derivatives of take` 以前**一个关键词都不命中**，落到 `general` —— 根因是`derive` 不是 `derivatives` 的子串（derive vs deriv-**a**-tive）、`meaning` 也不是 `mean` 的超串（方向反了）。⚠️ **但不能「加个词」了事**：判据是「匹配跨度最长者胜」，而英文关键词本身可能就是用户要查的词。先量（`tests/measure_question_type_gaps.py`，三节）：**裸 `mean` 抢走 6/14 条探针**（`mean 的同义词有哪些` → definition）、**裸 `derivative` 抢走 5/14**（`derivative 的意思是什么`）、`deriv` 抢 4 条；`does .* mean` 虽然 0 抢走，却**压掉 1 条 wsd**（`what does the word take mean in this sentence`：跨度 **23** > `in this sentence` 的 **16**）。定选两条**结构正则**：`does .+ mean[^\w]*$`（有 `does`、有中间成分、**且 mean 收尾** —— `$` 是量出来的）与 `derivatives? of`。结果：两个洞 + 长说法（`what does the word take mean` / `what does it mean`）全收下，**46 条主语料在两个洞之外 0 翻面**，14 条「查询词就是关键词」探针 **0 抢走**，4 条「带上下文」**仍是 wsd**；**独立**审计脚本 `measure_dead_regex` §3.4 从 **2/46 → 0/46**。守卫 §4.4 从「≤4 条」改成**精确集合**（5 条 —— 松上界只防「正则汤」、防不住偷偷多一条），新增 §11 共 12 项。⚠️ 自我纠错两处：§11.6 第一版**写死正则字面量**（把配置改成不带 `$` 时它照样绿）、还按 `'mean' in 模式` 找（`meaning` 里也有 mean）→ 改成从编译表取**实际在用的那条**；假绿脚本 C 因此从「MISS，红在 §4.4」改成「同时改集合钉，**由 §11.8 抓住**」。**要证明某条断言有独立效力，就得让其它断言都闭嘴。** **后端动了、前端一行没动** → `API_VERSION` = `APP_VERSION` = **V11.74**（第四十次）；规模 87,583 → **88,237**（+654，全在 `web_service/ai_helper.py` 与 `tests/`）。守卫 **71 项**，假绿 `_falsify_v1174` **6 正向 + 1 反向全 HIT** |
@@ -1227,7 +1228,45 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
 
 | **V11.47** | **体检后的两项修复（先量后改）**。① `oewn.db` 的 `synset_domain` / `antonym` 缺 `(pos,off)` 索引 —— 查询层是按义项的 `(pos=? AND off=?) OR …` 链取的，`EXPLAIN` 出来是 **SCAN**（8.80 / 4.80 ms），补索引后 **0.29 / 0.29 ms**；但端到端只省 **3–8 ms（5–15%）**，因为该路由 Python 开销占大头 —— 不夸大。② 关系列表在**三个视图**（按大类/按类型/按数据源）里都 `slice(0, 30)` **静默截断**：`take` 有 927 条只显示 214 条、标题却写「(342)」→ 改成 `relationLimitOf` / `relationHiddenCount` 统一取上限并**报出剩余条数**、点「展开剩余 N 条」全量放出（真浏览器实测 223 → 463 条，正好 +240）。**先量掉的**：三支测量脚本证明**连接池上限只有 4%**（开满 8 个库 3.5 ms）、主路由 **SQL 8 ms vs Python 93 ms**，所以这两项没做。`API_VERSION` V11.45 → **V11.47**（第十五次），`/wordnet/status` 新增 `indexes` 让「索引在不在」可探。守卫 `check_oewn` 185 → **194**（新增 §1b：真库必须 SEARCH + 无索引裸表必须先红的内建自测）、无头 harness 新增**第 30 节**，假绿检验 **7/7** 全 HIT（含**在真库上 DROP INDEX** 的产物级改坏）|
 
-### 8.3 当前最新版本：V11.76
+### 8.3 当前最新版本：V11.77
+- **这一版把「路径」这件事收成了一条出口** —— 13 个模块各自写过同一行：
+  `root = dirname(dirname(abspath(__file__)))`（实测 **19 处**）。源码运行时它**永远是对的**，
+  所以这个洞在开发期一次都不会暴露；它只在两种场合炸：**打包后**（`__file__` 在 `_internal/` 里，
+  再 `dirname` 两次就跑出安装目录）和**装进 Program Files**（普通用户不可写，
+  日志 / 单词本就写不进去）。
+- **新增 `web_service/paths.py`（唯一实现）**，三根出口：
+
+  | 函数 | 语义 | 可写 | 默认 |
+  |---|---|---|---|
+  | `resource_root()` | 程序自带的只读资源根（前端 / `rules/` / `data/`） | 否 | 源码树根 / PyInstaller `_MEIPASS` |
+  | `data_root()` | 只读词库目录 | 否 | `resource_root()/data` |
+  | `user_dir()` | 用户数据（配置 / 单词本 / 翻译记忆 / 日志） | **是** | Windows `%LOCALAPPDATA%\EtymologyRAG`、macOS `~/Library/Application Support/...`、Linux `$XDG_DATA_HOME/...` |
+  | `log_dir()` / `user_db(name)` | 日志 / 一个可写库 | **是** | `user_dir()` 之下 |
+
+- **V11.76 那条副作用的直接修复**：上一版把日志从「CWD 相对」改成「项目根绝对路径」，
+  修对了漂移、却把它钉到了**安装目录**上 —— 装进 Program Files 就是**启动即失败**。
+  现在日志落 `%LOCALAPPDATA%\EtymologyRAG\logs`，源码 / onedir / Program Files 三种部署同一个答案。
+- **两个可写库迁出安装目录**：`vocab_user.db`（单词本）、`translation_tm.db`（翻译记忆）
+  默认位置改到 `user_dir()`。**老位置的数据会搬一次**（只复制、不删原件；目标已存在就不覆盖）。
+  实测搬完后启动日志仍报「翻译记忆 4 行 / 命中 6 次」，单词本照常可写。
+- **`--feedback` 的落盘也跟着走**：`FEEDBACK_FILE` 以前是 `os.path.join('logs', ...)`，
+  纯 CWD 相对 —— 从哪个目录起服务就写到哪，装进 Program Files 则每次反馈都 500。
+- **顺手收掉三条 CWD 相对 + 三条死候选**：形态规则文件原来有 5 条候选路径，实测**3 条永远命中不了**
+  （仓库里只有 `rules/morpheme_variant_rules.json` 一份），另两条是 CWD 相对；现在收成 2 条、
+  全部从资源根出发。
+- **新守卫 `check_paths.py`（8 节 40 项）**，核心是两条**能在源码模式下就红**的判据：
+  ① 全工程只有 `paths.py` 能读 `__file__`（AST 查名字引用，注释/docstring 天然不算）；
+  ② `user_dir()` / `log_dir()` **不在** `resource_root()` 之下 —— 这条正是「装到 Program Files
+  会写不进去」的可执行形式。另外 §7 **真起一次进程**，断言日志出现在用户目录、
+  而仓库 `logs/` 一个文件都没多。
+- **假绿 `_falsify_v1177` 8 个变异 8/8 HIT**，每个都验三件事：退出码翻转、**打中指定 §编号**
+  （不是被别的节顺手抓到）、md5 逐字节还原。为证明「这一节有独立力量」，给守卫加了
+  `--only 1,6` 参数，变异时**只跑该负责的章节**。
+- **后端动了、前端只改版本号** → `API_VERSION` = `APP_VERSION` = **V11.77**（第四十三次）；
+  规模 **89,699 → 90,701**（+1,002 = `web_service` **+245**（`paths.py` 223 新增）/
+  `tests` **+757**）。**没有新库、没有新路由、没有新前端模块。**
+
+### 8.4 上一版：V11.76
 - **这一版修的是四个「不报错」的缺陷** —— 它们都是在追「`data/vocabulary.db` 为什么是 0 字节」
   这条线索上串出来的：
 
@@ -1257,7 +1296,7 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   `tests` **+564** / `data_processing` +5 / 前端 js +1）。
   新守卫 `check_startup_guards` **9 节 33 项**，假绿 `_falsify_v1176` **7 个变异 7/7 HIT**。
 
-### 8.4 上一版：V11.75
+### 8.5 再上一版：V11.75
 - **这一版把「清单上最后三条覆盖洞」修完了**。前两版一直在守卫里如实钉着它们，从没假装修好：
 
   | 洞 | 提问 | 以前 | 根因 |
@@ -1302,7 +1341,7 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   规模 **88,237 → 88,953**（+716 = `web_service` +19 / `tests` +697）。
   守卫 `check_question_type` **89 项**（11 节 → 12 节），假绿 `_falsify_v1175` **6 正向 + 1 反向全 HIT**。
 
-### 8.5 再上一版：V11.74
+### 8.6 更早：V11.74
 - **这一版修的是上一版审计量出来的两个英文覆盖洞**：`what does take mean` 与
   `what are the derivatives of take` —— 以前**一个关键词都不命中**，整条提问落到 `general`，
   AI 拿的是通用提示词，答不对题也不报错。
@@ -1345,55 +1384,6 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   规模 **87,583 → 88,237**（+654：`web_service/ai_helper.py` +15、`tests/` +639）。
   守卫 `check_question_type` **71 项**（10 节 → 11 节），
   假绿 `_falsify_v1174` **6 正向 + 1 反向全 HIT**（反向是「同类型内调换顺序必须仍绿」）。
-
-### 8.6 更早：V11.73
-- **这一版做的是清单上最后一条功能项：T10 第 9 项「程度级阶」** ——
-  让 `big` 这个词条页多一行方向：`sizeable › [big] / large › huge › colossal`。
-  主库早就能通过 `synonym` 说「谁和谁同族」，这个库补的是**谁排在谁上面**。
-- **它被判过两次「不做」，但那个判断自己写着「未下载实测，属估计」**。
-  无版本号的评估提交 `9b70e4d` 把 14 MB 数据真拉下来量，结论被推翻：
-  **187 条 scale / 557 档 / 447 个独立词形**（不是「几百对」），
-  可展示 **447 / 447 = 100%**（每个词都能在主库点进去、都有释义），
-  词频加权口径下真实查词有 **3.77%** 会碰到它。
-  于是本版按「**便宜的静态版**」落地，四条自我限制写进了模块头注释：
-  **不做推断**（不插值、不外推）、**不合并三源**（口径不同）、
-  **不喂 AI**（没写 prompt 块，只塞路径等于传了没人读）、**不做归一化**（不需要）。
-- **建库前先量清六个取舍**（`tests/measure_degree_scale_build.py`，七节，只读）：
-
-  | 取舍 | 实测 | 结论 |
-  |---|---|---|
-  | 极名能不能当标签 | 从文件名能推 **187 / 187**，但**极词真在链里**只有 **139 / 187（74.3%）** | **不用**极名，改说「链的两端」 |
-  | 极词在链里的位置 | 第 0 档 48 / 末档 45 / 中间 46 | 连「极词在最前」都不成立 |
-  | 档位顺序能不能当依据 | **187 / 187** 的 `rank` 连续 `0..n-1` | **能**（数据自身的排序） |
-  | 要不要词形归一化 | 447 个词形：纯字母 **444** + 连字符 **3**，大小写混用 **0** | **不需要** |
-  | 一个词最多落几条链 | 单链 318 / 2 条 82 / 3 条 32，`fine` 最多 **9** | 上限 **3**（盖住 **96.6%**） |
-  | 短链要不要筛 | 2 档 **62 条（33.2%）** | **不筛**（筛掉等于替数据源表态） |
-
-- **最关键的一个取舍：文件名是标签，不是证据**。`XXbig-little.rankings` 是 big 那一极、
-  `big-littleXX.rankings` 是 little 那一极 —— 看起来能推，实测只有 **74.3%** 能佐证
-  （`XXcomprehensive-incomprehensive` 的成员是 `thorough / complete / …`，本来就不含那个词）。
-  所以 `pole` 只留在库里溯源，**接口不下发**；界面上说「这条链的两端是什么」。
-  这条写成了**铁律 52**。
-- **落地**：`data_processing/build_degree_scale.py`（默认干跑，`--apply` 才落盘）→
-  `data/degree_scale.db`（**84 KB**，`meta` / `scales` / `members` 三表）→
-  `web_service/degree_scale.py` 查询层（三态 `--degree-scale-db off` 能真关）→
-  `metadata.degree_scale`（**只在 metadata 下，顶层不许有第二份**）→
-  `degree-scale-module.js` + 模板 + 样式。新增 `/api/degree-scale/status`
-  把「覆盖 447 个词形 / 上游 / 许可 / 排序口径」一起报出来。
-- **界面上的边界要说清**：库只覆盖 **447 个词形**，占主库 **0.03%** ——
-  **看不到面板是常态**，不是坏了。所以「没有级阶数据」时**字段整块不出现**
-  （不是 `{available: false, chains: []}`，那会露一个空面板）。
-- **两次自我纠错，都在假绿检验里现形**：
-  ① 一开始拿「`CHAIN_LIMIT` 3 → 5」当缺陷，结果 **MISS** —— 守卫**故意不硬编码**这个数
-  （它读模块的常量），改常数是调参不是缺陷；真缺陷是「写了上限但不执行」，改成摘掉 `LIMIT` 子句。
-  ② 「排序降序 → 升序」一开始也 MISS —— 只判前 3 条时，前三条档位数恰好相同，
-  升序降序**都对得上**，判据完全空转；改成取全部 9 条判方向才抓住。
-  另外契约检查真拦了一次：第一版调了 `ctx.switchTab('word')`，`ctx` 契约立刻报
-  「新增依赖 switchTab（提供者 ai-module.js）」—— 这一块只出现在词条页，那行本来就不需要。
-- **后端动了、前端加了 194 行** → `API_VERSION` = `APP_VERSION` = **V11.73**（第三十九次）；
-  规模 **85,563 → 87,108**（+1,545：`data_processing` +288 / `web_service` +278 /
-  `tests` +785 / 前端 +194）。守卫 `check_degree_scale` **8 节 / 76 项**，
-  假绿 `_falsify_v1173` **14/14 + 反向 1/1**，无头前端**第 34 节 7 项**。
 
 ## 9. 技术栈
 

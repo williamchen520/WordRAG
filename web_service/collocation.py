@@ -15,6 +15,7 @@
    「另有 N 条」；不允许悄悄截断（铁律：降级/隐藏必须报数）。
 """
 import os
+import paths   # V11.77：路径唯一出口
 import sqlite3
 
 import brown_corpus
@@ -42,8 +43,7 @@ def set_colloc_db(path):
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'collocations.db')
+    return paths.data_path('collocations.db')
 
 
 def db_path():

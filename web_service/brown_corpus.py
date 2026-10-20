@@ -28,6 +28,7 @@
 """
 import bisect
 import os
+import paths   # V11.77：路径唯一出口
 import re
 import zipfile
 
@@ -216,8 +217,7 @@ def corpus_files(zip_path=None, include_meta=False):
 
 
 def default_zip():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'sources', 'brown.zip')
+    return paths.data_path('sources', 'brown.zip')
 
 
 # ===========================================================================
@@ -282,8 +282,7 @@ _OANC_SENT_RE = re.compile(r'<struct\s+type="([su])"\s+from="(\d+)"\s+to="(\d+)"
 
 
 def default_oanc_zip():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'sources', 'OANC-1.0.1-UTF8.zip')
+    return paths.data_path('sources', 'OANC-1.0.1-UTF8.zip')
 
 
 def ptb_to_brown(tag):

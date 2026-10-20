@@ -87,6 +87,11 @@ import glossary
 # 命令行那个 `off` 由 `db_switch.resolve()` 归一（它才是唯一一处认得 `off` 的代码）；
 # 本文件不做二次判断。
 import db_switch
+# V11.77：平台路径的**唯一出口**（资源根 / 用户可写目录 / 日志 / 可写小库）。
+# ⚠️ 本文件里**不许**再出现 `abspath(__file__)` 自己推路径 —— `tests/check_paths.py`
+#    用 AST 钉死「全工程只有 paths.py 一处」。理由：源码模式下自己推路径**永远看不出错**，
+#    打包 / 装进 Program Files 才会炸，而那时已经出不了包了。
+import paths
 # V11.68：受控翻译第 ③ 层（翻译记忆）。**唯一会写库的一层** —— 译文落成一行，
 # 下次原样返回，不再经过模型（`docs/TRANSLATION_PLAN.md` §0「受控」的字面含义）。
 # 独立小库 `data/translation_tm.db`（主库只读，不往里写），`--tm-db off` 能真关掉。
@@ -114,7 +119,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.76'
+API_VERSION = 'V11.77'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -148,15 +153,18 @@ _MINI_TRANSLATIONS = {
 # 前端静态目录
 # 直接指向 frontend/vue_latest（等价于 static_folder='../frontend/vue_latest'），
 # 不复制副本到 web_service/static/，改前端无需同步两份
+#
+# V11.77：三根路径全部改走 `paths`（唯一实现）。以前这里是
+#     _SERVICE_DIR = dirname(abspath(__file__))
+#     _PROJECT_ROOT = dirname(_SERVICE_DIR)
+# 源码模式对，打包后 `__file__` 在 `_internal/` 里、再 dirname 两次就出了安装目录。
 # ============================================================================
-_SERVICE_DIR = os.path.dirname(os.path.abspath(__file__))
-_PROJECT_ROOT = os.path.dirname(_SERVICE_DIR)
-FRONTEND_DIR = os.path.join(_PROJECT_ROOT, 'frontend', 'vue_latest')
-# V11.76：日志目录的**唯一默认值**，且是绝对路径。
-# 以前 `setup_logging(log_dir='logs')` 用的是 **CWD 相对**路径 —— 从 `web_service/`
-# 里起服务时日志会写进 `web_service/logs/`（仓库里那个多出来的 logs 目录就是这么来的），
-# 于是"日志在哪"取决于启动时站在哪个目录，排查时先得猜。
-DEFAULT_LOG_DIR = os.path.join(_PROJECT_ROOT, 'logs')
+FRONTEND_DIR = paths.resource_path('frontend', 'vue_latest')
+# V11.77：日志落到**用户可写目录**（`%LOCALAPPDATA%\EtymologyRAG\logs`）。
+# V11.76 曾定成「项目根/logs」的绝对路径 —— 那修掉了「日志随 CWD 漂移」，
+# 但把位置钉到安装目录上：装进 `Program Files` 时普通用户建不了 logs/，启动即失败。
+# 同一个函数在源码 / onedir / Program Files 三种部署下都对。
+DEFAULT_LOG_DIR = paths.log_dir()
 
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
@@ -2150,7 +2158,11 @@ def api_stats():
 # 意见反馈接口
 # ============================================================================
 
-FEEDBACK_FILE = os.path.join('logs', 'feedback.jsonl')
+# V11.77：反馈落盘的目录也走用户可写目录。
+# 以前是 `os.path.join('logs', 'feedback.jsonl')` —— **CWD 相对**：
+# 从仓库根起服务写 `./logs/`，从 `web_service/` 起服务写 `web_service/logs/`，
+# 装进 Program Files 则直接写不进去（每次反馈都 500，而用户只会看到「提交失败」）。
+FEEDBACK_FILE = os.path.join(paths.log_dir(), 'feedback.jsonl')
 
 
 @app.route('/api/feedback', methods=['POST'])
@@ -2445,15 +2457,19 @@ def main():
     # 初始化 AI 助手（V11.1：本地 Ollama 后端，无需 API Key）
     if AIHelper is not None:
         # 自动查找形态变化规则文件
+        #
+        # V11.77：候选从 5 条收到 2 条。原来那 5 条里 **3 条永远命中不了** ——
+        # `web_service/morpheme_variant_rules.json` 与 `morpheme/...` 在仓库里
+        # 都不存在（全仓只有 `rules/morpheme_variant_rules.json` 一份，已实测），
+        # 最后两条还是 **CWD 相对**（从别的目录起服务就变未知）。
+        # 现在两条都从资源根出发：源码 = 仓库根，打包 = `_MEIPASS`。
         variant_rules_path = None
         possible_paths = [
             # 正确位置（V11.15 起补上）：rules/ 目录 —— 之前漏了这条，
             # 导致构词法分析一直拿不到 78 条形态规则（启动日志显示"分类槽规则: 未找到"）
-            os.path.join(_PROJECT_ROOT, 'rules', 'morpheme_variant_rules.json'),
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), 'morpheme_variant_rules.json'),
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'morpheme_variant_rules.json'),
-            'morpheme/morpheme_variant_rules.json',
-            'morpheme_variant_rules.json',
+            paths.resource_path('rules', 'morpheme_variant_rules.json'),
+            # 兜底：datas 把规则文件放进 web_service/ 时也能找到
+            paths.resource_path('web_service', 'morpheme_variant_rules.json'),
         ]
         for p in possible_paths:
             if os.path.exists(p):
@@ -2504,6 +2520,12 @@ def main():
     app.logger.info("  五源：kaikki / wordnet / etymology_db / unimorph / morpholex")
     app.logger.info("=" * 60)
     app.logger.info(f"  数据库: {DB_PATH}")
+    # V11.77：把「资源从哪来、用户数据写哪」一次打全。
+    # 打包 / 装进 Program Files 之后，"日志怎么没了""单词本怎么空了"这类问题
+    # 全都归结为这两个根 —— 让日志第一屏就回答它，别让人去猜。
+    _p = paths.describe()
+    app.logger.info(f"  资源根: {_p['resource_root']}{'（打包）' if _p['frozen'] else '（源码）'}")
+    app.logger.info(f"  用户目录: {_p['user_dir']}")
     app.logger.info(f"  单词本: {USER_DB_PATH if USER_DB_PATH else '仅本地（未启用后端持久化）'}")
     if WORD_FAMILY_AVAILABLE and FAMILY_DB_PATH:
         try:

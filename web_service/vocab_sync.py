@@ -27,6 +27,7 @@ import hmac
 import json
 import logging
 import os
+import paths   # V11.77：路径唯一出口
 import secrets
 import sqlite3
 import time
@@ -65,8 +66,9 @@ def set_db_path(path):
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'vocab_user.db')
+    # V11.77：可写库落到用户目录（安装目录通常不可写）。老位置有数据就搬一次。
+    return paths.user_db('vocab_user.db',
+                         legacy=paths.data_path('vocab_user.db'))
 
 
 def db_path():

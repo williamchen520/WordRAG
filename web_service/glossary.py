@@ -42,10 +42,10 @@
 """
 
 import json
-import os
+import paths   # V11.77：路径唯一出口（本模块不再自己推 __file__）
 import re
 
-_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'glossary.json')
+_PATH = paths.resource_path('web_service', 'glossary.json')
 
 # 一个括号：`(law)` 这种。不允许嵌套（`(of a person)` 这类整串就是一个候选，
 # 表里没有就原样不动 —— 它多半是**句子的一部分**，不是标签）。

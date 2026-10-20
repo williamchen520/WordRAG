@@ -32,6 +32,7 @@ CMUdict 源生是**美式 ARPAbet**（`D IH1 K SH AH0 N EH2 R IY0`），必须�
 （`us_pron.py` = 提供美式读音的查询层），**库按「来源」命名**（`data/cmudict.db`）。
 """
 import os
+import paths   # V11.77：路径唯一出口
 import sqlite3
 from db_switch import DbPath, reason as _db_reason
 
@@ -105,8 +106,7 @@ def set_cmudict_db(path):
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'cmudict.db')
+    return paths.data_path('cmudict.db')
 
 
 def db_path():

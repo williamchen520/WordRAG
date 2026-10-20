@@ -28,6 +28,7 @@
    「这个词中性」和「这个词典没给它标极性」会被读成同一件事。
 """
 import os
+import paths   # V11.77：路径唯一出口
 import sqlite3
 from db_switch import DbPath, is_down as _db_is_down, reason as _db_reason
 
@@ -46,8 +47,7 @@ def set_polarity_db(path):
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'polarity.db')
+    return paths.data_path('polarity.db')
 
 
 def db_path():

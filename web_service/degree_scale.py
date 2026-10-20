@@ -36,6 +36,7 @@
 跑一阵、确认有用，再决定要不要喂给 AI。
 """
 import os
+import paths   # V11.77：路径唯一出口
 import sqlite3
 
 from db_switch import DbPath, reason as _db_reason
@@ -61,8 +62,7 @@ NOTE = '档位从左到右程度依次加深；三套来源各自独立标注，
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'degree_scale.db')
+    return paths.data_path('degree_scale.db')
 
 
 def set_degree_scale_db(path):

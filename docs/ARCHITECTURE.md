@@ -13,10 +13,15 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **8.97 万行**（frontend 18,123 = js 10,093 + css 5,379 + html 2,651 /
-  data_processing 11,800 / web_service 12,224 / tests 44,944 / morpheme_processing 1,954 /
-  tools 654 = **89,699**）
-  （2026-10-20 V11.76 实测；V11.76 增量 **88,953 → 89,699（+746）** = `web_service` **+176**
+- **规模**：约 **9.07 万行**（frontend 18,123 = js 10,093 + css 5,379 + html 2,651 /
+  data_processing 11,800 / web_service 12,469 / tests 45,701 / morpheme_processing 1,954 /
+  tools 654 = **90,701**）
+  （2026-10-20 V11.77 实测；V11.77 增量 **89,699 → 90,701（+1,002）** = `web_service` **+245**
+  （`paths.py` **223 新增** + `web_api.py` **+22** + 12 个模块合计 **−0**（每处「两行推路径」
+  换成「一行 `paths.*`」，净减 48 行但新增 `import paths` 与注释））
+  + `tests` **+757**（`check_paths.py` **550 新增** / `_falsify_v1177.py` **207 新增**）。
+  **没有新库、没有新路由、没有新前端模块。**
+  ⚠️ 上一版 V11.76 的增量是 **88,953 → 89,699（+746）** = `web_service` **+176**
   （`db_guard.py` **124 新增** + `web_api.py` **+53**（校验/只读/参数/日志/状态）+ `ai_helper.py` **−1**）
   + `tests` **+564**（`check_startup_guards.py` **383 新增** / `_falsify_v1176.py` **181 新增**）
   + `data_processing` **+5**（`--db-path` 改必填的注释）+ 前端 js **+1**（"AI 未启用"提示换行）。
@@ -367,6 +372,7 @@
 │    collocation.py（搭配查询层）  ecdict.py（ECDICT 补充查询层）  register_taxonomy.py（语域表）
 │    oewn.py（词网义项查询层，V11.40）  us_pron.py（美式读音查询层，V11.41）
 │    db_guard.py（**主库连接唯一出口**：只读打开 + 启动五道闸门，V11.76）
+│    paths.py（**平台路径唯一出口**：资源根 / 用户可写目录 / 日志 / 可写库，V11.77）
 │    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
 │
 ├─ 构建期工具（离线跑，不在线上服务里）─────

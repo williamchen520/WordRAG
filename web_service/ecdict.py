@@ -23,6 +23,7 @@
    还是库根本没有 —— 三种 `reason` 不能混成一句「无数据」。
 """
 import os
+import paths   # V11.77：路径唯一出口
 import sqlite3
 from db_switch import DbPath, reason as _db_reason
 
@@ -71,8 +72,7 @@ def set_ecdict_db(path):
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'ecdict.db')
+    return paths.data_path('ecdict.db')
 
 
 def db_path():

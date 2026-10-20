@@ -31,6 +31,7 @@ WordNet 的 synset 天生带义项边界，是这块唯一可用的锚点。
 """
 import json
 import os
+import paths   # V11.77：路径唯一出口
 import sqlite3
 
 from pos_norm import pos_label
@@ -58,8 +59,7 @@ def set_oewn_db(path):
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'oewn.db')
+    return paths.data_path('oewn.db')
 
 
 def db_path():

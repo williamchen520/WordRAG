@@ -25,6 +25,7 @@
    `0` 会被下一个读到它的人当成「极罕见」，这比不显示更糟（V11.38 用 0 冒充中性的同类错误）。
 """
 import os
+import paths   # V11.77：路径唯一出口
 import sqlite3
 from db_switch import DbPath, is_down as _db_is_down, reason as _db_reason
 
@@ -40,8 +41,7 @@ def set_wordfreq_db(path):
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'wordfreq.db')
+    return paths.data_path('wordfreq.db')
 
 
 def db_path():

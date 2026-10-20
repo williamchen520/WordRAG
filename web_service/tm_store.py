@@ -60,6 +60,7 @@
 库不在 → `db-missing`，调用点按「库不在」报一次（不刷屏），翻译照常。
 """
 import os
+import paths   # V11.77：路径唯一出口
 import sqlite3
 from datetime import datetime, timezone
 
@@ -108,8 +109,9 @@ def set_tm_db(path):
 
 
 def _default_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'translation_tm.db')
+    # V11.77：可写库落到用户目录（安装目录通常不可写）。老位置有数据就搬一次。
+    return paths.user_db('translation_tm.db',
+                         legacy=paths.data_path('translation_tm.db'))
 
 
 def db_path():

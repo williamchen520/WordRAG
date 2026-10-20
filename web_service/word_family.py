@@ -42,6 +42,7 @@ import argparse
 import json
 import logging
 import os
+import paths   # V11.77：路径唯一出口
 import re
 import sqlite3
 import sys
@@ -340,8 +341,7 @@ def zipf_db_path():
 
 
 def _default_zipf_db():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'wordfreq.db')
+    return paths.data_path('wordfreq.db')
 
 
 def default_family_db():
@@ -352,13 +352,11 @@ def default_family_db():
     三态里 **未设置 ≠ 默认** 这条区分必须留在调用方：
     `web_api` 明确地「没传 → 用默认」，库则「没设置 → 就是没配」。
     """
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'word_family.db')
+    return paths.data_path('word_family.db')
 
 
 def _default_brown_zip():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, 'data', 'sources', 'brown.zip')
+    return paths.data_path('sources', 'brown.zip')
 
 
 def _main_conn():
@@ -1114,9 +1112,8 @@ def main(argv=None):
 
     logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(levelname)-7s | %(message)s')
 
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    set_main_db(a.main_db or os.path.join(root, 'data', 'unified_db', 'vocabulary.db'))
-    set_family_db(a.family_db or os.path.join(root, 'data', 'word_family.db'))
+    set_main_db(a.main_db or paths.data_path('unified_db', 'vocabulary.db'))
+    set_family_db(a.family_db or paths.data_path('word_family.db'))
     set_brown_zip(a.brown or _default_brown_zip())
     set_oanc_zip(a.oanc)
 
