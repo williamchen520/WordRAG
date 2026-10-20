@@ -13,10 +13,14 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **7.82 万行**（frontend 17,836 = js 9,939 + css 5,286 + html 2,611 /
-  data_processing 11,507 / web_service 10,169 / tests 36,050 / morpheme_processing 1,954 /
-  tools 654 = **78,170**）
-  （2026-10-20 V11.66 实测；V11.66 增量 **76,887 → 78,170（+1,283）** = `web_service` **+206**
+- **规模**：约 **7.84 万行**（frontend 17,836 = js 9,939 + css 5,286 + html 2,611 /
+  data_processing 11,507 / web_service 10,169 / tests 36,291 / morpheme_processing 1,954 /
+  tools 654 = **78,411**）
+  （2026-10-20 V11.67 实测；V11.67 增量 **78,170 → 78,411（+241）** = `tests` **+241**
+  （`check_def_template.py` **+138** / `_falsify_v1167.py` **+103**）+ `web_service` **+0**
+  （**后端一行没动** → `API_VERSION` 停 V11.66）+ 前端 **+0**（`app.js` 只换一行版本号，
+  行数不变）。基线取自 `5c8fec8` 的 worktree 实测 **78,170**（与 V11.66 段一致）。
+  ⚠️ V11.66 的增量是 **76,887 → 78,170（+1,283）** = `web_service` **+206**
   （`glossary.py` +192 新增 / `web_api.py` +40 / `def_template.py` −26）+ `tests` **+1,077**
   （`check_glossary.py` 495 / `measure_glossary_terms.py` 235 / `probe_glossary_token.py` 128 /
   `_falsify_v1166.py` 116 / `probe_glossary_splice.py` 103）+ 前端 **+0**（只动 `APP_VERSION` 一行）；
@@ -1448,6 +1452,18 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     ⚠️ 还有一条结构性的：**滤镜可以部分覆盖，闸门不行**。术语表（滤镜）漏一条只是不换、
     原样交 MT；词条直查（闸门）漏一条就整条没有译文。所以白名单类表（含地名/领域名）
     在滤镜里可以慢慢长，在闸门里必须一次量准。
+
+46. **自动化工具说「成功」不算证据 —— 点击之后必须回读状态**（V11.67）。
+    `agent-browser click` 对**不在视口内**的元素返回 `✓ Done`，但事件**根本没触发**。
+    第一次点「翻译本词」就是这样假的：按钮文本仍是「翻译本词」、class 没有 `active`，
+    看上去像「翻译功能坏了」；真实原因只是元素在页面下方没滚进来（先 `scrollintoview` 再点，
+    立刻成功，随即翻出 7 条）。**凡是「操作 → 检查效果」的工具，`✓` 只说明命令发出去了，
+    不说明事情发生了**；判据要落在**可回读的状态**上（按钮文本 / class / DOM 节点数 / 数据库行）。
+    与铁律 38（自己的测量脚本会造假数字）同源：**工具是证人，不是判据**。
+    ⚠️ 配套一条：**真浏览器验过 ≠ 回归守住了**。`off` 判据 6 的行为验证依赖 Chromium，
+    跑不进每次回归；回归里只能靠静态守卫，而静态守卫能覆盖的**只有代码形状**。
+    两者口径不同，不许把「静态全绿」写成「行为已验」（V11.67 的 README/VERSION_HISTORY
+    都明确标了这条边界）。
 
 ---
 

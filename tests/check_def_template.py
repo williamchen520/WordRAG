@@ -31,8 +31,10 @@
     ./venv_rag/Scripts/python.exe tests/check_def_template.py --limit 200000
 """
 import argparse
+import html.parser
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -48,6 +50,7 @@ import measure_template_patterns as mtpat  # noqa: E402  拆框口径唯一一�
 
 MAIN_DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
 INDEX_HTML = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
+APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 
 # §2 的期望规则集：**故意**抄第二份。
 # 铁律 1 禁止手抄第二份清单，这里是有理由的例外 —— 如果只遍历 def_template.RULES，
@@ -363,6 +366,109 @@ def check_api_criterion5():
 
 
 # ---------------------------------------------------------------- §7
+# 判据 6（`off` 时不许变空白）的**静态**部分。
+#
+# V11.67 补两个盲区 —— V11.64 那版只查「元素上方 4 行」和「ECDICT 同一行」：
+#   ① **祖先链**：v-if 可以写在包住整个释义区的 20 行外的 <div> 上，行窗口看不见；
+#   ② **间接引用**：`v-if="showDefText"` 里那个 `showDefText` 自己 computed 里用了
+#      showBilingual —— 名字对不上，任何字符串搜索都搜不到。
+#      所以这里从 app.js 提取 computed 的**依赖闭包**，gate 引用闭包里任一名即红。
+#
+# 闭包必须**自动**展开而不是手抄名单：手抄的名单会随代码过期（铁律 1），
+# 而「新加一个 computed 把闸门包起来」正是最容易漏、也最像正常重构的写法。
+
+# 翻译状态的**根**；其余名字靠依赖闭包自动纳入
+TRANSLATE_STATE_ROOTS = ('translateMode', 'zhRequestedForWord', 'alwaysHidden',
+                         'showBilingual')
+
+_COMPUTED_DEF = re.compile(
+    r'var\s+([A-Za-z_$][\w$]*)\s*=\s*computed\s*\(\s*function\s*\([^)]*\)\s*\{')
+
+
+def _strip_literals(expr):
+    """去掉字符串字面量与行注释 —— 否则提示语里的 "showBilingual" 会被当成引用。"""
+    e = re.sub(r"'[^'\\]*'|\"[^\"\\]*\"", ' ', expr)
+    return re.sub(r'//[^\n]*', ' ', e)
+
+
+def _identifiers(expr):
+    return set(re.findall(r'[A-Za-z_$][\w$]*', _strip_literals(expr or '')))
+
+
+def _computed_bodies(src):
+    """取出 `var NAME = computed(function () { ... });` 的名字 → 函数体（花括号配平）。"""
+    out = {}
+    pos = 0
+    while True:
+        m = _COMPUTED_DEF.search(src, pos)
+        if not m:
+            break
+        depth = 1
+        j = m.end()
+        while j < len(src) and depth:
+            ch = src[j]
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+            j += 1
+        if depth:
+            break                      # 没配平：源码形状变了，不猜
+        out[m.group(1)] = src[m.end():j - 1]
+        pos = j
+    return out
+
+
+def translate_state_closure(app_js_src):
+    """返回（「可能间接依赖翻译状态」的全部名字, computed 体表）。"""
+    bodies = _computed_bodies(app_js_src)
+    names = set(TRANSLATE_STATE_ROOTS)
+    changed = True
+    while changed:
+        changed = False
+        for name, body in bodies.items():
+            if name not in names and _identifiers(body) & names:
+                names.add(name)
+                changed = True
+    return names, bodies
+
+
+class _GateCollector(html.parser.HTMLParser):
+    """按标签栈收集锚点元素**祖先链上**所有 v-if / v-show / v-else-if 表达式。"""
+
+    VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+            'link', 'meta', 'param', 'source', 'track', 'wbr'}
+
+    def __init__(self, anchors):
+        super().__init__(convert_charrefs=True)
+        self.stack = []          # [(tag, gate_text)]
+        self.anchors = set(anchors)
+        self.found = {}          # anchor_class -> [ [gate, ...], ... ]
+
+    def handle_starttag(self, tag, attrs):
+        gates = ' '.join(v for k, v in attrs
+                         if k in ('v-if', 'v-show', 'v-else-if') and v)
+        classes = set((dict(attrs).get('class') or '').split())
+        for a in classes & self.anchors:
+            chain = [g for _, g in self.stack if g]
+            if gates:
+                chain.append(gates)
+            self.found.setdefault(a, []).append(chain)
+        if tag not in self.VOID:
+            self.stack.append((tag, gates))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if self.stack and self.stack[-1][0] == tag:
+            self.stack.pop()
+
+    def handle_endtag(self, tag):
+        for k in range(len(self.stack) - 1, -1, -1):
+            if self.stack[k][0] == tag:
+                del self.stack[k:]
+                return
+
+
 def check_criterion6_static():
     sec('§7 判据 6（静态）：`off` 不变空白 —— 英文原文 / ECDICT 不许挂在翻译闸门上')
     with open(INDEX_HTML, encoding='utf-8') as f:
@@ -388,6 +494,38 @@ def check_criterion6_static():
            if 'showBilingual' in lines[n - 1] or 'translateMode' in lines[n - 1]]
     ok(not bad, '§7.5 ECDICT 卡片里有翻译闸门（行 %s）—— off 时中文词义会消失' % bad)
     print('   ECDICT 相关行 %d 处，均不依赖翻译状态' % len(ecdict_lines))
+
+    # ---- §7.6~7.9 祖先链 + 间接引用（V11.67 补盲区）----
+    # 上面 §7.1~7.5 只覆盖「同一行 / 上方 4 行」，两种真实写法能绕过去：
+    #   <div v-if="!showBilingual">   ← 包住整个释义区，锚点在 20 行之外
+    #   <span v-if="defTextVisible">  ← 间接：defTextVisible = computed(() => !showBilingual.value)
+    # 这一段沿祖先链收集 gate，并用 app.js 的依赖闭包判「间接引用」。
+    with open(APP_JS, encoding='utf-8') as f:
+        app_js = f.read()
+    state, bodies = translate_state_closure(app_js)
+    ok('showBilingual' in bodies,
+       '§7.6 没在 app.js 里解析到 showBilingual 的 computed 体（源码形状变了，§7.8 会空转）')
+    ok(len(state) >= len(TRANSLATE_STATE_ROOTS),
+       '§7.7 依赖闭包比根还少（%d < %d），解析坏了'
+       % (len(state), len(TRANSLATE_STATE_ROOTS)))
+
+    anchors = ('def-text', 'example-text', 'etymology-text', 'ecdict-body', 'ecdict-trans')
+    col = _GateCollector(anchors)
+    col.feed(html)
+    print('   依赖闭包 %d 个名字：%s'
+          % (len(state), '、'.join(sorted(state - set(TRANSLATE_STATE_ROOTS))) or '（无间接引用）'))
+    for a in anchors:
+        chains = col.found.get(a, [])
+        ok(chains, '§7.8 模板里找不到 .%s（锚点没了，本节会空转）' % a)
+        hits = []
+        for chain in chains:
+            for g in chain:
+                refs = _identifiers(g) & state
+                if refs:
+                    hits.append((g.strip(), sorted(refs)))
+        ok(not hits, '§7.9 .%s 的祖先链上有翻译闸门 %r —— off 时这块会消失' % (a, hits[:3]))
+    print('   祖先链检查：%s'
+          % '、'.join('%s×%d' % (a, len(col.found.get(a, []))) for a in anchors))
 
 
 def main():
