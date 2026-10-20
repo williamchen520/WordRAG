@@ -24,6 +24,7 @@
     ./venv_rag/Scripts/python.exe tests/check_defense.py --only 1
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,9 @@ SERVICE = os.path.join(ROOT, 'web_service')
 CRASHLOG = os.path.join(SERVICE, 'crashlog.py')
 LAUNCHER = os.path.join(SERVICE, 'launcher.py')
 WEB_API = os.path.join(SERVICE, 'web_api.py')
+SYSENV = os.path.join(SERVICE, 'sysenv.py')
+INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
+AI_SETTINGS_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'ai-settings-module.js')
 
 PASS = [0]
 FAIL = [0]
@@ -264,9 +268,78 @@ def s2_crashlog_behavior(sections):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ============================================================================
+# §3 启动环境自检（Windows 版本 / 内存门禁）
+# ============================================================================
+
+def s3_sysenv(sections):
+    say('=== §3 启动环境自检（静态 + node 行为） ===')
+    if not ok(os.path.isfile(SYSENV), '§3.1 sysenv.py 存在（%s）' % rel(SYSENV)):
+        return
+    se = read(SYSENV)
+    ok(bool(re.search(r'^MIN_LOCAL_AI_GB\s*=\s*16\s*$', se, re.M)),
+       '§3.2 阈值只有一个出处（sysenv.MIN_LOCAL_AI_GB = 16）')
+    ok('WIN10_RTM_BUILD' in se and '10240' in se,
+       '§3.3 Win10 判据用 build 号（10240），不是"版本号看起来像"')
+    ok(bool(re.search(r'if\s+major\s+is\s+None:\s*\n\s*return\s+True', se)),
+       '§3.4 版本检测失败时**放行**（检测不出来 ≠ 不满足）')
+    ok(bool(re.search(r'if\s+gb\s+is\s+None:\s*\n\s*return\s+True', se)),
+       '§3.5 内存检测失败时**放行**')
+    ok('GlobalMemoryStatusEx' in se and 'psutil' not in se,
+       '§3.6 内存走 ctypes 的 GlobalMemoryStatusEx（不引 psutil，少一个打包依赖）')
+    ok('ETYMOLOGY_FAKE_MEM_GB' in se and 'ETYMOLOGY_FAKE_WIN_BUILD' in se,
+       '§3.7 两个注入点存在（否则低配分支永远测不到：本机 63.9 GB / build 19045）')
+
+    ls = read(LAUNCHER)
+    i_gate = _line_of(ls, r'\s*if not opts\[.selftest.\] and not sysenv\.windows_ok\(\):')
+    i_data = _line_of(ls, r'\s*data_dir = apply_data_dir\(')
+    ok(i_gate > 0, '§3.8 launcher 有系统版本闸门（第 %d 行）' % i_gate)
+    ok(i_gate > 0 and i_data > i_gate,
+       '§3.9 闸门在装载数据目录之前（第 %d 行 < 第 %d 行）' % (i_gate, i_data))
+    ok(bool(re.search(r'return\s+5', ls)),
+       '§3.10 拒绝运行时返回专用退出码 5（不是含糊的 -1）')
+    ok("sysenv.windows_text()" in ls and "sysenv.total_memory_gb()" in ls,
+       '§3.11 --selftest 会把系统版本与内存打出来（售后第一步）')
+
+    ws = read(WEB_API)
+    ok("'/api/sysinfo'" in ws, '§3.12 后端有 /api/sysinfo（前端不许自己判断内存）')
+    ok("'/api/app/open-folder'" in ws, '§3.13 后端有 /api/app/open-folder（帮助页用）')
+    ok("'log': paths.log_dir(" in ws and "'user': paths.user_dir(" in ws,
+       '§3.14 打开目录只认白名单键（不接受前端传任意路径）')
+    ok("if which not in targets:" in ws,
+       '§3.15 非白名单键直接 400 —— 本地服务也不能变成"打开任意目录"的入口')
+
+    idx = read(INDEX)
+    ok(':disabled="!localAiAllowed"' in idx,
+       '§3.16 前端把「本地模型」绑到 localAiAllowed（不是自己算内存）')
+    ok('aiPresetsAvailable' in idx,
+       '§3.17 预设下拉用的是过滤后的列表（禁用了就不显示本地那条）')
+    mod = read(AI_SETTINGS_JS)
+    ok('var localAiAllowed = Vue.computed(' in mod,
+       '§3.18 门禁 computed 在 ai-settings-module.js 里')
+    ok('|| 16' not in mod and '||16' not in mod,
+       '§3.19 前端**没有再写一份 16**（阈值只从后端来）')
+
+    # 行为：直接跑 node 脚本（弹窗默认关着，浏览器截图验不了这一段）
+    node = os.environ.get('NODE_BIN') or shutil.which('node')
+    if not ok(bool(node), '§3.20 找得到 node（用来跑测试件）'):
+        return
+    gate = os.path.join(ROOT, 'tests', 'check_ai_gate.js')
+    if not ok(os.path.isfile(gate), '§3.21 check_ai_gate.js 存在'):
+        return
+    proc = subprocess.run([node, gate], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          timeout=120)
+    out = (proc.stdout or b'').decode('utf-8', 'replace')
+    ok(proc.returncode == 0, '§3.22 门禁行为测试全过（rc=%d）' % proc.returncode)
+    for line in out.splitlines():
+        if 'FAIL' in line:
+            say('        ' + line.strip()[:110])
+
+
 SECTIONS = [
     ('1', s1_crashlog_wiring),
     ('2', s2_crashlog_behavior),
+    ('3', s3_sysenv),
 ]
 
 

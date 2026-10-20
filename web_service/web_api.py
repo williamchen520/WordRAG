@@ -95,6 +95,9 @@ import paths
 # V11.81：崩溃留遗言（`web_service/crashlog.py`）。这里只用到 `record()` ——
 # 钩子本身由 `launcher.py` 在 import 本模块**之前**装好（启动期异常比请求期常见）。
 import crashlog
+# V11.81：启动环境自检（Windows 版本 / 物理内存）。门禁的**唯一**判据在这里，
+# 前端只负责按 `/api/sysinfo` 的结果把「本地模型」那一项灰掉 —— 阈值不许两边各写一份。
+import sysenv
 # V11.68：受控翻译第 ③ 层（翻译记忆）。**唯一会写库的一层** —— 译文落成一行，
 # 下次原样返回，不再经过模型（`docs/TRANSLATION_PLAN.md` §0「受控」的字面含义）。
 # 独立小库 `data/translation_tm.db`（主库只读，不往里写），`--tm-db off` 能真关掉。
@@ -2249,6 +2252,21 @@ def start_warmup():
     return t
 
 
+def _sys_for_ai():
+    """AI 状态里带的那一小块系统信息（V11.81）。
+
+    前端据此把「本地模型」那一项灰掉。**阈值只从 `sysenv` 来** ——
+    前端再写一个 16 就会两头不一致：界面说能开、后端说不行，或者反过来。
+    """
+    return {
+        'local_ai_allowed': sysenv.local_ai_allowed(),
+        'mem_total_gb': sysenv.total_memory_gb(),
+        'min_local_ai_gb': sysenv.MIN_LOCAL_AI_GB,
+        'reason': sysenv.local_ai_reason(),
+        'win_ok': sysenv.windows_ok(),
+    }
+
+
 def _ai_status_payload(refresh=False):
     """AI 状态的**唯一**组装处（`/api/ai/status` 与 `/api/ai/config` POST 共用）。
 
@@ -2262,6 +2280,15 @@ def _ai_status_payload(refresh=False):
     （前端一进页面就打这个接口，不快不行）。
     """
     cfg = AI_CONFIG
+    sys_block = _sys_for_ai()
+
+    def _notes(base):
+        """配置自带的备注 + 低配机要说的话（不说就等于静默降级）。"""
+        out = list(base or [])
+        if not sys_block['local_ai_allowed'] and sys_block.get('reason'):
+            out.append(sys_block['reason'])
+        return out
+
     if AI_HELPER is None:
         # 导入失败：连配置对象都可能没有。形状要和正常路径**一致**，
         # 否则前端要写两套判据（那正是「两个真相」的开始）。
@@ -2281,6 +2308,7 @@ def _ai_status_payload(refresh=False):
             'notes': ['ai_helper 模块导入失败（见启动日志）'],
             'probe': {'cached': False},
             'warmup': warmup_snapshot(),
+            'sys': sys_block,
         }
 
     res = AI_HELPER.resolution(refresh=refresh)
@@ -2310,10 +2338,12 @@ def _ai_status_payload(refresh=False):
             'key_set': bool(cfg and cfg.key_set()),
         } if cfg else {'configured': False, 'base_url': '', 'model': '', 'key_set': False},
         'config_path': AI_CONFIG_PATH,
-        'notes': list(cfg.notes) if cfg else [],
+        'notes': _notes(cfg.notes if cfg else []),
         'probe': {'cached': data['cached'], 'at': data['probed_at']},
         # V11.70：`ready` 之前，「翻译慢」这件事是**可解释**的，不用再靠猜
         'warmup': warmup_snapshot(),
+        # V11.81：内存/系统门禁（前端据此禁用「本地模型」；阈值来自 sysenv）
+        'sys': sys_block,
     }
 
 
@@ -2326,6 +2356,63 @@ def api_ai_status():
     """
     refresh = request.args.get('refresh') in ('1', 'true', 'yes')
     return jsonify(_ai_status_payload(refresh=refresh))
+
+
+# ============================================================================
+# V11.81：启动环境自检 + 帮助页要用的真实路径
+# ============================================================================
+
+@app.route('/api/sysinfo')
+def api_sysinfo():
+    """系统版本 / 物理内存 / 四根路径。
+
+    为什么前端要**问后端**而不是自己判断：
+      - 浏览器拿不到物理内存总量（`navigator.deviceMemory` 只有约数，且被隐私策略
+        截断到 0.5/1/2/4/8）；
+      - 路径（日志在哪、词库在哪）只有后端知道 —— 帮助页要把**绝对路径**写给用户看，
+        写死一段 `%APPDATA%\\...` 等于让人自己去猜。
+    """
+    data = sysenv.snapshot()
+    data['paths'] = {
+        'user_dir': paths.user_dir(),
+        'log_dir': paths.log_dir(),
+        'data_root': paths.data_root(),
+        'resource_root': paths.resource_root(),
+        'crash_log': crashlog.last_log_path(),
+    }
+    return jsonify(data)
+
+
+@app.route('/api/app/open-folder', methods=['POST'])
+def api_open_folder():
+    """在资源管理器里打开一个**白名单**目录（帮助页的「打开日志文件夹」）。
+
+    ⚠️ 只接受 `log` / `user` / `data` 三个键，**不接受前端传路径** ——
+    这个服务虽然只绑 127.0.0.1，但同一台机器上的任何网页都能 POST 到它，
+    开放「打开任意路径」等于给了别人一个本地文件系统入口。
+    """
+    import subprocess
+    body = request.get_json(silent=True) or {}
+    which = body.get('which')
+    targets = {
+        'log': paths.log_dir(create=True),
+        'user': paths.user_dir(create=True),
+        'data': paths.data_root(),
+    }
+    if which not in targets:
+        return jsonify({'error': 'which 只能是 %s 之一，收到 %r'
+                                 % ('/'.join(sorted(targets)), which)}), 400
+    target = targets[which]
+    if not os.path.isdir(target):
+        return jsonify({'error': '目录不存在：%s' % target}), 404
+    try:
+        if os.name == 'nt':
+            os.startfile(target)            # noqa: 只在 Windows 上有
+        else:
+            subprocess.Popen(['xdg-open', target])
+        return jsonify({'ok': True, 'path': target})
+    except Exception as exc:
+        return jsonify({'error': '打开失败：%s' % exc, 'path': target}), 500
 
 
 # ============================================================================

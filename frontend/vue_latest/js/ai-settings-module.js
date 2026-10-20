@@ -183,6 +183,11 @@ window.createAISettingsModule = function(ctx) {
             if (PRESETS[i].id === id) { p = PRESETS[i]; break; }
         }
         if (!p) return;
+        // V11.81：低配机上点「本地 Ollama」——直接说清楚，别把表单改成一份注定连不上的配置
+        if (p.mode === 'local' && !localAiAllowed.value) {
+            say2('本机内存不足，本地模型已禁用：' + localAiReason.value, true);
+            return;
+        }
         aiSettings.mode = p.mode;
         if (p.mode === 'local') {
             if (p.base) aiSettings.localBase = p.base;
@@ -275,6 +280,31 @@ window.createAISettingsModule = function(ctx) {
         });
     };
 
+    // ==================== V11.81：内存门禁 ====================
+    // `aiSettings.sys` 来自 `/api/sysinfo` 的 mem 块。null（还没拉到 / 拉失败）
+    // **一律当作允许** —— 「检测不出来」不等于「不满足」，锁死门禁会把正常用户挡在门外。
+    var localAiAllowed = Vue.computed(function() {
+        var s = aiSettings.sys;
+        if (!s) return true;
+        return s.local_ai_allowed !== false;
+    });
+
+    var localAiReason = Vue.computed(function() {
+        var s = aiSettings.sys;
+        if (!s || s.local_ai_allowed !== false) return '';
+        // 数字只从后端来（`sysenv.MIN_LOCAL_AI_GB`）。这里**不写死 16**：
+        // 两边各写一份，改一处忘一处就会出现「界面说够、后端说不够」。
+        return s.reason || ('当前机器物理内存 ' + (s.total_gb || '?') + ' GB，'
+            + '低于本地大模型建议的 ' + (s.min_local_ai_gb || '?') + ' GB。');
+    });
+
+    // 禁用时把「本地 Ollama」从预设下拉里拿掉 —— 留着能选却不能用的项，
+    // 比直接不显示更让人困惑（用户会以为是 bug）。
+    var aiPresetsAvailable = Vue.computed(function() {
+        if (localAiAllowed.value) return PRESETS;
+        return PRESETS.filter(function(p) { return p.mode !== 'local'; });
+    });
+
     // ==================== 给模板用的派生文案 ====================
     // 一句话状态：优先说「实际在用谁」，降级必须**说出来**（静默降级是本项目反复踩的坑）。
     var aiSettingsSummary = Vue.computed(function() {
@@ -306,6 +336,9 @@ window.createAISettingsModule = function(ctx) {
         aiSettings: aiSettings,
         aiSettingsSummary: aiSettingsSummary,
         aiPresets: PRESETS,
+        aiPresetsAvailable: aiPresetsAvailable,
+        localAiAllowed: localAiAllowed,
+        localAiReason: localAiReason,
         aiMask: MASK,
         openAISettings: openAISettings,
         closeAISettings: closeAISettings,

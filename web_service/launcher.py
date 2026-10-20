@@ -49,6 +49,7 @@ _stream_shim.ensure_streams()
 # ② 之后才允许 import 业务模块
 import paths  # noqa: E402  （必须在 shim 之后，见文件头）
 import crashlog  # noqa: E402  （只依赖 paths，不碰业务）
+import sysenv  # noqa: E402    （V11.81：系统版本 / 物理内存）
 
 PORT_START = 5099
 PORT_END = 5200          # 开区间上界：5099…5199
@@ -270,9 +271,14 @@ def selftest():
     info['data_root_inside_internal'] = bool(info['frozen']) and data.startswith(res)
     # V11.81：把崩溃日志的位置也打出来 —— 售后让用户发日志时，先让他跑这一条
     info['crash_log'] = crashlog.last_log_path()
+    # V11.81：环境自检（Win10 / 内存）与「本地模型能不能开」的判据一起打出来
+    info['win_text'] = sysenv.windows_text()
+    info['win_ok'] = sysenv.windows_ok()
+    info['mem_total_gb'] = sysenv.total_memory_gb()
+    info['local_ai_allowed'] = sysenv.local_ai_allowed()
     for k in ('frozen', 'resource_root', 'data_root', 'user_dir', 'log_dir',
               'main_db', 'main_db_exists', 'main_db_bytes', 'data_root_inside_internal',
-              'crash_log'):
+              'crash_log', 'win_text', 'win_ok', 'mem_total_gb', 'local_ai_allowed'):
         print('%-26s %s' % (k, info[k]))
     print('%-26s %s' % ('DATA_DIR_OK',
                         'OK' if info['main_db_exists'] and not info['data_root_inside_internal']
@@ -290,6 +296,14 @@ def main(argv=None):
     # 必须放在最前面（连词库都不查）：它验的就是启动期死法有没有留下遗言。
     if opts['crash_test']:
         raise RuntimeError('--crash-test 主动抛出的异常（诊断用，不是程序坏了）')
+
+    # V11.81：Win10 以下直接拒绝。与其装上一个「双击闪退」的包，不如当场说清楚。
+    # `--selftest` **放行**：售后排查环境时最需要的恰恰是它。
+    if not opts['selftest'] and not sysenv.windows_ok():
+        _alert('系统版本过低',
+               '本程序需要 Windows 10 或更高版本。\n\n'
+               '当前系统：%s\n\n请升级系统后重试。' % sysenv.windows_text())
+        return 5
 
     data_dir = apply_data_dir(opts.get('data_dir'))
 

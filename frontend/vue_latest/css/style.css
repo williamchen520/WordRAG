@@ -5586,6 +5586,21 @@ input, textarea, select {
     display: none;
 }
 
+/* V11.81：内存不足时禁用的「本地模型」选项。
+   变灰 + 禁止光标 + **不参与 hover 高亮** —— 让它看起来就是不能点，
+   而不是"点了没反应"（后者会被当成 bug 反馈回来）。 */
+.ai-settings-mode.as-disabled {
+    opacity: 0.62;
+    cursor: not-allowed;
+    border-style: dashed;
+    background: #f7f7f9;
+}
+
+.ai-settings-mode.as-disabled:hover {
+    border-color: #d8dbe6;
+    background: #f7f7f9;
+}
+
 .as-mode-name {
     font-size: 13px;
     font-weight: 600;

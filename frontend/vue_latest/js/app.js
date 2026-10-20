@@ -127,6 +127,9 @@ createApp({
             testApplied: false,      // 测过但没保存（= 已临时生效，未写盘）
             msg: '',
             msgErr: false,
+            // V11.81：系统门禁数据（`/api/sysinfo` 的 mem 块）。null = 还没拿到，
+            // 这时**不限制**本地模型 —— 拿不到不等于配置不够，不能把门锁死。
+            sys: null,
         });
         var aiMessages = ref([]);                // 聊天消息列表
         var aiInput = ref('');                   // 输入框内容
@@ -1396,6 +1399,11 @@ createApp({
         onMounted(function() {
             // 检查AI功能状态
             checkAIStatus();
+            // V11.81：门禁数据只拉一次。失败就保持 null（= 不限制），
+            // 不能让「读不到系统信息」变成「本地模型被禁用」。
+            SysInfoAPI.get().then(function(info) {
+                if (info && info.mem) aiSettings.sys = info.mem;
+            }).catch(function() { /* 静默：门禁是加法，不是前置条件 */ });
             // V11.22：把「每日计划」的输入框初始化成当前词表的真实值
             // （默认值 30 只是占位，读了 localStorage 才知道当前词表每天几个）
             if (ctx.syncPlanForm) ctx.syncPlanForm();

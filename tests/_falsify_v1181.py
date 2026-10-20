@@ -38,6 +38,8 @@ PY = sys.executable
 CRASHLOG = os.path.join(ROOT, 'web_service', 'crashlog.py')
 LAUNCHER = os.path.join(ROOT, 'web_service', 'launcher.py')
 WEB_API = os.path.join(ROOT, 'web_service', 'web_api.py')
+INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
+AI_SETTINGS_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'ai-settings-module.js')
 
 _backup = {}
 
@@ -146,6 +148,42 @@ def mut_h():
                  '        if True:  # 假绿检验：兜底也弹窗 → 两次窗')
 
 
+def mut_i():
+    """前端偷偷写死阈值 —— 这正是"两边各一份"的开端。"""
+    replace_text(AI_SETTINGS_JS, "(s.min_local_ai_gb || '?')",
+                 '(s.min_local_ai_gb || 16)')
+
+
+def mut_j():
+    """版本闸门挪到装载数据目录之后：Win7 上会先去找词库再来报错。"""
+    replace_text(
+        LAUNCHER,
+        "    if not opts['selftest'] and not sysenv.windows_ok():\n"
+        "        _alert('系统版本过低',\n"
+        "               '本程序需要 Windows 10 或更高版本。\\n\\n'\n"
+        "               '当前系统：%s\\n\\n请升级系统后重试。' % sysenv.windows_text())\n"
+        "        return 5\n"
+        "\n"
+        "    data_dir = apply_data_dir(opts.get('data_dir'))",
+        "    data_dir = apply_data_dir(opts.get('data_dir'))\n"
+        "\n"
+        "    if not opts['selftest'] and not sysenv.windows_ok():\n"
+        "        return 5")
+
+
+def mut_k():
+    """open-folder 的白名单失效 = 本地任意目录都能被打开。"""
+    replace_text(WEB_API, '    if which not in targets:',
+                 '    if False:  # 假绿检验：白名单失效')
+
+
+def mut_l():
+    """前端不再绑定门禁（用户能在 8 GB 机器上选中本地模型）。"""
+    replace_text(INDEX, ':disabled="!localAiAllowed"',
+                 'data-disabled="!localAiAllowed"')
+
+
+
 MUTATIONS = [
     ('A', 'install 挪到 import web_api 之后', mut_a, [LAUNCHER], '1', ('§1.11',)),
     ('B', '不再放过 SystemExit', mut_b, [CRASHLOG], '2', ('§2.4',)),
@@ -155,6 +193,10 @@ MUTATIONS = [
     ('F', '不接 threading.excepthook', mut_f, [CRASHLOG], '1', ('§1.3',)),
     ('G', 'crashlog 里多读一处 __file__', mut_g, [CRASHLOG], '1', ('§1.8',)),
     ('H', '__main__ 兜底会弹第二次窗', mut_h, [LAUNCHER], '1', ('§1.13',)),
+    ('I', '前端偷偷写死阈值 16', mut_i, [AI_SETTINGS_JS], '3', ('§3.19',)),
+    ('J', '版本闸门挪到装载数据目录之后', mut_j, [LAUNCHER], '3', ('§3.9',)),
+    ('K', 'open-folder 白名单失效', mut_k, [WEB_API], '3', ('§3.15',)),
+    ('L', '前端不再绑定门禁', mut_l, [INDEX], '3', ('§3.16',)),
 ]
 
 PASS = []

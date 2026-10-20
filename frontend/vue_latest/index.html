@@ -2662,10 +2662,17 @@
                                 <span class="as-mode-name">自动（推荐）</span>
                                 <span class="as-mode-desc">本地优先 → 本地不可用再试在线 → 都不行退到「无 AI」</span>
                             </label>
-                            <label class="ai-settings-mode" :class="{ picked: aiSettings.mode === 'local' }">
-                                <input type="radio" value="local" v-model="aiSettings.mode">
+                            <label class="ai-settings-mode"
+                                   :class="{ picked: aiSettings.mode === 'local', 'as-disabled': !localAiAllowed }">
+                                <input type="radio" value="local" v-model="aiSettings.mode"
+                                       :disabled="!localAiAllowed">
                                 <span class="as-mode-name">本地模型</span>
                                 <span class="as-mode-desc">只连本机 Ollama；不联网、不花钱</span>
+                                <!-- V11.81：内存 < 16 GB 时禁用并**说明原因**。
+                                     只把按钮变灰而不解释，用户会当成 bug 来问。 -->
+                                <span class="as-mode-desc as-warn" v-if="!localAiAllowed">
+                                    {{ localAiReason }}（查词等功能不受影响）
+                                </span>
                             </label>
                             <label class="ai-settings-mode" :class="{ picked: aiSettings.mode === 'online' }">
                                 <input type="radio" value="online" v-model="aiSettings.mode">
@@ -2685,7 +2692,7 @@
                         <div class="ai-settings-sec-title">2. 服务商预设</div>
                         <div class="ai-settings-line">
                             <select v-model="aiSettings.preset" class="ai-settings-input as-grow">
-                                <option v-for="p in aiPresets" :key="p.id" :value="p.id">{{ p.label }}</option>
+                                <option v-for="p in aiPresetsAvailable" :key="p.id" :value="p.id">{{ p.label }}</option>
                             </select>
                             <button class="ai-settings-btn2" @click="applyAISettingPreset">套用到表单</button>
                         </div>

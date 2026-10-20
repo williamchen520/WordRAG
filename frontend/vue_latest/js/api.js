@@ -155,3 +155,42 @@ var AIConfigAPI = {
         });
     }
 };
+
+/**
+ * V11.81：启动环境自检（系统版本 / 物理内存 / 四根路径）。
+ *
+ * 为什么这些值必须问后端：
+ *   - 浏览器拿不到物理内存总量：`navigator.deviceMemory` 只有约数，且被隐私策略
+ *     截断到 0.5/1/2/4/8，8 GB 和 6 GB 的机器在它眼里可能都是 8；
+ *   - 日志/词库的**绝对路径**只有后端知道，帮助页要把真路径写给用户看。
+ */
+var SysInfoAPI = {
+    /** 系统版本 / 内存 / 路径（只读，无副作用） */
+    get: function() {
+        return fetch(API_BASE + '/api/sysinfo').then(function(response) {
+            if (!response.ok) {
+                throw new Error('读取系统信息失败: ' + response.status);
+            }
+            return response.json();
+        });
+    },
+
+    /**
+     * 在资源管理器里打开一个白名单目录。
+     * @param {string} which - 'log' | 'user' | 'data'（**只传键，不传路径**）
+     */
+    openFolder: function(which) {
+        return fetch(API_BASE + '/api/app/open-folder', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ which: which })
+        }).then(function(response) {
+            return response.json().then(function(data) {
+                if (!response.ok) {
+                    throw new Error((data && data.error) || ('打开失败: ' + response.status));
+                }
+                return data;
+            });
+        });
+    }
+};
