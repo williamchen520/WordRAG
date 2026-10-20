@@ -1,5 +1,19 @@
 # AI 智能问答功能使用说明（V10.42.0）
 
+> ⚠️ **本文档已过期，留作历史记录（V11.76 标注）。**
+> 它描述的是 **V10.42 的云端通义千问方案**（`--api-key sk-xxx`），该方案在 **V11.1 已被替换**：
+> AI 后端改为**本机 Ollama**，不再需要任何 API Key。当前正确的启用方式只有两步：
+>
+> ```bash
+> ollama serve                 # 本机起模型服务
+> ollama pull qwen2.5          # 拉模型（默认模型名）
+> python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --ai-model qwen2.5
+> ```
+>
+> `--api-key` 参数在 **V11.76 已删除**（它自 V11.1 起就不再参与任何请求）。
+> 在线大模型（千问/网易/任意 OpenAI 兼容端点）属于后续版本，届时用新的 `--ai-key` 系列参数，
+> 不复用这个名字。下文所有涉及 `--api-key` 与 `morpheme/` 路径的命令均已失效，请勿照抄。
+
 ## 功能概述
 
 V10.42.0 版本新增了 **AI 智能问答功能**，基于通义千问（Qwen）大语言模型，结合本地词汇数据库，实现自然语言问答。
@@ -64,31 +78,32 @@ API Key 格式：`sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
 ## 启动服务（启用 AI 功能）
 
-### 不启用 AI 功能（默认）
+### 不启用 AI 功能
 
 ```bash
-python3 morpheme/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
+python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
 ```
 
-启动时会显示：
-```
-💡 AI 智能问答功能未启用
-  如需启用，请在启动时添加 --api-key 参数
-```
+此时不传任何 AI 参数即可，词典主功能（查词 / 单词本 / 背单词 / 图谱）**全部可用**，
+只有 `/api/ask`、`/api/analyze_morphology` 的分析文字和 `/api/translate` 的模型层不可用
+（翻译如实返回 503，不会把英文伪装成中文）。
 
-### 启用 AI 功能
+### 启用 AI 功能（V11.1 起：本机 Ollama，无需 API Key）
 
 ```bash
-python3 morpheme/web_api.py \
+ollama serve
+ollama pull qwen2.5
+
+python3 web_service/web_api.py \
   --db ./data/unified_db/vocabulary.db \
   --port 5000 \
-  --api-key sk-你的API密钥 \
-  --ai-model qwen-turbo
+  --ai-model qwen2.5
 ```
 
 参数说明：
-- `--api-key`：通义千问 API Key（必填，启用 AI 功能）
-- `--ai-model`：模型名称（可选，默认 qwen-turbo，可选 qwen-plus / qwen-max）
+- `--ai-model`：Ollama 模型名（可选，默认 `qwen2.5`）
+- `--ollama-url`：Ollama 服务地址（可选，默认 `http://localhost:11434`）
+- （`--api-key` 已于 V11.76 删除：自 V11.1 起它就不参与任何请求，留着只会谎报"已配置"）
 
 启动成功后会显示：
 ```
@@ -128,8 +143,9 @@ GET /api/ai/status
 ```json
 {
   "enabled": true,
-  "model": "qwen-turbo",
-  "api_key_configured": true
+  "model": "qwen2.5",
+  "backend": "ollama",
+  "auth_required": false
 }
 ```
 

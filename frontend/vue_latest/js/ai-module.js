@@ -37,7 +37,7 @@ window.createAIModule = function(ctx) {
                         aiModel.value = '';
                         aiMessages.value.push({
                             type: 'assistant',
-                            content: '⚠️ AI 功能未启用。<br><br>请在启动后端服务时添加 <code>--api-key</code> 参数配置通义千问 API Key：<br><br><code>python3 web_api.py --db ./data/vocabulary.db --api-key sk-你的API密钥</code>'
+                            content: '⚠️ AI 功能未启用。<br><br>本机 AI 由 Ollama 提供，三步确认：<br>1. 已安装并启动 Ollama（<code>ollama serve</code>）<br>2. 已拉取模型（<code>ollama pull qwen2.5</code>）<br>3. 用该模型重启后端服务（<code>--ai-model qwen2.5</code>）<br><br>词典主功能（查词 / 单词本 / 背单词）不依赖 AI，仍可正常使用。'
                         });
                     }
                 })
@@ -60,7 +60,7 @@ window.createAIModule = function(ctx) {
             if (!aiEnabled.value) {
                 aiMessages.value.push({
                     type: 'assistant',
-                    content: '⚠️ AI 功能未启用。<br><br>请在启动后端服务时添加 <code>--api-key</code> 参数配置通义千问 API Key。'
+                    content: '⚠️ AI 功能未启用。<br><br>本机 AI 由 Ollama 提供：先启动 <code>ollama serve</code>，拉取模型（<code>ollama pull qwen2.5</code>），再用该模型重启后端。词典主功能不受影响。'
                 });
                 return;
             }

@@ -30,6 +30,7 @@ import re
 import sqlite3
 
 import db_switch   # V11.72：`off` 的唯一判据（以前这里自己写了一次 `v == 'off'`）
+import db_guard    # V11.76：主库只读连接（create 模式会给错路径造 0 字节空库）
 import time
 from collections import defaultdict
 
@@ -773,12 +774,10 @@ class AIHelper:
         return best_type or 'general'
 
     def get_db_connection(self):
-        """获取数据库连接"""
+        """获取数据库连接（V11.76：只读；走 db_guard 的唯一出口）"""
         if not self.db_path:
             return None
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return db_guard.connect_ro(self.db_path)
 
     def query_word_info(self, word):
         """

@@ -13,10 +13,15 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **8.90 万行**（frontend 18,122 = js 10,092 + css 5,379 + html 2,651 /
-  data_processing 11,795 / web_service 12,048 / tests 44,380 / morpheme_processing 1,954 /
-  tools 654 = **88,953**）
-  （2026-10-20 V11.75 实测；V11.75 增量 **88,237 → 88,953（+716）** = `web_service` **+19**
+- **规模**：约 **8.97 万行**（frontend 18,123 = js 10,093 + css 5,379 + html 2,651 /
+  data_processing 11,800 / web_service 12,224 / tests 44,944 / morpheme_processing 1,954 /
+  tools 654 = **89,699**）
+  （2026-10-20 V11.76 实测；V11.76 增量 **88,953 → 89,699（+746）** = `web_service` **+176**
+  （`db_guard.py` **124 新增** + `web_api.py` **+53**（校验/只读/参数/日志/状态）+ `ai_helper.py` **−1**）
+  + `tests` **+564**（`check_startup_guards.py` **383 新增** / `_falsify_v1176.py` **181 新增**）
+  + `data_processing` **+5**（`--db-path` 改必填的注释）+ 前端 js **+1**（"AI 未启用"提示换行）。
+  **没有新模块、没有新库、没有新路由。**
+  ⚠️ 上一版 V11.75 的增量是 **88,237 → 88,953（+716）** = `web_service` **+19**
   （`ai_helper.py` 关键词表补 4 条结构 + 6 条同族 + 注释）+ `tests` **+697**
   （`measure_question_type_gaps2.py` **409 新增** / `_falsify_v1175.py` **179 新增**，
   其余是守卫第 12 节与两个旧量测脚本的改动）。**前端只改了 `APP_VERSION`。**
@@ -361,6 +366,7 @@
 │    ai_helper.py（LLM）  pos_norm.py（词性唯一权威）  brown_corpus.py（语料读取唯一实现）
 │    collocation.py（搭配查询层）  ecdict.py（ECDICT 补充查询层）  register_taxonomy.py（语域表）
 │    oewn.py（词网义项查询层，V11.40）  us_pron.py（美式读音查询层，V11.41）
+│    db_guard.py（**主库连接唯一出口**：只读打开 + 启动五道闸门，V11.76）
 │    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
 │
 ├─ 构建期工具（离线跑，不在线上服务里）─────

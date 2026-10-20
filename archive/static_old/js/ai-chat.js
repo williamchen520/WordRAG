@@ -60,7 +60,7 @@
 
         // 如果 AI 未启用，显示提示
         if (!aiEnabled) {
-            addMessage('assistant', '⚠️ AI 功能未启用。<br><br>请在启动后端服务时添加 <code>--api-key</code> 参数配置通义千问 API Key：<br><br><code>python3 web_api.py --db ./data/vocabulary.db --api-key sk-你的API密钥</code>');
+            addMessage('assistant', '⚠️ AI 功能未启用。<br><br>本机 AI 由 Ollama 提供：先 <code>ollama serve</code> 并拉取模型（<code>ollama pull qwen2.5</code>），再用 <code>--ai-model qwen2.5</code> 重启后端。词典主功能不受影响。');
             return;
         }
 

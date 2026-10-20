@@ -20,11 +20,22 @@ class VocabularyDBQueryMulti:
 
         # 连接数据库
         if db_type == 'sqlite':
+            import os
             import sqlite3
             db_path = kwargs.get('db_path', 'vocabulary.db')
-            self.conn = sqlite3.connect(db_path, check_same_thread=False)
+            # V11.76：只读 + 存在性校验。裸 `sqlite3.connect` 是 **create 模式**：
+            # 路径写错不会报错，只会静默造出一个 0 字节空库，然后每条查询都
+            # `no such table: words`。仓库里那个 `data/vocabulary.db` 空壳
+            # （0 字节，2026-10-19）就是这类调用留下的。
+            if not os.path.exists(db_path):
+                raise FileNotFoundError(
+                    'SQLite 库不存在：%s（--db-path 必须指向已建好的库；'
+                    '写库路径不会被自动创建）' % db_path)
+            self.conn = sqlite3.connect(
+                'file:%s?mode=ro' % db_path.replace('\\', '/'),
+                uri=True, check_same_thread=False)
             self.conn.row_factory = sqlite3.Row
-            print(f"  连接 SQLite: {db_path}")
+            print(f"  连接 SQLite（只读）: {db_path}")
 
         elif db_type == 'postgresql':
             import psycopg2
@@ -302,7 +313,8 @@ def main():
 
     parser = argparse.ArgumentParser(description='词汇大网络数据库查询接口 v1.1（多数据库后端）')
     parser.add_argument('--db-type', choices=['sqlite', 'postgresql'], default='sqlite', help='数据库类型')
-    parser.add_argument('--db-path', default='./data/vocabulary.db', help='SQLite 数据库文件路径')
+    parser.add_argument('--db-path', default='./data/unified_db/vocabulary.db',
+                        help='SQLite 数据库文件路径（默认现役主库；V11.76 之前是已废弃的 ./data/vocabulary.db）')
     parser.add_argument('--db-host', default='localhost', help='PostgreSQL 主机')
     parser.add_argument('--db-port', type=int, default=5432, help='PostgreSQL 端口')
     parser.add_argument('--db-user', default='postgres', help='PostgreSQL 用户名')

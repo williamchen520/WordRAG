@@ -203,7 +203,8 @@ window.createAIAdviceModule = function (ctx) {
     // AI 可用性前置校验：不可用就**不发请求**，直接给出可读原因
     var aiBlocked = function () {
         if (ctx.aiEnabled && ctx.aiEnabled.value === false) {
-            return 'AI 功能未启用：请用 --api-key 参数启动后端，或确认本机 Ollama 可用（后端 /api/ai/status）';
+            return 'AI 功能未启用：本机 AI 依赖 Ollama（先运行 ollama serve 并拉取模型），'
+                + '详情见后端 /api/ai/status；词典主功能不受影响。';
         }
         return '';
     };

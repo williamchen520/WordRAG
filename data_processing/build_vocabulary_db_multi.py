@@ -592,7 +592,12 @@ class VocabularyDBBuilderMulti:
 def main():
     parser = argparse.ArgumentParser(description='词汇大网络数据库构建器 v1.1（多数据库后端）')
     parser.add_argument('--db-type', choices=['sqlite', 'postgresql'], default='sqlite', help='数据库类型')
-    parser.add_argument('--db-path', default='./data/vocabulary.db', help='SQLite 数据库文件路径')
+    # V11.76：改为**必填**。原来默认 `./data/vocabulary.db`，而这个脚本是**输出**建库的
+    # （`__init__` 里立刻 `sqlite3.connect(db_path)`），默认值意味着一条手滑的命令
+    # 就会在 data/ 根下造一个新库 —— 若哪天主库搬回那个位置，还会直接覆盖 4.2 GB 语料。
+    # 写库的路径不许有默认值。
+    parser.add_argument('--db-path', required=True,
+                        help='SQLite 数据库文件路径（必填：写库路径不设默认值）')
     parser.add_argument('--db-host', default='localhost', help='PostgreSQL 主机')
     parser.add_argument('--db-port', type=int, default=5432, help='PostgreSQL 端口')
     parser.add_argument('--db-user', default='postgres', help='PostgreSQL 用户名')

@@ -156,9 +156,9 @@ pip install psycopg2-binary
 ### 1. 构建 SQLite 数据库（开发用）
 
 ```bash
-python3 morpheme/build_vocabulary_db_multi.py \
+python3 data_processing/build_vocabulary_db_multi.py \
   --db-type sqlite \
-  --db-path ./data/vocabulary.db \
+  --db-path ./data/unified_db/vocabulary.db \
   --metadata ./data/kaikki_metadata_v1.3.jsonl \
   --relations ./data/kaikki_relations_v1.3.jsonl \
   --output-dir ./data/vocabulary_db/
@@ -184,9 +184,9 @@ python3 morpheme/build_vocabulary_db_multi.py \
 ### 3. 查询 SQLite 数据库
 
 ```bash
-python3 morpheme/vocabulary_db_query_multi.py \
+python3 archive/query_engine/vocabulary_db_query_multi.py \
   --db-type sqlite \
-  --db-path ./data/vocabulary.db \
+  --db-path ./data/unified_db/vocabulary.db \
   --bitmap ./data/vocabulary_db/relation_bitmaps.json \
   --word happy
 ```
@@ -216,7 +216,7 @@ from vocabulary_db_query_multi import VocabularyDBQueryMulti
 query = VocabularyDBQueryMulti(
     'sqlite',
     bitmap_path='./data/vocabulary_db/relation_bitmaps.json',
-    db_path='./data/vocabulary.db'
+    db_path='./data/unified_db/vocabulary.db'
 )
 
 # PostgreSQL

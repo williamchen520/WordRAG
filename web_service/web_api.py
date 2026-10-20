@@ -42,12 +42,17 @@ import math
 import os
 import random
 import sqlite3
+import sys
 import threading
 import time
 from collections import defaultdict
 from datetime import datetime
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+# V11.76：主库连接的唯一出口（只读打开 + 启动校验）。
+# ⚠️ 主库一律走 db_guard，别再出现裸的 sqlite3.connect(DB_PATH) —— 那等于把
+#    "敲错路径就静默造一个 0 字节空库" 请回来。
+import db_guard
 # V11.34：词性别名/中文标签/排序权重**唯一一份**在 pos_norm.py（前端不另留表）
 from pos_norm import normalize_pos, normalize_pos_list, pos_label, pos_rank_of_list
 # V11.35：语域/主题的收敛表**唯一一份**在 register_taxonomy.py（前端同样不另留表）
@@ -109,7 +114,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.75'
+API_VERSION = 'V11.76'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -147,6 +152,11 @@ _MINI_TRANSLATIONS = {
 _SERVICE_DIR = os.path.dirname(os.path.abspath(__file__))
 _PROJECT_ROOT = os.path.dirname(_SERVICE_DIR)
 FRONTEND_DIR = os.path.join(_PROJECT_ROOT, 'frontend', 'vue_latest')
+# V11.76：日志目录的**唯一默认值**，且是绝对路径。
+# 以前 `setup_logging(log_dir='logs')` 用的是 **CWD 相对**路径 —— 从 `web_service/`
+# 里起服务时日志会写进 `web_service/logs/`（仓库里那个多出来的 logs 目录就是这么来的），
+# 于是"日志在哪"取决于启动时站在哪个目录，排查时先得猜。
+DEFAULT_LOG_DIR = os.path.join(_PROJECT_ROOT, 'logs')
 
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
@@ -203,8 +213,15 @@ AI_HELPER = None
 # 日志配置
 # ============================================================================
 
-def setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG):
-    """配置日志：终端显示重要信息，文件记录详细信息"""
+def setup_logging(log_dir=None, console_level=logging.INFO, file_level=logging.DEBUG):
+    """配置日志：终端显示重要信息，文件记录详细信息
+
+    V11.76：默认目录改为 `DEFAULT_LOG_DIR`（项目根/logs 的**绝对路径**）。
+    传 `log_dir` 仍然有效（测试会用临时目录），但**不许**再默认成 `'logs'` 这种
+    CWD 相对值 —— 那让日志位置随启动目录漂移。
+    """
+    if log_dir is None:
+        log_dir = DEFAULT_LOG_DIR
     # 创建日志目录
     if not os.path.exists(log_dir):
         os.makedirs(log_dir)
@@ -325,10 +342,13 @@ def after_request_log(response):
 
 
 def get_db():
-    """获取数据库连接（每个请求一个连接，避免跨线程问题）"""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    """获取主库连接（每个请求一个连接，避免跨线程问题）
+
+    V11.76：改走 `db_guard.connect_ro`。两件事同时成立：
+      ① **只读** —— 主库是 4.2 GB 语料，运行期写它一律是缺陷；
+      ② 路径不对**立刻抛错**，不再由 `sqlite3.connect` 的 create 模式静默造空库。
+    """
+    return db_guard.connect_ro(DB_PATH)
 
 
 # ============================================================================
@@ -2086,13 +2106,23 @@ def start_warmup():
 
 @app.route('/api/ai/status')
 def api_ai_status():
-    """查询 AI 功能状态（V11.1：后端切换到本地 Ollama；V11.70：+ 预热状态）"""
+    """查询 AI 功能状态（V11.1：后端切换到本地 Ollama；V11.70：+ 预热状态）
+
+    V11.76：删掉 `api_key_configured`。它读的是 `AIHelper.api_key` —— 那个字段
+    自 V11.1 起**从未参与过任何请求**，于是这个字段只有两种取值：
+    传了 `--api-key`（死参数）= true，没传 = false。两种情况都与"AI 能不能用"无关，
+    前端/文档据此给出的建议全是错的。宁可不报，也不报一个假信号。
+
+    ⚠️ 仍然**只报配置、不探活**（真实可达性要打一次 `GET /api/tags`）。
+    这条留给 Provider 抽象那一版一起做 —— 半探活（探了但不判降级）比不探更误导。
+    """
     return jsonify({
         'enabled': AI_HELPER is not None,
         'model': AI_HELPER.model if AI_HELPER else None,
         'backend': 'ollama' if AI_HELPER else None,
         'ollama_base': AI_HELPER.ollama_base if AI_HELPER else None,
-        'api_key_configured': AI_HELPER is not None and AI_HELPER.api_key is not None,
+        # 本机 Ollama 不需要鉴权；在线模式接入后由 Provider 自己声明。
+        'auth_required': False,
         # V11.70：`ready` 之前，「翻译慢」这件事是**可解释**的，不用再靠猜
         'warmup': warmup_snapshot(),
     })
@@ -2224,10 +2254,19 @@ def api_get_feedback():
 
 def main():
     parser = argparse.ArgumentParser(description='词源智能RAG - Web API 服务')
-    parser.add_argument('--db', required=True, help='SQLite数据库路径')
+    parser.add_argument('--db', required=True, help='SQLite数据库路径（必须是已建好的主库，启动即校验）')
     parser.add_argument('--port', type=int, default=5000, help='服务端口')
-    parser.add_argument('--host', default='0.0.0.0', help='服务地址')
-    parser.add_argument('--api-key', default=None, help='已废弃，V11.0 之前是通义千问 API Key；V11.1 起忽略（Ollama 无需鉴权）')
+    # V11.76：默认只绑本机。旧默认是 `0.0.0.0` —— 装在家用机上等于把**无鉴权的**
+    # 4.2 GB 词库 API 挂到局域网（同一 WiFi 下任何设备都能查、能翻单词本）。
+    # 要对外提供服务就显式传 `--host 0.0.0.0`，让"暴露到网络"成为一个**看得见的决定**。
+    parser.add_argument('--host', default='127.0.0.1',
+                        help='服务地址（默认 127.0.0.1，仅本机可访问；'
+                             '需要局域网/公网访问时显式传 0.0.0.0）')
+    # V11.76：`--api-key` 已删除。它是 V11.1 之后的**死参数**：`AIHelper.api_key`
+    # 只被赋值（ai_helper.py 里 0 处使用），但 `/api/ai/status` 却拿它报
+    # `api_key_configured=true` —— 传了就"显示已配置"，其实什么也没配。
+    # 留着一个"看着有用、其实空转"的开关，比没有这个开关更坏。
+    # 在线模式的 key 参数（`--ai-key`）随 Provider 抽象一起加，不复用这个名字。
     parser.add_argument('--ai-model', default='qwen2.5', help='AI模型名称（Ollama 模型，默认 qwen2.5）')
     parser.add_argument('--ollama-url', default='http://localhost:11434', help='Ollama 服务地址（默认 http://localhost:11434）')
     parser.add_argument('--user-db', default=None,
@@ -2258,6 +2297,19 @@ def main():
                              'on=第一条翻译 0.6s（代价：服务一起来就占 4.4GB 显存，30 分钟无请求自动释放）；'
                              'off=不碰显存，但模型被换出后第一条翻译要等 6~22s')
     args = parser.parse_args()
+
+    # ------------------------------------------------------------------
+    # V11.76：**启动即校验主库**，不过就 exit(2)，绝不进入 app.run()。
+    #
+    # 为什么放在这里（而不是等第一次查询）：`sqlite3.connect` 是 create 模式，
+    # 路径写错不会报错、只会造一个 0 字节空库；服务照常启动、横幅照常打印，
+    # 用户要到"搜什么都是空、点词条 500"才发现 —— 那时已经无从判断是哪一步错了。
+    # 校验放在 argparse 之后、任何全局状态落定之前，代价是 0.2s（只读打开 + count）。
+    # ------------------------------------------------------------------
+    _db_ok, _db_detail = db_guard.validate(args.db)
+    if not _db_ok:
+        print(db_guard.fail_message(_db_detail), file=sys.stderr)
+        sys.exit(2)
 
     global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH, WARM_TRANSLATE
     DB_PATH = args.db
@@ -2386,7 +2438,7 @@ def main():
             EXTRA_DB_FOR_AI[_key] = _val           # `OFF` 原样进表（AI 侧用 is_closed 判）
 
     # 初始化日志配置
-    log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)
+    log_file = setup_logging(console_level=logging.INFO, file_level=logging.DEBUG)
     app.logger.info(f"日志文件: {log_file}")
     app.logger.info("详细请求日志已写入文件，终端只显示重要信息")
 
@@ -2409,7 +2461,8 @@ def main():
                 break
 
         AI_HELPER = AIHelper(
-            api_key=args.api_key,
+            # V11.76：不再传 api_key —— 那个参数自 V11.1 起在 AIHelper 里 0 处使用，
+            # 传进去只会让 `/api/ai/status` 谎报"已配置"。
             db_path=args.db,
             model=args.ai_model,
             ollama_base=args.ollama_url,
