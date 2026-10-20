@@ -42,6 +42,7 @@ import math
 import os
 import random
 import sqlite3
+import threading
 import time
 from collections import defaultdict
 from datetime import datetime
@@ -99,7 +100,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.69'
+API_VERSION = 'V11.70'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1914,15 +1915,142 @@ def api_analyze_morphology():
         return jsonify({'error': f'构词法分析失败: {str(e)}'}), 500
 
 
+# ============================================================================
+# V11.70：冷启动预热的状态机
+# ----------------------------------------------------------------------------
+# 为什么要有它：`docs/TRANSLATION_PLAN.md` 里那句「唯一的断崖是冷启动」一直
+# 只写在文档里，没人拆开过。拆开之后（`tests/measure_cold_start.py`）是三件事：
+#
+#     模型加载 · 页缓存冷（开机后第一次）  21,862 ms
+#     模型加载 · 页缓存热（被换出后重载）   6,096 ms
+#     服务进程自己的冷启动                 2.10 s   ← 以前和模型混算在一起
+#
+# 结果就是：模型被换出后第一条真实翻译 **7,396 ms**，热态 462~534 ms。
+# 而这 7 秒里 **6 秒是加载权重**，跟用户那句文本毫无关系。所以这一版做的事
+# 只有一件 —— **把那 6 秒挪到服务刚起来、还没人在等的时候**（实测预热后
+# 第一条翻译 647 ms）。
+#
+# 三条纪律（都有守卫，见 `tests/check_warmup.py`）：
+#   1. **绝不影响服务可用性**：跑在 daemon 线程里，失败只留一个 `failed` 状态；
+#      Ollama 没开 / 模型没拉都不许让它成为启动失败的原因。
+#   2. **可关**：`--warm-translate off` 就一次模型都不碰（显存是别人的）。
+#   3. **不许冒充翻译**：预热直接打 Ollama，不经过 `/api/translate`，
+#      所以账本（`translate_ledger`）和 `request_stats['translate']` 一个数都不许动。
+# ============================================================================
+WARM_TRANSLATE = 'on'          # 'on' / 'off'，由 main() 从 --warm-translate 写入
+
+_WARMUP = {
+    # off（开关关着）/ unavailable（没有 AIHelper）/ pending（线程还没起）/ running
+    # / ready（模型已进显存）/ failed（Ollama 不在或超时 —— 服务照常可用）
+    'state': 'off',
+    'switch': 'on',
+    'started_at': None,
+    'finished_at': None,
+    'load_ms': None,       # Ollama 自报的 load_duration，不是「墙钟减生成」
+    'total_ms': None,
+    'wall_ms': None,
+    'error': None,
+}
+_WARMUP_LOCK = threading.Lock()
+_warmup_thread = None
+
+
+def warmup_snapshot():
+    """预热状态的一份浅拷贝 —— 外面拿到的改不到内部状态。"""
+    with _WARMUP_LOCK:
+        return dict(_WARMUP)
+
+
+def reset_warmup():
+    """把状态机恢复到「还没跑过」（**只给守卫用**；运行时不调）。"""
+    global _warmup_thread
+    with _WARMUP_LOCK:
+        _WARMUP.update({
+            'state': 'off', 'switch': 'on', 'started_at': None, 'finished_at': None,
+            'load_ms': None, 'total_ms': None, 'wall_ms': None, 'error': None,
+        })
+        _warmup_thread = None
+
+
+def _warmup_worker(helper):
+    """后台线程体：只做「叫模型进显存」这一件事，所有失败都吞成状态。"""
+    with _WARMUP_LOCK:
+        _WARMUP['state'] = 'running'
+    try:
+        r = helper.warmup()
+    except Exception as e:      # helper 自己保证不抛；这里是第二道网，防止线程炸掉没痕迹
+        r = {'ok': False, 'load_ms': None, 'total_ms': None, 'wall_ms': None,
+             'error': f'{type(e).__name__}: {e}'}
+    ok = bool(r.get('ok'))
+    with _WARMUP_LOCK:
+        _WARMUP.update({
+            'state': 'ready' if ok else 'failed',
+            'load_ms': r.get('load_ms'),
+            'total_ms': r.get('total_ms'),
+            'wall_ms': r.get('wall_ms'),
+            'error': r.get('error'),
+            'finished_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        })
+    if ok:
+        _load = r.get('load_ms')
+        app.logger.info("  ♻️ 翻译预热: 就绪（加载 %s / 含往返 %.0f ms）—— 第一条翻译不必再等模型"
+                        % ('—' if _load is None else '%.0f ms' % _load,
+                           r.get('wall_ms') or 0))
+    else:
+        # 不是错误，是**降级**：服务照常可用，只是第一次翻译要自己等那 6~22 秒
+        app.logger.warning("  ⚠️ 翻译预热失败（%s）—— 服务不受影响，但第一条翻译仍要等模型加载"
+                           % r.get('error'))
+
+
+def start_warmup():
+    """起后台预热线程（V11.70）。
+
+    **可重复调用**：已经在跑 / 已经跑过就直接返回同一个线程，不会再打一次 Ollama
+    —— 「同一个动作发两次请求」在显存和日志上都是纯浪费（守卫 §6 断言的正是这条）。
+
+    Returns:
+        threading.Thread | None: 起了线程就返回它；开关关着 / 没有 AIHelper 返回 None。
+    """
+    global _warmup_thread
+    if WARM_TRANSLATE != 'on':
+        with _WARMUP_LOCK:
+            _WARMUP['switch'] = WARM_TRANSLATE
+            _WARMUP['state'] = 'off'
+        return None
+    if AI_HELPER is None:
+        with _WARMUP_LOCK:
+            _WARMUP['switch'] = WARM_TRANSLATE
+            _WARMUP['state'] = 'unavailable'
+            _WARMUP['error'] = 'AIHelper 未加载（ai_helper.py 导入失败）'
+        return None
+    with _WARMUP_LOCK:
+        if _warmup_thread is not None:
+            return _warmup_thread
+        _WARMUP.update({
+            'switch': WARM_TRANSLATE,
+            'state': 'pending',
+            'started_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'finished_at': None,
+            'load_ms': None, 'total_ms': None, 'wall_ms': None, 'error': None,
+        })
+        t = threading.Thread(target=_warmup_worker, args=(AI_HELPER,),
+                             name='translate-warmup', daemon=True)
+        _warmup_thread = t
+    t.start()
+    return t
+
+
 @app.route('/api/ai/status')
 def api_ai_status():
-    """查询 AI 功能状态（V11.1：后端切换到本地 Ollama）"""
+    """查询 AI 功能状态（V11.1：后端切换到本地 Ollama；V11.70：+ 预热状态）"""
     return jsonify({
         'enabled': AI_HELPER is not None,
         'model': AI_HELPER.model if AI_HELPER else None,
         'backend': 'ollama' if AI_HELPER else None,
         'ollama_base': AI_HELPER.ollama_base if AI_HELPER else None,
         'api_key_configured': AI_HELPER is not None and AI_HELPER.api_key is not None,
+        # V11.70：`ready` 之前，「翻译慢」这件事是**可解释**的，不用再靠猜
+        'warmup': warmup_snapshot(),
     })
 
 
@@ -2077,10 +2205,18 @@ def main():
     parser.add_argument('--tm-db', default=None,
                         help='V11.68 翻译记忆库路径（默认 data/translation_tm.db，首次启动自动建表；'
                              '设为 off 可关闭翻译记忆——关掉后每次翻译都会重新调 MT）')
+    parser.add_argument('--warm-translate', default='on', type=str.lower,
+                        choices=('on', 'off'),
+                        help='V11.70 启动时后台把翻译模型加载进显存（默认 on）。'
+                             'on=第一条翻译 0.6s（代价：服务一起来就占 4.4GB 显存，30 分钟无请求自动释放）；'
+                             'off=不碰显存，但模型被换出后第一条翻译要等 6~22s')
     args = parser.parse_args()
 
-    global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
+    global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH, WARM_TRANSLATE
     DB_PATH = args.db
+    # 开关在解析阶段就已经被 argparse 收敛成 on/off（拼错会直接报错退出，
+    # 不会被静默当成 on —— 那样等于偷偷占掉 4.4GB 显存）
+    WARM_TRANSLATE = args.warm_translate
 
     if getattr(args, 'user_db', None) == 'off':
         USER_DB_PATH = None
@@ -2278,6 +2414,23 @@ def main():
         app.logger.info("    POST /api/ask                        AI 智能问答")
     app.logger.info("=" * 60)
     app.logger.info("服务启动中... 详细请求日志将写入文件，终端保持干净")
+
+    # ------------------------------------------------------------------
+    # V11.70：冷启动预热 —— **必须在 app.run() 之前起线程，且不许阻塞它**
+    #
+    # 放在这里而不是放进 AI_HELPER 初始化那段：那一段在「AI 未启用」时整段跳过，
+    # 而预热失败/关闭都要有日志。放在最外层，三种状态（就绪 / 失败 / 关闭）都有话说。
+    #
+    # 为什么不是 await（同步等它加载完）：服务自己的冷启动实测 2.10 s。
+    # 同步等的话就变成 2.10 + 6.10 = 8.2 s 才能接第一个请求 ——
+    # 把「翻译慢」换成「整个站开不了」，那是更糟的交换。
+    # ------------------------------------------------------------------
+    if WARM_TRANSLATE == 'on' and AI_HELPER is not None:
+        app.logger.info("  ♻️ 翻译预热: 已启用（后台加载模型，服务立刻可用）")
+    elif WARM_TRANSLATE != 'on':
+        app.logger.info("  ♻️ 翻译预热: 已关闭（--warm-translate off）"
+                        "—— 模型被换出后第一条翻译要等 6~22s")
+    start_warmup()
 
     app.run(host=args.host, port=args.port, debug=False, threaded=True)
 

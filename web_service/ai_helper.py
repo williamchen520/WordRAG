@@ -2208,6 +2208,87 @@ class AIHelper:
         except Exception as e:
             return f"⚠️ Ollama 调用出错：{type(e).__name__}: {str(e)}"
 
+    # ------------------------------------------------------------------
+    # V11.70：冷启动预热 —— 把「模型进显存」这件事从请求路径上挪走
+    #
+    # 量的数（tests/measure_cold_start.py，Ollama 自报 load_duration）：
+    #     页缓存冷（开机后第一次）21,862 ms ／ 页缓存热（被换出后重载）6,096 ms
+    #     模型卸载后第一条真实翻译 7,396 ms ／ 热态 462~534 ms
+    #     先预热再翻第一条 **647 ms**
+    # 所以预热不是「让模型变快」，是**把等待换到没人等的时候**。
+    #
+    # 为什么用 /api/generate 而不是 /api/chat：预热只要「权重进显存」，
+    # generate 不套对话模板，是最小的那次调用。**同一个模型、同一个 runner**，
+    # 实测预热后紧跟的 /api/chat 翻译 647 ms（未预热 7,396 ms）。
+    #
+    # 返回值里 load_ms 取 Ollama 自报的 load_duration（纳秒），不是「墙钟减生成」，
+    # 这样「预热花在加载上的时间」和「HTTP / 排队时间」是两个数，不会互相冒充。
+    #
+    # ⚠️ 永不抛异常：这是启动路径上的调用，Ollama 没开 / 模型没拉 / 超时都只降级成
+    #    一个带 error 的返回值，由调用方决定怎么记 —— 预热失败不该让服务起不来。
+    # ------------------------------------------------------------------
+    def warmup(self, timeout=None):
+        """把模型提前加载进显存（V11.70 冷启动预热）。
+
+        Args:
+            timeout: 秒；默认沿用 `TRANSLATE_TIMEOUT`（180s —— 页缓存冷时确实要 22s）。
+
+        Returns:
+            dict: {
+                'ok':       bool,
+                'load_ms':  float | None,   模型加载耗时（Ollama 的 load_duration）
+                'total_ms': float | None,   这次调用的 Ollama 总耗时（total_duration）
+                'wall_ms':  float,          本函数看到的墙钟（含 HTTP 往返）
+                'error':    str | None      失败原因（ok=False 时必有）
+            }
+        """
+        if requests is None:
+            return {'ok': False, 'load_ms': None, 'total_ms': None,
+                    'wall_ms': 0.0, 'error': 'requests 库未安装'}
+        t0 = time.time()
+        try:
+            resp = requests.post(
+                f'{self.ollama_base}/api/generate',
+                json={
+                    'model': self.model,
+                    # ⚠️ prompt 不能是空串。空 prompt 时 Ollama 只回
+                    #     `{"done":true,"done_reason":"load"}` —— **一个时长字段都没有**，
+                    #     于是 load_ms 会静默变成 0（第一版就这么写，实测 0 ms/6120 ms）。
+                    #     给一个字的 prompt + num_predict=1：同样只加载 + 生成 1 个 token，
+                    #     但 load_duration / total_duration 都在，数字才有来源。
+                    'prompt': 'hi',
+                    'stream': False,
+                    'keep_alive': TRANSLATE_KEEP_ALIVE,
+                    'options': {'num_predict': 1},
+                },
+                timeout=timeout or TRANSLATE_TIMEOUT,
+            )
+            wall = (time.time() - t0) * 1000.0
+            if resp.status_code != 200:
+                return {'ok': False, 'load_ms': None, 'total_ms': None, 'wall_ms': wall,
+                        'error': f'Ollama 状态码 {resp.status_code}：{resp.text[:160]}'}
+            body = resp.json()
+            ns = 1e6     # Ollama 的时长字段是**纳秒**
+            # 缺字段时报 None，不许用 0 冒充「加载耗时为 0」
+            load_ns = body.get('load_duration')
+            total_ns = body.get('total_duration')
+            return {'ok': True,
+                    'load_ms': None if load_ns is None else load_ns / ns,
+                    'total_ms': None if total_ns is None else total_ns / ns,
+                    'wall_ms': wall, 'error': None}
+        except requests.exceptions.ConnectionError:
+            return {'ok': False, 'load_ms': None, 'total_ms': None,
+                    'wall_ms': (time.time() - t0) * 1000.0,
+                    'error': f'无法连接 Ollama（{self.ollama_base}）'}
+        except requests.exceptions.Timeout:
+            return {'ok': False, 'load_ms': None, 'total_ms': None,
+                    'wall_ms': (time.time() - t0) * 1000.0,
+                    'error': f'预热超时（>{(timeout or TRANSLATE_TIMEOUT)}s）'}
+        except Exception as e:
+            return {'ok': False, 'load_ms': None, 'total_ms': None,
+                    'wall_ms': (time.time() - t0) * 1000.0,
+                    'error': f'{type(e).__name__}: {e}'}
+
     def translate(self, text, source_lang="en", target_lang="zh"):
         """
         翻译文本（基于本地 Ollama 模型，V11.1）

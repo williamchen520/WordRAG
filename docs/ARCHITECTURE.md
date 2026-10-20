@@ -13,10 +13,14 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **8.13 万行**（frontend 17,836 = js 9,939 + css 5,286 + html 2,611 /
-  data_processing 11,507 / web_service 10,851 / tests 38,524 / morpheme_processing 1,954 /
-  tools 654 = **81,326**）
-  （2026-10-20 V11.69 实测；V11.69 增量 **79,981 → 81,326（+1,345）** = `web_service` **+225**
+- **规模**：约 **8.26 万行**（frontend 17,836 = js 9,939 + css 5,286 + html 2,611 /
+  data_processing 11,507 / web_service 11,085 / tests 39,542 / morpheme_processing 1,954 /
+  tools 654 = **82,578**）
+  （2026-10-20 V11.70 实测；V11.70 增量 **81,326 → 82,578（+1,252）** = `web_service` **+234**
+  （`ai_helper.py` **+81** 的 `warmup()` + `web_api.py` **+153** 的状态机 / 开关 / 接口字段）
+  + `tests` **+1,018**（`check_warmup.py` 473 / `measure_cold_start.py` 341 /
+  `_falsify_v1170.py` 204））+ 前端 **+0**（`app.js` 只换一行版本号）。
+  ⚠️ V11.69 的增量是 **79,981 → 81,326（+1,345）** = `web_service` **+225**
   （`translate_ledger.py` **155 新增** + `web_api.py` **约 70**）+ `tests` **+1,120**
   （`check_translate_ledger.py` 445 / `measure_translate_batch.py` 263 /
   `measure_page_dedup.py` 184 / `_falsify_v1169.py` 146 / `probe_translate_ledger.py` 82）
@@ -1500,6 +1504,24 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     **查一次账、账上就 +1**，一个用来对账的数自己去骗自己；② 桶与耗时是**两件事**，
     一条请求可能调了模型却最终走兜底（超时 → 迷你词典），合成一个参数就必然丢一个数。
     与铁律 34（按「那条消息消失」判）、铁律 39（别给守卫埋顺序雷）同源。
+
+49. **启动路径上新加的动作，必须「后台 + 可关 + 失败只降级」三条齐全**（V11.70）。
+    冷启动预热把「模型进显存」从请求路径挪到启动路径 —— 这类改动天然诱人，也天然危险：
+    它把一次**可失败的 IO** 塞进了「服务能不能起来」这条链上。
+    三条缺一条的后果分别是：
+    ① **不许同步等** —— 同步等 6.1 s 加载，服务就从 2.10 s 起变成 8.2 s 起，
+    把「翻译慢」换成「整站开不了」，这是更糟的交换；必须 daemon 线程，且 `app.run()` 已经在接客。
+    ② **不许不可关** —— 预热要占 **4.43 GB** 显存；`off` 必须真的**一次都不碰**，
+    而且拼错（`offf`）要**当场报错退出**，不许静默当成 on（那等于偷偷占显存还告诉用户关掉了）。
+    ③ **失败只降级** —— Ollama 没开 / 模型没拉 / 超时 / 500 全部只留一个 `failed` 状态，
+    服务照常可用；且**预热不许冒充业务请求**（直连 Ollama，不经过 `/api/translate`，
+    账本的桶与 `request_stats['translate']` 一个数都不许动）。
+    ⚠️ 配套两条：① 新动作要在自己的接口里**可观测**（`/api/ai/status` 的 `warmup`：
+    `off/pending/running/ready/failed/unavailable` + `load_ms`），否则「翻译慢」永远只能猜；
+    ② 时长必须取**上游自报**的字段，且缺少该字段时**报 None 而不是 0** ——
+    空 prompt 时 Ollama 只回 `{"done_reason":"load"}`，`load_ms` 会静默变 0，
+    日志照样打出「加载 0 ms / 含往返 6120 ms」这种既真又假的话。
+    与铁律 26（「查不到」不许写成 `0`）、铁律 48（可核对优先）同源。
 
 ---
 
