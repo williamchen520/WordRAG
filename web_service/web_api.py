@@ -105,7 +105,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.71'
+API_VERSION = 'V11.72'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -150,10 +150,12 @@ CORS(app)
 # V11.11：单词本后端持久化（vocab_sync 蓝图）
 try:
     from vocab_sync import bp as vocab_sync_bp, set_db_path as vocab_sync_set_db
+    from vocab_sync import db_path as vocab_sync_db_path
     VOCAB_SYNC_AVAILABLE = True
 except ImportError as _e:
     vocab_sync_bp = None
     vocab_sync_set_db = None
+    vocab_sync_db_path = None
     VOCAB_SYNC_AVAILABLE = False
     logger.warning('vocab_sync 模块未加载（%s），单词本将只存本地', _e)
 
@@ -166,11 +168,15 @@ try:
     from word_family import set_main_db as wf_set_main_db
     from word_family import set_family_db as wf_set_family_db
     from word_family import set_zipf_db as wf_set_zipf_db
+    from word_family import family_db_path as wf_family_db_path
+    from word_family import default_family_db as wf_default_family_db
     WORD_FAMILY_AVAILABLE = True
 except ImportError as _e:
     word_family_bp = None
     wf_set_main_db = None
     wf_set_family_db = None
+    wf_family_db_path = None
+    wf_default_family_db = None
     WORD_FAMILY_AVAILABLE = False
     logger.warning('word_family 模块未加载（%s），词族功能不可用', _e)
 
@@ -2234,22 +2240,36 @@ def main():
     # 不会被静默当成 on —— 那样等于偷偷占掉 4.4GB 显存）
     WARM_TRANSLATE = args.warm_translate
 
-    if getattr(args, 'user_db', None) == 'off':
-        USER_DB_PATH = None
+    # ------------------------------------------------------------------
+    # V11.72：`--user-db` / `--family-db` 也并进三态（此前是手写 `if raw == 'off'`，
+    # 是唯一实现之外**最后两处**自己比较 `off` 的地方）。
+    #
+    # ⚠️ 顺带删掉本文件里最后两份默认路径：默认值只许在查询模块里有一份（铁律 1）。
+    #    `USER_DB_PATH` / `FAMILY_DB_PATH` 现在只是**启动日志用的快照**，
+    #    真正的状态在 `vocab_sync` / `word_family` 自己的 `DbPath` 里。
+    # ------------------------------------------------------------------
+    _user_db = db_switch.resolve(getattr(args, 'user_db', None))
+    if VOCAB_SYNC_AVAILABLE:
+        vocab_sync_set_db(_user_db)
+        USER_DB_PATH = vocab_sync_db_path()
     else:
-        USER_DB_PATH = getattr(args, 'user_db', None) or os.path.join(_PROJECT_ROOT, 'data', 'vocab_user.db')
-    if USER_DB_PATH and VOCAB_SYNC_AVAILABLE:
-        vocab_sync_set_db(USER_DB_PATH)
+        USER_DB_PATH = None
 
     # V11.15：词族反查库（独立小库，需要先跑 word_family.py --build 建索引）
-    if getattr(args, 'family_db', None) == 'off':
-        FAMILY_DB_PATH = None
-    else:
-        FAMILY_DB_PATH = (getattr(args, 'family_db', None)
-                          or os.path.join(_PROJECT_ROOT, 'data', 'word_family.db'))
-    if FAMILY_DB_PATH and WORD_FAMILY_AVAILABLE:
+    #
+    # V11.72：`_family_db` 保留**原始三态**给 AI 侧那张表用（`None` = 没传 → 不落表）；
+    # 而 setter 必须收到**实际路径** —— 「没传」在这个开关上的历史语义是
+    # 「用默认的 data/word_family.db」，不是「关掉」。
+    # ⚠️ 这条区别很容易丢：把 `_FAMILY_DB` 的默认值写进库模块，会让「导入即默认开」。
+    _family_db = db_switch.resolve(getattr(args, 'family_db', None))
+    if WORD_FAMILY_AVAILABLE:
+        # 主库**总是**设上：它与词族开关无关，是词族索引的原料库。
+        # 以前只在词族库可用时才设，于是 `--family-db off` 连主库一起没了。
         wf_set_main_db(DB_PATH)
-        wf_set_family_db(FAMILY_DB_PATH)
+        wf_set_family_db(_family_db if _family_db is not None else wf_default_family_db())
+        FAMILY_DB_PATH = wf_family_db_path()
+    else:
+        FAMILY_DB_PATH = None
 
     # ------------------------------------------------------------------
     # V11.36~41：六个小库（每个都是独立小库，需先跑各自的 data_processing/build_*.py --apply）。
@@ -2265,23 +2285,31 @@ def main():
     # 于是 `--xxx-db off` 对主接口**一直不生效**（已知未修⑥：实测传 off 后仍开着 6/6）。
     # 顺带把默认路径从本文件删掉：默认值只剩查询模块里那**一处**（铁律 1）。
     # ------------------------------------------------------------------
-    collocation_query.set_colloc_db(db_switch.resolve(getattr(args, 'colloc_db', None)))
+    # V11.72：每个开关**归一一次、存进一个具名变量**，然后「查询模块」与「AI 侧」都用
+    # 同一个变量 —— 以前 AI 侧那张表是**又调一次** `resolve()`，两处各算一遍。
+    # 结果一样，但那只是巧合；同名变量才是「同一份」的结构证明（铁律 1）。
+    _colloc_db = db_switch.resolve(getattr(args, 'colloc_db', None))
+    collocation_query.set_colloc_db(_colloc_db)
     # V11.37：ECDICT（音标 / 屈折 / 中文离线兜底 / 考试标签）
-    ecdict_query.set_ecdict_db(db_switch.resolve(getattr(args, 'ecdict_db', None)))
+    _ecdict_db = db_switch.resolve(getattr(args, 'ecdict_db', None))
+    ecdict_query.set_ecdict_db(_ecdict_db)
     # V11.38：极性 / 语义韵
-    polarity_query.set_polarity_db(db_switch.resolve(getattr(args, 'polarity_db', None)))
+    _polarity_db = db_switch.resolve(getattr(args, 'polarity_db', None))
+    polarity_query.set_polarity_db(_polarity_db)
     # V11.39：当代词频。与词族库分开设置：它是**另一个来源、另一种单位**，不并进 word_family.db。
     _wordfreq_db = db_switch.resolve(getattr(args, 'wordfreq_db', None))
     zipf_query.set_wordfreq_db(_wordfreq_db)
     if WORD_FAMILY_AVAILABLE:
-        # 词族库那套 setter 还是旧的「None = 关闭」，**没有三态** → 关时传 None、未设置时补默认路径。
-        # ⚠️ 因此这里仍需默认路径（本文件唯一保留的一份），待 word_family 也换成 DbPath 后删。
-        wf_set_zipf_db(None if _wordfreq_db == db_switch.OFF
-                       else (_wordfreq_db or os.path.join(_PROJECT_ROOT, 'data', 'wordfreq.db')))
+        # V11.72：词族那套 setter 也换成三态了 → **直传**，不再「OFF 翻成 None」。
+        # ⚠️ 翻成 None 是个半关：词族自己会 `_ZIPF_DB or _default_zipf_db()` 把关闭
+        #    又变回默认路径，主接口关了、词族排序照常在用（实测还在报 289,023 行）。
+        wf_set_zipf_db(_wordfreq_db)
     # V11.40：词网义项（义项级反义 / 例句 / 领域）
-    oewn_query.set_oewn_db(db_switch.resolve(getattr(args, 'oewn_db', None)))
+    _oewn_db = db_switch.resolve(getattr(args, 'oewn_db', None))
+    oewn_query.set_oewn_db(_oewn_db)
     # V11.41：美式读音。与 ECDICT 的英式音标**并存不合并**：两个源、两套记法、两行显示。
-    us_pron_query.set_cmudict_db(db_switch.resolve(getattr(args, 'cmudict_db', None)))
+    _cmudict_db = db_switch.resolve(getattr(args, 'cmudict_db', None))
+    us_pron_query.set_cmudict_db(_cmudict_db)
 
     # ------------------------------------------------------------------
     # V11.68：翻译记忆（唯一**可写**的库 —— 其它六个小库和主库都只读）。
@@ -2314,16 +2342,20 @@ def main():
     # 于是 **AI 侧与主接口侧用的是同一份解析结果**，不会再出现「主接口关了、AI 还开着」。
     # ------------------------------------------------------------------
     EXTRA_DB_FOR_AI = {}
-    for _key, _arg in (('ecdict', 'ecdict_db'),
-                       ('zipf', 'wordfreq_db'),
-                       ('colloc', 'colloc_db'),
-                       ('family', 'family_db'),
-                       ('oewn', 'oewn_db'),
-                       ('cmudict', 'cmudict_db'),
-                       ('polarity', 'polarity_db')):
-        _raw = getattr(args, _arg, None)
-        if _raw is not None:                       # ① 没传 → 不落表
-            EXTRA_DB_FOR_AI[_key] = None if _raw == 'off' else _raw
+    # V11.72：直接取**上面已经算好的那几个变量**，不再自己调一次 `resolve()`。
+    # 三态语义（与 V11.49 完全一致，只是来源变了）：
+    #   ① 命令行没传 → 变量是 `None` → **不落表** → AIHelper 沿用查询模块自己的 `_DB`
+    #   ② 传了 `off` → 变量是 `OFF` → 落表 → AI 侧 `db_switch.is_closed()` 判关闭
+    #   ③ 传了具体路径 → 落表 → AI 用这一个
+    for _key, _val in (('ecdict', _ecdict_db),
+                       ('zipf', _wordfreq_db),
+                       ('colloc', _colloc_db),
+                       ('family', _family_db),
+                       ('oewn', _oewn_db),
+                       ('cmudict', _cmudict_db),
+                       ('polarity', _polarity_db)):
+        if _val is not None:                       # ① 没传 → 不落表
+            EXTRA_DB_FOR_AI[_key] = _val           # `OFF` 原样进表（AI 侧用 is_closed 判）
 
     # 初始化日志配置
     log_file = setup_logging(log_dir='logs', console_level=logging.INFO, file_level=logging.DEBUG)

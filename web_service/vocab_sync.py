@@ -34,6 +34,8 @@ from datetime import datetime
 
 from flask import Blueprint, request, jsonify
 
+from db_switch import DbPath, OFF  # noqa: F401  （同目录；唯一三态实现，V11.72）
+
 logger = logging.getLogger(__name__)
 
 SYNC_VERSION = 'V11.11'
@@ -41,25 +43,53 @@ SYNC_VERSION = 'V11.11'
 # ---------------------------------------------------------------------------
 # 数据库
 # ---------------------------------------------------------------------------
-_DB_PATH = None
+# V11.72：三态（未设置 / **关闭** / 指定）—— 与其余 8 个小库同一个实现。
+# ⚠️ 以前这里是裸的 `_DB_PATH = None`，于是 `set_db_path(None)` 当场抛
+#    `TypeError: path should be string…not NoneType`（`os.path.abspath(None)`）。
+#    也就是说这个模块**连「关闭」都表达不出来** —— 和 V11.60 那个
+#    「`None` 同时表示没设置和关闭」是同一个病的另一种发作形式。
+_DB = DbPath(lambda: _default_db())   # lambda：_default_db 定义在下方
 _TOKENS = {}          # token -> {'user_id': int, 'name': str, 'ts': float}
 _TOKEN_TTL = 60 * 60 * 24 * 30   # 30 天
 
 
 def set_db_path(path):
-    global _DB_PATH
-    _DB_PATH = path
-    _init_db()
+    """路径三态：具体路径 / `db_switch.OFF`（关闭）/ `None`（恢复默认）。
+
+    ⚠️ **只有真路径才建库**：关闭时还去 `makedirs(abspath(None))` 就是本版开工时
+    撞到的那个崩溃。建库这件事只属于「要写」的那一态。
+    """
+    _DB.set(path)
+    if _DB.path():
+        _init_db()
+
+
+def _default_db():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, 'data', 'vocab_user.db')
+
+
+def db_path():
+    """实际该连哪个库；**关闭时返回 None**（不是默认路径）。"""
+    return _DB.path()
 
 
 def _conn():
-    conn = sqlite3.connect(_DB_PATH)
+    p = _DB.path()
+    if not p:
+        # 走不到这里才对：所有路由入口都先过 `_require_db()`。
+        # 留着是为了「万一漏了一个入口」时报一句人话，而不是 TypeError。
+        raise RuntimeError('单词本后端已关闭（--user-db off），没有可连的库')
+    conn = sqlite3.connect(p)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def _init_db():
-    os.makedirs(os.path.dirname(os.path.abspath(_DB_PATH)), exist_ok=True)
+    p = _DB.path()
+    if not p:                       # 关闭态不建库（V11.72）
+        return
+    os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
     with _conn() as conn:
         conn.execute('''
             CREATE TABLE IF NOT EXISTS vocab_users (
@@ -110,7 +140,7 @@ def _init_db():
         ''')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_vw_user_deck ON vocab_words(user_id, deck_id)')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_vd_user ON vocab_decks(user_id)')
-    logger.info('单词本同步库已就绪：%s', _DB_PATH)
+    logger.info('单词本同步库已就绪：%s', _DB.path())
 
 
 # ---------------------------------------------------------------------------
@@ -139,6 +169,22 @@ def _require_user():
     return _user_by_token(token)
 
 
+def _require_db():
+    """库被关掉（或没配置）时，四条数据路由一律 **503 降级**，不许 500。
+
+    V11.72 量到的现状：`--user-db off` 之后
+    `/api/vocab/auth/register` 与 `/api/vocab/auth/login` **两条都 500**
+    （`sqlite3.connect(None)` → `TypeError`）。
+    根因同 V11.60：**「关掉」这条路以前从没被走到过**（铁律 36：死代码不是没风险）。
+
+    返回 None 表示放行；否则返回该直接 `return` 的响应（403/503 由调用方原样返回）。
+    """
+    if db_path():
+        return None
+    return jsonify({'ok': False, 'reason': 'db-off',
+                    'error': '单词本后端已关闭（--user-db off）'}), 503
+
+
 # ---------------------------------------------------------------------------
 # Blueprint
 # ---------------------------------------------------------------------------
@@ -147,11 +193,19 @@ bp = Blueprint('vocab_sync', __name__)
 
 @bp.route('/api/vocab/status', methods=['GET'])
 def api_status():
-    return jsonify({'enabled': _DB_PATH is not None, 'version': SYNC_VERSION})
+    # `reason` 与其余小库同一个说法（`db-off` / `db-missing`）——
+    # 「被关掉」和「没建」不是一件事（铁律：reason 也是要给人看的事实）。
+    p = db_path()
+    return jsonify({'enabled': p is not None,
+                    'reason': 'ok' if p else 'db-off',
+                    'db': p, 'version': SYNC_VERSION})
 
 
 @bp.route('/api/vocab/auth/register', methods=['POST'])
 def api_register():
+    _gone = _require_db()
+    if _gone:
+        return _gone
     data = request.get_json(silent=True) or {}
     name = (data.get('name') or '').strip()
     passwd = data.get('pass') or ''
@@ -179,6 +233,9 @@ def api_register():
 
 @bp.route('/api/vocab/auth/login', methods=['POST'])
 def api_login():
+    _gone = _require_db()
+    if _gone:
+        return _gone
     data = request.get_json(silent=True) or {}
     name = (data.get('name') or '').strip()
     passwd = data.get('pass') or ''
@@ -193,6 +250,9 @@ def api_login():
 
 @bp.route('/api/vocab/state', methods=['GET'])
 def api_get_state():
+    _gone = _require_db()
+    if _gone:
+        return _gone
     user = _require_user()
     if not user:
         return jsonify({'ok': False, 'error': '未登录或登录已过期'}), 401
@@ -225,6 +285,9 @@ def api_get_state():
 
 @bp.route('/api/vocab/sync', methods=['POST'])
 def api_sync():
+    _gone = _require_db()
+    if _gone:
+        return _gone
     user = _require_user()
     if not user:
         return jsonify({'ok': False, 'error': '未登录或登录已过期'}), 401

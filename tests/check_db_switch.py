@@ -81,6 +81,32 @@ def module_of(name):
     return __import__(name)
 
 
+def _code_tokens(path):
+    """把源码切成「只有代码」的 token 串（丢掉注释、文档字符串、空白）。
+
+    ⚠️ 为什么不能用 `'xxx' in src`：本版在 `word_family.py` 的**注释和文档字符串**里
+    写了「以前这里是 `_ZIPF_DB or _default_zipf_db()`」这句历史说明 ——
+    字符串判据会把**教训本身**当成缺陷，于是守卫逼人去删注释（铁律 51 的反面）。
+    """
+    import io as _io
+    import tokenize
+    out = []
+    with _io.open(path, 'rb') as f:
+        for t in tokenize.tokenize(f.readline):
+            if t.type in (tokenize.COMMENT, tokenize.STRING,
+                          tokenize.NL, tokenize.NEWLINE,
+                          tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING):
+                continue
+            out.append(t.string)
+    return out
+
+
+def _has_seq(toks, seq):
+    """token 串里有没有连续出现 `seq` 这一段。"""
+    n = len(seq)
+    return any(toks[i:i + n] == list(seq) for i in range(len(toks) - n + 1))
+
+
 # ================================================================== §1
 def s1():
     head('§1 `DbPath` 三态：未设置 / 关闭 / 指定（唯一实现）')
@@ -104,6 +130,12 @@ def s1():
     check(d.path() == '/default/x.db',
           'set(None) 必须**恢复默认**（不是关闭），实际 %r' % (d.path(),))
     check(d.is_off() is False, 'set(None) 之后 is_off() 必须是 False')
+
+    # V11.72：`is_closed()` 是「关闭」的**唯一**判据（`ai_helper` 以前自己写 `v == 'off'`）。
+    check(db_switch.is_closed(db_switch.OFF) is True, 'is_closed(OFF) 必须是 True')
+    check(db_switch.is_closed(None) is True, 'is_closed(None) 必须是 True（表里「明确关闭」的旧写法）')
+    check(db_switch.is_closed(False) is True, 'is_closed(False) 必须是 True（AI 侧历史上用过布尔）')
+    check(db_switch.is_closed('/real/x.db') is False, 'is_closed(路径) 必须是 False')
 
 
 # ================================================================== §2
@@ -242,7 +274,7 @@ def s7():
 
 # ================================================================== §8
 def s8():
-    head('§8 `web_api.py` 六个开关必须是**三态直传**，不许再有跳过式 `!= \'off\'`')
+    head('§8 `web_api.py` 九个开关必须是**三态直传**，不许再有跳过式 `!= \'off\'`')
     src = read(WEB_API)
     # 铁律 39 / 51：先确认锚点出现几次，>1 次就换判据
     n_skip = len(re.findall(r"if getattr\(args, '\w+_db', None\) != 'off'", src))
@@ -263,32 +295,92 @@ def s8():
     # V11.68：多了第 7 个开关 `--tm-db`（翻译记忆，**唯一可写**的库）。
     # 它不是「查询源」，所以不进 SOURCES（那 6 个还带着 setter / AI 侧映射的契约），
     # 但同样必须经 `resolve()` 归一 —— 否则 `--tm-db off` 会关不掉（V11.60 那个病）。
-    check(n_resolve == len(SOURCES) + 1,
-          '`db_switch.resolve(` 出现 %d 次，应为 %d 次（六个查询源 + 翻译记忆）'
-          % (n_resolve, len(SOURCES) + 1))
-    print('  六个启动参数全部经 `db_switch.resolve(...)` 归一，跳过式写法 0 处')
+    # V11.72：`--user-db` / `--family-db` 也并进来了 → 开关总数 7 → **9**。
+    # 判据改成「**从 argparse 数出来**再和 resolve 对上」，并且把 9 这个数字**钉死**：
+    # 以后谁再加一个 `--xxx-db`，这里必红，逼他顺手接上三态（铁律 39）。
+    flags = re.findall(r"add_argument\('--([a-z_]+-db)'", src)
+    check(len(flags) == 9,
+          '`--*-db` 开关数变成 %d 个（应为 9）—— 新增开关必须同时接上 `db_switch.resolve()`，'
+          '并更新本守卫与量测脚本' % len(flags))
+    check(n_resolve == len(flags),
+          '`db_switch.resolve(` 出现 %d 次，而开关有 %d 个 —— 有开关没走唯一实现'
+          % (n_resolve, len(flags)))
+    print('  九个启动参数全部经 `db_switch.resolve(...)` 归一，跳过式写法 0 处')
 
 
 # ================================================================== §9
 def s9():
-    head('§9 已知未修（报数，不许假装没看见）+ AI 侧与主接口不许各说一套')
+    head('§9 已知未修已清零：词族 / 单词本也走同一个三态（V11.72）')
     src = read(WEB_API)
-    # `word_family` 仍是旧二态（None = 关），本版**没**动它 —— 这里只钉住「它确实是生效的」
-    check("wf_set_zipf_db(None if _wordfreq_db == db_switch.OFF" in src,
-          'word_family 那路仍靠「None = 关」，必须显式把 OFF 翻成 None（不然它会去开一个叫 off 的文件）')
-    # EXTRA_DB_FOR_AI 与主接口共用**同一份**解析结果
-    check('EXTRA_DB_FOR_AI[_key] = None if _raw == ' in src
-          or 'EXTRA_DB_FOR_AI[_key] = None if _raw == ' in src.replace("'", "'"),
-          'EXTRA_DB_FOR_AI 的 off→None 映射不见了')
-    n_raw = src.count("_raw = getattr(args, _arg, None)")
-    check(n_raw == 1, 'EXTRA_DB_FOR_AI 的解析循环出现 %d 次，判据不唯一（铁律 39）' % n_raw)
-    # 已知未修：word_family 三个 setter 还是二态
     wf = read(os.path.join(MODULES, 'word_family.py'))
-    n_plain = len(re.findall(r'^(?!.*DbPath)_(MAIN|FAMILY|ZIPF)_DB = None', wf, re.M))
-    print('  已知未修：`word_family.py` 的 3 个 setter 仍是旧二态（None=关），本版未动；')
-    print('            它之所以能关，是因为 `is_ready()` 里**没有**默认回退 —— 与本次修法同形。')
-    print('            实测 _MAIN/_FAMILY/_ZIPF 三处 = %d' % n_plain)
-    check(n_plain == 3, 'word_family 二态 setter 数变了（%d），本守卫的「已知未修」描述要跟着改' % n_plain)
+    vs = read(os.path.join(MODULES, 'vocab_sync.py'))
+
+    # ① 词频开关**直传**给词族，不许再把 OFF 翻成 None
+    check('wf_set_zipf_db(_wordfreq_db)' in src,
+          '词频开关没直传给词族（应为 `wf_set_zipf_db(_wordfreq_db)`）')
+    check('None if _wordfreq_db' not in src,
+          '词族那路又把 OFF 翻成了 None —— 它会被 `_ZIPF_DB or _default_zipf_db()` '
+          '接回默认库（半关：主接口关了、词族排序照常在用）')
+
+    # ② AI 侧与主接口**同一份**归一结果，且不许二次比较 off
+    check('EXTRA_DB_FOR_AI[_key] = _val' in src,
+          'EXTRA_DB_FOR_AI 没存归一后的值（AI 侧与主接口会各算一遍）')
+    check('resolve(getattr(args, _arg' not in src,
+          'AI 侧又自己调了一次 `resolve()` —— 它该直接读主接口那几个**具名变量**')
+    n_tbl = src.count('for _key, _val in (')
+    check(n_tbl == 1, 'EXTRA_DB_FOR_AI 的表格出现 %d 处（应恰好 1，铁律 39）' % n_tbl)
+
+    # ③ word_family 三个路径必须是 DbPath，且「关闭被默认接走」必须绝迹
+    for name in ('_MAIN_DB', '_FAMILY_DB', '_ZIPF_DB'):
+        check(re.search(r'^%s = DbPath\(' % name, wf, re.M) is not None,
+              '`word_family.py` 的 %s 还不是 `DbPath`（仍是「None = 关」的二态）' % name)
+    wf_toks = _code_tokens(os.path.join(MODULES, 'word_family.py'))
+    check(not _has_seq(wf_toks, ['_ZIPF_DB', 'or', '_default_zipf_db', '(', ')']),
+          '词族里又出现 `_ZIPF_DB or _default_zipf_db()` —— 这行会把「关闭」变回默认库')
+    check(_has_seq(wf_toks, ['zpath', '=', '_ZIPF_DB', '.', 'path', '(', ')']),
+          '词族 `/status` 没走三态（应为 `zpath = _ZIPF_DB.path()`）')
+
+    # 行为约束：关掉词频之后，词族的批量取词频必须**真的返回空表**。
+    # 只判 `/status` 是不够的：排序走的是 `_zipf_map`，两处各写一遍回退就会「状态说关了、排序还在用」。
+    import word_family as _wf_mod
+    _wf_mod.set_zipf_db(db_switch.OFF)
+    check(_wf_mod._zipf_map(['the']) == {},
+          '关掉词频后 `_zipf_map` 仍返回数据 —— 关闭被下游的默认回退接走了')
+    _wf_mod.set_zipf_db(None)          # 恢复默认（`None` = 未设置 → 默认路径）
+
+    # 反向约束：「没传 `--family-db`」的历史语义是**用默认库**，不是关闭。
+    check('_family_db if _family_db is not None else wf_default_family_db()' in src,
+          '「没传 --family-db」必须回到默认库 —— 否则词族默认被关掉（本版真踩过：'
+          '`DbPath(None)` 让「未设置」等于「关闭」）')
+
+    # ④ 单词本：状态机 + 路由闸门
+    check('_DB = DbPath(' in vs, '`vocab_sync.py` 没换成 `DbPath`（关闭仍表达不出来）')
+    check('def _require_db():' in vs, '`vocab_sync.py` 缺 `_require_db()` 闸门（关掉会 500）')
+    n_gate = vs.count('_gone = _require_db()')
+    check(n_gate == 4, '`_require_db()` 只挂在 %d 条路由上（应为 4 条数据路由）' % n_gate)
+
+    # ⑤ 唯一实现之外，谁也不许再比较 `'off'`。
+    # ⚠️ 用 AST 不用正则：`ecdict.py` 的文档字符串里就写着这句教训，
+    #    正则会把「教训」算成「缺陷」，于是守卫逼人去改文档（铁律 51）。
+    import ast
+    bad = []
+    for fn in sorted(os.listdir(MODULES)):
+        if not fn.endswith('.py') or fn == 'db_switch.py':
+            continue
+        try:
+            tree = ast.parse(read(os.path.join(MODULES, fn)))
+        except SyntaxError:
+            bad.append('%s(语法错，查不了)' % fn)
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Compare):
+                for v in [node.left] + list(node.comparators):
+                    if isinstance(v, ast.Constant) and v.value == 'off':
+                        bad.append('%s:%s' % (fn, getattr(node, 'lineno', '?')))
+                        break
+    check(not bad, '唯一实现之外还有 %d 处自己比较 `off`：%s'
+          % (len(bad), '、'.join(bad)))
+    print('  九个开关 → 同一个 `resolve()`；词族/单词本三态就位；`off` 比较处 0（文档字符串不算）')
 
 
 # ================================================================== §10
@@ -311,6 +403,58 @@ def s10():
     print('  4 个模块 + 4 处模板分支，全部认得 db-off')
 
 
+# ================================================================== §11
+def s11():
+    head('§11 关掉之后**不许 500**：单词本 6 条路由（V11.72）')
+    import shutil
+    import tempfile
+
+    import vocab_sync
+    try:
+        from web_api import app
+    except Exception as e:                                  # noqa: BLE001
+        check(False, 'web_api 导入失败（%s: %s）—— §11 无法执行' % (type(e).__name__, e))
+        return
+    c = app.test_client()
+    cases = [
+        ('GET', '/api/vocab/status', None),
+        ('POST', '/api/vocab/auth/register', {'name': 'guard_x', 'pass': 'abcd'}),
+        ('POST', '/api/vocab/auth/login', {'name': 'guard_x', 'pass': 'abcd'}),
+        ('GET', '/api/vocab/state', None),
+        ('POST', '/api/vocab/sync', {'token': 'nope', 'decks': []}),
+        ('POST', '/api/vocab/logout', {'token': 'nope'}),
+    ]
+    # ⚠️ 「关闭」必须传 `OFF`：三态里 `None` 是**回到默认库**，
+    #    用 None 当关闭会拿生产库 `data/vocab_user.db` 做实验（V11.72 真踩过）。
+    vocab_sync.set_db_path(db_switch.OFF)
+    crashers = []
+    for m, ep, body in cases:
+        r = c.open(ep, method=m, json=body) if body is not None else c.open(ep, method=m)
+        # 判 **500**，不是 `>= 500`：503 是带 reason 的降级，是要的样子（判粗了会造出假红）
+        if r.status_code == 500:
+            crashers.append('%s %s' % (m, ep))
+    check(not crashers, '关掉之后仍 500 的路由：%s' % '、'.join(crashers))
+
+    st = c.get('/api/vocab/status').get_json() or {}
+    check(st.get('enabled') is False, '关掉时 status.enabled 应为 False，实际 %r' % (st.get('enabled'),))
+    check(st.get('reason') == 'db-off', '关掉时 status.reason 应为 db-off，实际 %r' % (st.get('reason'),))
+    check(st.get('db') is None, '关掉时 status.db 必须是 None，实际 %r' % (st.get('db'),))
+
+    # 反向约束：给一个**临时**库就必须全部可用（绝不许碰 data/vocab_user.db）
+    tmp = tempfile.mkdtemp(prefix='guard_vocab_')
+    try:
+        vocab_sync.set_db_path(os.path.join(tmp, 'v.db'))
+        st = c.get('/api/vocab/status').get_json() or {}
+        check(st.get('enabled') is True and st.get('reason') == 'ok',
+              '指向真库时 status 必须 enabled=True / reason=ok，实际 %r' % (st,))
+        r = c.post('/api/vocab/auth/register', json={'name': 'guard_x', 'pass': 'abcd'})
+        check(r.status_code == 200, '指向真库时注册应 200，实际 %d' % r.status_code)
+    finally:
+        vocab_sync.set_db_path(db_switch.OFF)      # 收尾指回关闭，绝不指回生产库
+        shutil.rmtree(tmp, ignore_errors=True)
+    print('  关掉 → 6 条路由 0 个 500；status 说 db-off；给真库 → 200（反向约束）')
+
+
 def main():
     print('=' * 70)
     print('小库开关守卫（V11.60）—— `--xxx-db off` 必须真的关得掉')
@@ -325,6 +469,7 @@ def main():
     s8()
     s9()
     s10()
+    s11()
     print('\n' + '=' * 70)
     if FAIL:
         print('FAIL  %d 项不通过（共 %d 项）' % (len(FAIL), PASS[0] + len(FAIL)))

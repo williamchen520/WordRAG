@@ -13,11 +13,16 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **8.48 万行**（frontend 17,928 = js 10,002 + css 5,307 + html 2,619 /
-  data_processing 11,507 / web_service 11,555 / tests 41,153 / morpheme_processing 1,954 /
-  tools 654 = **84,751**）
-  （2026-10-20 V11.71 实测；V11.71 增量 **82,578 → 84,751（+2,173）**，其中 **+366 不属于本版**
-  —— 那是无版本号的评估提交 `9b70e4d` 的 `measure_degree_scale_verdict.py`；本版自身 **+1,807**
+- **规模**：约 **8.56 万行**（frontend 17,928 = js 10,002 + css 5,307 + html 2,619 /
+  data_processing 11,507 / web_service 11,735 / tests 41,785 / morpheme_processing 1,954 /
+  tools 654 = **85,563**）
+  （2026-10-20 V11.72 实测；V11.72 增量 **84,751 → 85,563（+812）** = `web_service` **+180**
+  （`word_family.py` +69 / `vocab_sync.py` +63 / `web_api.py` +32 / `db_switch.py` +12 /
+  `ai_helper.py` +4）+ `tests` **+632**（`check_db_switch.py` **+145** /
+  `measure_db_switch_gaps.py` **314 新增** / `_falsify_v1172.py` **173 新增**）
+  + 前端 **+0**（`app.js` 只换一行版本号）。**本版没建库、没新增数据。**
+  ⚠️ V11.71 的增量是 **82,578 → 84,751（+2,173）**，其中 **+366 不属于该版**
+  —— 那是无版本号的评估提交 `9b70e4d` 的 `measure_degree_scale_verdict.py`；该版自身 **+1,807**
   = `web_service` **+470**（`etymology_origin.py` **454 新增** + `web_api.py` **+16**）
   + `tests` **+1,245**（`measure_origin_line.py` 547 / `check_origin_line.py` 462 /
   `_falsify_v1171.py` 236）+ 前端 **+92**（`origin-module.js` **58 新增** / `style.css` +21 /
@@ -381,7 +386,8 @@
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
   展开进 return，暴露给模板（当前 **472** 个名字 / **149** 项关键接口）。
 - ⚠️ **耦合的真实形状（2026-10-17 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
-  **171 个点 / 18 个模块**，而模块↔模块只有 **48 个点 / 8 个模块**。也就是说 `ctx` 主要是
+  **176 个点 / 19 个模块**（V11.72 复测；V11.29 首次量是 171 / 18），
+  而模块↔模块只有 **49 个点**。也就是说 `ctx` 主要是
   **共享状态中心**（ref 全声明在 app.js 是刻意的约定），不是网状依赖。
   （复现：`tests/measure_ctx_surface.py` / 冻结契约 `tests/ctx_peer_contract.json`）
   谁依赖谁已冻结成快照 `tests/ctx_peer_contract.json`，`tests/check_ctx_contract.py` 检查漂移；
@@ -1155,6 +1161,10 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    两套号于是 **V11.47 重新同步** —— 注意 API 号**跳过了 V11.46**，这是对的，不是漏号。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
    所以 V11.45 在那里写「第十二次」、这里写「第十四次」，两个都对，**别把两套计数混着比**。）
+   📌 V11.48 起每一次递增（含 V11.49～V11.72）都逐条记在 `AGENTS.md` §1 规则 3 那一行里，
+   本表不再复制。**最新一次是 V11.72（自 V11.19 起第三十八次）**：9 个 `--*-db` 开关
+   全部并进 `db_switch` 三态、`vocab_sync` 关掉之后 6 条路由 0 个 500、
+   `word_family` 的 `/status` 关闭时 `zipf_db` 是 `null`（以前是字符串 `'off'` 且仍报可用）。
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——
    `curl /api/word/take/collocations` 有 `stats.min_count` 即 ≥ V11.36；
    `curl /api/word/bank/metadata` 有 `definition_tags` 即 ≥ V11.35；
@@ -1556,6 +1566,37 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     打印 40 个真词的成品中文行），再写断言；② 译名表覆盖不到的语言**就显示英文名，不许猜** ——
     前 1000 词里只有 **0.7%**（15 / 2,234）落在这里，都是真正罕见的语言（古亚美尼亚语、古威尔士语…）。
     与铁律 20（覆盖率低先看分母）、铁律 34（按「那条消息消失」判）同源。
+
+51. **「关掉」必须是一个能被表达出来的状态：判据只许一处，而且『未设置』『关闭』『默认』是三条边**（V11.72）。
+    V11.60 给 6 个查询源做了三态（`DbPath`），但清单第 ⑥ 项写的是「**六/七个小库**」——
+    数量本身就是答案：**修了六个，第七个没修**。剩下的三处各自以不同形式复发了同一个病：
+    ① `--user-db` / `--family-db` 在 `web_api` 里**手写 `if raw == 'off'`**（唯一实现之外的判据）；
+    ② `word_family.py` 三个 setter 还是 `_XXX_DB = None`，且 `_ZIPF_DB or _default_zipf_db()`
+       会把「关闭」**变回默认路径** → `--wordfreq-db off` 只关了主接口，词族排序照常在用，
+       `/status` 还亲口报 `zipf_available: true` + `zipf_words: 289023`（**半关 + 谎报**）；
+    ③ `vocab_sync.py` 的 `_DB_PATH = None` 连「关闭」都表达不出来 ——
+       `set_db_path(None)` 当场 `TypeError: path should be string… not NoneType`。
+    四条判据，缺一条就会复发：
+    - **判据唯一**：`off` 只许在 `db_switch.resolve()` 与 `is_closed()` 里被认，
+      别处一律调函数；守卫用 **AST** 数 `Compare` 节点，**不用正则**（文档字符串里写着这句
+      教训，正则会把「教训」算成「缺陷」，于是守卫逼人去删注释 —— 铁律 51 的反面）。
+    - **关闭要贯穿到产物**：`path()` 返回 `None` 只说明「配置关了」，
+      **下游用 `path=None` 调查询层时它会回落到自己的默认库**（铁律 41：判产物不判容器）。
+      所以每个消费点都要自己短路（`_zipf_map` 关闭时直接返回空表、`_make_signals` 报 `db-off`）。
+    - **反向约束两条**：`set(None)` 必须**恢复默认**（不是关闭）；
+      「命令行没传这个开关」的**历史语义可能是「用默认库」**，不是「关掉」。
+      本版真踩过：把 `_FAMILY_DB` 写成 `DbPath(None)` 之后，「未设置」等于「关闭」，
+      词族默认被关掉 —— 启动日志从「已启用 7/7」掉到 6/7 才发现。
+      修法是**库模块保持「未设置 = 没配」，由调用方明确写「没传 → `default_xxx_db()`」**。
+    - **这条 bug 的破坏方式是「悄悄换个地方写」**：改坏检验时 `path()` 返回字符串 `'off'`，
+      `sqlite3.connect('off')` 就**在工作目录真的建了一个 45 KB 的、叫 `off` 的库**
+      （里面是完整的 `vocab_users` / `vocab_decks` 表）。它不报错、不降级，
+      只是把你的数据写到另一个文件里 —— 所以这类缺陷**只能靠量测发现**，
+      而且要量「关掉之后**接口与产物**还说不说它有数据」。
+    ⚠️ 顺带两条量测纪律：**判「崩」是 `== 500`，不是 `>= 500`**（503 是带 `reason` 的降级，
+    写成 `>=` 会让修好的版本看起来比修前更糟 —— 假红）；**量测脚本自己也会写生产库**
+    （三态之后 `None` 是「恢复默认」，拿它当「关闭」去测就打开了默认库，
+    V11.68 那条「写路径不许建库」在这里有第二个入口）。
 
 ---
 

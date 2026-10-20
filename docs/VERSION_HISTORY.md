@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.71
+> 最新版本：V11.72
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -3770,6 +3770,124 @@ V11.46 后端一行没动 → `API_VERSION` 停在 V11.45。本版动了后端�
 
 ---
 
+### 🧯 V11.72 - 小库开关的最后一个：词族 / 单词本也走三态，`off` 只剩一处判据
+
+#### 1. 是什么
+
+清单第 ⑥ 项写的是「`--xxx-db off` 必须真的关得掉」。V11.60 已经把这条做过一轮
+（6 个查询源从两态改成三态），所以本版开工第一件事是**核对这一项到底还剩多少** ——
+卡片上的括注「（六/七个小库）」本身就是答案：**修了六个，第七个没修**。
+
+剩下的是三处：
+
+| 位置 | 形态 | 后果 |
+|---|---|---|
+| `web_api.py` `--user-db` | 手写 `if raw == 'off': USER_DB_PATH = None` | 唯一实现之外的判据；关掉之后 6 条路由 **2 条 500** |
+| `web_api.py` `--family-db` | 同上 | `/api/word-family/status` 的 `db` 直接把**字符串 `'off'`** 当路径返回 |
+| `word_family.py` 三个 setter | `_MAIN_DB / _FAMILY_DB / _ZIPF_DB = None` | 「关闭」和「没设置」同一个值；`--wordfreq-db off` **只关掉主接口** |
+
+#### 2. 先量（`tests/measure_db_switch_gaps.py`，六节，只读）
+
+| 量什么 | 开工前 | 收尾 |
+|---|---|---|
+| 唯一实现之外自己比较 `'off'` 的**表达式**（AST 口径） | **4 处** | **0** |
+| 没走 `db_switch.resolve()` 的开关 | **2 / 9** | **0 / 9** |
+| `--user-db off` 之后 **500** 的路由 | **2 / 6** | **0 / 6**（4 条改 503 + `reason: db-off`） |
+| `--family-db off` 之后 `/status` 的 `db` | **`'off'`（字符串）** | `null` |
+| `--wordfreq-db off` 之后词族仍报「词频可用」 | **是（`zipf_words: 289023`）** | **否** |
+| `web_api.py` 里手抄的默认库路径 | **3 处** | **0** |
+
+#### 3. 最难看的一条：半关 + 谎报
+
+`--wordfreq-db off` 之后主接口确实关了（`zipf.db_path()` 是 `None`），但词族的
+`/api/word-family/status` 仍然报：
+
+```
+zipf_db = F:\etymology-rag\data\wordfreq.db
+zipf_available = True
+zipf_words = 289023
+```
+
+因为那一行是 `zpath = _ZIPF_DB or _default_zipf_db()` —— **「关闭」被 `or` 变回了默认路径**。
+用户以为关了，排序还在用当代词频，而且接口还亲口说它在用。
+
+同一个病在三处：`/status` 的 `zpath`、`_zipf_map()` 的 `path=`、`_make_signals()` 的
+`zcov = zipf_query.coverage(cands, path=_ZIPF_DB)`。**只改一处会剩下两处静默**。
+
+#### 4. 改法（四个文件）
+
+- `db_switch.py`：新增 `is_closed(raw)` —— 「关闭」的**唯一**判据
+  （`None` / `False` / `OFF`）。以前 `ai_helper.extra_path()` 自己写了一次
+  `v is None or v is False or v == 'off'`，那是全项目第四处自己认 `off` 的地方。
+- `word_family.py`：三个路径换成 `DbPath`，新增 `main_db_path()` / `family_db_path()` /
+  `zipf_db_path()` / `default_family_db()`；`_zipf_map()` 关闭时**直接返回空表**
+  （不许把 `path=None` 传下去 —— 下游会用自己的默认库接回来）；
+  `_make_signals()` 关闭时报 `reason: 'db-off'`，排序说明写「当代词频已关闭
+  （--wordfreq-db off）」而不是「未构建」。
+- `vocab_sync.py`：`_DB_PATH` → `DbPath`，新增 `db_path()` / `_require_db()`；
+  4 条数据路由加闸门 → **503 + `reason: db-off`**；`/api/vocab/status` 多出
+  `reason` 与 `db` 两个字段。
+- `web_api.py`：9 个 `--*-db` 全部 `db_switch.resolve()`，每个值存进**具名变量**
+  （`_ecdict_db` / `_colloc_db` / …），`EXTRA_DB_FOR_AI` 直接读这些变量
+  —— 以前它**又调了一次 `resolve()`**，两处结果一样只是巧合。
+  删掉最后 3 份手抄默认路径（默认值只许在查询模块里有一份，铁律 1）。
+
+#### 5. 修的时候自己踩的三个坑
+
+1. **判据写粗会造假红**：量测把「崩溃」判成 `status_code >= 500`，于是修完之后
+   4 条 **503** 也被算成崩 —— 修好的版本（4 崩）看起来比修前（2 崩）**更糟**。
+   503 是带 `reason` 的降级，正是要的样子；判据必须是 `== 500`。
+2. **三态之后 `None` 不是「关闭」**：`set(None)` 是「恢复默认」。量测脚本拿 `None`
+   去测「关闭」，于是打开的是**默认库** `data/vocab_user.db` —— 真写进去一条探针用户
+   （已删，`sqlite3` 逐表 `COUNT` 复核为 0）。**量测脚本也会写生产库**，这是 V11.68
+   那条提醒的第二个入口。
+3. **`DbPath(None)` 让「未设置」等于「关闭」**：`_FAMILY_DB` 改成 `DbPath(None)` 之后，
+   「没传 `--family-db`」从「用默认库」变成「关掉」—— 真服务启动日志从
+   「已启用 7/7」掉到 6/7 才发现。修法：库模块保持「未设置 = 没配」，
+   `web_api` 明确写「没传 → `default_family_db()`」。
+
+#### 6. 改坏检验：它真的在工作目录建了一个叫 `off` 的库
+
+`_falsify_v1172.py`：**11 项正向 + 1 项反向**，全部 HIT，md5 逐字还原。其中 A 项
+（把 `DbPath.path()` 的关闭分支改成 `if False`）留下了**一个 45 KB 的 `off` 文件**：
+
+```
+$ ls -l off
+-rw-r--r-- 45056 off
+$ sqlite3 off ".tables"
+vocab_users  vocab_decks  vocab_words  vocab_settings  idx_vd_user  idx_vw_user_deck
+```
+
+也就是 **`path()` 返回字符串 `'off'` 时，`sqlite3.connect('off')` 会在工作目录真的建一个
+叫 `off` 的库，并把表初始化进去**。这个 bug 的破坏方式不是报错，是**悄悄换个地方写**。
+（V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」——本版是**实测到了**。）
+
+#### 7. 已知未修
+
+- `--user-db off` 时前端仍会显示登录框（点下去拿到 503 + 后端原话
+  「单词本后端已关闭（--user-db off）」）。**没加启动探针**：前端目前根本不调
+  `/api/vocab/status`，加探针等于新增一条启动请求，收益只在一行文案上。
+- `check_word_payload.py` 单跑约 **85 s**，批量回归时会被前台超时打断 —— 这是量测
+  脚本的耗时，不是失败。
+
+#### 8. 验证与版本
+
+- 守卫 `tests/check_db_switch.py` **74 → 97 项**：新增 §11（关掉之后 6 条路由 0 个 500、
+  `status` 说 `db-off`、给真库回 200 的反向约束）、§9 重写成「已知未修已清零」
+  （9 个开关 + 三个 DbPath + `_zipf_map` 行为 + 「没传 = 默认」），§8 的开关数
+  从「`len(SOURCES)+1`」改成「**从 argparse 数出来并钉死 9**」。
+- 假绿 `tests/_falsify_v1172.py` **11/11 + 反向 1/1**；反向用的是 G 项
+  （`_FAMILY_DB` 退回裸 `None`）+ 把那条断言改成恒真 → 消息必须消失。
+- 全部 **35 套**跑一遍：**31 套 rc=0**；4 个非零全是老问题
+  （`test_vocabulary_db` 的 `ModuleNotFoundError`、三个需要我们传 `--index-dir` 的 CLI 脚本）。
+- 无头前端回归 **通过**（本版前端只改 `APP_VERSION` 一行）。
+- 规模 **84,751 → 85,563（+812）** = `web_service` **+180**（`word_family` +69 /
+  `vocab_sync` +63 / `web_api` +32 / `db_switch` +12 / `ai_helper` +4）
+  + `tests` **+632**（`check_db_switch` +145 / `measure_db_switch_gaps` 314 新增 /
+  `_falsify_v1172` 173 新增）+ 前端 **+0**。
+- 后端动了 → `API_VERSION` V11.71 → **V11.72**（自 V11.19 起**第三十八次**），
+  `APP_VERSION` 同步 **V11.72**。
+
 ### 🏷️ V11.71 - 跨语言对应：把「借自 新拉丁语 biologia」这行字做出来
 
 > **一句话**：T10 第 11 项。关系数据早就在库里（`etymology_templates` 的 `inh` / `bor` / `cal` / `der` / `cog`），
@@ -6611,14 +6729,15 @@ V11.48 只改前端，所以 API 号**跳过 V11.48**，不是漏号），`APP_V
 
 ## 📅 版本统计
 
-- **版本数量**（2026-10-20 V11.71 实测，**每条命令都可直接复现**）：
-  - 全文出现过的**唯一版本号 136 个**（V10.1 ～ V11.71）：
+- **版本数量**（2026-10-20 V11.72 实测，**每条命令都可直接复现**）：
+  - 全文出现过的**唯一版本号 137 个**（V10.1 ～ V11.72）：
     `grep -oE 'V[0-9]+\.[0-9]+(\.[0-9]+)?' docs/VERSION_HISTORY.md | sort -u | wc -l`
-  - 其中**带独立 `###` 章节的 V11.x 有 72 个**（V11.0 ～ V11.71，每个都有）：
+  - 其中**带独立 `###` 章节的 V11.x 有 73 个**（V11.0 ～ V11.72，每个都有）：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
-  - 若换成「**含 V11 的 `###` 标题行数**」则是 **73 行**：
+  - 若换成「**含 V11 的 `###` 标题行数**」则是 **74 行**：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -c 'V11'`
-  > 本版（V11.71）三个数 **136 / 72 / 73**，都是刚跑出来的；V11.67 当时是 **132 / 68 / 69**，
+  > 本版（V11.72）三个数 **137 / 73 / 74**，都是刚跑出来的；V11.71 当时是 **136 / 72 / 73**，
+> V11.67 当时是 **132 / 68 / 69**，
   > V11.66 当时是 **131 / 67 / 68**，
   > V11.65 当时是 **130 / 66 / 67**，
   > V11.64 当时是 **129 / 65 / 66**，
@@ -6661,15 +6780,20 @@ V11.48 只改前端，所以 API 号**跳过 V11.48**，不是漏号），`APP_V
   > 先 `grep -E '^### '` 把标题行挑出来，再管道给第二个 grep，
   > **别**把「`^### ` + `.*` + 更多字面量」写进同一条 `-E` 模式。
   > 这与 `AGENTS.md` §6 的「按行匹配前先归一换行」同属一类：**匹配工具自身的特性会伪造结论**。
-- **大版本迭代**：V10.1 → V11.71
-- **代码行数**（2026-10-20 V11.71 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
+- **大版本迭代**：V10.1 → V11.72
+- **代码行数**（2026-10-20 V11.72 实测；口径：仓库内 `.py` / `.js` / `.css` / `.html`，
   **含 `tests/` 与 `tools/`，不含 `archive/`、`data/`、`logs/`、`venv_rag/`**；
   **由 `tests/measure_code_size.py` 一条命令复现**）：
-  后端 `.py` 66,823 行（web_service 11,555 + data_processing 11,507 + morpheme_processing 1,954
-  + tests 41,153 + tools 654）、
+  后端 `.py` 67,635 行（web_service 11,735 + data_processing 11,507 + morpheme_processing 1,954
+  + tests 41,785 + tools 654）、
   前端 `.js` 10,002 行（`frontend/` 递归，**23 个文件** = 22 个模块 + `app.js`）、
   `css` 5,307 行、`html` 2,619 行，
-  合计 **84,751 行**
+  合计 **85,563 行**
+  > ⚠️ V11.72 的增量是 **84,751 → 85,563（+812）**：`web_service` **+180**
+  > （`word_family.py` +69 / `vocab_sync.py` +63 / `web_api.py` +32 / `db_switch.py` +12 /
+  > `ai_helper.py` +4）、`tests` **+632**（`check_db_switch.py` **+145** /
+  > `measure_db_switch_gaps.py` **314 新增** / `_falsify_v1172.py` **173 新增**）、
+  > 前端 **+0**（`app.js` 只换一行版本号）。**本版没有新增数据、没有建库。**
   > ⚠️ V11.71 的增量是 **82,578 → 84,751（+2,173）**，但其中 **+366 不属于本版** ——
   > 那是无版本号的评估提交 `9b70e4d` 的 `measure_degree_scale_verdict.py`。**本版自身 +1,807**：
   > `web_service` **+470**（`etymology_origin.py` **454 新增** + `web_api.py` **+16**）、

@@ -28,6 +28,8 @@ import json
 import os
 import re
 import sqlite3
+
+import db_switch   # V11.72：`off` 的唯一判据（以前这里自己写了一次 `v == 'off'`）
 import time
 from collections import defaultdict
 
@@ -895,11 +897,13 @@ class AIHelper:
 
     # ---------------------------------------------------------------- V11.49
     def extra_path(self, key):
-        """取某个补充库的路径；`'off'` / `None` / `False` 一律视为「关闭」。"""
+        """取某个补充库的路径；**关闭**（`OFF` / `None` / `False`）一律返回 None。
+
+        V11.72：判据换成 `db_switch.is_closed()` —— 以前这里是全项目**第四处**
+        自己写 `v == 'off'` 的地方（铁律 1：`off` 只许在唯一实现里认一次）。
+        """
         v = self.extra_db.get(key, None)
-        if v is None or v is False or v == 'off':
-            return None
-        return v
+        return None if db_switch.is_closed(v) else v
 
     def extra_source_enabled(self, key):
         """这个来源这次要不要查。三道关：模块导入成功 / 没被显式关掉 / 库就绪。"""

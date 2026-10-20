@@ -53,14 +53,22 @@ from flask import Blueprint, jsonify, request
 
 import brown_corpus  # 语料读取的唯一实现（V11.36）
 import zipf as zipf_query  # 当代词频的唯一查询路径（V11.39）
+from db_switch import DbPath  # 三态开关的唯一实现（V11.72 补上本模块）
 
 LOG = logging.getLogger(__name__)
 
-_MAIN_DB = None      # 主库（大，只读）
-_FAMILY_DB = None    # 派生反查库（小，可重建）
+# V11.72：三个库路径统一成 `db_switch` 的三态（未设置 / **关闭** / 指定）。
+# ⚠️ 以前是裸的 `_MAIN_DB = None` + 各处 `if not _FAMILY_DB` ——
+#    「关掉」和「没设置」是同一个值，与 V11.60 修的那 6 个源同一个病。
+#    本模块还有个**独有的**变体：`_ZIPF_DB or _default_zipf_db()` 会把「关闭」
+#    **悄悄变回默认路径** → `--wordfreq-db off` 只关了主接口、词族排序照常在用，
+#    而且 `/api/word-family/status` 还报 `zipf_available: True`（半关 + 谎报）。
+_MAIN_DB = DbPath(None)      # 主库（大，只读）—— 默认 None：CLI 必须显式给
+_FAMILY_DB = DbPath(None)    # 派生反查库（小，可重建）—— 默认 None：不猜路径
 _BROWN_ZIP = None    # 词频语料（可选；缺失时排序退化为「义项数优先」）
 _OANC_ZIP = None     # 现代语料（V11.43；可选，缺了就退回 Brown 一家）
-_ZIPF_DB = None      # 当代词频库（可选；缺失时排序退化为「语料词频 → 义项数」）
+# `_ZIPF_DB` 的默认值保留旧契约（不设就用 `data/wordfreq.db`），但 **关闭时不回落**。
+_ZIPF_DB = DbPath(lambda: _default_zipf_db())  # lambda：函数定义在下方
 _READY = None
 
 # ---------------------------------------------------------------- 词干归一
@@ -281,13 +289,14 @@ def prefix_link_ok(stem, word, prefix, sizes):
 # ---------------------------------------------------------------- 库路径
 
 def set_main_db(path):
-    global _MAIN_DB
-    _MAIN_DB = path
+    """路径三态：具体路径 / `db_switch.OFF`（关闭）/ `None`（回到默认，本模块是 None）。"""
+    _MAIN_DB.set(path)
 
 
 def set_family_db(path):
-    global _FAMILY_DB, _READY
-    _FAMILY_DB = path
+    """路径三态；`OFF` 时 `is_ready()` 必须是 False 且 `status.db` 不许是字符串 `'off'`。"""
+    global _READY
+    _FAMILY_DB.set(path)
     _READY = None
 
 
@@ -304,18 +313,47 @@ def set_oanc_zip(path):
 
 
 def set_zipf_db(path):
-    """当代词频库（`data/wordfreq.db`）。不设则用默认路径；缺失时排序自动降级。
+    """当代词频库（`data/wordfreq.db`）。三态：路径 / `OFF`（关闭）/ `None`（回到默认）。
 
     **不把它并进 `_FAMILY_DB`**：两个库两个来源、两种单位（Zipf 值 vs 语料次数），
     并进一张表就等于给「两个信号怎么并用」埋一个说不清的默认值。
+
+    ⚠️ 关闭**不许回落默认路径** —— 以前 `_ZIPF_DB or _default_zipf_db()` 就是这么
+    把 `--wordfreq-db off` 变成「只关了主接口」（V11.72）。
     """
-    global _ZIPF_DB
-    _ZIPF_DB = path
+    _ZIPF_DB.set(path)
+
+
+def main_db_path():
+    """主库实际路径；未设置 / 关闭时是 None。"""
+    return _MAIN_DB.path()
+
+
+def family_db_path():
+    """词族库实际路径；**关闭时是 None**（不是默认路径，也不是字符串 `'off'`）。"""
+    return _FAMILY_DB.path()
+
+
+def zipf_db_path():
+    """词频库实际路径；**关闭时是 None**。"""
+    return _ZIPF_DB.path()
 
 
 def _default_zipf_db():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(root, 'data', 'wordfreq.db')
+
+
+def default_family_db():
+    """默认词族库路径（`data/word_family.db`）—— **只给「命令行没传这个开关」时用**。
+
+    ⚠️ 为什么不把它写成 `_FAMILY_DB` 的默认值：那会让「导入模块」本身就等于
+    「默认开了词族」，库/守卫里 `is_ready()` 会突然变 True（行为变化）。
+    三态里 **未设置 ≠ 默认** 这条区分必须留在调用方：
+    `web_api` 明确地「没传 → 用默认」，库则「没设置 → 就是没配」。
+    """
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, 'data', 'word_family.db')
 
 
 def _default_brown_zip():
@@ -324,17 +362,19 @@ def _default_brown_zip():
 
 
 def _main_conn():
-    if not _MAIN_DB or not os.path.exists(_MAIN_DB):
-        raise RuntimeError('主库未配置或不存在：%s' % _MAIN_DB)
-    conn = sqlite3.connect(_MAIN_DB)
+    p = _MAIN_DB.path()
+    if not p or not os.path.exists(p):
+        raise RuntimeError('主库未配置或不存在：%s' % p)
+    conn = sqlite3.connect(p)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def _family_conn():
-    if not _FAMILY_DB:
-        raise RuntimeError('词族库未配置')
-    conn = sqlite3.connect(_FAMILY_DB)
+    p = _FAMILY_DB.path()
+    if not p:
+        raise RuntimeError('词族库未配置或已关闭（--family-db off）')
+    conn = sqlite3.connect(p)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -400,9 +440,9 @@ def build_index(batch=50000, verbose=True):
     幂等：每次重建都是先 DROP 再 CREATE。
     返回 (词干数, 记录对数, 用时秒)。
     """
-    if not _FAMILY_DB:
+    if not family_db_path():
         raise RuntimeError('请先调用 set_family_db()')
-    d = os.path.dirname(os.path.abspath(_FAMILY_DB))
+    d = os.path.dirname(os.path.abspath(family_db_path()))
     if d and not os.path.isdir(d):
         os.makedirs(d, exist_ok=True)
 
@@ -491,7 +531,8 @@ def is_ready():
     global _READY
     if _READY is True:
         return True
-    if not _FAMILY_DB or not os.path.exists(_FAMILY_DB):
+    _p = family_db_path()          # V11.72：关闭时是 None，不是字符串 'off'
+    if not _p or not os.path.exists(_p):
         _READY = False
         return False
     try:
@@ -624,7 +665,13 @@ def _zipf_map(words):
     在 1961 年的 Brown 里频次为 0** —— 旧的第一信号对 96% 的成员根本不存在，
     它们实际是在按「义项数」排。
     """
-    return zipf_query.get_words(words, path=_ZIPF_DB)
+    p = _ZIPF_DB.path()
+    if not p:
+        # 关闭 = **没有**词频信号，排序退回「语料词频 → 义项数」。
+        # 不能只传 path=None 就走人：`zipf_query` 那边会回落到它自己的默认库，
+        # 于是「关掉」被下游悄悄接回去（V11.72 量到的半关就是这里）。
+        return {}
+    return zipf_query.get_words(words, path=p)
 
 
 def _count_senses(raw):
@@ -795,7 +842,14 @@ def _make_signals(cands, freq):
     V11.43：`ranking` 代码里的 `brown` 改成 `corpus` —— 语料早就不止 Brown 一家了，
     接口字段继续叫 brown 就是在撒谎（`word_freq` 的键同步改名）。
     """
-    zcov = zipf_query.coverage(cands, path=_ZIPF_DB)
+    _zp = _ZIPF_DB.path()
+    _zipf_off = _zp is None
+    if _zipf_off:
+        zcov = {'available': False, 'reason': 'db-off',
+                'total': len(cands), 'covered': 0,
+                'missing': len(cands), 'share': None}
+    else:
+        zcov = zipf_query.coverage(cands, path=_zp)
     ccov = sum(1 for c in cands if freq.get(c))
     has_z, has_c = bool(zcov.get('available')), _has_freq_table()
     if has_z and has_c:
@@ -803,7 +857,11 @@ def _make_signals(cands, freq):
     elif has_z:
         code, text = 'zipf', '当代词频 → 义项数（书面语料词频不可用）'
     elif has_c:
-        code, text = 'corpus-freq', '书面语料词频 → 义项数（当代词频库未构建）'
+        # ⚠️ 「关掉」不许说成「没构建」（与 V11.60 的 `db-off` / `db-missing` 同一条规则）
+        code = 'corpus-freq'
+        text = ('当代词频已关闭（--wordfreq-db off）→ 书面语料词频 → 义项数'
+                if _zipf_off else
+                '书面语料词频 → 义项数（当代词频库未构建）')
     else:
         code, text = 'senses-only', '义项数 → 共享词干数（两个词频信号都不可用）'
     return {
@@ -963,20 +1021,31 @@ def _not_ready():
 @bp.route('/api/word-family/status')
 def api_family_status():
     ready = is_ready()
-    info = {'ok': True, 'ready': ready, 'db': _FAMILY_DB}
+    info = {'ok': True, 'ready': ready, 'db': family_db_path()}
     # 当代词频库不在也**不算错**：排序会自动退化，接口照常工作。
     # 但「退化到哪一档」必须能一眼看出来 —— 否则用户以为看到的是当代词频。
-    zpath = _ZIPF_DB or _default_zipf_db()
+    #
+    # ⚠️ V11.72：这里以前是 `_ZIPF_DB or _default_zipf_db()` —— 于是
+    # `--wordfreq-db off` 时**关闭被悄悄改回默认路径**：主接口关了、词族排序照常在用，
+    # 而本接口还报 `zipf_available: True` + 词表行数（半关 + 谎报）。
+    zpath = _ZIPF_DB.path()
     info['zipf_db'] = zpath
-    try:
-        zres = zipf_query.get_word('the', path=zpath)
-        info['zipf_available'] = bool(zres.get('available'))
-        info['zipf_words'] = zres['meta'].get('rows') or 0
-        info['zipf_version'] = zres['meta'].get('package_version')
-    except Exception:                                   # 坏库 / 缺表都不许 500
+    info['zipf_reason'] = 'ok' if zpath else 'db-off'
+    if not zpath:
+        # 关掉就不该去问查询层（它会回落到自己的默认库）—— 直接说「不可用 + 为什么」
         info['zipf_available'] = False
         info['zipf_words'] = 0
         info['zipf_version'] = None
+    else:
+        try:
+            zres = zipf_query.get_word('the', path=zpath)
+            info['zipf_available'] = bool(zres.get('available'))
+            info['zipf_words'] = zres['meta'].get('rows') or 0
+            info['zipf_version'] = zres['meta'].get('package_version')
+        except Exception:                               # 坏库 / 缺表都不许 500
+            info['zipf_available'] = False
+            info['zipf_words'] = 0
+            info['zipf_version'] = None
     if ready:
         conn = _family_conn()
         try:
@@ -1052,16 +1121,16 @@ def main(argv=None):
     set_oanc_zip(a.oanc)
 
     if a.build:
-        print('主库: %s' % _MAIN_DB)
-        print('词族库: %s' % _FAMILY_DB)
+        print('主库: %s' % main_db_path())
+        print('词族库: %s' % family_db_path())
         print('词频语料: %s' % '+'.join(
             nm for nm, _f in brown_corpus.union_sources(
                 a.brown, a.oanc, not a.oanc_all, True)) or '（无）')
         build_index(verbose=True)
 
     if a.freq_only:
-        if not _FAMILY_DB or not os.path.exists(_FAMILY_DB):
-            print('词族库不存在，请先 --build：%s' % _FAMILY_DB)
+        if not family_db_path() or not os.path.exists(family_db_path()):
+            print('词族库不存在，请先 --build：%s' % family_db_path())
             return 1
         conn = _family_conn()
         try:

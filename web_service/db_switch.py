@@ -70,6 +70,18 @@ def reason(path):
     return 'db-off' if path is None else 'db-missing'
 
 
+def is_closed(raw):
+    """这个原始值是不是「关闭」。
+
+    V11.72：`ai_helper` 里原有一句 `v is None or v is False or v == 'off'` ——
+    它是**唯一实现之外的第四处**自己比较 `off` 的地方。补成本函数后，
+    `'off'` 仍然只在 `resolve()` 与这里被认，别处一律调本函数。
+
+    `False` 也算关闭：AI 侧的补充库表历史上有过布尔值，兼容保留。
+    """
+    return raw is None or raw is False or raw == OFF
+
+
 # 「库压根不在」这一类的 reason —— 它们**不算错误**（缺库和被关掉都是启动时的正常状态），
 # 所以调用点要报 `available: False` 而不是当异常抛。判据只有这一处。
 DOWN_REASONS = ('db-missing', 'db-off')
