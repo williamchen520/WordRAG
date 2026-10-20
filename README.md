@@ -3,7 +3,7 @@
 **输入一个英文单词，把它的词源链、同源词族、语义关系、搭配与真实语料一起摊开。**
 后端是一个只读的 SQLite 词库 + Flask API，前端是一份不需要构建的静态页面。
 
-> 当前版本：**V11.79**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
+> 当前版本：**V11.80**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
 > 许可：**AGPL-3.0-or-later** —— 见 [LICENSE](LICENSE)
 
 | | |
@@ -13,7 +13,8 @@
 | 主库体积 | 4.32 GiB（`data/unified_db/vocabulary.db`） |
 | 后端 | Python 3 + Flask（30 个模块 / 27 个路由） |
 | 前端 | 22 个 `window.createXxxModule` 模块 + `app.js`，**无打包器** |
-| 守卫脚本 | 32 个 `tests/check_*.py` + 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 前端依赖 | Vue **3.5.44** / Cytoscape **3.28.1**，**本地固定副本**（`frontend/vue_latest/vendor/`）—— 断网可用 |
+| 守卫脚本 | 34 个 `tests/check_*.py` + 8 个 `tests/test_*.py` + 1 个无头前端 harness |
 
 ---
 
@@ -84,6 +85,11 @@ venv\Scripts\python.exe web_service\launcher.py --selftest
 
 浏览器打开 <http://127.0.0.1:5099/> 即可。
 
+页面**不依赖外网**：Vue 与 Cytoscape 是仓库里的固定副本（`frontend/vue_latest/vendor/`），
+断网、CDN 被墙、公司防火墙拦 CDN 都能打开。**不要再往 `index.html` 里加 `http(s)://` 的
+`<script src>`** —— 守卫 `tests/check_offline_assets.py` §1 会立刻红（V11.80 修的就是这个：
+断网整站白屏，而无头测试全都照不出来，因为它们根本不加载那两个文件）。
+
 `launcher.py` 支持的开关：
 
 | 开关 | 作用 |
@@ -138,6 +144,9 @@ build\windows\_out\EtymologyRAG\
 **词库不在这里面**。程序启动时把 `ETYMOLOGY_DATA_DIR` 指向 `<exe目录>\data`，
 所以词库要单独放到 `EtymologyRAG.exe` 旁边的 `data\`（见第 5 节的词库包）。
 这样做的好处是：**换库不用重打 exe，换程序不用重下 4.9 GB**。
+
+`_internal\frontend\vue_latest\vendor\` 里带着 Vue / Cytoscape 的固定副本 ——
+**打包版断网也能打开**（V11.80 之前这两行从 unpkg 引，断网就是整站白屏）。
 
 `--selftest` 正常输出（打包版）：
 
@@ -202,6 +211,7 @@ etymology-rag\
 │  ├─ paths.py               全工程**唯一**允许读 __file__ 的地方（路径四根出口）
 │  └─ ai\                    三种 AI 模式的 provider 抽象（V11.78）
 ├─ frontend\vue_latest\      静态前端（Vue 3，无构建、无 npm）
+│  └─ vendor\                Vue / Cytoscape 的**本地固定副本**（离线可用；版本与 sha256 见 MANIFEST.json）
 ├─ data\                     词库（**不进仓库**，见第 2 节）
 ├─ data_processing\          建库脚本（需要原始语料，普通使用者不需要）
 ├─ morpheme_processing\      词素切分
@@ -227,6 +237,9 @@ etymology-rag\
 venv\Scripts\python.exe tests\check_paths.py
 venv\Scripts\python.exe tests\check_startup_guards.py
 venv\Scripts\python.exe tests\check_ai_modes.py
+
+:: 前端必须离线自足（0 外链 + vendor 哈希 + 加载顺序），打包之前一定要绿
+venv\Scripts\python.exe tests\check_offline_assets.py
 
 :: 契约测试
 venv\Scripts\python.exe tests\test_translate_contract.py

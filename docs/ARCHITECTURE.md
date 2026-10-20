@@ -13,10 +13,15 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **9.54 万行**（frontend 19,149 = js 10,558 + css 5,772 + html 2,819 /
-  data_processing 11,800 / web_service 14,211 / tests 47,663 / morpheme_processing 1,954 /
-  tools 654 = **95,431**）
-  （2026-10-20 V11.79 实测；V11.79 增量 **93,706 → 95,431（+1,725）** = 前端 js **+407**
+- **规模**：约 **9.61 万行**（frontend 19,155 = js 10,560 + css 5,772 + html 2,823 /
+  data_processing 11,800 / web_service 14,211 / tests 48,292 / morpheme_processing 1,954 /
+  tools 654 = **96,066**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.80 实测；V11.80 增量 **95,431 → 96,066（+635）** = `tests` **+629**
+  （`check_offline_assets.py` **394 新增** / `_falsify_v1180.py` **230 新增** /
+  `measure_code_size.py` **+5**）+ 前端 js **+2**（`app.js` 版本注释）+ html **+4**
+  （`index.html` 的 vendor 两行 + 那段说明）。**后端一行未改：没有新库、没有新路由、
+  `API_VERSION` 停在 V11.78。**）
+  （上一版 V11.79 的增量 **93,706 → 95,431（+1,725）** = 前端 js **+407**
   （`ai-settings-module.js` **318 新增** / `api.js` **+56** / `app.js` **+33**）
   + css **+393** + html **+168**（按钮 + 弹窗）
   + `tests` **+757**（`check_ai_settings_frontend.py` **538 新增** / `_falsify_v1179.py` **219 新增**）。
@@ -1220,6 +1225,10 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    ⚠️ **V11.79 没有递增**：那一版**一行后端代码都没改**（只加前端设置弹窗）→
    `APP_VERSION` = V11.79，`API_VERSION` 停在 **V11.78**。这是 V11.19 起两套号
    **第四次分开**（前三次是 V11.46 / V11.48 / V11.67），**别当成漏改**。
+   ⚠️ **V11.80 也没有递增**：同样一行后端代码都没改（只把 Vue / Cytoscape 从 CDN
+   换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
+   `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
+   （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
    **最新一次是 V11.78（自 V11.19 起第四十四次）**：新增 `web_service/ai/` 包
    （`config.py` 模式与优先级 / `providers.py` 三家后端 + 真探针 / `__init__.py` 门面）
    + 两个新路由 `GET` / `POST /api/ai/config` + `--ai` 等 7 个启动参数

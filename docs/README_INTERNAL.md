@@ -1,5 +1,9 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
+> 📦 **本文件已归档**：它是 V11.79 时的旧版 README（面向浏览者），自 **V11.80** 起
+> 根目录的 `README.md` 换成了**面向其他开发者**的新版。下面的内容**保留原样、不再更新**；
+> 想看现状请看根 `README.md` 与 `docs/VERSION_HISTORY.md`。
+
 **版本：V11.79**　|　**更新日期：2026-10-20**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
