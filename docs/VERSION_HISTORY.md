@@ -4057,7 +4057,7 @@ H `web_api` 里写死 `/api/chat` → §8.1；I 不带 `Authorization` → §9.1
 
 #### 3. 为什么第 4 条要单独修
 
-`setup_logging(log_dir='logs')` 的默认值是相对路径。服务从仓库根起时写 `F:\etymology-rag\logs\`，
+`setup_logging(log_dir='logs')` 的默认值是相对路径。服务从仓库根起时写 `<repo>\logs\`，
 从 `web_service\` 起时写 `web_service\logs\` —— 仓库里那个多出来的 `logs/` 目录就是这么来的（未纳管、
 被 `.gitignore` 盖着，只有主动 `ls` 才看得见）。改为 `DEFAULT_LOG_DIR = <项目根>/logs` 绝对路径，
 参数签名默认 `None`（测试仍可传临时目录）。
@@ -4506,7 +4506,7 @@ XXcomprehensive-incomprehensive  →  thorough / complete / …   （没有 comp
 `/api/word-family/status` 仍然报：
 
 ```
-zipf_db = F:\etymology-rag\data\wordfreq.db
+zipf_db = <repo>\data\wordfreq.db
 zipf_available = True
 zipf_words = 289023
 ```

@@ -338,8 +338,8 @@ zipf 词频档位 → 真实语料搭配（左/右 × 实词/虚词）→ 同族
 本次只做 T1 收尾：浏览器实机验证，只读不改。
 
 准备（务必按顺序）：
-1. cd f:/etymology-rag/web_service
-2. & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
+1. cd web_service
+2. venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
 3. 起完必须**验后端是不是新进程**（别只看版本串，理由见下）：
      curl http://localhost:5000/api/stats
      curl http://localhost:5000/api/word-family/status
@@ -355,7 +355,7 @@ zipf 词频档位 → 真实语料搭配（左/右 × 实词/虚词）→ 同族
 4. 打开 http://localhost:5000 并开 F12 控制台，任何红色报错都记下来
 
 （V11.16 已修掉「服务启动即崩」、V11.18 修掉词族排序、V11.19 修掉翻译失败伪装成功，正常应该能起来。万一起不来，先跑
- & f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py
+ venv_rag/Scripts/python.exe tests/smoke_service_startup.py
  它会自己起一次服务并逐项告诉你哪里不对。）
 
 按 HANDOFF.md 里 T1 的 8 项验收清单逐条给结论，格式：
@@ -414,8 +414,8 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
 - **目标**：确认 V11.8～V11.19 新增的 8 处 UI + 1 项接口自查真的能渲染、能交互。
 - **准备**：
   ```powershell
-  cd f:/etymology-rag/web_service
-  & f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
+  cd web_service
+  venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
   # ⚠️ cwd 是 web_service，所以 --db 必须写 ../data/unified_db/vocabulary.db
   #    （早期这张卡写的是 <path>/vocabulary.db，照抄会直接起不来 —— P3 已修）
   ```
@@ -453,11 +453,11 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
 - 现象：按 T1「准备」原样执行 `web_api.py`，**进程启动即终止**，端口无监听，
   `/api/stats` 连接失败。日志尾部原文：
   ```
-  File "F:\etymology-rag\web_service\ai_helper.py", line 162, in load_variant_rules
+  File "<repo>\web_service\ai_helper.py", line 162, in load_variant_rules
       print(f"✅ 已加载形态变化规则：{total_variants} 个分类槽")
   UnicodeEncodeError: 'charmap' codec can't encode character '\u2705' in position 0
   During handling of the above exception, another exception occurred:
-  File "F:\etymology-rag\web_service\ai_helper.py", line 164, in load_variant_rules
+  File "<repo>\web_service\ai_helper.py", line 164, in load_variant_rules
       print(f"⚠️ 加载形态变化规则失败：{e}")
   UnicodeEncodeError: 'charmap' codec can't encode characters in position 0-1
   ```
@@ -518,9 +518,9 @@ T6 虽然标记为已完成，但它是**没被人眼看过**的一节，请一�
   校验 HTTP 就绪 / 进程存活 / 四条启动日志齐全 / 日志为合法 UTF-8，跑完自己关掉进程。
 - 修复后启动日志实测：
   ```
-  分类槽规则: 已加载 (F:\etymology-rag\rules\morpheme_variant_rules.json)
+  分类槽规则: 已加载 (<repo>\rules\morpheme_variant_rules.json)
   ✅ 已加载形态变化规则：78 个分类槽
-  词族: F:\etymology-rag\data\word_family.db（已建索引）
+  词族: <repo>\data\word_family.db（已建索引）
   🤖 AI 智能问答功能已启用（V11.2 - 引用来源 + 构词法）
   ```
 
@@ -3008,7 +3008,7 @@ Switchboard 3,134,115 词里 `uh` **83,104** / `yeah` **45,925** / `um` **37,134
 **产出**：`docs/ANC_RESEARCH.md`（完整记录，含样例、增长曲线、未验清单）+ 三个调研脚本
 `tests/measure_anc_corpus.py`（MASC）/ `tests/measure_oanc_zip.py`（直接读 zip 量 OANC）/
 `tests/measure_oanc_colloc.py`（预演搭配构建）。**产品代码、数据库、前端一行没动**；
-数据都在 `F:/tmp/anc37/`（临时目录），仓库里没有多出任何数据文件。
+数据都在 `<临时目录>/anc37/`（临时目录），仓库里没有多出任何数据文件。
 
 ---
 
@@ -4520,7 +4520,7 @@ V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」�
   `check_db_switch` 97 / 前端无头 全绿；全量 37 套 **33 rc=0**，4 套非 0 仍是既有已知
   （3 个索引脚本缺 `--index-dir`、`test_vocabulary_db` 缺模块）。
 - 真起服务：`/api/ai/status` 返回 `auth_required:false`（不再有 `api_key_configured`），
-  日志写在 `F:\etymology-rag\logs\`，横幅打印 `http://127.0.0.1:5097`。
+  日志写在 `<repo>\logs\`，横幅打印 `http://127.0.0.1:5097`。
 
 **踩到的坑（已进 AGENTS 坑表）**
 1. **「注释当代码」**：守卫第一版 §3.3/§3.4/§5.4 在源码文本里找子串，被 `get_db()` 的 docstring
@@ -4564,7 +4564,7 @@ V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」�
   `check_startup_guards` 33 / `check_question_type` 89 / `check_ai_context` 725 / `check_warmup` 51 /
   `check_db_switch` 97 / 前端无头 全绿；全量 **38 套 34 rc=0**，4 套非 0 仍是既有已知
   （3 个索引脚本缺 `--index-dir`、`test_vocabulary_db` 缺模块）。
-- **真起服务**：日志 `C:\Users\chenwei\AppData\Local\EtymologyRAG\logs\app_20261020.log`、
+- **真起服务**：日志 `%LOCALAPPDATA%\EtymologyRAG\logs\app_20261020.log`、
   单词本 `...\EtymologyRAG\vocab_user.db`、翻译记忆 `...\EtymologyRAG\translation_tm.db`
   （启动日志报「4 行 / 命中 6 次」，与迁移前逐字相同）；补充库 **7/7** 已接入、
   分类槽规则 `F:\\etymology-rag\\rules\\morpheme_variant_rules.json` 命中。
@@ -4677,6 +4677,24 @@ V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」�
   所以界面上的「当前状态」只能说**是什么**、说不了**什么时候改的**（要的话得后端加字段）。
 
 ---
+
+### 2026-10-21 · Windows 打包骨架落地（feature/windows-package）
+
+- **入口三件套**：`web_service/launcher.py`（325 行，shim → 设 `ETYMOLOGY_DATA_DIR`
+  → 查主库 → 选端口/单实例 → 轮询开浏览器 → `web_api.main()`）、
+  `web_service/_stream_shim.py`（96 行，windowed 下 stdout=None 的兜底）、
+  `paths.app_dir()`（+13 行，唯一被改的既有文件，**只加不改**）。
+- **构建配置**：`build/windows/etymology_rag.spec`（datas 只有 3 条，**词库不打包**）、
+  `etymology_rag.iss`（程序包）、`etymology_rag_data.iss`（词库包，白名单 9 个库）、
+  `app.ico`（从 ai-icon.png 转的 7 尺寸，已用 `LoadImageW` 验过）、`requirements.txt`。
+- **实测**：构建 52.6 s → 28 MB；程序安装包 **14.9 MB**；`--selftest` 里
+  `data_root` 在 `_internal` 之外；打包版起服务后 `/` `/api/word/test` `/api/search`
+  `/api/ai/status` 全 200。词库包用 1 KB 桩 + 故意塞 `vocab_user.db` 验证过白名单。
+- **README 换血**：根 `README.md` 重写为面向外部开发者的版本（AGPLv3 + 微软商店提示），
+  旧的长版挪到 `docs/README_INTERNAL.md`。
+- **安全检查**：新增 `tests/check_secrets.py`（4 节，已做假绿检验）；清掉 8 个文件里的
+  个人绝对路径（个人用户名 / 本机仓库盘符 / 本机临时目录），全仓个人用户名归零。
+- **未做**：`check_packaging.py`、词库包真编译、`build.ps1`、托盘退出。
 
 ## 6. 任务卡模板（复制用）
 

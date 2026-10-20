@@ -14,7 +14,7 @@
 
 用法：
   ./venv_rag/Scripts/python.exe tests/measure_oewn_coverage.py \
-      --oewn C:/Users/chenwei/AppData/Local/Temp/ecdict_probe/oewn/oewn2025
+      --oewn <你解压 oewn 的目录>/oewn2025
 
 只读、不建库、不联网。
 """

@@ -18,7 +18,7 @@
 minute/minutes 这类正常的 lemma 差异）。
 
 用法：
-    python tests/_measure_oanc_zip.py --zip F:/tmp/anc37/OANC-1.0.1-UTF8.zip \\
+    python tests/_measure_oanc_zip.py --zip <解压目录>/OANC-1.0.1-UTF8.zip \\
         --main-db data/unified_db/vocabulary.db
 """
 

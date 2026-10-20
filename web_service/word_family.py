@@ -18,7 +18,7 @@ word_family.py（V11.15）—— 词族学习路径：学会一个词根，一�
        建成反查表后查询是毫秒级
 
 离线建索引（约 20-30 秒，只需跑一次）：
-    & f:/etymology-rag/venv_rag/Scripts/python.exe web_service/word_family.py --build
+    venv_rag/Scripts/python.exe web_service/word_family.py --build
 
 对外接口（Blueprint，挂载在 /api/word-family）：
     GET /api/word-family/status                  -> {ready, stems, pairs, db}

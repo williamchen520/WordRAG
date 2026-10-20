@@ -24,7 +24,7 @@ test_translate_contract.py —— /api/translate 接口契约回归测试（V11.
     6. 超时/存活配置：单次翻译的超时上限要够冷启动，且请求要带 keep_alive
 
 用法（必须用项目自带虚拟环境，里面才有 flask）：
-    & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_translate_contract.py
+    venv_rag/Scripts/python.exe tests/test_translate_contract.py
 
 退出码：0 = 全部通过；1 = 有用例失败。
 """

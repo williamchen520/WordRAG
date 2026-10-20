@@ -14,7 +14,7 @@
 
 用法：
   ./venv_rag/Scripts/python.exe tests/measure_external_coverage.py \
-      --ecdict C:/Users/chenwei/AppData/Local/Temp/ecdict_probe/ecdict.csv
+      --ecdict <你放 ecdict.csv 的目录>/ecdict.csv
 
 不改任何文件、不建库、不联网（数据文件要先自己下）。
 """

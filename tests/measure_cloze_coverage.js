@@ -6,7 +6,7 @@
  * 本脚本把数字变成可复现的：用**真模块**的纯函数，在**两个固定样本**上各跑两遍，打印绝对数。
  *
  * 用法（node 需要盘符路径）：
- *   node f:/etymology-rag/tests/measure_cloze_coverage.js
+ *   node tests/measure_cloze_coverage.js
  *
  * 口径（改口径就要改这里，别只改注释）：
  *   · 一个词算「可用」= 它的例句里至少有一条能通过 full 过滤链（isUsableClozeSentence）

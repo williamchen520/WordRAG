@@ -17,7 +17,7 @@
    判据不是「语感」，是「它有没有出现在 rows 里、以什么词性」。
 
 用法（约 20–40 分钟，两个场景各两遍全扫描）：
-    python tests/measure_oanc_scenarios.py --zip F:/tmp/anc37/OANC-1.0.1-UTF8.zip
+    python tests/measure_oanc_scenarios.py --zip <解压目录>/OANC-1.0.1-UTF8.zip
 """
 import argparse
 import os

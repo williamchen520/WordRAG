@@ -13,7 +13,7 @@
 本脚本把它写在一处，正好用来量「映射表要做多大」。
 
 用法：
-    python tests/_pseudo_build_oanc.py --zip F:/tmp/anc37/OANC-1.0.1-UTF8.zip \\
+    python tests/_pseudo_build_oanc.py --zip <解压目录>/OANC-1.0.1-UTF8.zip \\
         --main-db data/unified_db/vocabulary.db --ecdict data/ecdict.db
 """
 

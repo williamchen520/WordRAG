@@ -6,7 +6,7 @@ test_word_family.py —— 词族学习路径（V11.15）回归测试
 `python web_service/word_family.py --build`）。因此本文件跑得很快，可以随时跑。
 
 用法：
-    & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py
+    venv_rag/Scripts/python.exe tests/test_word_family.py
 退出码：0 = 全通过；1 = 有用例失败
 """
 

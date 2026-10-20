@@ -119,7 +119,7 @@ node tests/verify_frontend_headless.js
 #   退出码 0 = 通过；1 = 有问题
 
 # ctx 契约（V11.29）：把 46 个「模块↔模块」依赖点冻结成快照，防提供方改名导致的**静默失效**
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_ctx_contract.py
+venv_rag/Scripts/python.exe tests/check_ctx_contract.py
 #   为什么需要它：无头那 128 项只钉「模板引用的名字」（防白屏），**盖不住跨模块调用** ——
 #   实测把 switchTab 改名后整轮回归 exit 0、全绿（消费方是 `if (ctx.switchTab)` 守卫调用，
 #   点词族里的词只是不切标签页，不报错不白屏）。本脚本 + 快照钉住 47 个点（另有 166 个「读 app.js 核心 ref」的点由 hub 侧统计）：
@@ -160,12 +160,12 @@ node tests/measure_cloze_coverage.js
 #   ⚠️ 它调项目 venv 的 python 读库，所以必须在装了 venv 的机器上跑
 
 # 词族质量测量（V11.28）：写死 40 个词，产出「可疑词干（词缀冒充词根）占比」，前后对照可复现
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_family_quality.py
+venv_rag/Scripts/python.exe tests/measure_family_quality.py
 #   典型输出：修前 11/40 = 28%，修后 0/40 = 0%
 #   ⚠️ 同样要项目 venv（读 data/word_family.db）
 
 # 词族前缀归一的「增益 / 噪声」测量（V11.30）：只读，先量再改
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_family_prefix_gap.py
+venv_rag/Scripts/python.exe tests/measure_family_prefix_gap.py
 #   --mode chain（默认）＝**定案口径**：剥掉前缀后，剩下的形态必须**本身就是语料里出现过的 target**
 #   --mode strip ＝被否决的反例口径（纯字符串剥离），留着当对照
 #   宽表（56 前缀）实测：strip → 43,619 对 / 36,689 词（9.20%）；chain → 33,189 对 / 29,746 词（7.46%）
@@ -174,7 +174,7 @@ node tests/measure_cloze_coverage.js
 #   ⚠️ 同样要项目 venv（要读 data/word_family.db 与主库）
 
 # 词汇关系扩展的「数据可行性」测量（只读，8 节）：先量再谈能不能做
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_relation_gap.py
+venv_rag/Scripts/python.exe tests/measure_relation_gap.py
 #   产出 docs/RELATION_ROADMAP.md 里的**每一个数字**（该文档只引脚本名，不手抄数字）
 #   核心结论：主库里 0 条的 entailment/cause/holonym/… 其实**源里就有**（WordNet 已提取、导入层没映射）
 #   ⚠️ 抽样口径：kaikki 用**行序等距**（每 373 行取 1）。**不要**改回「读文件头切片」（字母偏置）
@@ -183,7 +183,7 @@ node tests/measure_cloze_coverage.js
 #   ⚠️ 同样要项目 venv（读主库 + data/word_family.db + 扫 3.3GB kaikki，整轮约 3~5 分钟）
 
 # 反义关系分层的「先量再改」（V11.33，只读，8 节）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_antonym_quality.py
+venv_rag/Scripts/python.exe tests/measure_antonym_quality.py
 #   产出 docs/RELATION_ROADMAP.md §5.1 / §10 与 README §6.10 里的**每一个数字**（文档只引脚本名）
 #   核心结论：路线图原写的「13.0% 是噪声」不成立 —— 那 13.40% 单方向命中里绝大多数是**真反义**
 #   （happy/unhappy、possible/impossible、regular/irregular）；**构词方式 ≠ 噪声标签**
@@ -195,11 +195,11 @@ node tests/measure_cloze_coverage.js
 #     别对 516 万 `relation_categories` 用 `LIKE '%比较级%'`（全表子查询，同上）
 
 # 反义分层的两条守卫（V11.33，都解析来源，不手抄清单）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_antonym_backfill.py
+venv_rag/Scripts/python.exe tests/check_antonym_backfill.py
 #   小库先行（2.5 s）：按**真库 DDL** 建内存库，8 个反义用例 + 2 个等级屈折行 + 1 个同义对照行
 #   钉住：每种 kind 判对 / extra 合并后 wordnet 的 pos 不丢 / 两侧来源判定一致 /
 #   行数前后一致 / 非反义分类行一字未动 / 幂等 / diff_snapshot 真能抓到越界改动 / 覆盖率
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_antonym_taxonomy.py
+venv_rag/Scripts/python.exe tests/check_antonym_taxonomy.py
 #   真库守卫（12.2 s，5 节）：权威表自洽 / 无孤儿且子类 ⊆ 合法值 / **重算一遍逐行比对** /
 #   evidence 与 pos / 前端契约（`HIDDEN_RELATION_SUB_CATEGORIES` 与 SUB_INVALID 一致 + app.js 四处接线）
 #   ⚠️ 它 import 权威模块 `data_processing/antonym_taxonomy.py`，规则只有那一份
@@ -208,23 +208,23 @@ node tests/measure_cloze_coverage.js
 python tests/_falsify_v1133.py
 
 # 多义拆分（V11.34）—— 先量「一行到底是什么」，再改展示
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_polysemy_gap.py
+venv_rag/Scripts/python.exe tests/measure_polysemy_gap.py
 #   7 节，2,380,743 行全量一遍过（约 3 分钟）。产出 README §6.11 / 路线图 §11 的**每一个数字**
 #   核心结论：`words` 一行 = 「词 + 词性 + 词源组」条目（bank 13 行），不是「一个词」；
 #   后端按行序拍平 = 只显示第一个条目。26,097 个词超 5 条，其中 12,732 个前 5 条全来自第一个条目
 #   ⚠️ 别把全库读进内存（攒 238 万行的 dictionaries 会 OOM），流式 + 只留聚合量
 #   ⚠️ 同形组要按「同源同词性」数，不是按「同词性」数 —— 后者会把「5 个源各收一次」当同形义
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_polysemy_split.py
+venv_rag/Scripts/python.exe tests/check_polysemy_split.py
 #   45 项断言 / 7 节 / 约 2 s：真库 DDL 建小库 + **调用真函数** `query_word_metadata()`
 #   钉住：entries 逐行对得上 / **归属分区**（+ 独立复算 + 内建自测）/ 词性归一 / 去重口径与旧实现一致 /
 #   空条目与字符串释义 / 真库实况 / **前端源码契约**（老的 `slice(0, 5)` 必须已消失）
-& f:/etymology-rag/venv_rag/Scripts/python.exe web_service/pos_norm.py
+venv_rag/Scripts/python.exe web_service/pos_norm.py
 #   词性归一自检（别名 / 标签 / 排序 / 未知值）：**词性表只有这一份，前端不许再写**
 python tests/_falsify_v1134.py
 #   10 项（含 1 项反向约束），约 80 s；复用 `_falsify_v1126.run_checks`
 
 # 义项级语域 / 主题标签（V11.35）—— 先量「源里有、库里到底有没有」，再决定打在哪个粒度上
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_register_gap.py
+venv_rag/Scripts/python.exe tests/measure_register_gap.py
 #   9 节，3.3 GB kaikki（1,492,836 行 / 1,787,236 义项）全量一遍过，约 4 分钟
 #   产出 README §6.12 / 路线图 §12 的**每一个数字**（文档只引脚本名，不手抄）
 #   核心结论：`words` 表**根本没有 tags 列**（建库只取 glosses，tags/topics 整段丢弃）→
@@ -233,99 +233,99 @@ python tests/_falsify_v1134.py
 #   ⚠️ 语域标签要按**数组元素**数，别在整行 JSON 上做子串匹配：`formal` 会命中 `informal`、
 #      `archaic` 会命中词源正文 → 旧文档的「15 种 / 220,099 次」就是这么数出来的
 #   ⚠️ 别把 1,492,836 个 id 塞进 dict（会 OOM）；用 `array('q')`（Windows 上 `'l'` 只有 4 字节）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_sense_tags.py
+venv_rag/Scripts/python.exe tests/check_sense_tags.py
 #   104 项断言 / 7 节 / 约 3 s：收敛表 / 表结构 / 全库不变量 / 真实词 / API 端到端 / 缺表降级 / 前端契约
 #   钉住：`def_index` 不越界 / topic `rank` 从 0 连续且 `rank=0` 唯一 /
 #   **「部分义项带语域」的行 29,012 行 > 10,000**（标签被按词平摊 → 掉到 0，而界面看不出异常）/
 #   API 标的释义与库里的**按文本**是同一批（⚠️ 不是按 `def_index`，两个下标空间不同）
 #   §3 带**内建自测**：造两个内存库证明判据不是空转
-& f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/backfill_sense_tags.py --help
+venv_rag/Scripts/python.exe data_processing/backfill_sense_tags.py --help
 #   回填（默认干跑，`--apply` 才写）。写前备份 4.46 GB + 单事务 + 写后 7 项不变量 + 旧表签名比对
 #   ⚠️ 逐行断言 `len(defs) == cnt[line_no]`，不符就整事务 ROLLBACK（下标错位比不写更糟）
-& f:/etymology-rag/venv_rag/Scripts/python.exe web_service/register_taxonomy.py
+venv_rag/Scripts/python.exe web_service/register_taxonomy.py
 #   收敛表自检：14 个语域 code / 6 个组 / 80 个主题标签 / 6 类未知值行为（表外一律 None，不猜）
 python tests/_falsify_v1135.py
 #   10 项（含 1 项反向约束），约 100 s；A~I 改坏、J 把「部分义项带标签」的判据放水成恒不成立
 
 # 搭配网络（V11.36）—— 先发现「语料是带标注的」，再谈共现
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_collocation_gap.py
+venv_rag/Scripts/python.exe tests/measure_collocation_gap.py
 #   6 节，500 个语料文件全量两遍，约 2 分钟；产出 README §6.13 / 路线图第 5 项的每个数字
 #   核心发现：`brown.zip` 是**带词性标注**的（`The/at Fulton/np-tl`），旧 `count_words()` 用
 #   `[A-Za-z]+` 在整行原文硬切 → `np`/`tl` 被当成词，而它们本来就全小写、靠「只留小写」挡不住
 #   → `word_freq` 频次第一是 `nn`（169,970 次），`in` 被高估 6.7 倍
 #   ⚠️ 门槛用数据定：只留实词 count≥2 覆盖 70.7%，加介词/小品词 → 94.2%；PMI 只当门槛（≥1.0）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_collocations.py
+venv_rag/Scripts/python.exe tests/check_collocations.py
 #   130 项断言 / 6 节 / 约 4 s：词性权威 / 表结构 / 全库不变量（含独立复算 PMI）/ 真实词 /
 #   API 端到端（真走 Flask 路由）/ 前端契约。§3 带**内建自测**（两个内存库证明判据不空转）
-& f:/etymology-rag/venv_rag/Scripts/python.exe web_service/brown_corpus.py
+venv_rag/Scripts/python.exe web_service/brown_corpus.py
 #   语料读取自检 6 组：标注 / 纯文本 / 标签归一 / 标点 / **词形门槛** / 文件筛选
-& f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_collocations.py --help
+venv_rag/Scripts/python.exe data_processing/build_collocations.py --help
 #   搭配表构建（默认干跑，`--apply` 才写 data/collocations.db；先写 .tmp 再 os.replace）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_code_size.py
+venv_rag/Scripts/python.exe tests/measure_code_size.py
 #   代码规模口径（文档里的「约 5.04 万行」「21 个前端文件」由它复现）
 #   ⚠️ 规模数字**只许这样来**：不许「上次的数 + 增量」（V11.38 开工时就把它算错过一次）。
 #   核对「上一版是多少」→ 先 `git worktree add <临时目录> <commit>` 再在里面跑本脚本。
 # —— 外部数据源对账（`docs/EXTERNAL_DATA_SOURCES.md` 里每个覆盖率都由这四条复现）——
 #   数据文件先下到临时目录，都不进仓库；命令见该文档 §7
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_external_coverage.py --ecdict <ecdict.csv>
+venv_rag/Scripts/python.exe tests/measure_external_coverage.py --ecdict <ecdict.csv>
 #   ECDICT：770,611 行 / 前 2 万词覆盖 93.91% / 屈折**去重后 81,177 条边**
 #   ⚠️ §5 已改成**复用** `data_processing/build_ecdict.py` 的 `edges_from_exchange()` +
 #   `dedupe_edges()`（单一实现铁律）。第一版这里自己另写了一份，把 `0:`/`1:` 当成边、
 #   把 `pd`/`s3` 整串当类型码，量出 196,391 —— 真值 81,177。
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_oewn_coverage.py --oewn <oewn2025 目录> --sentiwordnet <sw.txt>
+venv_rag/Scripts/python.exe tests/measure_oewn_coverage.py --oewn <oewn2025 目录> --sentiwordnet <sw.txt>
 #   OEWN 2025：107,519 个 synset / 义项级反义 3,994 对 / **offset 对齐只命中 0.005%**（详见 §6 坑表）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_wordfreq_coverage.py --wordfreq-path <pip --target 目录>
+venv_rag/Scripts/python.exe tests/measure_wordfreq_coverage.py --wordfreq-path <pip --target 目录>
 #   wordfreq：英语 token 表 321,180（**不是词表**）→ 纯 [a-z]+ 289,023 = 89.99%
 #   ⚠️ 旧注释写的「词形覆盖 1.50% → 13.83%」是**lower 后在词表**的口径（把带撇号的也算进去了）；
 #   V11.39 实测的入库口径是 **192,642 / 1,412,855 = 13.63%**（纯字母且查得到）。
 #   「丢弃 32,157」的五个分类**有重叠，不能相加**（相加 59,679）。
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_polarity_coverage.py --vader-path <目录> --sentiwordnet <sw.txt>
+venv_rag/Scripts/python.exe tests/measure_polarity_coverage.py --vader-path <目录> --sentiwordnet <sw.txt>
 #   极性词典对搭配词覆盖率：VADER 11.28% vs SentiWordNet 69.37%
 #   ⚠️ **这三个数都是虚高口径**（「词典里有这个条目就算覆盖」），V11.38 实测真实可用是
 #   **29.84% / 33.66% / 67.22%**（根因：76.33% 的 synset 是纯客观的 Pos=Neg=0）。
 #   脚本故意没改（留作对照），但**新代码不许引用 69.37% / 85.60% / 95.07%**。
 #   订正块见 docs/EXTERNAL_DATA_SOURCES.md §3.2
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_ecdict.py
+venv_rag/Scripts/python.exe tests/check_ecdict.py
 #   ECDICT 补充库守卫：232 项断言 / 6 节（§3 用**外部英语事实**当判据：
 #   go→went/gone/going/goes、child→children、good→better/best、mouse→mice；
 #   §4 带判据自检；§5 真走 Flask 路由；§6 前端契约）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_polarity.py
+venv_rag/Scripts/python.exe tests/check_polarity.py
 #   极性 / 语义韵守卫：170 项断言 / 6 节（表结构 / 全库不变量 / 真英语事实 /
 #   判据自检 / API 端到端 / 前端契约）
 #   ⚠️ §5 的「独立复算」是**守卫自己 sqlite3 查库自己算** —— 不许调 compute_prosody，
 #   否则被测代码改坏时两边一起变、永远相等，等于拿它自证（V11.38 假绿 D 项就这么漏过一轮）
-& f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_polarity.py --help
+venv_rag/Scripts/python.exe data_processing/build_polarity.py --help
 #   极性库构建（默认干跑报数，`--apply` 才写 data/polarity.db，约 20 秒；先写 .tmp 再 os.replace）
 
 # 当代词频（V11.39）—— 先量「过去到底有多少成员有词频信号」，再谈换信号
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_wordfreq.py
+venv_rag/Scripts/python.exe tests/check_wordfreq.py
 #   140 项断言 / 6 节（表结构 / 全库不变量 / 真英语事实 / 判据自检 / API 端到端 / 前端契约）
 #   §3 用**外部英语事实**当判据：the=7.73 且全库第一 / computer·internet·happy > abacus /
 #   internet·smartphone·website·online·email 必须在库（1961 年的 Brown 不可能有）
 #   §4 判据自检：5 类坏行（The / e-mail / ghost=0 / huge=9.5 / bad_band）全抓 + 干净库 0 误报
 #   ⚠️ §5 的「独立复算」是**守卫自己 sqlite3 查库自己算**（同 §6 方法论）
-& f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_wordfreq.py --help
+venv_rag/Scripts/python.exe data_processing/build_wordfreq.py --help
 #   当代词频库构建（默认干跑报数，`--apply` 才写 data/wordfreq.db，约 30 秒）
 #   ⚠️ 过滤顺序就是判据：**先 `iter_wordlist` 当白名单 + `^[a-z]+$` 过滤，再 `zipf_frequency` 取值** ——
 #   反过来会把假值带进库（`zipf_frequency('e-mail')` = 4.61 那是 `mail` 的值，`e-mail` 不在词表）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_zipf_ranking.py
+venv_rag/Scripts/python.exe tests/measure_zipf_ranking.py
 #   词族排序**改动前后对照**（同一批 400 个词干 / 同一份生产代码 `get_family()`，只切换 zipf 库）
 #   典型输出：top1 变 109/400 = 27.25%、top5 变 235/400 = 58.75%；
 #   候选成员 32,813：当代命中 7,204 = 21.95% vs Brown 命中 931 = 2.84%
 #   ⚠️ 它读真库 + 真主库，约 1 分钟；**变化不等于改进**，所以守卫 §5 拿外部英语事实钉住方向
 
 # 美式读音（V11.41）—— 音标的第二套体系，先量「到底补得上多少」再动手
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/check_cmudict.py
+venv_rag/Scripts/python.exe tests/check_cmudict.py
 #   171 项断言 / 6 节（表结构 / 全库不变量 / 真英语事实 / 判据自检 / API 端到端 / 前端契约）
 #   §2 用**独立 SQL + 独立正则**复算：主键唯一 / 词形字符集 [a-z'.\-]（允许撇号开头）/
 #   variant 0..n-1 连续 / phones == 空格数+1 / 元音必须带重音位而辅音不许 / 注释词 0 处 /
 #   无元音读音**正好是那 8 个词**（fs hm hmm hmmm mm sh shh ths）
 #   ⚠️ dual_primary / no_stress 必须用**独立 Python 循环**数 `endswith('1')` ——
 #   写成 SQL `REPLACE(arpabet,' 1','')` 会恒 0（token 是 IH1，前面没空格），守卫就空转了
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/measure_cmudict_coverage.py
+venv_rag/Scripts/python.exe tests/measure_cmudict_coverage.py
 #   覆盖率四层：对主库 6.77% / 前 1 万 99.89% / 与 ECDICT 只重合 23.13% / 真缺口 39,609
 #   同时并排列出**四种归一化方案**（原样最好）—— 归一化的结论不许当通则，按源量
-& f:/etymology-rag/venv_rag/Scripts/python.exe data_processing/build_cmudict.py --help
+venv_rag/Scripts/python.exe data_processing/build_cmudict.py --help
 #   美式读音库构建（默认干跑报数，`--apply` 才写 data/cmudict.db，约 5 秒）
 #   ⚠️ 必须先剥行内 `#` 注释再分词（22 行），否则 french/danish 会被当成音素，
 #   音素表 69 → 84，而**坏行数还是 0**、不会报错
@@ -335,29 +335,29 @@ python tests/_falsify_v1136.py
 #   ⚠️ 改 pmi 必须带 `side`：`take ↔ place` 左右各有一行，只按 (word, colloc) 会改到 2 行
 
 # 把上面几套验证的**真实 stdout** 收成一页 HTML 证据（不手写、不修图），给人眼看/存档用
-& f:/etymology-rag/venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
+venv_rag/Scripts/python.exe tools/_build_v1126_evidence.py
 #   产出 outputs/v11.26-验证证据/验证证据.html（outputs/ 已在 .gitignore 里）
 
 # Python 用项目自带虚拟环境（已装 flask），不要用全局 python
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，101 项（秒级；含端到端排序断言 + 词根/词缀判定 + 前缀归一 + 反向约束，需索引已建）
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_console_safety.py    # V11.16 输出编码回归，6 项
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py  # V11.16 真启动一次服务再校验，约 10 秒
-& f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_translate_contract.py  # V11.19 翻译接口契约，14 项（秒级，不连 Ollama）
+venv_rag/Scripts/python.exe tests/test_vocab_sync.py   # 单词本同步后端回归，16 项
+venv_rag/Scripts/python.exe tests/test_word_family.py  # 词族回归，101 项（秒级；含端到端排序断言 + 词根/词缀判定 + 前缀归一 + 反向约束，需索引已建）
+venv_rag/Scripts/python.exe tests/test_console_safety.py    # V11.16 输出编码回归，6 项
+venv_rag/Scripts/python.exe tests/smoke_service_startup.py  # V11.16 真启动一次服务再校验，约 10 秒
+venv_rag/Scripts/python.exe tests/test_translate_contract.py  # V11.19 翻译接口契约，14 项（秒级，不连 Ollama）
 
 # V11.15 词族：首次使用必须建索引（约 65 秒，只需一次）
-& f:/etymology-rag/venv_rag/Scripts/python.exe web_service/word_family.py --build
+venv_rag/Scripts/python.exe web_service/word_family.py --build
 #   --build 会同时建两张表：family_stems（词干反查）+ word_freq（语料词频，排序用）
 #   词频来自 data/sources/brown.zip —— 它在 data/ 下、不进版本库，换机器后不存在，
 #   排序会自动退化为「义项数优先」（仍可用）。补词频：--freq-only（约 5 秒）
 # 建完可自查：--query portable
 
 # 前端语法（node 需要盘符路径，不能用 /f/...）
-node --check f:/etymology-rag/frontend/vue_latest/js/app.js
+node --check frontend/vue_latest/js/app.js
 
 # 起服务（浏览器验证用，属于 VS Code / CodeBuddy 的活）
-cd f:/etymology-rag/web_service
-& f:/etymology-rag/venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
+cd web_service
+venv_rag/Scripts/python.exe web_api.py --db ../data/unified_db/vocabulary.db --port 5000
 # ⚠️ cwd 是 web_service，所以 --db 必须写 ../data/unified_db/vocabulary.db
 #    （早期文档这里写 `<path>/vocabulary.db`，照抄会直接启动失败）
 # 然后打开 http://localhost:5000
@@ -625,6 +625,8 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 | **「文件里有 `password`」≠「Key 输入框是 password」** | V11.79：`check_ai_settings_frontend.py` §5 第一版查**整个** `index.html` 里有没有 `type="password"`，于是假绿 J（把 Key 输入框改成 `type="text"`）**守卫照样绿** —— 云同步面板里还有一个 password 输入框顶着。改成 `_key_input_tag()` 先**定位到 `v-model="aiSettings.apiKey"` 的那一个标签**（`rfind('<input', 0, hit)` + `find('>', hit)`），再对它查三个属性（存在 / `type="password"` / `autocomplete="off"`）。**判据：断言「某个元素具有某属性」时，必须先把这个元素切出来；整文件子串匹配只证明了「这个文件里存在这样的标签」。** |
 | **前端源码级守卫必须自己区分注释与字符串** | V11.79：出站目标 / Key 不持久化 / 掩码为常量这三件事**运行时观察不到**（「禁止直连第三方」在正常路径上根本不会触发），只能钉源码。为此手写 `strip_js_comments()`（状态机：**保留字符串内容**、只认字符串外的 `//` 与 `/* */`）与 `call_args()`（括号配平取第一个实参，能穿过 `fetch(API_BASE + '/api/x/' + encodeURIComponent(w))`）。本仓库已被「守卫读到自己注释」咬过三次。**判据：扫源码前先剥注释；JS 没有 `ast` 可用时宁可手写状态机，也不要 `re.sub(r'//.*')` —— 它会把 `'https://…'` 砍掉半行。** |
 | **断言「不该发」之前先看它该不该发** | V11.79：无头 §35.4 断言「本地字段没变时不许出现在 POST body 里」，结果**自己红了** —— 表单里本地 `base` / `model` **本来就是非空的**，发出去是对的；真正会 400 的是**空的在线字段**。改成只断言「在线留空 → body 里没有 `online`」+ 「本地不许发空 `model`」。**判据：断言失败时先问「这是缺陷还是我的期望写错了」，别急着改生产代码去迁就一条想当然的断言。** |
+| **`.iss` 的续行不能以 `#` 开头** | V11.80：`MsgBox('…' + #13#10 +` 折行后第二行以 `#13#10` 起头，ISPP 把行首 `#` 当预处理器指令 → `Unknown preprocessor directive.X`，**报的还是折行后那一行**，看着像语法没问题的地方。判据：`grep -n "^[[:space:]]*#" *.iss`，除 `#define/#if/#error` 外必须为空；**`.iss` 还必须 UTF-8 带 BOM**（不带则按 ANSI 读，中文乱码且不一定报错）。 |
+| **扫 `git ls-files` 的守卫，假绿检验必须改在「已纳管」文件上** | V11.80：给 `check_secrets.py` 做假绿，把 `C:\Users\<用户名>` 追加到**还没 `git add` 的** `requirements.txt`，守卫照样绿 —— 差点误判成"断言恒真"。换成已纳管的 `docs/ai_usage.md` 才红。判据：**先问"这个守卫的数据源看得见我改的文件吗"**，再问"断言对不对"。 |
 
 **已修（V11.31）**：两块换成 `node.hovering` / `edge.hovering` + `mouseover`/`mouseout` 切 class；`tooltip` 用无依赖 HTML div（`renderedPosition` 定位）；`cursor` 改容器元素的 `style.cursor`。实测：样式类告警 5 → 0，边三态回到 1.2/0.35、2.5/1、1.2/0.1。⚠️ 顺带发现同一类的另一处潜伏：`ctx.cy.on('mouseleave', …)` 里的 `mouseleave` **不是** cytoscape 事件（bundle 里 0 次）—— 那段鱼眼复位**从来没触发过**，改用容器上的 DOM `mouseleave`。⚠️ 还有两个自己踩的坑：① 节点悬停的 `z-index` 必须**高于中心词的 9999**（cytoscape 同特异度时**后写的规则整体获胜**，写 1000 会把中心词压下去）；② **边没有 `position()`**（只有 `midpoint()`），定位拿不到就直接 `return` 会把提示内容一起吞掉 —— 文案要先写。**守卫（否则下次谁再写个 `:hover` 还是没人知道）**：无头回归新增**第 20 节**，把真实传给 `cytoscape()` 的样式表逐条比对属性名 + 伪类白名单（白名单由 `tests/extract_cy_style_whitelist.py` 从同一版本 bundle 提取，CDN 版本一变就报错提醒重提）；`tests/_falsify_v1131.py` 用 6 项（含 3 项反向约束）证明它真的会红。 |
 

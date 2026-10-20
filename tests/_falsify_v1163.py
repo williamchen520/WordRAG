@@ -28,9 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _falsify_v1126 import PY, ROOT, reverse_checks, run_checks  # noqa: E402
 
-NODE = os.environ.get('NODE_BIN') or 'C:/Users/chenwei/.workbuddy/binaries/node/versions/22.22.2-6/node.exe'
-if not os.path.exists(NODE):
-    NODE = 'node'
+NODE = os.environ.get('NODE_BIN') or 'node'
 
 FILES = {
     'fe': os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js'),

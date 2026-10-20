@@ -18,7 +18,7 @@ P1「服务启动即崩」的验收标准就是一句话：**按文档命令能�
 （`python web_api.py > server.log`、后台任务、CI），也才能暴露 P1 那类编码缺陷。
 
 用法：
-    & f:/etymology-rag/venv_rag/Scripts/python.exe tests/smoke_service_startup.py
+    venv_rag/Scripts/python.exe tests/smoke_service_startup.py
 退出码：0 = 通过或跳过（缺主库时跳过）；1 = 失败
 """
 

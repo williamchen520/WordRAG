@@ -16,8 +16,10 @@ import signal
 import subprocess
 import sys
 
-ROOT = 'F:/etymology-rag'
-NODE = 'C:/Users/chenwei/.workbuddy/binaries/node/versions/22.22.2-6/node.exe'
+# 仓库根从本文件位置推导（别写死盘符/用户名：别人 clone 下来就跑不了）
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace('\\', '/')
+# Node 用 PATH 里的，或用 NODE_BIN 显式指定
+NODE = os.environ.get('NODE_BIN') or 'node'
 PY = ROOT + '/venv_rag/Scripts/python.exe'
 FILES = {
     'utils': ROOT + '/frontend/vue_latest/js/utils.js',

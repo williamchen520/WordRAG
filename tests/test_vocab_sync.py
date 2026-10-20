@@ -8,7 +8,7 @@ test_vocab_sync.py —— 单词本同步后端（V11.11 / V11.14 修订）回�
     WorkBuddy 和 VS Code + CodeBuddy 两边跑同一条命令、看同一份结果。
 
 用法（必须用项目自带虚拟环境，里面才有 flask）：
-    & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_vocab_sync.py
+    venv_rag/Scripts/python.exe tests/test_vocab_sync.py
 
 退出码：0 = 全部通过；1 = 有用例失败。
 

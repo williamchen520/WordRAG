@@ -24,7 +24,7 @@ measure_degree_scale_verdict.py —— T10 第 9 项「程度级阶」值不值�
     ./venv_rag/Scripts/python.exe tests/measure_degree_scale_verdict.py
 
     # 数据在别处：
-    ... tests/measure_degree_scale_verdict.py --data-dir D:/tmp/scalar_adjs/data
+    ... tests/measure_degree_scale_verdict.py --data-dir <数据目录>/scalar_adjs/data
 """
 from __future__ import annotations
 

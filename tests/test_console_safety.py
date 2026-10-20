@@ -24,7 +24,7 @@ P1「服务启动即崩」是个**只在特定输出环境下才复现**的缺�
 异常逃出 AIHelper.__init__ → 逃出 main() → web 服务启动即死。
 
 用法：
-    & f:/etymology-rag/venv_rag/Scripts/python.exe tests/test_console_safety.py
+    venv_rag/Scripts/python.exe tests/test_console_safety.py
 退出码：0 = 全通过（含跳过）；1 = 有用例失败
 """
 
