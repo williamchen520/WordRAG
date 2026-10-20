@@ -362,6 +362,22 @@ class AIHelper:
         # （`讲一下.*故事` / `给我.*故事` / `给我.*句` / `什么意思.*上下文`）
         # **只有把 `.*` 三个字符原样打进问题才命中** —— 意图覆盖为 0。
         # 现在改成 `re.search`，它们是真的正则；判据也一并换成「匹配跨度最长者胜」。
+        #
+        # V11.74：补掉两个英文覆盖洞（`what does take mean` / `what are the
+        # derivatives of take` 以前一个关键词都不命中，落到 general）。
+        # **两条都不是裸词，也不许改成裸词** —— 判据是「跨度最长者胜」，而英文
+        # 关键词本身可能就是用户要查的词：
+        #   · 加裸 `mean` → `mean 的同义词有哪些`（同义词 跨度 3）输给 `mean`(4)，
+        #     变成 definition；实测抢走 6 条探针。
+        #   · 加裸 `derivative` → `derivative 的意思是什么`（意思 跨度 2）同样被抢；
+        #     实测抢走 5 条。`deriv` 也一样（4 条）。
+        # 所以写成**结构**：
+        #   · `does .+ mean[^\w]*$` —— 有 `does`、有中间成分、**且 mean 收尾**。
+        #     `$` 是量出来的：无锚定 `does .* mean` 会把
+        #     `what does the word take mean in this sentence` 判成 definition
+        #     （跨度 23 > `in this sentence` 的 16），把 wsd 的那类提问吃掉。
+        #   · `derivatives? of` —— 「derivative(s) of X」这个结构。
+        # 量测与判据见 `tests/measure_question_type_gaps.py`。
         self.question_types = {
             'etymology_story': ['词源故事', '词源的故事', '故事', '讲一下.*故事', '给我.*故事', 'story', 'etymology story'],
             'morphology': ['构词法', '构词', '词根词缀', '词根', '词缀', '前缀', '后缀', 'morphology', 'word formation', 'prefix', 'suffix', 'root'],
@@ -372,8 +388,8 @@ class AIHelper:
             'etymology': ['词源', '来源', '由来', 'etymology', 'origin', 'history'],
             'synonym': ['同义词', '近义词', 'synonym', 'similar'],
             'antonym': ['反义词', 'antonym', 'opposite'],
-            'derivation': ['派生词', '衍生', 'derivation', 'derive'],
-            'definition': ['意思', '定义', '解释', '什么意思', 'meaning', 'definition'],
+            'derivation': ['派生词', '衍生', 'derivation', 'derive', r'derivatives? of'],
+            'definition': ['意思', '定义', '解释', '什么意思', 'meaning', 'definition', r'does .+ mean[^\w]*$'],
             'memory': ['怎么记', '记忆', 'memory', 'remember', 'memorize'],
         }
 

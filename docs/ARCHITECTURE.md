@@ -13,15 +13,15 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **8.71 万行**（frontend 18,122 = js 10,092 + css 5,379 + html 2,651 /
-  data_processing 11,795 / web_service 12,013 / tests 42,570 / morpheme_processing 1,954 /
-  tools 654 = **87,108**）
-  （2026-10-20 V11.73 实测；V11.73 增量 **85,563 → 87,108（+1,545）** = `data_processing` **+288**
-  （`build_degree_scale.py` 新增）+ `web_service` **+278**（`degree_scale.py` **237 新增** /
-  `web_api.py` +41）+ `tests` **+785**（`check_degree_scale.py` **406 新增** /
-  `measure_degree_scale_build.py` **197 新增** / `_falsify_v1173.py` **182 新增**）
-  + 前端 **+194**（`degree-scale-module.js` **85 新增** / `app.js` +5 / `style.css` +72 /
-  `index.html` +32）。**本版新建了 `data/degree_scale.db`（84 KB），主库一条没动。**
+- **规模**：约 **8.82 万行**（frontend 18,122 = js 10,092 + css 5,379 + html 2,651 /
+  data_processing 11,795 / web_service 12,029 / tests 43,683 / morpheme_processing 1,954 /
+  tools 654 = **88,237**）
+  （2026-10-20 V11.74 实测；V11.74 增量 **87,583 → 88,237（+654）** = `web_service` **+16**
+  （`ai_helper.py` 关键词表补 2 条结构正则 + 注释）+ `tests` **+638**
+  （`measure_question_type_gaps.py` **387 新增** / `_falsify_v1174.py` **148 新增** /
+  `check_question_type.py` **+103**，第 11 节与精确集合钉）。**前端一行没动。**
+  ⚠️ 增量起点是 `ecede43`（V11.73 之后那笔**无版本号**的审计提交，**+475** 全在 `tests/`）
+  —— 所以「距 V11.73 的 87,108 涨了 1,129」里只有 654 是本版的。
   ⚠️ V11.72 的增量是 **84,751 → 85,563（+812）** = `web_service` **+180**
   （`word_family.py` +69 / `vocab_sync.py` +63 / `web_api.py` +32 / `db_switch.py` +12 /
   `ai_helper.py` +4）+ `tests` **+632**（`check_db_switch.py` **+145** /
@@ -1169,12 +1169,17 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    两套号于是 **V11.47 重新同步** —— 注意 API 号**跳过了 V11.46**，这是对的，不是漏号。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
    所以 V11.45 在那里写「第十二次」、这里写「第十四次」，两个都对，**别把两套计数混着比**。）
-   📌 V11.48 起每一次递增（含 V11.49～V11.73）都逐条记在 `AGENTS.md` §1 规则 3 那一行里，
-   本表不再复制。**最新一次是 V11.73（自 V11.19 起第三十九次）**：新增
+   📌 V11.48 起每一次递增（含 V11.49～V11.74）都逐条记在 `AGENTS.md` §1 规则 3 那一行里，
+   本表不再复制。**最新一次是 V11.74（自 V11.19 起第四十次）**：`detect_question_type`
+   关键词表补 2 条**结构正则**（`does .+ mean[^\w]*$` / `derivatives? of`），修掉两个
+   英文覆盖洞；**没有新增接口、没有新字段、没有动数据库**。
+   ⚠️ 两条都**不许退回裸词**：判据是「跨度最长者胜」，裸 `mean` 会抢走
+   `mean 的同义词有哪些`（守卫 §11.2 / §11.3 钉住）。
+   上上次是 V11.73（第三十九次）：新增
    `web_service/degree_scale.py` 查询层 + `--degree-scale-db` 开关 + `/api/degree-scale/status`
    + `metadata.degree_scale` 字段（**不碰主库，新建 `data/degree_scale.db`**）。
    ⚠️ 只在 `metadata` 下发、顶层不许有第二份（守卫 §6 钉住）。
-   上上次是 V11.72（第三十八次）：9 个 `--*-db` 开关
+   再上一次是 V11.72（第三十八次）：9 个 `--*-db` 开关
    全部并进 `db_switch` 三态、`vocab_sync` 关掉之后 6 条路由 0 个 500、
    `word_family` 的 `/status` 关闭时 `zipf_db` 是 `null`（以前是字符串 `'off'` 且仍报可用）。
    ⚠️ 只看 `/api/stats` 判不出进程新旧（**它读的是硬编码常量**）：用功能探针 ——

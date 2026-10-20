@@ -17,12 +17,18 @@
 
 V11.61 改法：`re.search` + **匹配跨度最长者胜**（跨度相同按表里先后稳定择一）。
 
-本守卫 10 节：形状 / 预编译 / 判据两个方向 / 独立复算 / 已知缺口报数 / 性能。
+V11.74 补了两个英文覆盖洞（`what does take mean` / `what are the derivatives of take`
+以前一个关键词都不命中、落到 general），见 §11。⚠️ 那两条**不许退回裸词**：
+判据是「跨度最长者胜」，裸 `mean` 会把 `mean 的同义词有哪些` 抢成 definition
+（实测抢走 6/14 条探针，见 `tests/measure_question_type_gaps.py`）。
+
+本守卫 11 节：形状 / 预编译 / 判据两个方向 / 独立复算 / 已知缺口报数 / 性能 / 两个英文覆盖洞。
 
 用法：./venv_rag/Scripts/python.exe tests/check_question_type.py
 """
 import inspect
 import os
+import re
 import sys
 import time
 
@@ -87,7 +93,7 @@ def s2_patterns(helper):
     pats = helper._question_patterns
     ok(len(pats) == len(flat),
        '§2.1 `_question_patterns` 条数 = 关键词总数（%d / %d）' % (len(pats), len(flat)))
-    ok(len(flat) == 80, '§2.2 关键词总数仍是 **80**（%d）' % len(flat))
+    ok(len(flat) == 82, '§2.2 关键词总数仍是 **82**（%d；V11.74 补了 2 条结构正则）' % len(flat))
     ok(len(helper.question_types) == 12,
        '§2.3 类型数仍是 **12**（%d）' % len(helper.question_types))
     same_order = all(pats[i][0] == flat[i][0] and pats[i][1] == flat[i][1]
@@ -153,14 +159,28 @@ def s4_table(helper):
             seen.add(kw)
     ok(not dup, '§4.3 同一类型内没有重复关键词 %s' % dup)
 
+    # V11.74：从「≤4 条」的松上界改成**精确集合**。
+    # 松上界只防「表变成正则汤」，防不住「多一条正则偷偷进来」——
+    # 而每多一条 `.*` 类正则，都可能靠跨度把别的类型吃掉（V11.74 就是量这个才放弃裸词）。
     meta = [kw for _t, kw in flat if _re_meta(kw)]
-    ok(len(meta) <= 4,
-       '§4.4 含正则元字符的条目 ≤ 4 条（当前 %d：%s）' % (len(meta), meta))
+    ok(set(meta) == set(EXPECTED_META),
+       '§4.4 含正则元字符的条目**正好是这 %d 条**（多一条少一条都红）\n'
+       '         实际：%s\n         期望：%s'
+       % (len(EXPECTED_META), meta, EXPECTED_META))
 
 
 def _re_meta(kw):
-    import re
     return bool(re.search(r'[.\\^$*+?{}\[\]|()]', kw))
+
+
+# V11.74 把「≤4 条」改成精确集合，这份清单就是判据本身。
+EXPECTED_META = [
+    '讲一下.*故事',
+    '给我.*故事',
+    '(?:什么意思.*上下文|上下文.*什么意思)',
+    'derivatives? of',
+    r'does .+ mean[^\w]*$',
+]
 
 
 # ══════════════════════════════════════════════════════════════ §5 两个方向
@@ -211,7 +231,14 @@ def s6_recompute(helper):
               'take 在这个上下文里什么意思',
               '给我几个 take 的句子',
               '用 take 造几个例句',
-              'take 的用法和意思']
+              'take 的用法和意思',
+              # V11.74 补的两个洞 + 它们的邻居（长说法 / 查询词就是关键词 / 带上下文）
+              'what does take mean',
+              'what does the word take mean',
+              'what are the derivatives of take',
+              'what does the word take mean in this sentence',
+              'mean 的同义词有哪些',
+              'derivative 的意思是什么']
 
     def recompute(q):
         ql = q.lower()
@@ -257,6 +284,86 @@ def s7_known_gaps(helper):
     ok(helper.detect_question_type(q) == 'wsd',
        '§7.3 「在这句话里」(wsd 活配置) 仍生效 → %s' % helper.detect_question_type(q))
 
+    # V11.74 修了两个英文洞，但**第三个**（中英混写）没修：`上下文` 认得、`mean` 不认得。
+    # 如实钉在这里，免得下次有人把「洞都修完了」当成事实。
+    q2 = 'what does take mean 在这个上下文里'
+    ok(helper.detect_question_type(q2) == 'general',
+       '§7.4 中英混写仍是缺口（V11.74 只修了清单里那两条）→ %s' % helper.detect_question_type(q2))
+
+
+# ══════════════════════════════════════════════════════════════ §11 两个英文覆盖洞
+def s11_holes_fixed(helper):
+    sec('§11 V11.74：两个英文覆盖洞已修，且**没有**用裸词去修')
+
+    holes = [
+        ('what are the derivatives of take', 'derivation', 'derive ≠ deriv-a-tive，以前一个都不中'),
+        ('what does take mean', 'definition', 'meaning 不是 mean 的超串，方向反了'),
+        ('what does the word take mean', 'definition', '长说法（中间多两个词）也要收下'),
+        ('what does it mean', 'definition', '短说法'),
+    ]
+    for q, expect, why in holes:
+        got = helper.detect_question_type(q)
+        ok(got == expect, '§11.1 [%s] %r → %s（期望 %s）' % (why, q[:32], got, expect))
+
+    # 反向约束（这才是本节的要点）：不许退回裸词。
+    # 裸 `mean` / `derivative` 会把「问这个字本身」的提问抢跑（跨度最长者胜）。
+    def_flat = helper.question_types['definition']
+    der_flat = helper.question_types['derivation']
+    ok('mean' not in def_flat,
+       '§11.2 definition 里**没有**裸 `mean`（否则 `mean 的同义词` 会被判成释义）')
+    ok('derivative' not in der_flat,
+       '§11.3 derivation 里**没有**裸 `derivative`（否则 `derivative 的意思` 会被判成派生）')
+
+    # 探针：这些问的是 mean / derivative 这两个词本身，判定必须保持原样
+    probes = [
+        ('mean 的同义词有哪些', 'synonym'),
+        ('mean 的反义词是什么', 'antonym'),
+        ('mean 的词源是什么', 'etymology'),
+        ('mean 的用法有哪些', 'usage'),
+        ('mean 的派生词有哪些', 'derivation'),
+        ('the etymology of mean', 'etymology'),
+        ('take 和 mean 有什么区别', 'difference'),
+        ('what is the origin of mean', 'etymology'),
+        ('what are the synonyms of mean', 'synonym'),
+        ('derivative 的意思是什么', 'definition'),
+        ('derivative 的词源是什么', 'etymology'),
+        ('the etymology of derivative', 'etymology'),
+        ('derivative 的同义词', 'synonym'),
+        ('derivatives 怎么记', 'memory'),
+    ]
+    bad = [(q, helper.detect_question_type(q), e) for q, e in probes
+           if helper.detect_question_type(q) != e]
+    ok(not bad, '§11.4 %d 条「查询词就是关键词」探针全对 %s' % (len(probes), bad or ''))
+
+    # `$` 锚定是量出来的，不是审美：去掉它，长问句会被 definition 吃掉
+    ctx = [
+        ('what does take mean in this sentence', 'wsd'),
+        ('what does the word take mean in this sentence', 'wsd'),
+        ('what does take mean in this sentence?', 'wsd'),
+        ('take 在上下文中是什么意思', 'wsd'),
+    ]
+    bad2 = [(q, helper.detect_question_type(q), e) for q, e in ctx
+            if helper.detect_question_type(q) != e]
+    ok(not bad2, '§11.5 %d 条「带上下文」仍是 wsd（`$` 锚定保住的）%s'
+       % (len(ctx), bad2 or ''))
+
+    # 跨度与锚定必须量**真实在用的那条**（从编译表里取，不抄字面量 —— 铁律 1）。
+    # 第一版这里写死了 `r'does .+ mean[^\w]*$'`，于是把配置改成不带 $ 时它照样绿：
+    # 测的是脚本里那个字符串，不是生产配置（_falsify_v1174 的 C 就是这么抓出来的）。
+    # 也不许按 `'mean' in 模式` 找 —— `meaning` 里也有 mean（这正是第一版的第二个错）。
+    def_pats = [p for t, kw, p in helper._question_patterns
+                if t == 'definition' and _re_meta(kw)]
+    ok(len(def_pats) == 1,
+       '§11.6 definition 里**正好 1 条**正则结构（%d 条；含糊词就是裸词，会被 §11.2 拦）'
+       % len(def_pats))
+    pat = def_pats[0] if len(def_pats) == 1 else re.compile(r'(?!)')
+    m = pat.search('what does take mean')
+    ok(m is not None and m.end() - m.start() == 14,
+       '§11.7 实际配置在短问句上的跨度 = %s（14 = "does take mean"，必须够长才压得住 `意思`）'
+       % (None if m is None else m.end() - m.start()))
+    ok(pat.search('what does the word take mean in this sentence') is None,
+       '§11.8 实际配置对「还有后半句」的提问**不命中**（否则 wsd 永远输）')
+
 
 # ══════════════════════════════════════════════════════════════ §8 默认值
 def s8_default(helper):
@@ -273,7 +380,7 @@ def s8_default(helper):
 
 # ══════════════════════════════════════════════════════════════ §9 性能
 def s9_perf(helper):
-    sec('§9 性能：80 条正则 × 每次提问，不能成为瓶颈')
+    sec('§9 性能：82 条正则 × 每次提问，不能成为瓶颈')
     qs = ['take 这个词的词源故事是什么', 'what is the difference between prefix and suffix',
           '帮我分析一下这个词的构词法', 'take 在这个上下文里什么意思'] * 25
     t0 = time.time()
@@ -298,7 +405,7 @@ def s10_docs():
 
 def main():
     print('=' * 74)
-    print('V11.61 守卫：detect_question_type （正则 + 匹配跨度最长者胜）')
+    print('V11.61 守卫（V11.74 扩到 11 节）：detect_question_type （正则 + 匹配跨度最长者胜）')
     print('=' * 74)
     helper = new_helper()
     s1_source_shape()
@@ -311,6 +418,7 @@ def main():
     s8_default(helper)
     s9_perf(helper)
     s10_docs()
+    s11_holes_fixed(helper)
 
     print('\n' + '=' * 74)
     if FAIL:

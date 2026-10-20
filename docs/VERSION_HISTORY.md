@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.73
+> 最新版本：V11.74
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -3770,6 +3770,134 @@ V11.46 后端一行没动 → `API_VERSION` 停在 V11.45。本版动了后端�
 
 ---
 
+### 🕳 V11.74 - 两个英文覆盖洞：`what does take mean` / `what are the derivatives of take` 不再落到 general
+
+#### 1. 是什么
+
+上一版（V11.73 之后那笔无版本号的审计提交 `ecede43`）用 `tests/measure_dead_regex.py`
+量出一件事：46 条语料里有 **2 条一个关键词都不命中**，整条提问落到 `general`。
+
+```
+'what are the derivatives of take'   →  期望 derivation，实际 general
+'what does take mean'                →  期望 definition，实际 general
+```
+
+落到 `general` 的后果不是报错，是**AI 拿到通用提示词**（`build_context` 里有 6 个
+`system_prompt` 专用分支），于是答非所问，而且**一句提示都没有**。
+
+本版就修这两条，别的什么都不动。
+
+#### 2. 根因不是「正则死了」，是「关键词不是子串」
+
+| 洞 | 表里现成的词 | 为什么不命中 |
+|---|---|---|
+| `derivatives` | `派生词 / 衍生 / derivation / derive` | `derive` **不是** `derivatives` 的子串 —— `derive` vs `deriv-**a**-tive` |
+| `mean` | `意思 / 定义 / meaning / …` | `meaning` **不是** `mean` 的超串 —— 方向反了（长的那个才是被找的） |
+
+两条都**不能靠「加个词」修**，见下。
+
+#### 3. 为什么不能加裸词：判据是「匹配跨度最长者胜」
+
+`detect_question_type`（V11.61 起）取「匹配到的字符跨度最长」的那条，
+而**英文关键词本身很可能就是用户要查的词**。给 definition 加裸 `mean`：
+
+```
+'mean 的同义词有哪些'     同义词 跨度 3  vs  mean 跨度 4   →  判成 definition（错）
+'mean 的词源是什么'       词源   跨度 2  vs  mean 跨度 4   →  判成 definition（错）
+```
+
+实测（`tests/measure_question_type_gaps.py`，三节，只读）——14 条
+「查询词就是关键词」探针（`mean` / `derivative` 各 7 条）：
+
+| 候选 | 修洞 | 抢走探针 | 压掉 wsd | 长说法 |
+|---|---|---|---|---|
+| 裸 `mean` | ✅ | **6 / 14** | 0 | 2 / 2 |
+| 裸 `derivative` | ✅ | **5 / 14** | 0 | — |
+| 裸 `deriv` | ✅ | 4 / 14 | 0 | — |
+| `does \w+ mean`（只认一个词） | ✅ | 0 | 0 | **1 / 2**（`what does the word take mean` 收不下） |
+| `does .* mean`（不锚定） | ✅ | 0 | **1** | 2 / 2 |
+| **`does .+ mean[^\w]*$`** | ✅ | **0** | **0** | **2 / 2** |
+| **`derivatives? of`** | ✅ | **0** | — | — |
+
+#### 4. 定选：两条结构正则
+
+```python
+'derivation': [..., r'derivatives? of'],
+'definition': [..., r'does .+ mean[^\w]*$'],
+```
+
+`$` 是量出来的，不是审美。不锚定时跨度**随句子变长**：
+
+```
+'what does the word take mean in this sentence'
+  does .* mean      → 23 字符（"does the word take mean"）
+  in this sentence  → 16 字符
+  → 23 > 16，definition 赢，wsd 的那类提问整类被吃掉
+```
+
+锚定之后这条对「还有后半句」的提问**根本不命中**，wsd 才有机会赢。
+`does \w+ mean` 虽然也不抢探针，但只认单个词，`what does the word take mean` 收不下 ——
+两个都不完美的方案里，选**收得下长说法且不压 wsd** 的那个。
+
+#### 5. 验证
+
+| 项目 | 结果 |
+|---|---|
+| 两个洞 | `derivatives of` → **derivation**、`does take mean` → **definition** |
+| 长说法 | `what does the word take mean` / `what does it mean` → **definition** |
+| 46 条主语料 | 两个洞之外 **0 条翻面** |
+| 14 条「查询词就是关键词」探针 | **0 抢走** |
+| 4 条「带上下文」探针 | **仍是 wsd** |
+| **独立**审计 `measure_dead_regex` §3.4 | 落到 general 的提问 **2 / 46 → 0 / 46** |
+| 守卫 `check_question_type` | **71 项**（10 节 → 11 节） |
+| 假绿 `_falsify_v1174` | **6 正向 + 1 反向全 HIT**，还原后 md5 一致 |
+
+守卫两处收紧：
+
+- §4.4 从「含元字符的条目 **≤ 4 条**」改成**精确集合**（正好这 5 条）。
+  松上界只防「表变成正则汤」，防不住「偷偷多一条」—— 而每多一条 `.*` 类正则，
+  都可能靠跨度把别的类型吃掉，这一版就是量这个才放弃裸词的。
+- 新增 §11 共 12 项：洞判对 / **不许退回裸词** / 探针 0 抢走 / wsd 0 压掉 /
+  跨度 14 / 对「还有后半句」不命中。
+
+#### 6. 两处自我纠错（都是守卫自己假绿）
+
+① §11.6 第一版把正则**字面量抄进了脚本**：
+
+```python
+re.search(r'does .+ mean[^\w]*$', 'what does the word take mean in this sentence')
+```
+
+把生产配置改成不带 `$` 时，这条断言**照样绿** —— 它测的是脚本里那个字符串，不是配置。
+改成从 `helper._question_patterns` 里取**实际在用的那条**。
+
+② 第一版按 `'mean' in p.pattern` 找那条正则，而 `meaning` 里也有 `mean` → 命中 **2 条**、
+误报「只有 1 条」。改成按「含正则元字符」筛。
+
+连带把假绿脚本的 C 项（去掉 `$` 锚定）从 **MISS** 改成 HIT —— 第一版 MISS 的原因很值得记：
+改正则必然也改了 `EXPECTED_META` 集合，**§4.4 抢先红了**，看着像"抓住了"，
+其实 §11.8 的效力没被证明。现在 C 项**同时**改集合钉，只有 §11.8 能把它抓出来。
+
+> **要证明某条断言有独立效力，就得让其它断言都闭嘴。**
+
+#### 7. 不做什么
+
+- **不扩关键词表**：只补这两条，没有顺手加 `释义` / `派生` 之类同义词 ——
+  那是覆盖面工程，不是修洞。
+- **不修第三个缺口**：`what does take mean 在这个上下文里`（中英混写）**今天仍判 general**
+  （`上下文` 认、`mean` 不认）。它已钉在守卫 §7.4，属于另一张卡。
+- **不动前端**：一行没改。
+
+#### 8. 收尾
+
+- 后端动了（`web_service/ai_helper.py` +15）→ `API_VERSION` V11.73 → **V11.74**
+  （自 V11.19 起**第四十次**），`APP_VERSION` 同步 **V11.74**。
+- 规模 87,583 → **88,237**（+654：`web_service` +15、`tests` +639）。
+- 新增 `tests/measure_question_type_gaps.py`（三节，只读，退出码可判）与
+  `tests/_falsify_v1174.py`（6 正向 + 1 反向）。
+
+---
+
 ### 📐 V11.73 - 程度级阶：把「sizeable < big < huge < colossal」这行方向做出来
 
 #### 1. 是什么
@@ -6852,14 +6980,15 @@ V11.48 只改前端，所以 API 号**跳过 V11.48**，不是漏号），`APP_V
 
 ## 📅 版本统计
 
-- **版本数量**（2026-10-20 V11.73 实测，**每条命令都可直接复现**）：
-  - 全文出现过的**唯一版本号 138 个**（V10.1 ～ V11.73）：
+- **版本数量**（2026-10-20 V11.74 实测，**每条命令都可直接复现**）：
+  - 全文出现过的**唯一版本号 139 个**（V10.1 ～ V11.74）：
     `grep -oE 'V[0-9]+\.[0-9]+(\.[0-9]+)?' docs/VERSION_HISTORY.md | sort -u | wc -l`
-  - 其中**带独立 `###` 章节的 V11.x 有 74 个**（V11.0 ～ V11.73，每个都有）：
+  - 其中**带独立 `###` 章节的 V11.x 有 75 个**（V11.0 ～ V11.74，每个都有）：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
-  - 若换成「**含 V11 的 `###` 标题行数**」则是 **75 行**：
+  - 若换成「**含 V11 的 `###` 标题行数**」则是 **76 行**：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -c 'V11'`
-  > 本版（V11.73）三个数 **138 / 74 / 75**，都是刚跑出来的；V11.72 当时是 **137 / 73 / 74**，
+  > 本版（V11.74）三个数 **139 / 75 / 76**，都是刚跑出来的；V11.73 当时是 **138 / 74 / 75**，
+> V11.72 当时是 **137 / 73 / 74**，
 > V11.71 当时是 **136 / 72 / 73**，
 > V11.67 当时是 **132 / 68 / 69**，
   > V11.66 当时是 **131 / 67 / 68**，
