@@ -34,3 +34,11 @@ data/
 logs/
 # 生成物（证据页 / 导出样例等）—— 随时可重跑生成，不进版本库
 outputs/
+# 打包产物（V11.80 起，见 docs/WINDOWS_PACKAGING_PLAN.md §0.2）
+#   纪律：代码进分支，数据与安装包只跟安装包走，一个字节都不进仓库。
+#   注意 data/ 与 logs/ 早在上面第 33/34 行就忽略了 —— 这里只补仓库里会新建的产物目录。
+build/windows/_work/
+build/windows/_out/
+*.exe
+*.msi
+*.7z
