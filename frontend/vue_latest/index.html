@@ -70,6 +70,13 @@
                     <span>AI 设置</span>
                     <span class="ai-settings-dot" :class="aiEnabled ? 'on' : 'off'"></span>
                 </button>
+                <!-- V11.81：帮助入口（第 4/5 项）。放在顶栏最后一格 ——
+                     用户「不知道怎么办」的时候，第一眼要能看到它，而不是去翻菜单。 -->
+                <button class="help-btn" @click="openHelp()"
+                        title="帮助与常见问题（怎么填 API Key / 闪退看哪日志 / 本地模型为何用不了）">
+                    <span class="help-btn-icon">?</span>
+                    <span>帮助</span>
+                </button>
                 <span class="graph-stats" v-if="graphReady">
                     节点: {{ graphStats.nodes }} | 边: {{ graphStats.edges }} | 深度: {{ graphStats.depth }}
                     <!-- V11.48：环布局放不下的关系词不删只藏，**必须报数** -->
@@ -2818,6 +2825,89 @@
                 </div>
             </div>
         </div>
+
+        <!-- ==================== V11.81：帮助与常见问题 ====================
+             三条硬规矩：
+             ① **路径全部来自 /api/sysinfo**，一条都不许写死 ——
+                打包后用户目录由 paths.py 决定（可被环境变量改道），
+                写死一段 %LOCALAPPDATA% 等于给用户指一个空目录；
+             ② **「打开」按钮只送键**（log/user/data），不送路径：后端白名单是唯一防线；
+             ③ **只读**：这里没有任何写配置的入口，「打开 AI 设置」只是把人送过去。
+             z-index 3200：压过 AI 设置（3000），低于免责声明（20000）——
+             条款没同意时帮助页不该能盖在它上面。 -->
+        <div class="help-mask" v-if="help.open" @click.self="closeHelp">
+            <div class="help-dialog" role="dialog" aria-modal="true" aria-label="帮助与常见问题">
+                <div class="help-head">
+                    <span class="help-head-title">? 帮助与常见问题</span>
+                    <span class="help-head-ver">{{ appVersion }}</span>
+                    <button class="help-x" @click="closeHelp" title="关闭">✕</button>
+                </div>
+                <div class="help-body">
+                    <!-- 1) 环境信息 -->
+                    <div class="help-sec">
+                        <div class="help-sec-title">
+                            <span>这台机器上的情况（只读，来自本机服务）</span>
+                            <button class="help-refresh" @click="refreshHelpSys" :disabled="help.loading">
+                                {{ help.loading ? '读取中…' : '↻ 刷新' }}
+                            </button>
+                        </div>
+                        <div class="help-msg err" v-if="help.err">{{ help.err }}</div>
+                        <div class="help-env" v-if="helpEnvRows.length">
+                            <div class="help-env-row" v-for="row in helpEnvRows" :key="row.k">
+                                <span class="help-env-k">{{ row.k }}</span>
+                                <span class="help-env-v" :title="row.v">{{ row.v }}</span>
+                                <button class="help-env-open" v-if="row.which"
+                                        @click="openHelpFolder(row.which)"
+                                        :disabled="help.folderBusy === row.which">打开</button>
+                                <span class="help-env-note" v-if="row.note">{{ row.note }}</span>
+                            </div>
+                        </div>
+                        <div class="help-env-ph" v-else-if="help.loading">正在读取系统信息…</div>
+                        <div class="help-env-ph" v-else>（还没读到系统信息，点「↻ 刷新」重试）</div>
+                        <div class="help-msg" :class="{ err: help.folderErr }"
+                             v-if="help.folderMsg">{{ help.folderMsg }}</div>
+                    </div>
+
+                    <!-- 2) FAQ -->
+                    <div class="help-sec">
+                        <div class="help-sec-title">
+                            <span>常见问题（{{ helpFaqCount }} 条，点标题展开）</span>
+                        </div>
+                        <div class="help-faq">
+                            <div class="help-faq-item" v-for="item in helpFaq" :key="item.id">
+                                <button class="help-faq-q" @click="toggleHelpFaq(item.id)">
+                                    <span class="help-faq-caret">{{ item.open ? '▾' : '▸' }}</span>
+                                    <span>{{ item.q }}</span>
+                                </button>
+                                <div class="help-faq-a" v-if="item.open">
+                                    <p class="help-p" v-for="(line, li) in item.paras" :key="li">{{ line }}</p>
+                                    <div class="help-acts" v-if="item.actions.length">
+                                        <template v-for="act in item.actions" :key="act.label">
+                                            <button class="help-act" v-if="act.kind === 'ai'"
+                                                    @click="helpOpenAISettings()">{{ act.label }}</button>
+                                            <button class="help-act" v-else
+                                                    @click="openHelpFolder(act.which)"
+                                                    :disabled="help.folderBusy === act.which">
+                                                {{ help.folderBusy === act.which ? '正在打开…' : act.label }}
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3) 出处 -->
+                    <div class="help-foot">
+                        <div class="help-foot-line">开源仓库（Issue 反馈）：{{ helpOpenSource }}</div>
+                        <div class="help-foot-note">
+                            源码以 AGPL-3.0-or-later 发布；商店版只提供「一键安装」的便利，
+                            不含一对一技术支持，在线 AI 的 API Key 与费用自理。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- V11.7 模块化拆分：按依赖顺序引入 -->
@@ -2867,6 +2957,9 @@
     <!-- V11.81：首次启动的免责声明（只打 /api/app/*；条款正文在本文件里，
          版本号在后端 consent.py —— 依赖 api.js 的 ConsentAPI） -->
     <script src="js/consent-module.js"></script>
+    <!-- V11.81 第 4/5 项：帮助与常见问题（只读 /api/sysinfo + 白名单开目录；
+         「打开 AI 设置」转调 ctx.openAISettings，所以必须排在 ai-settings 之后） -->
+    <script src="js/help-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

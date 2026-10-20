@@ -146,6 +146,20 @@ createApp({
             error: '',               // 写不进去时的原因（原样显示，不许吞）
             overridable: false,      // 失败后才放出「仍然进入（本次不记录）」
         });
+        // V11.81：帮助与常见问题（第 4/5 项）。`sys` 是 `/api/sysinfo` 的原样响应，
+        // 只在**打开帮助时**才去读（帮助页反复开关不该刷服务端日志），读到就一直用缓存。
+        // 初值 null 而不是空对象：模板据此区分「没读过」与「读过但字段缺失」——
+        // 空对象会让路径显示成空字符串，看起来像「路径是空的」。
+        var help = reactive({
+            open: false,             // 弹窗开关
+            openFaq: '',             // 当前展开的 FAQ id（空 = 全收起）
+            loading: false,          // 正在读 /api/sysinfo
+            sys: null,               // 系统信息（**后端原样**，前端不加工数字）
+            err: '',                 // 读系统信息失败的原因（原样显示）
+            folderBusy: '',          // 正在打开的目录键（log/user/data）
+            folderMsg: '',           // 「已打开 / 打不开」的结果
+            folderErr: false,        // 上面那条是不是错误
+        });
         var aiMessages = ref([]);                // 聊天消息列表
         var aiInput = ref('');                   // 输入框内容
         var aiLoading = ref(false);               // 是否正在加载
@@ -1799,6 +1813,8 @@ createApp({
             ensureDefTranslations: ensureDefTranslations,
             expandedDefinitionGroups: expandedDefinitionGroups,
             hasMultipleDefinitionGroups: hasMultipleDefinitionGroups,
+            // V11.81：帮助与常见问题（help-module.js 读写这一个对象）
+            help: help,
             hiddenDefinitionGroupsCount: hiddenDefinitionGroupsCount,
             hiddenDefinitionGroupsSenses: hiddenDefinitionGroupsSenses,
             isDefTranslationPending: isDefTranslationPending,
@@ -2101,6 +2117,10 @@ createApp({
         // 不新建 ref、不依赖别的模块；排在最后，diff 只落在末尾。
         var consentModule = window.createConsentModule(ctx);
         for (var k7 in consentModule) { ctx[k7] = consentModule[k7]; }
+        // V11.81：帮助与常见问题。只读 ctx.help + 打 /api/sysinfo，
+        // 「打开 AI 设置」这一处会转手调 ctx.openAISettings（声明在契约里）。
+        var helpModule = window.createHelpModule(ctx);
+        for (var k8 in helpModule) { ctx[k8] = helpModule[k8]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2356,6 +2376,7 @@ createApp({
         ...degreeScaleModule,   // V11.73：程度级阶（链与档位说明由后端给）
         ...aiSettingsModule,    // V11.79：AI 设置（模式/预设/测试/保存；key 只写不读）
         ...consentModule,       // V11.81：首次启动的免责声明（没同意过就压住整页）
+        ...helpModule,          // V11.81：帮助与常见问题（路径全部来自 /api/sysinfo）
             // 版本号
             appVersion: APP_VERSION,
 

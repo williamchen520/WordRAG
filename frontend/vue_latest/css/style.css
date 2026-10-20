@@ -5942,3 +5942,334 @@ input, textarea, select {
         max-height: 94vh;
     }
 }
+
+/* ============================================================================
+   V11.81：帮助与常见问题（help-module.js）
+   ----------------------------------------------------------------------------
+   z-index 3200 —— 压过 AI 设置（3000），低于免责声明（20000）：
+   条款没同意时帮助页不该能盖在它上面。
+   这里**没有**任何 `position: fixed` 的子元素会抢焦点，也没有动画库依赖。
+   ========================================================================== */
+
+.help-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #f0f2f5;
+    color: #444;
+    border: 1px solid #e2e6ee;
+    padding: 5px 11px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+}
+
+.help-btn:hover {
+    background: #e9edf7;
+    border-color: #c9d3ea;
+    color: #3b4a7a;
+}
+
+.help-btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #667eea;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.help-mask {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(20, 24, 40, .55);
+}
+
+.help-dialog {
+    width: 820px;
+    max-width: 100%;
+    max-height: 90vh;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .28);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.help-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: #fff;
+    flex-shrink: 0;
+}
+
+.help-head-title {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.help-head-ver {
+    font-size: 11px;
+    opacity: .8;
+}
+
+.help-x {
+    margin-left: auto;
+    background: rgba(255, 255, 255, .18);
+    color: #fff;
+    border: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+}
+
+.help-x:hover {
+    background: rgba(255, 255, 255, .32);
+}
+
+.help-body {
+    padding: 14px 16px 18px;
+    overflow-y: auto;
+}
+
+.help-sec {
+    margin-bottom: 16px;
+}
+
+.help-sec-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #3a4256;
+}
+
+.help-refresh {
+    margin-left: auto;
+    padding: 3px 10px;
+    border: 1px solid #d8dcea;
+    border-radius: 6px;
+    background: #fff;
+    color: #5b6478;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.help-refresh:hover:not(:disabled) {
+    background: #f4f6fb;
+}
+
+.help-refresh:disabled {
+    color: #b6bccb;
+    cursor: not-allowed;
+}
+
+.help-env {
+    border: 1px solid #e8ebf5;
+    border-radius: 8px;
+    background: #f7f8fc;
+    padding: 4px 10px;
+}
+
+.help-env-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+    font-size: 12.5px;
+    border-bottom: 1px dashed #e8ebf5;
+}
+
+.help-env-row:last-child {
+    border-bottom: none;
+}
+
+.help-env-k {
+    flex: 0 0 68px;
+    color: #8b93a8;
+}
+
+.help-env-v {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: #2b3040;
+    font-family: Consolas, Menlo, monospace;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.help-env-open {
+    flex: 0 0 auto;
+    padding: 2px 9px;
+    border: 1px solid #d8dcea;
+    border-radius: 5px;
+    background: #fff;
+    color: #5568d8;
+    font-size: 11.5px;
+    cursor: pointer;
+}
+
+.help-env-open:hover:not(:disabled) {
+    background: #eef1fc;
+}
+
+.help-env-open:disabled {
+    color: #b6bccb;
+    cursor: not-allowed;
+}
+
+.help-env-note {
+    flex: 0 0 auto;
+    color: #97a0b5;
+    font-size: 11.5px;
+}
+
+.help-env-ph {
+    padding: 10px 12px;
+    border: 1px dashed #dfe4f0;
+    border-radius: 8px;
+    color: #97a0b5;
+    font-size: 12.5px;
+}
+
+.help-msg {
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: #eef4ff;
+    color: #3b4a7a;
+    font-size: 12.5px;
+    line-height: 1.6;
+    word-break: break-all;
+}
+
+.help-msg.err {
+    background: #fdeceb;
+    color: #a32d2d;
+}
+
+.help-faq {
+    border: 1px solid #e8ebf5;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.help-faq-item + .help-faq-item {
+    border-top: 1px solid #eef0f6;
+}
+
+.help-faq-q {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    width: 100%;
+    padding: 9px 12px;
+    border: none;
+    background: #fbfcfe;
+    color: #2b3040;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.help-faq-q:hover {
+    background: #f2f5fd;
+}
+
+.help-faq-caret {
+    color: #8b93a8;
+    font-size: 11px;
+}
+
+.help-faq-a {
+    padding: 4px 14px 12px 28px;
+    background: #fff;
+}
+
+.help-p {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    line-height: 1.78;
+    color: #4a5062;
+    word-break: break-all;
+}
+
+.help-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.help-act {
+    padding: 5px 12px;
+    border: 1px solid #d8dcea;
+    border-radius: 6px;
+    background: #fff;
+    color: #5568d8;
+    font-size: 12.5px;
+    cursor: pointer;
+}
+
+.help-act:hover:not(:disabled) {
+    background: #eef1fc;
+    border-color: #c9d3ea;
+}
+
+.help-act:disabled {
+    color: #b6bccb;
+    cursor: not-allowed;
+}
+
+.help-foot {
+    padding-top: 10px;
+    border-top: 1px solid #eef0f6;
+}
+
+.help-foot-line {
+    color: #5568d8;
+    font-size: 12.5px;
+    word-break: break-all;
+}
+
+.help-foot-note {
+    margin-top: 4px;
+    color: #97a0b5;
+    font-size: 11.5px;
+    line-height: 1.7;
+}
+
+@media (max-width: 720px) {
+    .help-dialog {
+        max-height: 94vh;
+    }
+
+    .help-env-note {
+        display: none;
+    }
+}

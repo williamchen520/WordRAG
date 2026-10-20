@@ -10,7 +10,7 @@
 每条变异后**逐字节还原**（信号接管，见 `_emergency_restore`：
 V11.75 出现过「被 SIGTERM 杀在半路，改坏留在生产代码里」）。
 
-## 22 个变异（A–L 是第 1/2 项，M–V 是第 3/5 项免责声明）
+## 31 个变异（A–L 是第 1/2 项，M–V 是第 3/5 项免责声明，W–AE 是第 4/5 项帮助页）
 
 | # | 改坏什么 | 跑哪节 | 期望打中 |
 |---|---|---|---|
@@ -57,6 +57,7 @@ CONSENT = os.path.join(ROOT, 'web_service', 'consent.py')
 INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 AI_SETTINGS_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'ai-settings-module.js')
+HELP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'help-module.js')
 CSS = os.path.join(ROOT, 'frontend', 'vue_latest', 'css', 'style.css')
 
 _backup = {}
@@ -261,6 +262,65 @@ def mut_v():
                  '            // 假绿检验：不再问后端')
 
 
+# ---------------------------------------------------------------------------
+# V11.81 第 4/5 项：帮助与常见问题
+# ---------------------------------------------------------------------------
+def mut_w():
+    """路径改成写死的环境变量 —— 打包后可改道，写死就等于给用户指个空目录。"""
+    replace_text(HELP_JS, "        return p || ('（后端没有返回 ' + key + '）');",
+                 "        return p || '%LOCALAPPDATA%/logs';  # 假绿检验")
+
+
+def mut_x():
+    """非法键不再提前 return —— 前端的纵深第一道没了。"""
+    replace_text(HELP_JS, '        if (FOLDER_KEYS.indexOf(which) < 0) {',
+                 '        if (false) {  # 假绿检验：不挡非法键')
+
+
+def mut_y():
+    """帮助页偷偷往 localStorage 里写东西 —— 它应该是只读模块。"""
+    replace_text(HELP_JS, "        help.open = true;",
+                 "        help.open = true;\n        localStorage.setItem('help', '1');  # 假绿检验")
+
+
+def mut_z():
+    """帮助层级降到 AI 设置之下 —— 从设置里点「看帮助」会被自己的弹窗盖住。"""
+    replace_text(CSS, '    z-index: 3200;', '    z-index: 1000;')
+
+
+def mut_aa():
+    """帮助层级提到免责声明之上 —— 没同意条款时能绕过去。"""
+    replace_text(CSS, '    z-index: 3200;', '    z-index: 30000;')
+
+
+def mut_ab():
+    """帮助正文里再写一份内存阈值 —— 后端改阈值后这句话就开始骗人。"""
+    replace_text(HELP_JS,
+                 "                '本地模型不可用不影响查词；也可以改用「在线服务」模式。'",
+                 "                '本地模型需要 16 GB 以上内存。'\n"
+                 "                + '本地模型不可用不影响查词；也可以改用「在线服务」模式。'")
+
+
+def mut_ac():
+    """帮助页绕过 api.js 自己拼请求 —— 出网面就从一处变成两处。"""
+    replace_text(HELP_JS, '        SysInfoAPI.get().then(function(d) {',
+                 "        fetch('/api/sysinfo').then(function(r) { return r.json(); })"
+                 '.then(function(d) {')
+
+
+def mut_ad():
+    """模板里写死一段路径 —— 界面上就会出现一条通向空目录的路。"""
+    replace_text(INDEX, '<div class="help-env-row" v-for="row in helpEnvRows" :key="row.k">',
+                 '<!-- %LOCALAPPDATA% -->'
+                 '<div class="help-env-row" v-for="row in helpEnvRows" :key="row.k">')
+
+
+def mut_ae():
+    """去掉「读到就缓存」—— 帮助页每开一次就打一次接口。"""
+    replace_text(HELP_JS, '        if (!force && help.sys) return;',
+                 '        if (false) return;  # 假绿检验：缓存关掉')
+
+
 MUTATIONS = [
     ('A', 'install 挪到 import web_api 之后', mut_a, [LAUNCHER], '1', ('§1.11',)),
     ('B', '不再放过 SystemExit', mut_b, [CRASHLOG], '2', ('§2.4',)),
@@ -285,6 +345,16 @@ MUTATIONS = [
     ('T', 'reactive 初值改成 true', mut_t, [APP_JS], '4', ('§4.20',)),
     ('U', 'v-if 改成 v-show', mut_u, [INDEX], '4', ('§4.14',)),
     ('V', '挂载时不再问后端', mut_v, [APP_JS], '4', ('§4.23',)),
+    # V11.81 第 4/5 项
+    ('W', '帮助页把路径写死', mut_w, [HELP_JS], '5', ('§5.4',)),
+    ('X', '非法目录键不再挡', mut_x, [HELP_JS], '5', ('§5.8',)),
+    ('Y', '帮助页往 localStorage 写字', mut_y, [HELP_JS], '5', ('§5.3',)),
+    ('Z', '帮助层级降到 AI 设置之下', mut_z, [CSS], '5', ('§5.18',)),
+    ('AA', '帮助层级提到免责声明之上', mut_aa, [CSS], '5', ('§5.19',)),
+    ('AB', '帮助正文再写一份阈值', mut_ab, [HELP_JS], '5', ('§5.5',)),
+    ('AC', '帮助页自己拼请求', mut_ac, [HELP_JS], '5', ('§5.6',)),
+    ('AD', '模板里写死路径', mut_ad, [INDEX], '5', ('§5.14',)),
+    ('AE', '去掉「读到就缓存」', mut_ae, [HELP_JS], '5', ('§5.27',)),
 ]
 
 PASS = []

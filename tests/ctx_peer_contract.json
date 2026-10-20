@@ -53,6 +53,9 @@
       "isInVocabBook": "vocab-module-v2.js",
       "switchTab": "ai-module.js"
     },
+    "help-module.js": {
+      "openAISettings": "ai-settings-module.js"
+    },
     "plan-module.js": {
       "countNewLearnedToday": "vocab-module-v2.js",
       "countReviewedToday": "vocab-module-v2.js",
@@ -72,6 +75,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 181,
+  "hub_baseline": 182,
   "dangling_must_be_empty": true
 }

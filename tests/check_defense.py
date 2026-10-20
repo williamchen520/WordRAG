@@ -10,6 +10,8 @@
      前端不许自己算内存。
   §4 首次启动的免责声明：判据是「accepted **且** 版本相同」、写盘失败不抛、
      遮罩没有关闭按钮且 z-index 压过 AI 设置、条款正文含商店版必须写明的四件事。
+  §5 帮助与常见问题：路径**只能**来自 `/api/sysinfo`（零写死）、开目录只送键、
+     帮助页只读、三条必答 FAQ 在，且正文里的路径/原因是后端给的那一份。
 
 为什么这几条必须**静态 + 行为**两道一起钉：
   - 只看代码看不出「`install()` 被放在了 `import web_api` 之后」——启动期异常
@@ -44,6 +46,7 @@ CONSENT = os.path.join(SERVICE, 'consent.py')
 INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 AI_SETTINGS_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'ai-settings-module.js')
 CONSENT_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'consent-module.js')
+HELP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'help-module.js')
 APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 CSS = os.path.join(ROOT, 'frontend', 'vue_latest', 'css', 'style.css')
 
@@ -556,11 +559,107 @@ def s4_consent(sections):
             say('        ' + line.strip()[:110])
 
 
+# ============================================================================
+# §5 帮助与常见问题（帮助页 = 用户唯一的自助出口）
+# ============================================================================
+# 这一节盯的是**别把帮助页写成一张骗人的海报**：
+#   ① 路径必须从 `/api/sysinfo` 来（打包后用户目录可被改道，写死就是指错路）；
+#   ② 「打开文件夹」只能送键（log/user/data），非法键**一个请求都不发**；
+#   ③ 帮助页**只读**：不写配置、不记 localStorage、不自己算阈值；
+#   ④ 三条必答的 FAQ（API Key / 闪退日志 / 本地模型）真的在，且正文里的
+#      路径与原因**是后端给的那一份**（这条只有跑状态机能验）。
+
+def s5_help(sections):
+    say('=== §5 帮助与常见问题（静态 + 前端状态机） ===')
+    if not ok(os.path.isfile(HELP_JS), '§5.1 help-module.js 存在（%s）' % rel(HELP_JS)):
+        return
+    raw = read(HELP_JS)
+    js = _js_code(raw)          # ⚠️ 文件头注释里**正面写着** %LOCALAPPDATA% 与 16 GB，
+                                #    不剥注释，下面 §5.3/§5.5 会拿自己的解释当违规（第 8 次）
+
+    ok('window.createHelpModule = function(ctx)' in js,
+       '§5.2 导出 window.createHelpModule(ctx)')
+    ok('localStorage' not in js and 'sessionStorage' not in js and 'document.cookie' not in js,
+       '§5.3 帮助页不往本地存储写任何东西（只读模块）')
+    ok('%LOCALAPPDATA%' not in js and '%APPDATA%' not in js,
+       '§5.4 **零写死路径** —— 路径只能来自 /api/sysinfo（打包后可改道）')
+    ok('16 GB' not in js and '>= 16' not in js and '|| 16' not in js,
+       '§5.5 前端不写第二份内存阈值（只用后端 mem.reason 的原话）')
+    ok('fetch(' not in js and 'XMLHttpRequest' not in js,
+       '§5.6 只走 api.js 的封装（帮助页不自己拼请求，出网面只有一处）')
+    ok(bool(re.search(r"FOLDER_KEYS\s*=\s*\['log',\s*'user',\s*'data'\]", js)),
+       '§5.7 目录白名单与后端同名：log / user / data')
+    ok(bool(re.search(r"FOLDER_KEYS\.indexOf\(which\)\s*<\s*0\)\s*\{.*?return;", js, re.S)),
+       '§5.8 非法键**先 return 再发请求**（纵深第一道）')
+    ok('SysInfoAPI.openFolder(which)' in js,
+       '§5.9 打开目录只送键（which），不送路径')
+    ok('/api/app/open-folder' not in js,
+       '§5.10 前端不自己拼 /api/app/open-folder（契约在 api.js 里只有一份）')
+
+    idx = read(INDEX)
+    ok('@click="openHelp()"' in idx, '§5.11 顶栏有帮助入口（按钮 openHelp()）')
+    ok('class="help-mask" v-if="help.open"' in idx,
+       '§5.12 弹窗由 help.open 控制（v-if，关掉就不留在 DOM 里）')
+    i = idx.find('class="help-mask"')
+    block = idx[i:i + 8000] if i >= 0 else ''
+    ok('help-env-row' in block and 'help-faq-item' in block,
+       '§5.13 取到的是帮助弹窗那一段（防切片切错 → 下面几条恒真）')
+    ok('%LOCALAPPDATA%' not in block and '%APPDATA%' not in block,
+       '§5.14 模板里也没有写死路径（正文里的路径全靠 {{token}} 填）')
+    ok('openHelpFolder(row.which)' in block and 'openHelpFolder(act.which)' in block,
+       '§5.15 环境表与 FAQ 的「打开」都是送键')
+    ok('helpOpenAISettings()' in block and 'helpOpenAISettings' in js,
+       '§5.16 「打开 AI 设置」是转手调用，不是在帮助页里改配置')
+
+    j_ai = idx.find('src="js/ai-settings-module.js"')
+    j_help = idx.find('src="js/help-module.js"')
+    j_app = idx.find('src="js/app.js"')
+    ok(j_ai > 0 and j_help > j_ai and j_app > j_help,
+       '§5.17 脚本顺序 ai-settings → help → app.js（help 要转调 ctx.openAISettings）')
+
+    css = read(CSS)
+    z_help = _zindex(css, '.help-mask')
+    z_ai = _zindex(css, '.ai-settings-mask')
+    z_consent = _zindex(css, '.consent-mask')
+    ok(z_help > z_ai, '§5.18 帮助压过 AI 设置（%d > %d）—— 从设置里点「看帮助」要能看见' % (z_help, z_ai))
+    ok(z_help < z_consent, '§5.19 帮助低于免责声明（%d < %d）—— 没同意条款时不能被帮助盖住' % (z_help, z_consent))
+
+    app = read(APP_JS)
+    j = app.find('var help = reactive({')
+    head = app[j:j + 400] if j >= 0 else ''
+    ok('sys: null' in head, '§5.20 sys 初值 null（空对象会把路径显示成空字符串，像"路径是空的"）')
+    ok('help: help,' in app, '§5.21 ctx 里有 help（模板要看得见）')
+    ok('window.createHelpModule(ctx)' in app and '...helpModule,' in app,
+       '§5.22 模块创建并展开进 setup 的返回值')
+
+    ws = read(WEB_API)
+    ok("'crash_log': crashlog.last_log_path()" in ws,
+       '§5.23 /api/sysinfo 里给了 crash_log 的绝对路径（帮助页正文要用它）')
+    ok("'log': paths.log_dir(create=True)" in ws,
+       '§5.24 open-folder 的 log 键会把目录建出来（日志目录可能还不存在）')
+
+    # ---- 前端状态机：路径「是不是后端给的那一份」只有跑起来才能验 ----
+    node = os.environ.get('NODE_BIN') or shutil.which('node')
+    if not ok(bool(node), '§5.25 找得到 node（用来跑帮助页状态机）'):
+        return
+    gate = os.path.join(ROOT, 'tests', 'check_help_gate.js')
+    if not ok(os.path.isfile(gate), '§5.26 check_help_gate.js 存在'):
+        return
+    proc = subprocess.run([node, gate], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          timeout=120)
+    out = (proc.stdout or b'').decode('utf-8', 'replace')
+    ok(proc.returncode == 0, '§5.27 帮助页状态机 45 项全过（rc=%d）' % proc.returncode)
+    for line in out.splitlines():
+        if 'FAIL' in line:
+            say('        ' + line.strip()[:110])
+
+
 SECTIONS = [
     ('1', s1_crashlog_wiring),
     ('2', s2_crashlog_behavior),
     ('3', s3_sysenv),
     ('4', s4_consent),
+    ('5', s5_help),
 ]
 
 
