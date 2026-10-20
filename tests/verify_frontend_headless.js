@@ -200,6 +200,11 @@ const collocFactories = ['createCollocationModule'].filter(k => typeof global[k]
 if (!collocFactories.length) ok = false;
 say('  ' + (collocFactories.length ? 'OK  ' : 'FAIL') + ' createCollocationModule（collocation-module.js 的导出名）');
 
+// V11.79：AI 设置弹窗（只打 /api/ai/*，不新建 ref）
+const aiSettingsFactories = ['createAISettingsModule'].filter(k => typeof global[k] === 'function');
+if (!aiSettingsFactories.length) ok = false;
+say('  ' + (aiSettingsFactories.length ? 'OK  ' : 'FAIL') + ' createAISettingsModule（ai-settings-module.js 的导出名）');
+
 say('\n=== 3) 真实执行 setup() ===');
 if (!captured || typeof captured.setup !== 'function') {
     say('  FAIL 未捕获到 setup'); ok = false;
@@ -273,7 +278,12 @@ if (!captured || typeof captured.setup !== 'function') {
             'collocStats', 'collocLoading', 'collocError', 'collocEmptyReason', 'collocWord',
             'collocFound', 'collocLeft', 'collocRight', 'collocHidden', 'collocStrength',
             'loadCollocations', 'resetCollocations', 'collocMatchesWord', 'collocAvailable',
-            'currentScopeName'];
+            'currentScopeName',
+            // V11.79 AI 设置弹窗（模板里绑了 click / v-if / v-for / v-model / :class，
+            // 漏一个就是整站白屏；key 只显示掩码，所以 aiMask 也必须在）
+            'aiSettings', 'aiSettingsSummary', 'aiPresets', 'aiMask',
+            'openAISettings', 'closeAISettings', 'loadAIConfig', 'applyAISettingPreset',
+            'testAIConnection', 'saveAISettings', 'clearAISettings'];
         const miss = need.filter(k => ex[k] === undefined);
         const dup = need.filter((k, i) => need.indexOf(k) !== i);
         if (dup.length) { say('  !! 清单里有重复项（会虚报总数）: ' + dup.join(', ')); ok = false; }
@@ -4617,6 +4627,278 @@ async function checkTranslateMode() {
     ex.setTranslateMode('ondemand');
 }
 
+// ============================================================================
+// 35) AI 设置弹窗（V11.79）
+// ----------------------------------------------------------------------------
+// 这一节只验**前端行为**（后端契约变化由 tests/check_ai_modes.py 管）：
+//   35.1 打开即读配置：GET /api/ai/config，表单被填上，**apiKey 始终为空**
+//   35.2 key 不回填：后端说 key_set=true 时页面只显示**固定掩码**，拿不到真 key
+//   35.3 保存：POST 只带非空字段 + 敲了才带 api_key；保存后 apiKey 清空、keySet=true
+//   35.4 在线留空时 body 里**不出现 online**（后端拒绝空 model，发了就 400）
+//   35.5 测试连接：persist=false（**不许写盘**），结果逐后端翻译成行，且 testApplied=true
+//   35.6 清除配置：只发 {mode:'auto', clear_key:true}（不夹带 key、不夹带地址）
+//   35.7 关窗即清空 apiKey（不留夜）
+//   35.8 全流程 0 次非 /api/ 请求 + localStorage 里没有 key
+async function checkAISettings() {
+    say('\n=== 35) AI 设置弹窗（V11.79）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+    if (!ex.aiSettings) { say('  FAIL 没有暴露 aiSettings（模板绑不上 → 整站白屏）'); ok = false; return; }
+
+    const calls = [];
+    const realFetch = global.fetch;          // 段尾必须还原，否则后面所有节都在用这个桩
+    const json = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    const chain = (localReady, onlineReady) => ([
+        { name: 'local', label: '本地模型（Ollama）', base_url: 'http://127.0.0.1:11434',
+          model: 'qwen2.5', ready: localReady, reason: localReady ? null : 'model-missing',
+          detail: localReady ? '本地模型可用' : 'Ollama 在运行，但没有模型 qwen2.5',
+          ms: 12.3, cached: false },
+        { name: 'online', label: '在线服务', base_url: '', model: null,
+          ready: onlineReady, reason: 'not-configured', detail: '在线服务未配置', ms: 0, cached: false }
+    ]);
+    const statusOf = (active, degraded) => ({
+        mode: 'auto', mode_source: 'file', active: active, enabled: active !== 'off',
+        model: active === 'local' ? 'qwen2.5' : null, backend: active === 'local' ? 'local' : null,
+        degraded: !!degraded, degrade_reason: degraded ? '本地 Ollama 连不上，已退到无 AI' : null,
+        chain: chain(active === 'local', false), notes: ['测试备注'],
+        probe: { cached: false, at: 123 }, warmup: { state: 'idle' }
+    });
+    // 「服务端」状态：第一次 GET 说没配 key，保存之后说配了
+    let keySetOnServer = false;
+    let cfgMode = 'auto';
+    let cfgOnline = { base_url: '', model: '', configured: false, key_set: false, timeout: 180 };
+
+    const configPayload = () => ({
+        mode: cfgMode, mode_source: 'file',
+        local: { base_url: 'http://127.0.0.1:11434', model: 'qwen2.5', configured: true },
+        online: Object.assign({}, cfgOnline, { key_set: keySetOnServer }),
+        notes: [], config_path: '/home/u/ai.json',
+        status: statusOf('local', false)
+    });
+
+    global.fetch = (url, opts) => {
+        const u = String(url);
+        const method = (opts && opts.method) || 'GET';
+        calls.push({ url: u, method: method, body: opts && opts.body ? JSON.parse(opts.body) : null });
+        if (u.indexOf('/api/ai/config') !== -1) {
+            if (method === 'GET') return json(configPayload());
+            const b = (opts && opts.body) ? JSON.parse(opts.body) : {};
+            if (b.mode) cfgMode = b.mode;
+            if (b.clear_key) keySetOnServer = false;
+            else if (b.online && b.online.api_key) keySetOnServer = true;
+            if (b.online) {
+                cfgOnline = {
+                    base_url: b.online.base_url || cfgOnline.base_url,
+                    model: b.online.model || cfgOnline.model,
+                    configured: !!(b.online.base_url || cfgOnline.base_url),
+                    key_set: keySetOnServer,
+                    timeout: 180
+                };
+            }
+            const out = configPayload();
+            out.saved_to = b.persist === false ? null : '/home/u/ai.json';
+            return json(out);
+        }
+        if (u.indexOf('/api/ai/status') !== -1) {
+            return json(statusOf('local', false));
+        }
+        return json({ success: true });
+    };
+    const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
+    const lastPost = () => {
+        for (let i = calls.length - 1; i >= 0; i--) if (calls[i].method === 'POST') return calls[i];
+        return null;
+    };
+
+    // ---- 35.1 打开即读配置 ----
+    try {
+        calls.length = 0;
+        ex.openAISettings();
+        await settle();
+        const get = calls.filter((c) => c.method === 'GET' && c.url.indexOf('/api/ai/config') === 0)[0];
+        const s = ex.aiSettings;
+        if (!s.open) {
+            say('  FAIL 点开之后 open 仍是 false'); ok = false;
+        } else if (!get) {
+            say('  FAIL 打开弹窗没有 GET /api/ai/config（表单会一直是空的）'); ok = false;
+        } else if (s.mode !== 'auto' || s.localModel !== 'qwen2.5'
+                   || s.localBase.indexOf('11434') < 0) {
+            say('  FAIL 表单没被后端配置填上：mode=' + s.mode + ' model=' + s.localModel); ok = false;
+        } else if (s.apiKey !== '') {
+            say('  FAIL 打开时 apiKey 不是空串（拿什么回填的？前端不该有 key）'); ok = false;
+        } else if (s.keySet !== false) {
+            say('  FAIL keySet 应为 false（后端说没配 key）'); ok = false;
+        } else {
+            say('  OK   打开即读配置：mode / local 地址 / 模型都来自后端，apiKey 空、keySet=false');
+        }
+    } catch (e) { say('  FAIL 35.1 抛错: ' + e.message); ok = false; }
+
+    // ---- 35.2 key 不回填：只能显示固定掩码 ----
+    try {
+        keySetOnServer = true;
+        calls.length = 0;
+        ex.loadAIConfig();
+        await settle();
+        const s = ex.aiSettings;
+        const sum = ex.aiSettingsSummary.value;
+        if (s.apiKey !== '') {
+            say('  FAIL key_set=true 时 apiKey 被填了值：' + JSON.stringify(s.apiKey).slice(0, 20));
+            ok = false;
+        } else if (s.keySet !== true) {
+            say('  FAIL key_set=true 没有传到 keySet'); ok = false;
+        } else if (sum.keyText !== ex.aiMask) {
+            say('  FAIL 掩码不是固定常量：' + JSON.stringify(sum.keyText)); ok = false;
+        } else if (ex.aiMask !== '••••••••') {
+            say('  FAIL 掩码常量本身变了：' + JSON.stringify(ex.aiMask)); ok = false;
+        } else {
+            say('  OK   key_set=true → 只显示固定掩码 ••••••••，输入框仍为空（后端从不回传 key）');
+        }
+    } catch (e) { say('  FAIL 35.2 抛错: ' + e.message); ok = false; }
+
+    // ---- 35.3 保存：只带非空字段，敲了才带 key ----
+    try {
+        calls.length = 0;
+        const s = ex.aiSettings;
+        s.onlineBase = 'https://api.example.com/v1';
+        s.onlineModel = 'demo-model';
+        s.apiKey = 'sk-typed-once';
+        ex.saveAISettings();
+        await settle();
+        const post = lastPost();
+        const body = post && post.body;
+        if (!post) {
+            say('  FAIL 保存没有发 POST'); ok = false;
+        } else if (post.url.indexOf('/api/ai/config') !== 0) {
+            say('  FAIL 保存打到了 ' + post.url + '（必须只打本机 /api/ai/config）'); ok = false;
+        } else if (!body || body.online.api_key !== 'sk-typed-once') {
+            say('  FAIL 用户敲的 key 没随保存发出去（那就永远存不上）'); ok = false;
+        } else if (s.apiKey !== '') {
+            say('  FAIL 保存成功后 apiKey 没清空（key 留在页面上过夜）'); ok = false;
+        } else if (s.keySet !== true) {
+            say('  FAIL 保存成功后 keySet 应为 true'); ok = false;
+        } else if (!/已保存/.test(s.msg) || s.msgErr) {
+            say('  FAIL 保存后的提示不对：' + JSON.stringify(s.msg)); ok = false;
+        } else {
+            say('  OK   保存：POST /api/ai/config 带 key；回来之后 apiKey 立刻清空、keySet=true');
+        }
+    } catch (e) { say('  FAIL 35.3 抛错: ' + e.message); ok = false; }
+
+    // ---- 35.4 在线留空 → body 里不出现 online（否则后端 400） ----
+    try {
+        calls.length = 0;
+        const s = ex.aiSettings;
+        s.onlineBase = '';
+        s.onlineModel = '';
+        s.apiKey = '';
+        ex.saveAISettings();
+        await settle();
+        const body = (lastPost() || {}).body || {};
+        if (!body.mode) {
+            say('  FAIL 保存时没带 mode'); ok = false;
+        } else if (body.online !== undefined) {
+            say('  FAIL 在线留空却发了 online 字段（后端会 400：model 不能为空）'); ok = false;
+        } else if (body.local && body.local.model === '') {
+            say('  FAIL 本地模型被清空了还发出去（后端会 400）'); ok = false;
+        } else {
+            say('  OK   空字段不发：在线留空就不出现 online（不会触发后端的非空校验，也就不会 400）');
+        }
+    } catch (e) { say('  FAIL 35.4 抛错: ' + e.message); ok = false; }
+
+    // ---- 35.5 测试连接：persist=false + 逐后端结果 ----
+    try {
+        calls.length = 0;
+        const s = ex.aiSettings;
+        s.apiKey = '';
+        ex.testAIConnection();
+        await settle();
+        const post = lastPost();
+        const body = post && post.body;
+        if (!post) {
+            say('  FAIL 测试连接没有发请求'); ok = false;
+        } else if (!body || body.persist !== false) {
+            say('  FAIL 测试连接没带 persist:false —— 会**写盘**，等于偷偷保存了'); ok = false;
+        } else if (!s.testChain.length) {
+            say('  FAIL 测试结果没有逐后端行'); ok = false;
+        } else if (!s.testChain[0].ok || s.testChain[0].label.indexOf('本地') < 0) {
+            say('  FAIL 第一行应是可用的本地后端：' + JSON.stringify(s.testChain[0])); ok = false;
+        } else if (!s.testApplied) {
+            say('  FAIL testApplied 没置位（界面上就不会提醒「已临时生效」）'); ok = false;
+        } else if (!/临时生效/.test(s.msg)) {
+            say('  FAIL 测试结果里没说明「临时生效、未写盘」：' + JSON.stringify(s.msg)); ok = false;
+        } else {
+            say('  OK   测试连接：persist=false（不写盘）+ 逐后端真探活结果 + 明说「临时生效」');
+        }
+    } catch (e) { say('  FAIL 35.5 抛错: ' + e.message); ok = false; }
+
+    // ---- 35.6 清除配置：只发 mode + clear_key ----
+    try {
+        calls.length = 0;
+        ex.clearAISettings();
+        await settle();
+        const body = (lastPost() || {}).body;
+        if (!body) {
+            say('  FAIL 清除配置没有发请求'); ok = false;
+        } else if (body.clear_key !== true) {
+            say('  FAIL 清除配置没带 clear_key:true'); ok = false;
+        } else if (body.mode !== 'auto') {
+            say('  FAIL 清除配置应把模式收回 auto，实际 ' + body.mode); ok = false;
+        } else if (body.online !== undefined || body.local !== undefined) {
+            say('  FAIL 清除配置夹带了地址/模型（那不是「清除」，是「改配置」）'); ok = false;
+        } else if (ex.aiSettings.keySet !== false) {
+            say('  FAIL 清除后 keySet 应回 false'); ok = false;
+        } else {
+            say('  OK   清除配置：只发 {mode:auto, clear_key:true}，回来后 keySet=false');
+        }
+    } catch (e) { say('  FAIL 35.6 抛错: ' + e.message); ok = false; }
+
+    // ---- 35.7 关窗即清空 ----
+    try {
+        ex.aiSettings.apiKey = 'sk-should-be-gone';
+        ex.closeAISettings();
+        await settle();
+        if (ex.aiSettings.open) {
+            say('  FAIL 关窗后 open 仍为 true'); ok = false;
+        } else if (ex.aiSettings.apiKey !== '') {
+            say('  FAIL 关窗后 apiKey 没清空（key 留在内存里）'); ok = false;
+        } else {
+            say('  OK   关窗即清空 apiKey');
+        }
+    } catch (e) { say('  FAIL 35.7 抛错: ' + e.message); ok = false; }
+
+    // ---- 35.8 全流程 0 次非 /api/ 请求 + localStorage 里没有 key ----
+    try {
+        const outbound = calls.filter((c) => c.url.indexOf('/api/') !== 0);
+        const dump = JSON.stringify(global.localStorage._d || {});
+        if (outbound.length) {
+            say('  FAIL 出现了非 /api/ 的请求（前端不许直连第三方）：'
+                + outbound.map((c) => c.url).join(', ')); ok = false;
+        } else if (/sk-/.test(dump)) {
+            say('  FAIL localStorage 里出现了 sk- 开头的值（key 被写进本地存储）'); ok = false;
+        } else {
+            say('  OK   全流程 ' + calls.length + ' 次请求全部打 /api/（0 次第三方），'
+                + 'localStorage 里没有 key');
+        }
+    } catch (e) { say('  FAIL 35.8 抛错: ' + e.message); ok = false; }
+
+    // ---- 35.9 状态文案：降级必须说出来 ----
+    try {
+        ex.aiSettings.status = statusOf('off', true);
+        const sum = ex.aiSettingsSummary.value;
+        if (!sum.degraded || !sum.degradeText) {
+            say('  FAIL 降级时 summary 没报出来（degraded=' + sum.degraded + '）'); ok = false;
+        } else if (sum.activeText.indexOf('无') < 0) {
+            say('  FAIL active=off 时「实际在用」应说明不调用模型，实际 ' + sum.activeText); ok = false;
+        } else {
+            say('  OK   降级在弹窗里也说出来：' + sum.activeText + ' / ' + sum.degradeText);
+        }
+    } catch (e) { say('  FAIL 35.9 抛错: ' + e.message); ok = false; }
+
+    // 复位：关窗 + 恢复默认 fetch
+    ex.aiSettings.open = false;
+    ex.aiSettings.apiKey = '';
+    global.fetch = realFetch;
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -4636,6 +4918,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkTranslateMode)
     .then(checkOriginLine)
     .then(checkDegreeScale)
+    .then(checkAISettings)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

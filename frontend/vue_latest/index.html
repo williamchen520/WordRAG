@@ -18,6 +18,14 @@
                 <h1>📚 词源智能RAG <span class="version-badge">Vue版 {{ appVersion }}</span></h1>
             </div>
             <div class="header-right">
+                <!-- V11.79：AI 设置入口。放在顶栏而不是 AI 标签页里 ——
+                     「当前没有模型」时用户最需要找到它，而那时 AI 标签页本身就是空的。 -->
+                <button class="ai-settings-btn" @click="openAISettings"
+                        title="AI 模式 / 本地或在线服务 / API Key">
+                    <span class="ai-settings-btn-icon">⚙️</span>
+                    <span>AI 设置</span>
+                    <span class="ai-settings-dot" :class="aiEnabled ? 'on' : 'off'"></span>
+                </button>
                 <span class="graph-stats" v-if="graphReady">
                     节点: {{ graphStats.nodes }} | 边: {{ graphStats.edges }} | 深度: {{ graphStats.depth }}
                     <!-- V11.48：环布局放不下的关系词不删只藏，**必须报数** -->
@@ -2601,6 +2609,164 @@
                 </div>
             </div>
         </div>
+        <!-- ==================== V11.79：AI 设置弹窗 ====================
+             三条硬边界（不是风格问题，是安全边界）：
+             ① 只打 /api/ai/*（本机后端），**一次第三方请求都没有**；
+             ② Key 只随「保存 / 测试」发给本机后端，存完即从页面清空，不写任何本地存储；
+             ③ 服务端只回「已配置 / 未配置」，所以这里只能显示**固定掩码**，
+                不是"把真 key 抹掉几位"（前端根本拿不到真 key）。 -->
+        <div class="ai-settings-mask" v-if="aiSettings.open" @click.self="closeAISettings">
+            <div class="ai-settings-dialog" role="dialog" aria-modal="true" aria-label="AI 设置">
+                <div class="ai-settings-head">
+                    <span class="ai-settings-head-title">⚙️ AI 设置</span>
+                    <span class="ai-settings-head-ver">{{ appVersion }}</span>
+                    <button class="ai-settings-x" @click="closeAISettings" title="关闭">✕</button>
+                </div>
+
+                <div class="ai-settings-body">
+                    <!-- 1) 当前状态（读的是后端真探活结果，不是把配置念一遍） -->
+                    <div class="ai-settings-status">
+                        <div class="ai-settings-status-line">
+                            <span class="as-k">配置模式</span>
+                            <span class="as-v as-strong">{{ aiSettingsSummary.modeText }}</span>
+                            <span class="as-k">来源</span>
+                            <span class="as-v">{{ aiSettingsSummary.sourceText }}</span>
+                        </div>
+                        <div class="ai-settings-status-line">
+                            <span class="as-k">实际在用</span>
+                            <span class="as-v as-strong">{{ aiSettingsSummary.activeText }}</span>
+                            <span class="as-k">API Key</span>
+                            <span class="as-v as-mask">{{ aiSettingsSummary.keyText }}</span>
+                        </div>
+                        <div class="ai-settings-status-line" v-if="aiSettingsSummary.degraded">
+                            <span class="as-k as-warn">已降级</span>
+                            <span class="as-v as-warn">{{ aiSettingsSummary.degradeText }}</span>
+                        </div>
+                        <div class="ai-settings-status-line" v-if="aiSettingsSummary.notesText">
+                            <span class="as-k">备注</span>
+                            <span class="as-v">{{ aiSettingsSummary.notesText }}</span>
+                        </div>
+                        <div class="ai-settings-path">配置文件：{{ aiSettings.configPath || '（读不到）' }}</div>
+                    </div>
+
+                    <!-- 2) 模式 -->
+                    <div class="ai-settings-sec">
+                        <div class="ai-settings-sec-title">1. 运行模式</div>
+                        <div class="ai-settings-modes">
+                            <label class="ai-settings-mode" :class="{ picked: aiSettings.mode === 'auto' }">
+                                <input type="radio" value="auto" v-model="aiSettings.mode">
+                                <span class="as-mode-name">自动（推荐）</span>
+                                <span class="as-mode-desc">本地优先 → 本地不可用再试在线 → 都不行退到「无 AI」</span>
+                            </label>
+                            <label class="ai-settings-mode" :class="{ picked: aiSettings.mode === 'local' }">
+                                <input type="radio" value="local" v-model="aiSettings.mode">
+                                <span class="as-mode-name">本地模型</span>
+                                <span class="as-mode-desc">只连本机 Ollama；不联网、不花钱</span>
+                            </label>
+                            <label class="ai-settings-mode" :class="{ picked: aiSettings.mode === 'online' }">
+                                <input type="radio" value="online" v-model="aiSettings.mode">
+                                <span class="as-mode-name">在线服务</span>
+                                <span class="as-mode-desc">只连下面填的在线服务；需要 API Key</span>
+                            </label>
+                            <label class="ai-settings-mode" :class="{ picked: aiSettings.mode === 'off' }">
+                                <input type="radio" value="off" v-model="aiSettings.mode">
+                                <span class="as-mode-name">无 AI</span>
+                                <span class="as-mode-desc">完全不调用模型；查词 / 单词本 / 背单词 / 模板翻译照常</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 3) 服务商预设（只填表，不联网） -->
+                    <div class="ai-settings-sec">
+                        <div class="ai-settings-sec-title">2. 服务商预设</div>
+                        <div class="ai-settings-line">
+                            <select v-model="aiSettings.preset" class="ai-settings-input as-grow">
+                                <option v-for="p in aiPresets" :key="p.id" :value="p.id">{{ p.label }}</option>
+                            </select>
+                            <button class="ai-settings-btn2" @click="applyAISettingPreset">套用到表单</button>
+                        </div>
+                        <div class="ai-settings-hint">
+                            预设只是把常见地址与模型名填进输入框，<b>不会</b>替你去连它，也不会替你保存。
+                        </div>
+                    </div>
+
+                    <!-- 4) 本地模型 -->
+                    <div class="ai-settings-sec">
+                        <div class="ai-settings-sec-title">3. 本地模型（Ollama）</div>
+                        <div class="ai-settings-line">
+                            <span class="as-label">服务地址</span>
+                            <input class="ai-settings-input as-grow" v-model="aiSettings.localBase"
+                                   placeholder="http://127.0.0.1:11434">
+                        </div>
+                        <div class="ai-settings-line">
+                            <span class="as-label">模型名</span>
+                            <input class="ai-settings-input as-grow" v-model="aiSettings.localModel"
+                                   placeholder="qwen2.5">
+                        </div>
+                    </div>
+
+                    <!-- 5) 在线服务 -->
+                    <div class="ai-settings-sec">
+                        <div class="ai-settings-sec-title">4. 在线服务（OpenAI 兼容）</div>
+                        <div class="ai-settings-line">
+                            <span class="as-label">Base URL</span>
+                            <input class="ai-settings-input as-grow" v-model="aiSettings.onlineBase"
+                                   placeholder="https://…/v1">
+                        </div>
+                        <div class="ai-settings-line">
+                            <span class="as-label">模型名</span>
+                            <input class="ai-settings-input as-grow" v-model="aiSettings.onlineModel"
+                                   placeholder="gpt-4o-mini / deepseek-chat / qwen-plus …">
+                        </div>
+                        <div class="ai-settings-line">
+                            <span class="as-label">API Key</span>
+                            <input class="ai-settings-input as-grow" type="password" autocomplete="off"
+                                   v-model="aiSettings.apiKey"
+                                   :placeholder="aiSettings.keySet ? aiMask + '（已保存，不回显）' : '粘贴 Key（只发给本机后端）'">
+                        </div>
+                        <div class="ai-settings-hint">
+                            Key 只随「保存 / 测试」发给<b>本机后端</b>，存完立刻从页面清空，不写 localStorage；
+                            后端只回「已配置 / 未配置」，连长度都不回传 —— 所以这里只能显示掩码。
+                        </div>
+                    </div>
+
+                    <!-- 6) 动作 -->
+                    <div class="ai-settings-actions">
+                        <button class="ai-settings-btn2" @click="testAIConnection" :disabled="aiSettings.testing">
+                            {{ aiSettings.testing ? '测试中…' : '🔌 测试连接' }}
+                        </button>
+                        <button class="ai-settings-btn2 primary" @click="saveAISettings" :disabled="aiSettings.saving">
+                            {{ aiSettings.saving ? '保存中…' : '💾 保存' }}
+                        </button>
+                        <button class="ai-settings-btn2 danger" @click="clearAISettings" :disabled="aiSettings.clearing">
+                            {{ aiSettings.clearing ? '清除中…' : '🧹 清除配置' }}
+                        </button>
+                        <button class="ai-settings-btn2" @click="loadAIConfig" :disabled="aiSettings.loading">
+                            {{ aiSettings.loading ? '读取中…' : '↻ 重新读取' }}
+                        </button>
+                        <button class="ai-settings-btn2" @click="closeAISettings">关闭</button>
+                    </div>
+
+                    <div class="ai-settings-msg" :class="{ err: aiSettings.msgErr }" v-if="aiSettings.msg">
+                        {{ aiSettings.msg }}
+                    </div>
+
+                    <!-- 7) 测试结果：逐后端真探活 -->
+                    <div class="ai-settings-test" v-if="aiSettings.testChain.length > 0">
+                        <div class="ai-settings-sec-title">测试结果（逐个后端真探活）</div>
+                        <div class="as-test-row" v-for="row in aiSettings.testChain" :key="row.label">
+                            <span class="as-test-name">{{ row.label }}</span>
+                            <span class="as-test-ok" :class="{ bad: !row.ok }">{{ row.text }}</span>
+                            <span class="as-test-detail">{{ row.detail }}</span>
+                        </div>
+                        <div class="ai-settings-warn" v-if="aiSettings.testApplied">
+                            ⚠️ 这次配置已<b>临时生效</b>（未写盘）：点「保存」才写进配置文件；
+                            不保存的话，重启服务就回到磁盘上的版本。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- V11.7 模块化拆分：按依赖顺序引入 -->
@@ -2645,6 +2811,8 @@
     <script src="js/origin-module.js"></script>
     <!-- V11.73：程度级阶（只读 ctx.wordInfo.metadata.degree_scale） -->
     <script src="js/degree-scale-module.js"></script>
+    <!-- V11.79：AI 设置弹窗（只打 /api/ai/*；依赖 api.js 的 AIConfigAPI） -->
+    <script src="js/ai-settings-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

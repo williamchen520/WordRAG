@@ -5,6 +5,9 @@
     "ai-advice-module.js": {
       "getStudyReport": "report-module.js"
     },
+    "ai-settings-module.js": {
+      "checkAIStatus": "ai-module.js"
+    },
     "anki-module.js": {
       "wordsInActiveDeck": "vocab-module-v2.js"
     },
@@ -68,6 +71,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 179,
+  "hub_baseline": 180,
   "dangling_must_be_empty": true
 }

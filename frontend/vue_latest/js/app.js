@@ -36,7 +36,7 @@ var watch = Vue.watch;
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
 // ⚠️ V11.46 那一版两套号第一次分开过（只改前端 → `API_VERSION` 停在 V11.45）。
 //    V11.47 动了后端产物（oewn.db 的索引）与 `/wordnet/status` 的字段，两套号重新对齐。
-var APP_VERSION = 'V11.78';
+var APP_VERSION = 'V11.79';
 
 // ==================== 图谱配置常量 ====================
 
@@ -99,6 +99,33 @@ createApp({
         var aiEnabled = ref(false);              // AI功能是否启用
         var aiStatus = ref('检查中...');         // AI状态文本
         var aiModel = ref('');                   // AI模型名称
+        // V11.79：「AI 设置」弹窗的全部状态。**一个对象，不是十几个散装 ref** ——
+        // 这些字段只被 `ai-settings-module.js` 读写，拆开只会让 ctx 与 return
+        // 两处各多十几行，而没有任何一处需要单独 watch。
+        // ⚠️ 里面**没有**任何持久化路径：`apiKey` 只活在内存，存完/关窗即清空，
+        //    既不进 localStorage，也不进 URL，也不写 cookie。
+        var aiSettings = reactive({
+            open: false,
+            loading: false,          // 正在读配置
+            saving: false,           // 正在保存
+            testing: false,          // 正在测试连接
+            clearing: false,         // 正在清除
+            mode: 'auto',
+            modeSource: '',
+            preset: 'local-ollama',
+            localBase: '',
+            localModel: '',
+            onlineBase: '',
+            onlineModel: '',
+            apiKey: '',
+            keySet: false,
+            configPath: '',
+            status: null,            // /api/ai/status 的原始响应（脱敏，无 key）
+            testChain: [],           // 最近一次测试的逐后端结果
+            testApplied: false,      // 测过但没保存（= 已临时生效，未写盘）
+            msg: '',
+            msgErr: false,
+        });
         var aiMessages = ref([]);                // 聊天消息列表
         var aiInput = ref('');                   // 输入框内容
         var aiLoading = ref(false);               // 是否正在加载
@@ -1725,6 +1752,7 @@ createApp({
             aiLoading: aiLoading,
             aiMessages: aiMessages,
             aiModel: aiModel,
+            aiSettings: aiSettings,
             aiStatus: aiStatus,
             aiSuggestions: aiSuggestions,
             allSources: allSources,
@@ -2035,6 +2063,10 @@ createApp({
         // ctx.wordInfo.metadata.degree_scale，不建 ref、不额外发请求。
         var degreeScaleModule = window.createDegreeScaleModule(ctx);
         for (var k5 in degreeScaleModule) { ctx[k5] = degreeScaleModule[k5]; }
+        // V11.79：AI 设置弹窗。只读写 ctx.aiSettings + 打 /api/ai/*，不新建 ref；
+        // 排在 aiModule 之后 —— 它用 ctx.checkAIStatus 让聊天页的状态跟上真实情况。
+        var aiSettingsModule = window.createAISettingsModule(ctx);
+        for (var k6 in aiSettingsModule) { ctx[k6] = aiSettingsModule[k6]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2288,6 +2320,7 @@ createApp({
         ...usPronModule,        // V11.41：美式读音（CMUdict → IPA，与英式并列）
         ...originModule,        // V11.71：跨语言来源（借自 / 同源，句子由后端拼）
         ...degreeScaleModule,   // V11.73：程度级阶（链与档位说明由后端给）
+        ...aiSettingsModule,    // V11.79：AI 设置（模式/预设/测试/保存；key 只写不读）
             // 版本号
             appVersion: APP_VERSION,
 

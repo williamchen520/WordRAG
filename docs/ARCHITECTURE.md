@@ -13,10 +13,15 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **9.37 万行**（frontend 18,181 = js 10,151 + css 5,379 + html 2,651 /
-  data_processing 11,800 / web_service 14,211 / tests 46,906 / morpheme_processing 1,954 /
-  tools 654 = **93,706**）
-  （2026-10-20 V11.78 实测；V11.78 增量 **90,701 → 93,706（+3,005）** = `web_service` **+1,742**
+- **规模**：约 **9.54 万行**（frontend 19,149 = js 10,558 + css 5,772 + html 2,819 /
+  data_processing 11,800 / web_service 14,211 / tests 47,663 / morpheme_processing 1,954 /
+  tools 654 = **95,431**）
+  （2026-10-20 V11.79 实测；V11.79 增量 **93,706 → 95,431（+1,725）** = 前端 js **+407**
+  （`ai-settings-module.js` **318 新增** / `api.js` **+56** / `app.js` **+33**）
+  + css **+393** + html **+168**（按钮 + 弹窗）
+  + `tests` **+757**（`check_ai_settings_frontend.py` **538 新增** / `_falsify_v1179.py` **219 新增**）。
+  **后端一行未改：没有新库、没有新路由、`API_VERSION` 停在 V11.78。**
+  ⚠️ 上一版 V11.78 的增量是 **90,701 → 93,706（+3,005）** = `web_service` **+1,742**
   （`ai/` **1,181 新增**（`config.py` 413 / `providers.py` 708 / `__init__.py` 60）
   + `ai_helper.py` **+177**（净）+ `web_api.py` **+384**）
   + `tests` **+1,205**（`check_ai_modes.py` **925 新增** / `_falsify_v1178.py` **245 新增** /
@@ -367,10 +372,12 @@
 ┌─ 前端 frontend/vue_latest/ ──────────────── 21 个模块 + app.js，全局挂载，无构建
 │    constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
 │    → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family
-│    → sense-tag → collocation → ecdict → wordnet → uspron → app
+│    → sense-tag → collocation → ecdict → wordnet → uspron → origin
+│    → degree-scale → ai-settings → app
 │    末尾几个的顺序有实际约束：ai-advice 要用 report 的 getStudyReport；
-│    family 必须最后创建，因为要用 vocab 的 addToVocabBook / isInVocabBook
-│    和 ai 的 switchTab；cloze 要排在 quiz 之前（quiz 会调 ctx.clozeAnswerMatches）。
+│    family 要用 vocab 的 addToVocabBook / isInVocabBook 和 ai 的 switchTab
+│    （三者都是**创建时**就从 ctx 上取的）；ai-settings 要用 ai 的 checkAIStatus；
+│    cloze 要排在 quiz 之前（quiz 会调 ctx.clozeAnswerMatches）。
 │    **唯一来源是 `frontend/vue_latest/index.html` 的 `<script>` 顺序** ——
 │    无头回归直接解析它，别在这张图里手抄第二份（抄了就会漏掉最后一个）。
 ├─ 服务层 web_service/ ────────────────────── Flask，1 个主入口 + 2 个蓝图
@@ -411,11 +418,11 @@
 - 每个模块 = `js/xxx-module.js`，定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**。所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里
-  展开进 return，暴露给模板（当前 **472** 个名字 / **149** 项关键接口）。
-- ⚠️ **耦合的真实形状（2026-10-17 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
-  **179 个点 / 20 个模块**（V11.73 复测；V11.29 首次量是 171 / 18；V11.72 是 176 / 19 ——
-  本版新增的 `degree-scale-module.js` 读 `wordInfo` / `searchWord` / `handleSearch` 三个点），
-  而模块↔模块只有 **49 个点**。也就是说 `ctx` 主要是
+  展开进 return，暴露给模板（当前 **519** 个名字 / **149** 项关键接口）。
+- ⚠️ **耦合的真实形状（2026-10-20 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
+  **180 个点 / 21 个模块**（V11.79 复测；V11.73 是 179 / 20；V11.29 首次量是 171 / 18；
+  V11.72 是 176 / 19 —— 本版新增的 `ai-settings-module.js` 读 `checkAIStatus` 一个点，
+  保存后要刷新对话页状态），而模块↔模块只有 **50 个点 / 9 个模块**。也就是说 `ctx` 主要是
   **共享状态中心**（ref 全声明在 app.js 是刻意的约定），不是网状依赖。
   （复现：`tests/measure_ctx_surface.py` / 冻结契约 `tests/ctx_peer_contract.json`）
   谁依赖谁已冻结成快照 `tests/ctx_peer_contract.json`，`tests/check_ctx_contract.py` 检查漂移；
@@ -729,6 +736,13 @@ report   →  target 含 portāre                          →  归出 port     
 `--ai off` 时**前四层一条都不受影响**（§7 断言假 Ollama 调用次数 delta = 0），
 只有「四层全未命中 + 又没模型」才 503，且 `ai_error` 明写「当前为无 AI 模式」——
 **不是**「无法连接 Ollama」。这跟 `AI_HELPER is None`（import 失败，400）是两件事。
+
+**V11.79 起这个状态在界面上改**：顶栏「⚙️ AI 设置」→ `ai-settings-module.js` →
+`api.js` 的 `AIConfigAPI` → `GET` / `POST /api/ai/config`（后端一行未改）。
+**前端不持有 Key**：`describe()` 连长度都不回传，所以界面上的掩码是**常量** `••••••••`，
+不是「把真 key 截几位」。**没有任何一条链路允许浏览器直连厂商** —— 厂商域名在前端只出现在
+`PRESETS` 下拉里（且必须 `https://`），真正发请求的永远是后端，
+守卫 `tests/check_ai_settings_frontend.py` §1～§3 把这三件事钉在源码级。
 
 **接口契约（V11.19 定，`tests/test_translate_contract.py` 钉住）**：
 
@@ -1202,7 +1216,11 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
    所以 V11.45 在那里写「第十二次」、这里写「第十四次」，两个都对，**别把两套计数混着比**。）
    📌 V11.48 起每一次递增（含 V11.49～V11.78）都逐条记在 `AGENTS.md` §1 规则 3 那一行里，
-   本表不再复制。**最新一次是 V11.78（自 V11.19 起第四十四次）**：新增 `web_service/ai/` 包
+   本表不再复制。
+   ⚠️ **V11.79 没有递增**：那一版**一行后端代码都没改**（只加前端设置弹窗）→
+   `APP_VERSION` = V11.79，`API_VERSION` 停在 **V11.78**。这是 V11.19 起两套号
+   **第四次分开**（前三次是 V11.46 / V11.48 / V11.67），**别当成漏改**。
+   **最新一次是 V11.78（自 V11.19 起第四十四次）**：新增 `web_service/ai/` 包
    （`config.py` 模式与优先级 / `providers.py` 三家后端 + 真探针 / `__init__.py` 门面）
    + 两个新路由 `GET` / `POST /api/ai/config` + `--ai` 等 7 个启动参数
    + `/api/ai/status` 响应体多出 `mode` / `degraded` / `degrade_reason` / `chain` / `probe` / `warmup`。

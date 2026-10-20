@@ -99,3 +99,59 @@ var WordAPI = {
             });
     }
 };
+
+/**
+ * AI 设置的三个接口（V11.79）
+ *
+ * ⚠️ 这个对象的**全部**作用就是「把设置项转给本机后端」：
+ *   - 前端**不存** API Key（不发 localStorage / 不写 cookie / 不留在模块变量里过夜）；
+ *   - 前端**不直连**任何第三方大模型（出网只发生在后端 `ai/providers.py`）；
+ *   - 读回来的配置**永远没有 key**，只有一个 `key_set: true/false`。
+ * 守卫 `tests/check_ai_settings_frontend.py` 静态钉住这三条（每次改这里都要跑）。
+ */
+var AIConfigAPI = {
+    /**
+     * 当前实际状态（含**真探活**结果：每个后端 ready / reason / detail）
+     * @param {boolean} refresh - true 时跳过 10 秒探活缓存
+     */
+    status: function(refresh) {
+        var url = API_BASE + '/api/ai/status' + (refresh ? '?refresh=1' : '');
+        return fetch(url).then(function(response) {
+            if (!response.ok) {
+                throw new Error('读取 AI 状态失败: ' + response.status);
+            }
+            return response.json();
+        });
+    },
+
+    /** 脱敏配置（mode / local / online / key_set / config_path / status） */
+    getConfig: function() {
+        return fetch(API_BASE + '/api/ai/config').then(function(response) {
+            if (!response.ok) {
+                throw new Error('读取 AI 配置失败: ' + response.status);
+            }
+            return response.json();
+        });
+    },
+
+    /**
+     * 写配置。**立刻生效、不用重启**；`persist: false` 时只改内存（「测试连接」用）。
+     * @param {Object} body - {mode, local:{base_url,model}, online:{base_url,model,api_key,timeout}, clear_key, persist}
+     */
+    saveConfig: function(body) {
+        return fetch(API_BASE + '/api/ai/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body || {})
+        }).then(function(response) {
+            return response.json().then(function(data) {
+                if (!response.ok) {
+                    // 后端的 error 是**给人看的中文**（403 会明说「只允许本机」），
+                    // 不要在这里改写成「保存失败: 403」——那句话会把真原因藏掉。
+                    throw new Error((data && data.error) || ('保存失败: ' + response.status));
+                }
+                return data;
+            });
+        });
+    }
+};

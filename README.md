@@ -1,6 +1,6 @@
 # 词源智能 RAG —— 基于词源学的英语词汇学习系统
 
-**版本：V11.78**　|　**更新日期：2026-10-20**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
+**版本：V11.79**　|　**更新日期：2026-10-20**　|　**开发分支：`feature/morphology-databases`（本仓库默认分支）**
 
 > ⚠️ 本仓库的**开发主线是 `feature/morphology-databases`**，所有 V11.x 代码都在这条分支上；
 > `main` 分支仅保留最初的 LICENSE 提交，**不含项目代码**，永不改动。
@@ -16,7 +16,7 @@
 > AI 只负责组织语言，**不产生事实性内容**：数据库里没有的，就直说「数据库中没有相关信息」，
 > 禁止推测、禁止用通用知识补位（连标注「以下为 AI 通用知识」也不行）。
 
-规模：**约 9.37 万行**（前端 1.82 万 = js 1.02 / css 0.54 / html 0.27 万 / 后端 Python 7.55 万 / 其中服务层 1.42 万、数据构建 1.18 万、词素 0.20 万、测试 4.69 万、工具 0.07 万，2026-10-20 V11.78 实测 **93,706 行**，`tests/measure_code_size.py` 可复现）。
+规模：**约 9.54 万行**（前端 1.91 万 = js 1.06 / css 0.58 / html 0.28 万 / 后端 Python 7.63 万 / 其中服务层 1.42 万、数据构建 1.18 万、词素 0.20 万、测试 4.77 万、工具 0.07 万，2026-10-20 V11.79 实测 **95,431 行**，`tests/measure_code_size.py` 可复现）。
 > ⚠️ 口径：`measure_code_size.py` 的 `.js` **只统计 `frontend/` 递归**，`tests/*.js`
 > （4,090 行，含 `verify_frontend_headless.js`）**不在内** —— 所以「按文件加总」会比
 > 这个数多出前端回归脚本的改动量，不是算错。
@@ -166,9 +166,9 @@ etymology-rag/
 │
 ├── frontend/vue_latest/      当前前端（V11.x）—— CDN Vue 3 + Cytoscape.js，无构建
 │   ├── index.html            主页面（单页，四个标签页）
-│   ├── css/style.css         样式（5,154 行）
+│   ├── css/style.css         样式（5,772 行）
 │   ├── img/ai-icon.png
-│   └── js/                   23 个模块 + app.js（见第 3 节）
+│   └── js/                   21 个业务模块 + 3 个基础设施 + app.js（见第 3 节）
 │
 ├── web_service/              Flask 服务层（线上运行的部分）
 │   ├── web_api.py            主入口：查词 / 搜索 / 翻译 / AI / 布局 / 反馈 / stats
@@ -208,7 +208,11 @@ etymology-rag/
 
 ---
 
-## 3. 前端：23 个模块 + `app.js`
+## 3. 前端：21 个模块 + `app.js`
+
+**计数口径**（可一行复现）：`grep -l 'window\.create[A-Za-z]*Module' frontend/vue_latest/js/*.js | wc -l`
+→ **21**。另有 3 个基础设施文件（`constants.js` / `utils.js` / `api.js`）不定义模块工厂，
+`app.js` 是唯一调度者；合计 **25 个 js 文件**。
 
 前端全部走 `window.*` **全局挂载**，**不用 ES Module、不用打包器**（刻意的，因为无构建）。
 
@@ -218,7 +222,7 @@ etymology-rag/
 |---|---:|---|
 | `constants.js` | 123 | 常量：复习间隔、图谱配色、关系类型、`VOCAB_SETTINGS_DEFAULTS`（默认值只留一份） |
 | `utils.js` | 213 | 日期 / DOM / 颜色，以及 **文件名清洗、下载、存储形态守卫**（`readStoreJson` / `writeStoreJson`） |
-| `api.js` | 101 | 后端接口封装（`fetch`） |
+| `api.js` | 157 | 后端接口封装（`fetch`）。**V11.79 加了 `AIConfigAPI`**（status / getConfig / saveConfig）：AI 设置的三个接口只在这里出现，页面模块不许自己 `fetch` |
 | `vocab-module-v2.js` | 773 | **单词本核心**：词表（Deck）、词条增删、复习调度（SM-2）、词表文本解析入口 |
 | `anki-module.js` | 520 | **词表导入导出**（Anki `.txt` / CSV）+ **Anki 挖空卡导出** + 全仓**唯一**的词表解析器 `parseVocabText`（V11.25 / V11.27） |
 | `speech-module.js` | 110 | 语音输入 + 单词发音（浏览器原生 Web Speech API / speechSynthesis） |
@@ -237,17 +241,20 @@ etymology-rag/
 | `ecdict-module.js` | 189 | **ECDICT 补充信息**（V11.37）：音标（**英式混排记法，与主库 IPA 分开显示**并标出体系）、屈折表（`as_lemma` 原形→变形 / `as_form` 变形→原形）、中文释义兜底、考试难度分层（八类标签 + 柯林斯星级 + 牛津 3000 + BNC/当代**排名**）。**不存任何中文标签表** —— 全部由接口下发；三种空状态（`db-missing` / `no-entry` / `inflection-only`）分别提示 |
 | `wordnet-module.js` | 187 | **词网义项**（V11.40）：Open English WordNet 2025 的义项级视图 —— 每个义项一个块（词性徽标 + 义项号 + head 组 + 领域）、同义 chips、**义项级反义**、例句、截断报数。**列表 key 用 `sense_key`，不用 offset**（offset 是 WNDB 字节偏移、OEWN 重排就变）；与「词典补充」是**两套体系、并列展示、不做对齐**（猜出来的对齐比没有更糟）；词性中文一律取接口 `pos_label` |
 | `uspron-module.js` | 151 | **美式读音**（V11.41）：CMUdict 的美式 IPA —— 与「词典补充」里 ECDICT 的英式音标**并列一行、不合并**（两个方言的转写，谁也替代不了谁）；多读音**不裁剪**（`read` 现在时/过去式、`the` 三套都列出来，只把首读音放主位）；`scheme_short` / `scheme` / `stress_note` 全部由接口下发，**前端一处音素表都没有**（`ARPAbet → IPA` 只在 `web_service/us_pron.py` 一处实现） |
-| `app.js` | 2,394 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
+| `origin-module.js` | 58 | **跨语言来源**（V11.71）：词条页多「继承 中古英语 dixionare / 同源 苏格兰语 fre」两行。句子**已在后端拼好**（`direct_text` / `cognate_text`），前端只取字段 + 判断显不显示。**没有数据就整块不出现**，也不写「暂无」；直接来源与同源**不合并**；前端一处映射表都没有（关系词与语言中文名全在后端） |
+| `degree-scale-module.js` | 85 | **程度级阶**（V11.73）：`big › large › huge › elegant…` 三套来源（Wilkinson 2018 / deMelo 2013 / …）**各自独立标注、不跨源合并**（同名文件在不同源里可能只标了半个轴，合并会造出标注者从没排过的方向）；档位说明与源的中文名全部后端下发 |
+| `ai-settings-module.js` | 318 | **AI 设置弹窗**（V11.79）：模式四选一 / 服务商预设 / 本地与在线地址 / Key / 测试连接 / 保存 / 清除配置 / 当前状态。**模块里 0 处 `fetch`**（全部走 `api.js` 的 `AIConfigAPI`）；Key **只活在内存**，存完或关窗即清空；界面只显示固定掩码 `••••••••`（后端从不回传 key，前端也没有"截几位"这回事） |
+| `app.js` | 2,643 | **唯一的调度者**：建 ref → 创模块 → 合并 ctx → 展开 return 给模板 |
 
 ### 3.2 模块契约（唯一的模块间通信方式）
 
 - 每个模块定义 `window.createXxxModule(ctx)`，**返回一个对象**（方法 + ref）。
 - **模块之间不互相调用**，所有跨模块通信都经过 `ctx` 这个共享上下文对象。
 - `app.js` 是**唯一的调度者**：创建各模块 → 把返回值合并进 `ctx` → 在 `setup()` 里展开进 `return`，
-  暴露给模板（当前 **472 个名字 / 149 项关键接口**）。
+  暴露给模板（当前 **519 个名字 / 149 项关键接口**）。
 - **响应式状态（ref）统一定义在 `app.js` 的 `setup()` 里**，再经 ctx 传给模块 —— 不要新建"模块自己建 ref"的路径。
-  ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **176 个点（19 个模块）**，
-  而「模块↔模块」只有 **48 个点（8 个模块）** —— 所以 ctx 更像**共享状态中心**，不是网状依赖。
+  ⚠️ 代价是**耦合形状不直观**：实测「读 app.js 核心 ref」有 **180 个点（21 个模块）**，
+  而「模块↔模块」只有 **50 个点（9 个模块）** —— 所以 ctx 更像**共享状态中心**，不是网状依赖。
   谁依赖谁已冻结成 `tests/ctx_peer_contract.json`（跑 `tests/check_ctx_contract.py` 检查漂移，
   数字可用 `tests/measure_ctx_surface.py` 复现）。
 
@@ -256,7 +263,8 @@ etymology-rag/
 ```
 constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
           → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family
-          → sense-tag → collocation → ecdict → wordnet → uspron → app.js
+          → sense-tag → collocation → ecdict → wordnet → uspron → origin
+          → degree-scale → ai-settings → app.js
 ```
 
 **`index.html` 是这份顺序的唯一来源** —— 无头回归不再手抄一份，而是直接解析 `index.html`
@@ -1050,7 +1058,7 @@ term 206,941 → 去重 **147,306 个词形**，其中**多词表达 64,188 = 43
 **分层**：
 
 ```
-前端 frontend/vue_latest/   23 个模块 + app.js，全局挂载，无构建
+前端 frontend/vue_latest/   21 个模块 + app.js，全局挂载，无构建
 服务层 web_service/         Flask，1 主入口 + 2 蓝图 + ai_helper + console_io
 构建期（离线）               data_processing/（建库流水线）  morpheme_processing/ → rules/
 archive/                    遗留快照，不参与链路，勿引用
@@ -1185,6 +1193,7 @@ archive/                    遗留快照，不参与链路，勿引用
 
 | **V11.46** | **真人验收：修掉「整站白屏 19 个版本」+ 搭配语料名写死**。`index.html` 里 `:class="['cz-blank', { revealed: quizAnswered }"` **少一个 `]`**（V11.27 `85385b3` 引入）：Vue 的 in-DOM 模板是**整份**编译的，一个表达式写坏 → `App` 拿不到 render 函数 → 真实浏览器里**一张全白页面**。它躲过了当时**所有**检查：`/` 一直 200、HTML 一直完整、后端探针全绿、无头自查读代码不编译模板、控制台只有一条 `[Vue warn]`、`pageerror` 为空；唯一痕迹是 `#app.innerHTML` 长度 **0**，只有真浏览器量得到。第二处：搭配面板把语料名写死成「Brown」，而 V11.42 起后端 `stats.corpus` 报 `brown.zip+OANC`（同一页词族徽章写着「Brown + OANC」，自相矛盾）→ 新增 `collocCorpusLabel` 读 `stats.corpus`，模板三处改用，「约 97% 在百万词语料里没出现过」这句已不可复现的数字撤掉。**后端一行没动** → `API_VERSION` 停在 **V11.45**、`APP_VERSION` **V11.46**（**V11.19 以来两套号第一次分开**）。新增守卫 `check_template_expressions.py` **22 项**（配平 div 深度取模板 / 607 个表达式查配对 / 5 坏 6 好内建自测 / 历史缺陷不回潮 / 语料名不写死），假绿检验 **5 项**（3 正向 + 2 反向）全 HIT |
 
+| **V11.79** | **「AI 设置」按钮 + 弹窗**（纯前端；后端一行没动，`API_VERSION` 因此**停在 V11.78**）。上一版把四种模式、三个后端、真探针都做完了，但用户**没有命令行就配不了** —— 顶栏现在多一个 ⚙️ 按钮：模式四选一（`auto/local/online/off`）/ **7 个服务商预设** / 本地地址与模型 / 在线地址与模型与 Key / **测试连接** / 保存 / 清除配置 / 当前状态（模式 + 来源 + **实际在用** + 降级原因 + key 是否已配 + 配置文件路径）。**三条安全边界是这一版的重点**，而且都是**静态钉住的**：① **前端不直连第三方** —— 全仓 22 个出网调用点，实参里 0 个绝对地址，真正的出网仍只有后端 `ai/providers.py` 一处；② **Key 只活在内存** —— 只随「保存 / 测试」发给本机后端，存完或关窗立刻清空，**不写 localStorage / cookie**、模板里也没有 `{{ apiKey }}` 回显；③ **只显示固定掩码 `••••••••`** —— 后端只回 `key_set`，前端**根本没有真 key 可截**，所以守卫直接禁掉 `slice/substring` 处理掩码。⚠️ **两处必须如实说明的限制**（不是 bug，是后端有意为之）：**「测试连接」做不到「只测不生效」** —— 后端没有独立的探活接口，只能走 `POST /api/ai/config` + `persist:false`（不写盘、但**会临时生效**），所以界面明写「已临时生效、未写盘」，并且 `testApplied` 单独置位；**「清除配置」也清不干净** —— 后端拒绝空 `model`（400），能清的只有 Key + 模式回 `auto`，在线地址与模型名会留在配置文件里（想彻底不用就选「无 AI」），这一点写在确认框里。**新增 `ai-settings-module.js`（318 行，模块里 0 处 `fetch`）** + `api.js` 的 `AIConfigAPI` + 顶栏按钮 + 弹窗（168 行模板 / 393 行样式）。守卫 `check_ai_settings_frontend.py` **10 节 44 项**、假绿 `_falsify_v1179` **10 个变异 10/10 HIT**、无头回归**新增第 35 节 9 项**（真发请求、真看 body：`persist:false`、空字段不发、关窗清空、0 次第三方请求）。ctx 快照 +1 条依赖（`checkAIStatus`，保存后让聊天页状态跟上）、hub 基线 179 → **180**。**后端未动** → `API_VERSION` 停在 **V11.78**、`APP_VERSION` = **V11.79**（V11.19 起第四次两套号分开，前三次是 V11.46 / V11.48 / V11.67）；规模 93,706 → **95,431**（+1,725 = 前端 js +407 / css +393 / html +168 / `tests` +757）。**没有新库、没有新路由、没有动任何后端文件。** |
 | **V11.78** | **三种 AI 模式兼容**（无 AI / 本地 AI / 在线 AI）。以前「有没有模型」是**隐式的**：代码里到处都是 `requests.post(11434)`，Ollama 没开就抛异常、界面上一句「⚠️ 无法连接」，用户既不知道这是配置问题还是故障，也没法**主动**选择不要模型。新增 **`web_service/ai/` 包**（`config.py` / `providers.py` / `__init__.py`，**不碰数据库、不碰 prompt**）：`--ai off\|local\|online\|auto`（`auto` = 本地 → 在线 → 无 AI 的降级链，**默认值**）、`--ai-model` / `--ollama-url` / `--ai-base-url` / `--ai-online-model` / `--ai-key` / `--ai-timeout` / `--ai-config`。**三件必须做对的事**：① **优先级 CLI > `ai.json` > 默认，唯一实现 `apply_cli()`**，判别式是 `None` = 没传 —— 所以 7 个新参数 `default` **全部 `None`**，否则文件里设的模型每次重启都被悄悄冲掉（§2.11/§2.12 两个真进程断言钉住）；② **key 只写不读**：`describe()` / `/api/ai/status` / `GET /api/ai/config` 只报 `key_set: true/false`，**连长度都不报**，`save_config(persist_key=False)` 是默认（一次性的 `--ai-key` 不该落盘），只有 `POST /api/ai/config` 传 `True`；③ **探针是真探针**：`GET {local}/api/tags` + `GET {online}/v1/models`，1.5 s 超时、10 s 缓存、改配置 `reset_probe_cache()`，`LocalProvider.probe` 还区分 `model-missing`（Ollama 在、模型没拉）与 `unreachable`（服务不在）—— 把假服务关掉 `ready` 立刻翻 False。`Resolution`（`mode/active/chain/degraded/reason/cached/probed_at`）里 **`degraded` 只在「要的不是拿到的」时为真**，主动选 `off` **不算降级**。⚠️ **loopback 必须绕系统代理**（`trust_env=False`）：本地代理一开，127.0.0.1 的探测就报 `unreachable`，整站静默降级还不报错。**无 AI 是一等公民**：`/api/search` 与 `/api/word/<w>` 的响应在 `off` 与 `local` 下**逐字节相同**，模板 / 术语表 / 翻译记忆 / 词条直查照样工作，假 Ollama 调用次数 delta **= 0**；`/api/ask` 返回 **`answer: null` + `answer_available: false`（HTTP 200）**，`citations`/`morphology`/`keywords` 照旧填 —— 与「⚠️ 失败文本」严格区分。**`AI_HELPER is None`（import 失败，400）与 `ai.enabled == False`（没后端 / 模式 off）是两件事**，以前都压成 400 + 「装 Ollama」，对 `--ai off` 的用户是纯误导。`start_warmup()` 在 off / 仅在线时直接 `unavailable`，不空转一个注定失败的线程。⚠️ **`'off'` 从此有两个无关含义**（`--xxx-db off` 关库 / `--ai off` 没模型），为让 `check_db_switch.py` 那条「除 `db_switch.py` 外不许出现 `== 'off'` 字面量」的 AST 规则**保持锋利**，AI 侧只比 `MODE_OFF` / `OffProvider.name` / `REASON_OFF`，不写字面量。新路由 **2 个**（`GET`/`POST /api/ai/config`，后者 **仅本机回环**）；**没有新库**。守卫 `check_ai_modes.py` **9 节 108 项**、假绿 `_falsify_v1178` **10 个变异 10/10 HIT**；`check_warmup` 52 项跟着改（`FakeHelper` 补 `chain`）。**后端动了、前端也动了** → `API_VERSION` = `APP_VERSION` = **V11.78**（第四十四次）；规模 90,701 → **93,706**（+3,005 = `web_service` +1,742「`ai/` 1,181 + 两个改造」/ `tests` +1,205 / 前端 js +58）。 |
 | **V11.77** | **把「路径」收成一条出口**（V11.76 那条副作用的直接修复，也是 Windows 打包的地基）。13 个模块各自写过 `root = dirname(dirname(abspath(__file__)))`——实测 **19 处**；源码运行时它**永远是对的**，只在**打包后**（`__file__` 在 `_internal/` 里）和**装进 Program Files**（普通用户不可写）才炸，而那时已经出不了包了。新增 `web_service/paths.py`（唯一实现）：`resource_root()`（只读资源根，源码树根 / PyInstaller `_MEIPASS`）、`data_root()`、`user_dir()`（Windows `%LOCALAPPDATA%\EtymologyRAG` / macOS `Application Support` / Linux `$XDG_DATA_HOME`）、`log_dir()`、`user_db()`。**两个可写库（单词本 `vocab_user.db`、翻译记忆 `translation_tm.db`）迁出安装目录**，老位置有数据就**搬一次**（只复制不删原件、目标已存在不覆盖；实测搬完仍报「4 行 / 命中 6 次」）。**V11.76 的日志位置跟着改**：上一版从「CWD 相对」改成「项目根绝对路径」，修了漂移却钉到了安装目录上——装进 Program Files 就是**启动即失败**；现在统一落用户目录，源码 / onedir / 三种部署同一个答案。顺手收掉 `FEEDBACK_FILE` 的 CWD 相对路径，以及形态规则那 5 条候选里的 **3 条永远命中不了的死路径** + 2 条 CWD 相对（实测全仓只有 `rules/morpheme_variant_rules.json` 一份）。⚠️ 新增守卫时又踩一次「测试的坑自己踩」：`§5` 里先调 `user_db()` 触发接管、再 `CREATE TABLE`，直接 `table t already exists`。**新守卫 `check_paths.py` 8 节 40 项**，核心是两条**源码模式下就能红**的判据：① 全工程只有 `paths.py` 能读 `__file__`（AST 查名字引用，注释/docstring 天然不算）；② `user_dir()`/`log_dir()` **不在** `resource_root()` 之下（=「装到 Program Files 写不进去」的可执行形式）；§7 还**真起一次进程**，断言日志出现在用户目录、仓库 `logs/` 一个文件都没多。假绿 `_falsify_v1177` **8 个变异 8/8 HIT**，每个都验「退出码翻转 + 打中指定 §编号 + md5 逐字节还原」，为此给守卫加了 `--only 1,6`（只跑该负责的章节，才证明得了是**这一节**抓到的）。**后端动了、前端只改版本号** → `API_VERSION` = `APP_VERSION` = **V11.77**（第四十三次）；规模 89,699 → **90,701**（+1,002 = `web_service` +245 / `tests` +757）。**没有新库、没有新路由、没有新前端模块。** |
 | **V11.76** | **四个「不报错」的缺陷一次性收口**（都是在追 `data/vocabulary.db` 为什么是 0 字节时串出来的）。① **主库 create 模式 + `--db` 零校验**：路径写错会静默造 0 字节空库，服务照常启动、第一条查询才 500 —— 新增 `web_service/db_guard.py`（`connect_ro()` 只读 + `validate()` **五道闸门**：存在 / 非 0 字节 / 是 SQLite / 有 `words` 表 / 行数 > 0，不过就 `exit(2)`），`get_db()` 与 `AIHelper.get_db_connection()` 都改走它。② **`--host` 默认 `0.0.0.0`** → `127.0.0.1`（要对外必须显式传，让"暴露到局域网"成为看得见的决定）。③ **`--api-key` 空转**：`AIHelper.api_key` 自 V11.1 起 0 处使用，却让 `/api/ai/status` 报 `api_key_configured=true` → 删参数、改报 `auth_required:false`。④ **日志目录 CWD 相对**（`web_service/logs/` 那个多出来的目录就是这么来的）→ 项目根绝对路径。**顺带**：`build_vocabulary_db_multi.py` 的 `--db-path` 改必填（写库路径不许有默认值）、归档查询工具补 `os.path.exists` + 只读、7 处旧路径清到只剩注释、`ai_usage.md` 加"已过期"横幅并重写、前端两处"AI 未启用"提示改成 Ollama 三步。⚠️ 写守卫时又踩一次"注释当代码"：第一版在源码文本里找 `sqlite3.connect`，被 `get_db` 文档里那句话打红 → 改用 `tokenize` 抹注释 + `ast` 找**调用**。**后端动了、前端只改文案与版本号** → `API_VERSION` = `APP_VERSION` = **V11.76**（第四十二次）；规模 88,953 → **89,699**（+746 = `web_service` +176 / `tests` +564）。守卫 `check_startup_guards` **9 节 33 项**，假绿 `_falsify_v1176` **7/7 HIT** |
@@ -1237,7 +1246,52 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
 
 | **V11.47** | **体检后的两项修复（先量后改）**。① `oewn.db` 的 `synset_domain` / `antonym` 缺 `(pos,off)` 索引 —— 查询层是按义项的 `(pos=? AND off=?) OR …` 链取的，`EXPLAIN` 出来是 **SCAN**（8.80 / 4.80 ms），补索引后 **0.29 / 0.29 ms**；但端到端只省 **3–8 ms（5–15%）**，因为该路由 Python 开销占大头 —— 不夸大。② 关系列表在**三个视图**（按大类/按类型/按数据源）里都 `slice(0, 30)` **静默截断**：`take` 有 927 条只显示 214 条、标题却写「(342)」→ 改成 `relationLimitOf` / `relationHiddenCount` 统一取上限并**报出剩余条数**、点「展开剩余 N 条」全量放出（真浏览器实测 223 → 463 条，正好 +240）。**先量掉的**：三支测量脚本证明**连接池上限只有 4%**（开满 8 个库 3.5 ms）、主路由 **SQL 8 ms vs Python 93 ms**，所以这两项没做。`API_VERSION` V11.45 → **V11.47**（第十五次），`/wordnet/status` 新增 `indexes` 让「索引在不在」可探。守卫 `check_oewn` 185 → **194**（新增 §1b：真库必须 SEARCH + 无索引裸表必须先红的内建自测）、无头 harness 新增**第 30 节**，假绿检验 **7/7** 全 HIT（含**在真库上 DROP INDEX** 的产物级改坏）|
 
-### 8.3 当前最新版本：V11.78
+### 8.3 当前最新版本：V11.79
+- **上一版把「有没有模型」做成了四种状态，这一版把它搬到界面上** —— 没有命令行的人
+  以前**根本配不了 AI**：`--ai local` 这种参数只存在于文档里，界面上只有一个
+  「⚠️ 无法连接」。现在顶栏多一个 **⚙️ AI 设置**，点开是一个弹窗：
+
+  | 区块 | 内容 |
+  |---|---|
+  | 当前状态 | 配置模式 + 来源（命令行/配置文件/默认）+ **实际在用**哪个后端 + 降级原因 + Key 是否已配 + 配置文件路径 |
+  | 1. 运行模式 | `auto`（本地优先 → 在线 → 无 AI）/ `local` / `online` / `off`，每个都有**一句人话说明** |
+  | 2. 服务商预设 | 本地 Ollama、自定义、OpenAI、DeepSeek、通义千问（兼容模式）、月之暗面、智谱 —— **只填表，不联网** |
+  | 3. 本地模型 | 服务地址 + 模型名 |
+  | 4. 在线服务 | Base URL + 模型名 + API Key（`type=password` / `autocomplete=off`） |
+  | 动作 | **测试连接** / **保存** / **清除配置** / 重新读取 / 关闭 |
+  | 测试结果 | 逐后端一行：可用 / 不可用 + 后端的 `detail` 原文（`model-missing` 会说「Ollama 在跑，但没有模型 X」） |
+
+- **三条安全边界，而且都是静态钉住的**（运行期看不出来，只能靠静态检查）：
+
+  | # | 边界 | 怎么钉 |
+  |---|---|---|
+  | 1 | **前端不直连第三方** | 全仓 **22 个出网调用点**（`fetch` / `sendBeacon` / WebSocket / XHR）的实参里**0 个绝对地址**；`ai-settings-module.js` 里 **0 处 `fetch`**，全部走 `api.js` 的 `AIConfigAPI`；前端也不许出现 `/api/chat`、`/v1/chat/completions` 这类模型路径 |
+  | 2 | **Key 只在内存里过一手** | 只随「保存 / 测试」发给本机后端；存完或关窗**立刻清空**；不写 `localStorage` / `cookie`；模板里没有 `{{ aiSettings.apiKey }}`；代码里没有 `sk-…` 示例 |
+  | 3 | **只显示固定掩码** | 后端只回 `key_set: true/false`（连长度都不回），前端**没有真 key 可截** —— 所以守卫直接禁掉用 `slice/substring` 处理掩码，掩码里也不许出现字母数字（那会"透露字符类别"） |
+
+- ⚠️ **两处必须如实说明的限制**（都是后端有意为之，不是本版偷懒）：
+
+  | 现象 | 原因 | 界面怎么处理 |
+  |---|---|---|
+  | **「测试连接」做不到「只测不生效」** | 后端没有独立的探活接口，只能用 `POST /api/ai/config` + `persist:false`：**不写盘，但会临时生效** | 结果区下面一行黄字「这次配置已临时生效（未写盘）」；`testApplied` 单独置位，不保存就重启回磁盘版本 |
+  | **「清除配置」清不干净** | 后端拒绝空 `model`（传空串直接 400），能清的只有 Key | 确认框里逐条写明：清 Key + 模式回 `auto`；**不删**地址与模型名；想彻底不用就选「无 AI」 |
+
+- **实现三件**：新增 `ai-settings-module.js`（318 行，只读写 `ctx.aiSettings` + 调 `AIConfigAPI`，
+  **不新建 ref**）；`api.js` 加 `AIConfigAPI`（status / getConfig / saveConfig，三个 URL 全是 `/api/ai/*`）；
+  模板 168 行 + 样式 393 行（顶栏按钮 + 遮罩弹窗 + 四模式卡片 + 逐后端测试行）。
+- **守卫 `check_ai_settings_frontend.py`：10 节 44 项**；**假绿 `_falsify_v1179`：10 个变异 10/10 HIT**
+  （每个验：退出码翻转 + 打中指定 §编号 + md5 还原）。无头回归**新增第 35 节 9 项**，
+  真发请求、真看 body：`persist:false`、空字段不发（否则后端 400）、保存后 `apiKey` 清空、
+  关窗清空、**全流程 0 次非 `/api/` 请求**、`localStorage` 里没有 key。
+  ⚠️ 本版又踩一次「守卫假绿」：§5 第一版查的是「全文里有 `type="password"`」，而云同步面板
+  也有一个密码框 —— 把 AI 那个改成明文照样绿。**判据必须落在"这一个标签"上，不能落在"全文有没有这个串"上。**
+- **后端一行没动** → `API_VERSION` **停在 V11.78**、`APP_VERSION` = **V11.79**
+  （V11.19 起**第三次**两套号分开，前两次是 V11.46 / V11.48 —— 这不是漏改）。
+  规模 **93,706 → 95,431**（+1,725 = 前端 js **+407** / css **+393** / html **+168** / `tests` **+757**）。
+  耦合面变化：hub **179 → 180** 个点，模块↔模块 **48 → 50** 个点（新增的那条是
+  `ai-settings-module → checkAIStatus`：保存后要让聊天页的状态跟上真实情况）。
+
+### 8.4 上一版：V11.78
 - **这一版解决的是「有没有模型」这件事从来没被当成一个状态**。以前它散在代码各处：
   `ai_helper` 直连 `11434`、Ollama 没开就抛异常、界面上一句「⚠️ 无法连接」——
   **用户分不清这是配置错了还是真出故障，也没法主动选择「我不要模型」**。
@@ -1299,7 +1353,7 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   规模 **90,701 → 93,706**（+3,005 = `web_service` **+1,742**「`ai/` 1,181 + 两个改造 561」/
   `tests` **+1,205** / 前端 js **+58**）。
 
-### 8.4 上一版：V11.77
+### 8.5 再上一版：V11.77
 - **这一版把「路径」这件事收成了一条出口** —— 13 个模块各自写过同一行：
   `root = dirname(dirname(abspath(__file__)))`（实测 **19 处**）。源码运行时它**永远是对的**，
   所以这个洞在开发期一次都不会暴露；它只在两种场合炸：**打包后**（`__file__` 在 `_internal/` 里，
@@ -1337,7 +1391,7 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   规模 **89,699 → 90,701**（+1,002 = `web_service` **+245**（`paths.py` 223 新增）/
   `tests` **+757**）。**没有新库、没有新路由、没有新前端模块。**
 
-### 8.5 再上一版：V11.76
+### 8.6 更早：V11.76
 - **这一版修的是四个「不报错」的缺陷** —— 它们都是在追「`data/vocabulary.db` 为什么是 0 字节」
   这条线索上串出来的：
 
@@ -1366,51 +1420,6 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
   规模 **88,953 → 89,699**（+746 = `web_service` **+176**（`db_guard.py` 175 新增）/
   `tests` **+564** / `data_processing` +5 / 前端 js +1）。
   新守卫 `check_startup_guards` **9 节 33 项**，假绿 `_falsify_v1176` **7 个变异 7/7 HIT**。
-
-### 8.6 更早：V11.75
-- **这一版把「清单上最后三条覆盖洞」修完了**。前两版一直在守卫里如实钉着它们，从没假装修好：
-
-  | 洞 | 提问 | 以前 | 根因 |
-  |---|---|---|---|
-  | H1 | `这个词来自哪里` | `general` | 表里只有 `来源` / `由来` / `词源`，**没有 `来自`** |
-  | H2 | `what does take mean 在这个上下文里` | `general` | 中英混写：`mean` 与中文上下文词**各说各话**（绑不到一起） |
-  | H3 | `what does take mean in this context` | `general` | 英文只有 `in this sentence`，**没有 `in this context`** |
-
-- **仍然一条裸词都没加。** 判据是「匹配跨度最长者胜」，两个字的中文词跨度 2，
-  刚好和 `意思` 持平，而 `etymology` 在字典里排在 `definition` 前面：
-
-  | 候选 | 修洞 | 抢走探针 | 洞外翻面 | 结论 |
-  |---|---|---|---|---|
-  | 裸 `来自` | ✅ | **1**（`来自 的意思是什么` → etymology） | 0 | 否 |
-  | 裸 `借自` | ❌（修不了 H1） | 0 | 0 | 不够 |
-  | `来自(?:哪里\|哪儿\|什么\|哪个)` | ✅ | 0 | **1**（`这个例句来自哪里` example→etymology） | 否 |
-  | **`来自(?!\s*的)` / `借自(?!\s*的)`** | ✅ | **0** | **0** | **定选** |
-  | 裸 `在这个上下文里` | ✅ | 0 | **1**（`用 take 在这个上下文里造个句子` example→wsd） | 否 |
-  | 裸 `in this context` | ✅ | 0 | **1**（`how do i use take in this context` general→wsd） | 否 |
-  | **两条「mean 与上下文词绑定」的结构正则** | ✅ | **0** | **0** | **定选** |
-
-- **`(?!\s*的)` 不是防呆，是防「话题在前的形状」**：`来自 的意思是什么` 里 `来自` 是
-  **被查的那个词**，不是意图。负向预查把它排除掉，跨度仍是 2，别的判定一条不动。
-- **「绑定 mean」是这一版的第二条设计**：`mean\s*[^\w]{0,3}(?:在这个上下文里|在这句话里)` 与
-  `(?:mean|meaning)\s+in this context` 都要求**英文 `mean` 在场**，所以
-  `用 take 在这个上下文里造个句子`（没有 mean）完全不受影响 —— 裸加短语就会把它抢成 wsd。
-- **顺带收同族 6 条**：`怎么来的` / `起源于` / `借用自` / `借来的` / `借词` / `\bcomes? from`。
-  最后一条很说明问题：`come from` **不是** `comes from` 的子串 —— 和 V11.74 的
-  `derive` vs `derivatives` 是同一种毛病，只是换了个位置。
-- **验证**：`measure_question_type_gaps2`（三节，54 条语料 / 9 条探针）三个洞全修、
-  **洞外 0 翻面**、**0 抢探针**、8 条相邻类型全保；真实服务 5098 端到端 5 条：
-  `来自哪里`→etymology、两个中英/英文上下文→wsd、`造句`→example、`来自 的意思`→definition。
-- **守卫**：§4.4 元字符集合 5 → **9 条**；关键词总数 82 → **92**；§7 改成「如实报**还剩** 3 条没修」
-  （`从哪来的` / `在上下文里` / `mean here`）；新增 §12 共 18 项，把「洞判对」「不许退回裸词」
-  「`(?!的)` 是实际配置在起作用（不是脚本里另一个字符串）」「绑定 mean 的收益」分别钉住。
-- ⚠️ **本版踩到一个新坑，值得单独记**：把几个假绿脚本放进 `for f in ...; do ...; done` 批量跑，
-  跑到 `_falsify_v1161.py` 时被 SIGTERM 杀掉 —— 那一刻它正处在「**已改坏、还没还原**」的窗口里，
-  于是 `span > best_span` 被留成了「第一个命中胜出」。**SIGTERM 默认立刻终止，`finally` 不会跑。**
-  新脚本已装信号还原（`_emergency_restore`）；守卫 §1.4 本来就守这条，
-  **不是守卫没看出来，是流程把改坏留在了工作区**。
-- **后端动了、前端只改版本号** → `API_VERSION` = `APP_VERSION` = **V11.75**（第四十一次）；
-  规模 **88,237 → 88,953**（+716 = `web_service` +19 / `tests` +697）。
-  守卫 `check_question_type` **89 项**（11 节 → 12 节），假绿 `_falsify_v1175` **6 正向 + 1 反向全 HIT**。
 
 ## 9. 技术栈
 
