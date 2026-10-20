@@ -13,10 +13,19 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **9.61 万行**（frontend 19,155 = js 10,560 + css 5,772 + html 2,823 /
-  data_processing 11,800 / web_service 14,211 / tests 48,292 / morpheme_processing 1,954 /
-  tools 654 = **96,066**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.80 实测；V11.80 增量 **95,431 → 96,066（+635）** = `tests` **+629**
+- **规模**：约 **10.06 万行**（frontend 20,494 = js 11,253 + css 6,275 + html 2,966 /
+  data_processing 11,800 / web_service 15,466 / tests 50,250 / morpheme_processing 1,954 /
+  tools 656 = **100,620**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.81 实测；V11.81 增量 **96,066 → 100,620（+4,554）** = `web_service` **+1,255**
+  （`crashlog.py` **331 新增** / `sysenv.py` **176** / `consent.py` **119** / `launcher.py` 与
+  `web_api.py` 的接线）+ `tests` **+1,958**（`check_defense.py` **692 新增** /
+  `check_runtime_deps.py` **381** / `check_help_gate.js` **289** / `_falsify_v1181.py` **422** /
+  `_falsify_v1181_deps.py` **204** / `check_ai_gate.js` **114** / `check_consent_gate.js` **239** /
+  `_probe_help_page.py` **104**）+ 前端 js **+693**（`consent-module.js` **200 新增** /
+  `help-module.js` **325 新增** / `api.js` **+42** / `app.js` **+46** / `ai-settings-module.js` 小改）
+  + css **+503** + html **+143** + tools **+2**。
+  **后端真改了：新库 3 个、新路由 4 个，`API_VERSION` 同步到 V11.81。**）
+  （上一版 V11.80 的增量 **95,431 → 96,066（+635）** = `tests` **+629**
   （`check_offline_assets.py` **394 新增** / `_falsify_v1180.py` **230 新增** /
   `measure_code_size.py` **+5**）+ 前端 js **+2**（`app.js` 版本注释）+ html **+4**
   （`index.html` 的 vendor 两行 + 那段说明）。**后端一行未改：没有新库、没有新路由、

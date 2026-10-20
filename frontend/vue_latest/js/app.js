@@ -38,7 +38,7 @@ var watch = Vue.watch;
 //    V11.47 动了后端产物（oewn.db 的索引）与 `/wordnet/status` 的字段，两套号重新对齐。
 // ⚠️ V11.80 又一次分开：Vue / Cytoscape 从 CDN 换成本地固定副本（只动 index.html + vendor/），
 //    后端一行没改 → `API_VERSION` 仍停在 V11.78。
-var APP_VERSION = 'V11.80';
+var APP_VERSION = 'V11.81';
 
 // ==================== 图谱配置常量 ====================
 

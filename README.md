@@ -3,7 +3,7 @@
 **输入一个英文单词，把它的词源链、同源词族、语义关系、搭配与真实语料一起摊开。**
 后端是一个只读的 SQLite 词库 + Flask API，前端是一份不需要构建的静态页面。
 
-> 当前版本：**V11.80**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
+> 当前版本：**V11.81**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
 > 许可：**AGPL-3.0-or-later** —— 见 [LICENSE](LICENSE)
 
 | | |
@@ -11,10 +11,10 @@
 | 词条 | 2,380,743 行（`words`） |
 | 语义关系 | 4,940,254 条（`relations`）+ 5,156,540 条分类（`relation_categories`） |
 | 主库体积 | 4.32 GiB（`data/unified_db/vocabulary.db`） |
-| 后端 | Python 3 + Flask（30 个模块 / 27 个路由） |
-| 前端 | 22 个 `window.createXxxModule` 模块 + `app.js`，**无打包器** |
+| 后端 | Python 3 + Flask（33 个模块 / 31 个路由） |
+| 前端 | 23 个 `window.createXxxModule` 模块 + `app.js`，**无打包器** |
 | 前端依赖 | Vue **3.5.44** / Cytoscape **3.28.1**，**本地固定副本**（`frontend/vue_latest/vendor/`）—— 断网可用 |
-| 守卫脚本 | 34 个 `tests/check_*.py` + 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 守卫脚本 | 36 个 `tests/check_*.py` + 8 个 `tests/test_*.py` + 1 个无头前端 harness |
 
 ---
 
@@ -207,7 +207,7 @@ EtymologyRAG-Data-<数据版本>.exe
 
 ```
 etymology-rag\
-├─ web_service\              Flask API（30 个模块 / 27 个路由）
+├─ web_service\              Flask API（33 个模块 / 31 个路由）
 │  ├─ web_api.py             主服务与全部路由
 │  ├─ launcher.py            桌面入口（打包后的 exe 就是它）
 │  ├─ _stream_shim.py        windowed 下 stdout/stderr 为 None 的兜底
@@ -247,7 +247,7 @@ venv\Scripts\python.exe tests\check_offline_assets.py
 :: 契约测试
 venv\Scripts\python.exe tests\test_translate_contract.py
 
-:: 无头前端回归（需要 Node 18+；25 个模块 / 27 个路由的接口面全过一遍）
+:: 无头前端回归（需要 Node 18+；23 个模块 / 31 个路由的接口面全过一遍）
 node tests\verify_frontend_headless.js
 ```
 
