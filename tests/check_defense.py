@@ -1,0 +1,299 @@
+"""check_defense.py —— 面向「小白用户」的防御层（V11.81 起）
+
+这个守卫盯的不是功能，而是**出事后还能不能查**：
+
+  §1 崩溃日志的接线（静态）：钩子装在哪、装几次、和 `import web_api` 的先后、
+     `web_api` 的 500 钩子有没有偷偷改响应形状。
+  §2 崩溃日志的行为（真跑）：同堆栈去重、超限轮转、`SystemExit` 放过、
+     写盘失败不抛异常。
+
+为什么这几条必须**静态 + 行为**两道一起钉：
+  - 只看代码看不出「`install()` 被放在了 `import web_api` 之后」——启动期异常
+    恰恰是最常见的一类，而那一类**一条都不会进日志**（这个仓库第 N 次踩
+    「配置写了但没生效」）。
+  - 只跑行为看不出「钩子装了两层」——两层会弹两个窗，用户点掉一个还有一个，
+    以为程序坏了。
+
+⚠️ 行为测试**必须先把 `ETYMOLOGY_USER_DIR` 改道到临时目录，再 import**：
+   否则会往真实的 `%LOCALAPPDATA%\\EtymologyRAG\\logs\\crash.log` 里写测试垃圾
+   （本仓库的 V11.68 就是「测试的桩写进生产库」）。
+   所以这一节用**子进程**跑，不污染本进程。
+
+用法（仓库根目录）：退出码 0 = 通过；1 = 有问题。
+    ./venv_rag/Scripts/python.exe tests/check_defense.py
+    ./venv_rag/Scripts/python.exe tests/check_defense.py --only 1
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVICE = os.path.join(ROOT, 'web_service')
+CRASHLOG = os.path.join(SERVICE, 'crashlog.py')
+LAUNCHER = os.path.join(SERVICE, 'launcher.py')
+WEB_API = os.path.join(SERVICE, 'web_api.py')
+
+PASS = [0]
+FAIL = [0]
+
+
+def say(msg=''):
+    print(msg)
+
+
+def ok(cond, msg):
+    if cond:
+        PASS[0] += 1
+        say('  PASS  %s' % msg)
+    else:
+        FAIL[0] += 1
+        say('  FAIL  %s' % msg)
+    return bool(cond)
+
+
+def read(path):
+    # newline='' 保真：这些文件是 CRLF，别让文本模式把 \r 抹掉影响行号计算
+    with open(path, 'r', encoding='utf-8', newline='') as fh:
+        return fh.read()
+
+
+def rel(path):
+    return os.path.relpath(path, ROOT).replace('\\', '/')
+
+
+def _uses_name(src, name):
+    """AST 判「代码里真的读了某个名字」——注释/文档串里的同名字不算。"""
+    import ast
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return True                      # 解析不了就当作"有问题"，别给假绿
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == name:
+            return True
+        if isinstance(node, ast.Attribute) and node.attr == name:
+            return True
+    return False
+
+
+def _line_of(src, pattern):
+    """返回**代码行**（整行匹配）的行号，找不到回 -1。
+
+    ⚠️ 不能用 `src.find('import web_api')`：本文件的**文档注释里**就写着
+       「`import web_api; web_api.main()`」，`find()` 会命中那句话，
+       于是「先后顺序」这条断言变成拿两个注释位置在比 —— 永远绿（已踩）。
+       整行匹配 (`^\\s*import web_api\\s*$`) 只认真正的代码行。
+    """
+    import re
+    for i, line in enumerate(src.splitlines(), 1):
+        if re.match(pattern, line):
+            return i
+    return -1
+
+
+# ============================================================================
+# §1 崩溃日志的接线（静态）
+# ============================================================================
+
+def s1_crashlog_wiring(sections):
+    say('=== §1 崩溃日志接线（静态） ===')
+    if not ok(os.path.isfile(CRASHLOG), '§1.1 crashlog.py 存在（%s）' % rel(CRASHLOG)):
+        return
+    src = read(CRASHLOG)
+
+    ok('sys.excepthook = ' in src,
+       '§1.2 接管了 sys.excepthook（主线程未捕获异常）')
+    ok('threading.excepthook = ' in src,
+       '§1.3 接管了 threading.excepthook（子线程异常；3.8+ 才有，代码里要 hasattr 把关）')
+    ok('hasattr(threading, \'excepthook\')' in src or 'hasattr(threading, "excepthook")' in src,
+       '§1.4 threading.excepthook 的赋值有 hasattr 守卫（低版本 Python 不许直接 AttributeError）')
+    ok('SystemExit' in src and 'KeyboardInterrupt' in src,
+       '§1.5 SystemExit / KeyboardInterrupt 被放过（--selftest 的返回码不能被当崩溃记）')
+    ok('DEDUP_WINDOW' in src and '_seen_recently' in src,
+       '§1.6 有同堆栈去重（启动即崩的循环会几秒写满磁盘）')
+    ok('MAX_BYTES' in src and '_rotate' in src,
+       '§1.7 有大小上限与轮转（不会无限长）')
+
+    # 零 __file__：路径只许来自 paths（check_paths.py §1 的铁律）
+    # ⚠️ 必须用 **AST** 判，不能用 `'__file__' not in src`：本文件的文档里就写着
+    #    「零 `__file__`」这四个字，字符串匹配会把**解释这个规则的注释**当成违规。
+    #    这个仓库已经被「守卫读到自己注释」咬过四次，这里是第五次的前置防线。
+    ok(not _uses_name(src, '__file__'),
+       '§1.8 零 __file__（路径全部走 paths，check_paths §1 的同一根线）')
+    ok('paths.log_dir(' in src,
+       '§1.9 落盘目录来自 paths.log_dir()（不是自己拼 %APPDATA%）')
+
+    # launcher：install 必须早于 import web_api
+    # ⚠️ 一律用**整行匹配**取行号，理由见 _line_of() 的注释（文档里也有这两个词）
+    ls = read(LAUNCHER)
+    i_install = _line_of(ls, r'\s*crashlog\.install\(')
+    i_api = _line_of(ls, r'\s*import web_api\s*$')
+    ok(i_install > 0, '§1.10 launcher 里调用了 crashlog.install()（第 %d 行）' % i_install)
+    ok(i_install > 0 and i_api > 0 and i_install < i_api,
+       '§1.11 install() 在 import web_api 之前（启动期异常才留得下；第 %d 行 < 第 %d 行）'
+       % (i_install, i_api))
+    ok('notify=_alert' in ls,
+       '§1.12 install() 的弹窗回调接的是 launcher._alert（windowed 下唯一能看见的输出）')
+
+    # 崩溃路径不许出现「两次弹窗」：__main__ 的兜底要先问 is_installed()
+    ok('crashlog.is_installed()' in ls,
+       '§1.13 __main__ 的兜底先问 is_installed()，避免和 excepthook 各弹一次窗')
+
+    # web_api：500 钩子只记录、不改响应
+    ws = read(WEB_API)
+    ok('@app.errorhandler(500)' in ws,
+       '§1.14 web_api 注册了 500 钩子（Flask 请求内的异常不会走 sys.excepthook）')
+    ok("where='http-500'" in ws,
+       '§1.15 500 记录带了来源标记 http-500')
+    # ⚠️ 必须匹配 `return err.get_response()` 这条**语句**：文档里也写着
+    #    「`err.get_response()` 返回的仍是 Flask 原本那份」，纯 `in` 检查永远绿。
+    import re as _re
+    ok(bool(_re.search(r'return\s+err\.get_response\(\)', ws)),
+       '§1.16 500 钩子 return 的就是 err.get_response()（保留 Flask 原响应，不改形状）')
+
+    # 诊断开关：没有它，这条链路只能靠「真的崩一次」来验
+    ok('--crash-test' in ls,
+       '§1.17 launcher 有 --crash-test 诊断开关（可复现地验整条链路）')
+
+
+# ============================================================================
+# §2 崩溃日志的行为（子进程真跑，用户目录先改道）
+# ============================================================================
+
+CHILD = r'''
+import os, sys, io
+sys.path.insert(0, r"%(service)s")
+import crashlog
+
+out = {}
+
+def boom():
+    raise ValueError("boom-dedup-marker")
+
+# ① 同堆栈连续两次 -> 只有第一次真写
+try:
+    boom()
+except Exception:
+    t, v, tb = sys.exc_info()
+    p1 = crashlog.record(t, v, tb, where="test")
+    p2 = crashlog.record(t, v, tb, where="test")
+out["first"] = bool(p1)
+out["second_deduped"] = (p2 is None)
+
+# ② SystemExit 不许记
+try:
+    raise SystemExit(3)
+except SystemExit:
+    t, v, tb = sys.exc_info()
+    out["systemexit_skipped"] = (crashlog.record(t, v, tb, where="test") is None)
+
+path = crashlog.log_path()
+text = io.open(path, encoding="utf-8", errors="replace").read()
+# 数「记录条数」而不是数异常字符串：异常类型+消息在**同一条记录里会出现两次**
+# （抬头那行「异常 ValueError: ...」+ 堆栈末行），拿它当计数会永远得到 2，
+# 这条断言就会变成「恒假」——恒假的断言和没写一样，只会教人忽略它。
+out["record_count"] = text.count("来源      test")
+out["marker_count"] = text.count("ValueError: boom-dedup-marker")
+out["has_paths_block"] = ("log_dir = " in text)
+out["has_os_line"] = ("系统      " in text)
+
+# ③ 轮转：把日志撑到 1 MB 以上，再记一次
+with io.open(path, "w", encoding="utf-8") as fh:
+    fh.write("x" * (crashlog.MAX_BYTES + 4096))
+try:
+    boom()
+except Exception:
+    t, v, tb = sys.exc_info()
+    crashlog.record(t, v, tb, where="rotate")
+out["rotated"] = os.path.isfile(path + ".1")
+out["new_size"] = os.path.getsize(path)
+
+for k in sorted(out):
+    print("RESULT %%s = %%s" %% (k, out[k]))
+print("LOG_PATH = " + path)
+'''
+
+
+def s2_crashlog_behavior(sections):
+    say('=== §2 崩溃日志行为（子进程，用户目录已改道） ===')
+    tmp = tempfile.mkdtemp(prefix='etym_crashlog_')
+    try:
+        code = CHILD % {'service': SERVICE}
+        env = dict(os.environ)
+        env['ETYMOLOGY_USER_DIR'] = tmp            # ← 必须先改道，再起子进程
+        env['PYTHONIOENCODING'] = 'utf-8'
+        proc = subprocess.run([sys.executable, '-c', code], env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=120)
+        out = proc.stdout.decode('utf-8', 'replace')
+        err = proc.stderr.decode('utf-8', 'replace')
+        if not ok(proc.returncode == 0,
+                  '§2.0 子进程正常结束（rc=%d）%s'
+                  % (proc.returncode, '' if proc.returncode == 0 else ' | ' + err[-300:])):
+            return
+        res = {}
+        for line in out.splitlines():
+            if line.startswith('RESULT '):
+                k, _, v = line[len('RESULT '):].partition(' = ')
+                res[k.strip()] = v.strip()
+
+        ok(res.get('first') == 'True', '§2.1 第一次记录成功写盘')
+        ok(res.get('second_deduped') == 'True',
+           '§2.2 同堆栈 60 秒内第二次被去重（返回 None）')
+        ok(res.get('marker_count') == '2',
+           '§2.3 那条异常在日志里出现 2 次（抬头 + 堆栈末行），说明**只写了 1 条记录**')
+        ok(res.get('record_count') == '1',
+           '§2.3b 去重后只剩 1 条记录（按 `来源` 行数数，本次 %s）' % res.get('record_count'))
+        ok(res.get('systemexit_skipped') == 'True',
+           '§2.4 SystemExit 不记（否则 --selftest 的退出码会被写成崩溃）')
+        ok(res.get('has_paths_block') == 'True',
+           '§2.5 日志里带四根路径（log_dir / data_root …，售后第一条要看的就是它）')
+        ok(res.get('has_os_line') == 'True',
+           '§2.6 日志里带系统版本行')
+        ok(res.get('rotated') == 'True',
+           '§2.7 超限后轮转出 crash.log.1')
+        try:
+            new_size = int(res.get('new_size') or -1)
+        except ValueError:
+            new_size = -1
+        ok(0 < new_size < 1024 * 1024,
+           '§2.8 轮转后新文件从零开始（%s 字节，< 1 MiB）' % res.get('new_size'))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+SECTIONS = [
+    ('1', s1_crashlog_wiring),
+    ('2', s2_crashlog_behavior),
+]
+
+
+def main():
+    only = None
+    argv = sys.argv[1:]
+    if '--only' in argv:
+        idx = argv.index('--only')
+        if idx + 1 < len(argv):
+            only = set(p.strip() for p in argv[idx + 1].split(','))
+    for key, func in SECTIONS:
+        if only and key not in only:
+            continue
+        func(SECTIONS)
+
+    print('')
+    print('=' * 74)
+    print('PASS %d  FAIL %d' % (PASS[0], FAIL[0]))
+    print('=' * 74)
+    return 0 if FAIL[0] == 0 else 1
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except Exception as exc:                                  # pragma: no cover
+        import traceback
+        traceback.print_exc()
+        print('!! 守卫本身崩了：%s' % exc)
+        sys.exit(1)

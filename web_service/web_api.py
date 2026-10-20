@@ -92,6 +92,9 @@ import db_switch
 #    用 AST 钉死「全工程只有 paths.py 一处」。理由：源码模式下自己推路径**永远看不出错**，
 #    打包 / 装进 Program Files 才会炸，而那时已经出不了包了。
 import paths
+# V11.81：崩溃留遗言（`web_service/crashlog.py`）。这里只用到 `record()` ——
+# 钩子本身由 `launcher.py` 在 import 本模块**之前**装好（启动期异常比请求期常见）。
+import crashlog
 # V11.68：受控翻译第 ③ 层（翻译记忆）。**唯一会写库的一层** —— 译文落成一行，
 # 下次原样返回，不再经过模型（`docs/TRANSLATION_PLAN.md` §0「受控」的字面含义）。
 # 独立小库 `data/translation_tm.db`（主库只读，不往里写），`--tm-db off` 能真关掉。
@@ -177,6 +180,25 @@ DEFAULT_LOG_DIR = paths.log_dir()
 
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
+
+
+# V11.81：请求处理里的未捕获异常 —— Flask 会自己吃掉并转成 500，
+# `sys.excepthook` 根本看不到（那正是「接口报错、日志一片安静」的原因）。
+#
+# ⚠️ 这里**只记录、不改响应**：`err.get_response()` 返回的仍是 Flask 原本那份，
+#    前端和契约测试都按原形状写（改形状会顺手把 500 的语义也改掉）。
+@app.errorhandler(500)
+def _record_http_500(err):
+    try:
+        orig = getattr(err, 'original_exception', None) or err
+        crashlog.record(getattr(orig, '__class__', type(orig)), orig,
+                        getattr(orig, '__traceback__', None), where='http-500')
+    except Exception:
+        pass
+    try:
+        return err.get_response()
+    except Exception:
+        return 'Internal Server Error', 500
 
 # V11.11：单词本后端持久化（vocab_sync 蓝图）
 try:

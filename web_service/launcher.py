@@ -4,16 +4,18 @@
 它**不碰任何业务逻辑**：只做“把环境摆对，然后按老路调 `web_api.main()`”。
 `--db` 仍然是 `argparse` 的必填项，launcher 只是替用户填上，不绕过它。
 
-## 它做的六件事（顺序有意义，不能换）
+## 它做的七件事（顺序有意义，不能换）
 
 1. `_stream_shim.ensure_streams()` —— windowed 下 `sys.stdout is None`，必须最先修；
-2. `os.environ['ETYMOLOGY_DATA_DIR'] = <exe目录>\\data` —— **必须在 import 任何
+2. `crashlog.install()` —— V11.81：接上全局异常钩子。**必须在 `import web_api` 之前**，
+   否则启动期（最容易死的那一段）的异常一条都留不下；
+3. `os.environ['ETYMOLOGY_DATA_DIR'] = <exe目录>\\data` —— **必须在 import 任何
    `web_service` 业务模块之前**。设晚了不会崩，但所有词库都会 404，
    是打包版最像“程序坏了”的一种失败（见 docs/WINDOWS_PACKAGING_PLAN.md §8.1-1）；
-3. 检查主库在不在 —— 只装了程序包、没装词库包时给人话，而不是闪退；
-4. 选端口（5099 起扫；端口上如果是**我们自己**，直接开浏览器并退出 = 单实例）；
-5. 起守护线程轮询 `/`，就绪后开默认浏览器（不用固定 sleep）；
-6. `import web_api; web_api.main()`（阻塞在 `app.run`）。
+4. 检查主库在不在 —— 只装了程序包、没装词库包时给人话，而不是闪退；
+5. 选端口（5099 起扫；端口上如果是**我们自己**，直接开浏览器并退出 = 单实例）；
+6. 起守护线程轮询 `/`，就绪后开默认浏览器（不用固定 sleep）；
+7. `import web_api; web_api.main()`（阻塞在 `app.run`）。
 
 ## 为什么在 `web_service/` 而不是 `build/windows/`
 
@@ -28,6 +30,7 @@
     EtymologyRAG.exe --port 5100      指定端口（默认从 5099 起找空位）
     EtymologyRAG.exe --no-browser     起服务但不开浏览器（调试用）
     EtymologyRAG.exe --data-dir D:\\x  临时指定词库目录（覆盖 exe 旁边的 data\\）
+    EtymologyRAG.exe --crash-test     故意抛一次异常，验证崩溃日志链路（诊断用，不对外）
 """
 from __future__ import print_function
 
@@ -45,6 +48,7 @@ _stream_shim.ensure_streams()
 
 # ② 之后才允许 import 业务模块
 import paths  # noqa: E402  （必须在 shim 之后，见文件头）
+import crashlog  # noqa: E402  （只依赖 paths，不碰业务）
 
 PORT_START = 5099
 PORT_END = 5200          # 开区间上界：5099…5199
@@ -56,7 +60,8 @@ BROWSER_TIMEOUT = 60.0
 # ============================================================================
 
 def _parse_cli(argv):
-    opts = {'port': None, 'no_browser': False, 'selftest': False, 'data_dir': None}
+    opts = {'port': None, 'no_browser': False, 'selftest': False,
+            'data_dir': None, 'crash_test': False}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -65,6 +70,9 @@ def _parse_cli(argv):
             i += 1
         elif a == '--no-browser':
             opts['no_browser'] = True
+            i += 1
+        elif a == '--crash-test':
+            opts['crash_test'] = True
             i += 1
         elif a in ('--port', '--data-dir'):
             if i + 1 >= len(argv):
@@ -86,8 +94,12 @@ def _parse_cli(argv):
 
 
 def _alert(title, text):
-    """windowed 下没有控制台，错误必须弹窗，否则用户只看到“闪一下”。"""
-    if os.name == 'nt':
+    """windowed 下没有控制台，错误必须弹窗，否则用户只看到“闪一下”。
+
+    `ETYMOLOGY_NO_DIALOG=1` 时**只写 stderr**：自动化测试 / 无人值守跑打包版用。
+    否则 `MessageBoxW` 会一直挂着等人点，脚本永远等不到返回。
+    """
+    if os.name == 'nt' and not os.environ.get('ETYMOLOGY_NO_DIALOG'):
         try:
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, text, title, 0x10)  # MB_ICONERROR
@@ -99,6 +111,13 @@ def _alert(title, text):
         sys.stderr.flush()
     except Exception:
         pass
+
+
+# ── ③ 崩溃留遗言：**模块级**接上，早于 main() 里的任何一步 ───────────────────
+#    放在这里（而不是文件顶部）是因为 notify 就是上面那个 `_alert`：
+#    函数对象在运行时已经就绪，而 import 期的语句必须等它定义完才能引用。
+#    `install()` 幂等，重复调用不会套两层 hook。
+crashlog.install(notify=_alert)
 
 
 # ============================================================================
@@ -249,8 +268,11 @@ def selftest():
     res = os.path.normcase(info['resource_root']).rstrip(os.sep) + os.sep
     data = os.path.normcase(info['data_root'])
     info['data_root_inside_internal'] = bool(info['frozen']) and data.startswith(res)
+    # V11.81：把崩溃日志的位置也打出来 —— 售后让用户发日志时，先让他跑这一条
+    info['crash_log'] = crashlog.last_log_path()
     for k in ('frozen', 'resource_root', 'data_root', 'user_dir', 'log_dir',
-              'main_db', 'main_db_exists', 'main_db_bytes', 'data_root_inside_internal'):
+              'main_db', 'main_db_exists', 'main_db_bytes', 'data_root_inside_internal',
+              'crash_log'):
         print('%-26s %s' % (k, info[k]))
     print('%-26s %s' % ('DATA_DIR_OK',
                         'OK' if info['main_db_exists'] and not info['data_root_inside_internal']
@@ -263,6 +285,11 @@ def selftest():
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     opts = _parse_cli(argv)
+
+    # V11.81：诊断开关 —— 主动抛一次，用来验证「钩子 → 写盘 → 弹窗」整条链路。
+    # 必须放在最前面（连词库都不查）：它验的就是启动期死法有没有留下遗言。
+    if opts['crash_test']:
+        raise RuntimeError('--crash-test 主动抛出的异常（诊断用，不是程序坏了）')
 
     data_dir = apply_data_dir(opts.get('data_dir'))
 
@@ -297,7 +324,7 @@ def main(argv=None):
 
 
 def _forward_argv(argv, port, main_db):
-    """构造传给 `web_api.main()` 的 argv（只去掉 launcher 自己的 4 个开关）。"""
+    """构造传给 `web_api.main()` 的 argv（只去掉 launcher 自己的 5 个开关）。"""
     passthrough = []
     skip_next = False
     for a in argv:
@@ -307,7 +334,7 @@ def _forward_argv(argv, port, main_db):
         if a in ('--port', '--data-dir'):
             skip_next = True
             continue
-        if a in ('--no-browser', '--selftest'):
+        if a in ('--no-browser', '--selftest', '--crash-test'):
             continue
         passthrough.append(a)
     return (['EtymologyRAG', '--db', main_db, '--port', str(port),
@@ -320,6 +347,9 @@ if __name__ == '__main__':
     except SystemExit:
         raise
     except Exception:
-        import traceback
-        _alert('启动失败', '启动时发生异常：\n\n%s' % traceback.format_exc()[-1200:])
+        # V11.81：钩子已装时**只让 excepthook 弹一次窗**（它带日志绝对路径）。
+        # 这里再弹一个「启动失败」就是两次窗口，用户点掉一个、另一个还在。
+        if not crashlog.is_installed():
+            import traceback
+            _alert('启动失败', '启动时发生异常：\n\n%s' % traceback.format_exc()[-1200:])
         raise
