@@ -33,7 +33,7 @@
                 tests/check_packaging.py / docs/*.md / .gitignore
                 体积：几 MB
 
-② 数据  ──► 你本机 F:\etymology-rag\data  ──► 打成「词库包」──► 用户
+② 数据  ──► 你本机 <仓库根>\data  ──► 打成「词库包」──► 用户
                 ✗ 不进 git（一个字节都不进）
 
 ③ 产物  ──► build/windows/_out/  ──► 你手动上传网盘 ──► 用户
@@ -70,7 +70,7 @@
 
 | 项 | 实测结果 | 结论 |
 |---|---|---|
-| 解释器 | `F:\etymology-rag\venv_rag\Scripts\python.exe`，**Python 3.12.10**，`AMD64` / 64 位 | ✅ 在虚拟环境里 |
+| 解释器 | `<仓库根>\venv_rag\Scripts\python.exe`，**Python 3.12.10**，`AMD64` / 64 位 | ✅ 在虚拟环境里 |
 | venv 路径 | 在仓库内 `venv_rag/`，已在 `.gitignore` | ✅ 不会误提交 |
 | **PyInstaller** | `pip show pyinstaller` → 空 | ❌ **未安装**，需 `pip install pyinstaller` 进 `venv_rag` |
 | **Inno Setup 6** | `C:\Program Files (x86)\Inno Setup 6\ISCC.exe` 不存在 | ❌ **未安装**，需下载安装（约 5 MB） |
@@ -324,7 +324,7 @@ exe = EXE(..., console=False, icon='app.ico',
 开发调试时只要程序包 + 一个指向开发库的环境变量：
 
 ```
-set ETYMOLOGY_DATA_DIR=F:\etymology-rag\data
+set ETYMOLOGY_DATA_DIR=<仓库根>\data
 ```
 
 就能在"程序是打包版、数据是仓库里那份"的混合状态下测真实路径，**一个字节都不用拷**。
@@ -333,7 +333,7 @@ set ETYMOLOGY_DATA_DIR=F:\etymology-rag\data
 指到开发库（`mklink /J`，不需要管理员权限）：
 
 ```
-mklink /J build\windows\_out\EtymologyRAG\data F:\etymology-rag\data
+mklink /J build\windows\_out\EtymologyRAG\data <仓库根>\data
 ```
 
 > 注意：junction 只用于本机验证，**绝不能进安装包**（Inno 会把 4.5 GB 老老实实压进去，
@@ -445,7 +445,7 @@ data/collocations.db           → ('delete',)
 > 而这件事在开发机上**完全看不出来**（开发机上两个库本来就是自己的）。
 
 这就是 §2 里把这两个文件列进黑名单的原因。数据外挂之后，这个风险**没有变小反而更近**：
-`{app}\data` 就是 `F:/etymology-rag/data` 的原样拷贝，一个 `xcopy /E` 就把它们带进去了。
+`{app}\data` 就是 `<仓库根>/data` 的原样拷贝，一个 `xcopy /E` 就把它们带进去了。
 
 ### 4.5 `%APPDATA%` 还是 `%LOCALAPPDATA%`
 
@@ -837,3 +837,79 @@ end;
    我倾向**回主干**做一个更正规的版本表，而不是在打包分支加 sidecar。
 2. **前端 CDN**（§8.3-13）—— 要不要我现在切回主干先修掉？修完 merge 过来，
    否则打包出来是个"断网白屏"的桌面版，装它没有意义。
+
+---
+
+## 12. 落地记录（2026-10-21 实测，不是估计）
+
+§7 的第 1～6 项已经写完并跑通，第 7 项（`check_packaging.py`）还没做。
+
+### 12.1 实际数字（全部是这台机器上跑出来的）
+
+| 项 | 估计值（本文件 §2/§6） | **实测** |
+|---|---|---|
+| PyInstaller 构建耗时 | — | **52.6 s** |
+| onedir 产物 | ≈ 55 MB | **28 MB**（`_internal` 20 MB） |
+| 程序安装包 | ≈ 25–30 MB | **14.9 MB**（lzma2/max，编译 9.6 s） |
+| exe 版本资源 | 待定 | **`11.79`**，由 `.spec` 从 `app.js` 的 `APP_VERSION` 生成 |
+
+### 12.2 打包版实测（不是"应该能跑"）
+
+```
+EtymologyRAG.exe --selftest
+  frozen                     True
+  resource_root              ...\_out\EtymologyRAG\_internal
+  data_root                  ...\_out\EtymologyRAG\data          ← 在 _internal 之外 ✓
+  main_db_exists             True（4,533,858,304 B）
+  DATA_DIR_OK                OK
+```
+
+真起服务（`--port 5200 --no-browser`）后：
+
+| 端点 | 结果 |
+|---|---|
+| `GET /` | 200 |
+| `GET /api/word/test` | 200，返回完整词条 JSON（读的是外挂词库） |
+| `GET /api/search?q=etymology` | 200，`{"words":["etymology","etymologyless"]}` |
+| `GET /api/ai/status` | 200，`active=local`，带完整 `chain` |
+
+### 12.3 词库包的隐私白名单是**验证过的**，不是"看着像"
+
+真编译 4.5 GB 太慢，所以造了一份 1 KB × 9 的桩目录，**并且故意在里面放了
+`vocab_user.db` 和 `translation_tm.db`**，再编译一次。结果清单里只有：
+
+```
+unified_db\vocabulary.db
+ecdict.db / collocations.db / word_family.db / oewn.db
+wordfreq.db / cmudict.db / polarity.db / degree_scale.db
+DATA_VERSION.json
+```
+
+两个"绝不能带"的文件**一次都没出现** —— 白名单制在真实编译里成立。
+
+### 12.4 程序包也验证了"不会把词库带进去"
+
+编译程序包时，`_out\EtymologyRAG\data` 还挂着一个指向 4.5 GB 仓库词库的目录联接，
+产物仍然只有 **14.9 MB** —— 说明 `Excludes: "data\*"` 这条兜底是真的在起作用。
+
+### 12.5 这一轮踩到的三个坑（都已在代码里注释）
+
+1. **`.iss` 的续行不能以 `#` 开头。**
+   `MsgBox('…' + #13#10 +` 折行后第二行以 `#13#10` 起头，ISPP 把行首 `#` 当成预处理器指令，
+   报 `Unknown preprocessor directive.X`，而且**报的是折行后那一行**，看着像语法没错的地方。
+   → 判据：`grep -n "^[[:space:]]*#" *.iss`，除 `#define/#if/#error` 外必须为空。
+2. **`.iss` 必须是 UTF-8 **带 BOM**。** 不带 BOM 时 Inno 6 按 ANSI 读，中文全变乱码
+   （而编译不一定报错）。
+3. **窗口版 exe 从终端启动时 `sys.stdout` 不是 `None`**（终端/管道给了有效句柄），
+   所以 `--selftest` 在 bash 里能直接看到输出；**双击**运行时才会走 `console.log`。
+   排查"双击没反应"要看 `%LOCALAPPDATA%\EtymologyRAG\logs\console.log`。
+
+### 12.6 还没做的（下一步）
+
+| # | 事 | 为什么还没做 |
+|---|---|---|
+| 1 | `tests/check_packaging.py`（7 节） | 需要先有产物才能写"断言产物形状"的检查 |
+| 2 | 词库包**真**编译（4.5 GB） | 预计 5–15 分钟 + 3 GB 磁盘，出包时再跑一次即可 |
+| 3 | `build/windows/build.ps1` 一把梭 | 目前两条命令够用，等 check_packaging 写完一起做 |
+| 4 | `DATA_VERSION.json` 生成脚本 | 归属待定（见 §10 末尾），倾向回主干做 |
+| 5 | 托盘退出 | 第一版先用"任务管理器 + README 说明"，见 §5.4 |

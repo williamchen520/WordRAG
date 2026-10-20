@@ -95,6 +95,21 @@ def service_dir():
     return _THIS_DIR
 
 
+def app_dir():
+    """**`EtymologyRAG.exe` 所在目录**（`_internal/` 的上一级）。
+
+    源码运行时返回仓库根，方便 `python web_service/launcher.py` 直接跑。
+
+    V11.80 新增：桌面版要把词库放在 exe 旁边（`{app}\\data`），而不是 `_internal` 里
+    —— 这样换库不用重打 exe。launcher 用它算 `ETYMOLOGY_DATA_DIR`。
+    本函数**不新增** `__file__` 推导：复用模块级 `_THIS_DIR` 与 `sys.executable`，
+    所以 `check_paths.py` §1.2「全工程恰好 1 处 `abspath(__file__)`」不受影响。
+    """
+    if _frozen():
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(_THIS_DIR)
+
+
 def resource_path(*parts):
     """在资源根下拼一个路径：`resource_path('rules', 'x.json')`。"""
     return os.path.join(resource_root(), *parts)
