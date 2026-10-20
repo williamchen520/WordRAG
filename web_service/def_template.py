@@ -46,46 +46,20 @@
 
 import re
 
+from glossary import LABELS
+
 # ---------------------------------------------------------------- 前置标签
 # 释义开头可能有 `(obsolete)` / `(transitive)` 这类语域标签。
 # 实测全库模板条目里带标签的只占 2.14%，且标签取值有 13,966 种
 # （很多根本不是标签：`(s)`、`(“language”)`、`(without a council)`）——
 # 所以这里**只认一张白名单**，白名单外的标签一律不认、整条返回 None（交 MT）。
 # 宁可漏，不许猜（铁律 15）。
-LABELS = {
-    'obsolete': '废弃',
-    'archaic': '古旧',
-    'dated': '过时',
-    'historical': '历史',
-    'rare': '罕用',
-    'uncommon': '罕用',
-    'nonstandard': '非标准',
-    'informal': '口语',
-    'colloquial': '口语',
-    'slang': '俚语',
-    'transitive': '及物',
-    'intransitive': '不及物',
-    'figurative': '比喻',
-    'figuratively': '比喻',
-    'literally': '字面上',
-    'by extension': '引申',
-    'chiefly': '主要用于',
-    'dialectal': '方言',
-    'poetic': '诗歌',
-    'humorous': '诙谐',
-    'derogatory': '贬义',
-    'offensive': '冒犯',
-    'vulgar': '粗俗',
-    'euphemistic': '委婉',
-    'medicine': '医学',
-    'law': '法律',
-    'nautical': '航海',
-    'military': '军事',
-    'chemistry': '化学',
-    'biology': '生物学',
-    'computing': '计算机',
-    'grammar': '语法',
-}
+#
+# 表本身从 V11.66 起只有一份，在 `web_service/glossary.json`（JSON 进仓库、可 diff），
+# 由 `glossary.py` 读进来。这里取的是它的 **`labels` 区，取值与 V11.64 逐字相同**；
+# 术语表（① 层）用的 `terms` 区本层**不认** —— 本层要靠标签决定「整句能不能译」，
+# 放宽会改变 V11.64 已测的覆盖，而术语表只换一个括号、改错的影响面小得多。
+# 守卫 `tests/check_glossary.py` §2 会独立比对这份 32 条不许变。
 
 # ---------------------------------------------------------------- 语言名
 # 只收 `tests/measure_template_patterns.py` §2 里**实测出现**的语言名，

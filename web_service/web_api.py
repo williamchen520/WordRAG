@@ -65,6 +65,10 @@ import cooccurrence as cooccurrence_query   # V11.45 共现网络（**不新建�
 # V11.64：受控翻译第 ② 层（释义模板）。纯函数、不查库、不联网 —— 命中即固定译法，
 # 命中后 MT **不得**覆盖（判据 5）。规则表**唯一一份**在这个模块里，前端不存第二份。
 import def_template
+# V11.66：受控翻译第 ① 层（术语表）。同样不查库不联网；表本身只有一份，
+# 在 `web_service/glossary.json`（`def_template.LABELS` 也从那里取）。
+# 它是**滤镜**不是闸门：不决定「要不要翻」，只决定括号里写什么。
+import glossary
 # V11.60：小库开关的**唯一**三态实现（未设置 / 关闭 / 指定）。
 # 以前这里用 `if raw != 'off': set_xxx(raw or 默认路径)` —— 传 off 时是**跳过 setter**，
 # 查询模块里的 `_DB` 仍是 None，而 `db_path()` 用 `_DB or _default_db()` 退回默认路径，
@@ -87,7 +91,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.65'
+API_VERSION = 'V11.66'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -580,20 +584,22 @@ def api_word_full_network(word):
 def api_translate():
     """翻译（英文→中文）。
 
-    四层，**下面是运行时顺序**；括号里是 `docs/TRANSLATION_PLAN.md` 的层号
-    （文档按「谁控制」编号，不按先后 —— ①b 排在 ② 之后，理由见那一行的说明）：
+    五层，**下面是运行时顺序**；括号里是 `docs/TRANSLATION_PLAN.md` 的层号
+    （文档按「谁控制」编号，不按先后 —— ①b / ① 都排在 ② 之后，理由见那一行的说明）：
 
         1. 模板层（V11.64，文档 ②）       `plural of pie` → 「pie 的复数」，**不查库不联网**
         2. 词条直查（V11.65，文档 ①b）    `hood` → ECDICT 的中文，**只在整条输入恰好是词条时**
-        3. MT（模型）                     任意句子
-        4. 迷你词典（V11.19）             只在 3 也失败、且**真的收录**时兜底
+        3. 术语表滤镜（V11.66，文档 ①）    `(law)` → 「（法律）」，**不决定要不要翻**，只决定括号里写什么
+        4. MT（模型）                     任意句子（3 命中时送进去的是**去掉标签**的英文）
+        5. 迷你词典（V11.19）             只在 4 也失败、且**真的收录**时兜底
 
     为什么 1 排在 2 前面（尽管文档编号反着）：两层实测重叠 **0 条**，顺序不影响今天的
     任何输入；但模板的译文是我们自己校准、能改的，ECDICT 是外部数据、错了只能等上游 ——
-    真撞上时让**能改的那个**赢。
+    真撞上时让**能改的那个**赢。3 包着 4（不是并列），因为它是滤镜：过一遍就还给 MT。
 
-    1/2 命中时 3 **根本不会被调用**（判据 5，守卫 §6 / `check_dict_layer` §6 用
-    「一被调用就抛异常」的桩证明）。数据库优先：能查到的绝不生成。
+    1/2 命中时 4 **根本不会被调用**（判据 5，守卫 §6 / `check_dict_layer` §6 用
+    「一被调用就抛异常」的桩证明）；3 命中且整条只有一个括号时 4 也不会被调用
+    （`check_glossary` §5）。数据库优先：能查到的绝不生成，该固定的绝不交给模型。
 
     V11.19 修复用户报的「英文翻译不出中文」：
         旧实现在 AI 翻译失败时（最常见的是 Ollama 冷启动超时）会静默退回一个
@@ -631,6 +637,7 @@ def api_translate():
     #
     # 只在 en→zh 时生效：其它语言对模板没有意义，硬套中文会是静默错译。
     # ------------------------------------------------------------------
+    gplan = None
     if str(source_lang).lower().startswith('en') and str(target_lang).lower().startswith('zh'):
         tpl = def_template.render(text)
         if tpl:
@@ -673,6 +680,23 @@ def api_translate():
         if db_switch.is_down(why):
             app.logger.warning('ECDICT 词表层不可用（%s），单词语义将全部走 MT' % why)
 
+        # --------------------------------------------------------------
+        # 术语表层（V11.66，文档层号 ①）—— **滤镜**，不是闸门
+        #
+        # `(law) A formal accusation…` 里的 `(law)` 必须是固定的「（法律）」，
+        # 不能每次由模型改写（实测它会写成「（法律上而言）」「（法律方面）」）。
+        # 但它**不决定要不要翻** —— 整句照样要译，只是括号里那个词由我们定。
+        # 对照：上面 ①b 词条直查是闸门（命中就整条返回、不生成）。
+        #
+        # 机制为什么不是「换占位符」：实测六种令牌形态上限只有 5/8，
+        # 且丢失是静默的（`tests/probe_glossary_token.py`）。现在改成确定性做法：
+        # 把标签整个删掉 → 整句送 MT → 把固定中文按首/尾拼回去。
+        # 代价（已知、已报数）：句中标签会被移到句末，全库 1,027 / 1,784 条。
+        # 为什么不做「按标签切段」：残句单独送翻会选错词义（`plant` → 「植物」），
+        # 实测见 `tests/probe_glossary_splice.py`。详细取舍写在 `glossary.py` 头部。
+        # --------------------------------------------------------------
+        gplan = glossary.plan(text)
+
     # 优先使用AI大模型翻译
     # V11.3 修复：V11.1 切到本地 Ollama 后不再需要 api_key，但这里仍用
     # `AI_HELPER.api_key` 作守卫，导致条件恒为 False、AI 翻译从未生效，
@@ -681,16 +705,32 @@ def api_translate():
     ai_error = None
     if AI_HELPER is not None:
         try:
-            translation = AI_HELPER.translate(text, source_lang=source_lang, target_lang=target_lang)
-            # 如果翻译结果不是错误提示，就返回AI翻译结果
-            if translation and not translation.startswith('⚠️'):
+            if gplan is not None and not gplan['masked']:
+                # 整条输入只有一个括号（`(law)` 这种）：没有散文要翻，
+                # MT **不该被调用**（判据 5 在这一层的边界情形）。
                 return jsonify({
                     'original': text,
-                    'translation': translation,
+                    'translation': gplan['zh'],
+                    'source': 'glossary',
+                    'glossary': [gplan['term']],
+                    'success': True
+                })
+            # 术语表命中时送 MT 的是**去掉标签**的英文（滤镜），不是原文
+            mt_input = gplan['masked'] if gplan is not None else text
+            translation = AI_HELPER.translate(mt_input, source_lang=source_lang, target_lang=target_lang)
+            # 如果翻译结果不是错误提示，就返回AI翻译结果
+            if translation and not translation.startswith('⚠️'):
+                body = {
+                    'original': text,
+                    'translation': glossary.compose(gplan, translation) if gplan is not None else translation,
                     'source': 'ai_qwen',
                     'model': AI_HELPER.model,
                     'success': True
-                })
+                }
+                if gplan is not None:
+                    # 让「这一条被术语表改过」在响应里看得见，不用猜（铁律 2）
+                    body['glossary'] = [gplan['term']]
+                return jsonify(body)
             # 如果是错误提示，记录日志，继续尝试迷你词典兜底
             ai_error = translation or 'AI 返回了空翻译'
             app.logger.warning(f'AI翻译失败（不再用原文冒充译文）: {ai_error}')
