@@ -116,10 +116,19 @@ except ImportError:
     TRANSLATE_TIMEOUT = None
     TRANSLATE_KEEP_ALIVE = None
 
+# V11.78：AI 模式 / 后端（三种模式兼容）
+# ---------------------------------------------------------------
+# 这两个模块是**唯一**的型号与出网实现：
+#   ai.config    —— 四态模式 + ai.json + 命令行优先级
+#   ai.providers —— off / local / online 三个后端 + 降级链
+# 本文件只负责「把配置解析好、把状态报出去」，不拼 URL、不认厂商。
+import ai as ai_layer
+from ai import config as ai_config
+
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.77'
+API_VERSION = 'V11.78'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -216,6 +225,11 @@ FAMILY_DB_PATH = None
 
 # 全局 AI 助手实例
 AI_HELPER = None
+
+# V11.78：AI 配置（四态模式 + 在线配置）+ 它来自哪个文件
+# `main()` 里写入；`/api/ai/config` POST 之后也会替换这两个（不重启服务）
+AI_CONFIG = None
+AI_CONFIG_PATH = None
 
 # ============================================================================
 # 日志配置
@@ -671,6 +685,59 @@ def _warn_tm_down_once(why):
                        '且这次进程内只提示这一遍' % why)
 
 
+# ============================================================================
+# V11.78：翻译路径上三处「问 AI 助手一个问题」
+# ----------------------------------------------------------------------------
+# 为什么单独抽成函数（而不是到处 `AI_HELPER.xxx`）：
+#
+#   1. **只有一个判据**。「这次要不要调 MT」在翻译路径上只能有一个答案，
+#      写三次 `AI_HELPER.xxx` 就有三次分叉的机会（V11.3 就是这么出的事：
+#      守卫读 `api_key`，其它地方读 `is not None`）。
+#   2. **AI 助手对本模块是鸭子类型**。守卫会把 `AI_HELPER` 换成一个只实现
+#      `translate()` 的桩 —— 那正是「一个能翻译的后端」的最小表达。
+#      生产实现 `AIHelper` 有全套方法，但这里不该假设传进来的一定是完整对象。
+#   3. 兜底方向必须**保守**：没有 `ai_available` 就当「可用」（否则桩永远翻不了译，
+#      守卫会被迫长成生产类的复制品）；没有 `ai_block` 就**不报** `ai` 块
+#      （宁可不报，也不编一个状态出来）。
+# ============================================================================
+def _ai_available():
+    """现在有没有可用后端（`off` / 全部探活失败都是 False）。"""
+    if AI_HELPER is None:
+        return False
+    fn = getattr(AI_HELPER, 'ai_available', None)
+    if fn is None:
+        return True                  # 鸭子类型：只实现 translate 的桩 = 可用
+    try:
+        return bool(fn())
+    except Exception as exc:         # 探活自己炸了也不许把翻译变成 500
+        app.logger.warning('AI 可用性判断失败（%s）—— 按不可用处理' % exc)
+        return False
+
+
+def _ai_model():
+    """生成这段译文的模型名（写进翻译记忆用）。
+
+    `active_model` 是**运行期真实值**（降级到在线时不是本地模型名）；
+    老桩没有这个属性时退回它自己的 `model` 字段。
+    """
+    if AI_HELPER is None:
+        return None
+    return getattr(AI_HELPER, 'active_model', None) or getattr(AI_HELPER, 'model', None)
+
+
+def _ai_block():
+    """响应里的 `ai` 块（没有就返回 None，调用方不塞这个字段）。"""
+    if AI_HELPER is None:
+        return None
+    fn = getattr(AI_HELPER, 'ai_block', None)
+    if not callable(fn):
+        return None
+    try:
+        return fn()
+    except Exception:
+        return None
+
+
 @app.route('/api/translate', methods=['POST'])
 def api_translate():
     """翻译（英文→中文）。
@@ -827,13 +894,15 @@ def api_translate():
     # V11.3 修复：V11.1 切到本地 Ollama 后不再需要 api_key，但这里仍用
     # `AI_HELPER.api_key` 作守卫，导致条件恒为 False、AI 翻译从未生效，
     # 一直静默退回下面那个只有几十个单词的迷你词典（句子原样返回英文）。
-    # 与 /api/ask 保持一致，改为只判断 AI_HELPER 是否可用。
+    # 与 /api/ask 保持一致，改为只判断「有没有可用后端」（V11.78：`_ai_available()`）。
     ai_error = None
     if AI_HELPER is not None:
         try:
             if gplan is not None and not gplan['masked']:
                 # 整条输入只有一个括号（`(law)` 这种）：没有散文要翻，
                 # MT **不该被调用**（判据 5 在这一层的边界情形）。
+                # ⚠️ V11.78：这一层**不需要 AI**，所以放在可用性判断之前 ——
+                #    无 AI 模式下 `(law)` 仍然要给「（法律）」。
                 translate_ledger.hit('glossary')
                 return jsonify({
                     'original': text,
@@ -842,15 +911,25 @@ def api_translate():
                     'glossary': [gplan['term']],
                     'success': True
                 })
-            # 术语表命中时送 MT 的是**去掉标签**的英文（滤镜），不是原文
-            mt_input = gplan['masked'] if gplan is not None else text
-            # 计时用 try/finally：抛异常也要记 —— 超时/报错是**真实占用**，
-            # 只统计「成功的调用」会让账本上的 MT 耗时永远好看，那是假数据。
-            _mt_t0 = time.time()
-            try:
-                translation = AI_HELPER.translate(mt_input, source_lang=source_lang, target_lang=target_lang)
-            finally:
-                translate_ledger.note_mt((time.time() - _mt_t0) * 1000)
+            # V11.78：无 AI 模式 / 后端全挂时**根本不进模型**。
+            # 以前会去调 Ollama、等一次超时，然后把 ⚠️ 文案当 `ai_error` 往下走 ——
+            # 结果一样是 503，但每次翻译白等 120 秒，日志里还看不出「只是没开 AI」。
+            if not _ai_available():
+                ai_error = ('当前为无 AI 模式（未启用任何模型后端）：'
+                            '只走了受控层 / 术语表 / 翻译记忆 / 迷你词典')
+                # 落到下面的迷你词典与 503，**不写翻译记忆**（见 tm_store 纪律 1）
+                translation = None
+            else:
+                # 术语表命中时送 MT 的是**去掉标签**的英文（滤镜），不是原文
+                mt_input = gplan['masked'] if gplan is not None else text
+                # 计时用 try/finally：抛异常也要记 —— 超时/报错是**真实占用**，
+                # 只统计「成功的调用」会让账本上的 MT 耗时永远好看，那是假数据。
+                _mt_t0 = time.time()
+                try:
+                    translation = AI_HELPER.translate(
+                        mt_input, source_lang=source_lang, target_lang=target_lang)
+                finally:
+                    translate_ledger.note_mt((time.time() - _mt_t0) * 1000)
             # 如果翻译结果不是错误提示，就返回AI翻译结果
             if translation and not translation.startswith('⚠️'):
                 # 受控层拼装**只做一次**，写回与响应共用同一个值 —— 否则「库里存的」
@@ -860,7 +939,7 @@ def api_translate():
                 # 下面的迷你词典兜底是 V11.19 的降级路径，**不写** —— 降级一旦落库
                 # 就变成永久（下次再也不重试真 MT），见 `tm_store.py` 模块头纪律 1。
                 stored, why = tm_store.remember(
-                    text, final, 'ai_qwen', model=AI_HELPER.model,
+                    text, final, 'ai_qwen', model=_ai_model(),
                     glossary_term=(gplan['term'] if gplan is not None else None))
                 if not stored:
                     if why in ('db-off', 'db-missing', 'db-broken'):
@@ -872,7 +951,8 @@ def api_translate():
                     'original': text,
                     'translation': final,
                     'source': 'ai_qwen',
-                    'model': AI_HELPER.model,
+                    # V11.78：记的是**真正生成它的模型**（降级到在线时不是本地模型名）
+                    'model': _ai_model(),
                     'stored': stored,      # 这一条有没有真的落库（能标不删）
                     'success': True
                 }
@@ -882,13 +962,19 @@ def api_translate():
                 translate_ledger.hit('mt')
                 return jsonify(body)
             # 如果是错误提示，记录日志，继续尝试迷你词典兜底
-            ai_error = translation or 'AI 返回了空翻译'
+            # ⚠️ 不许写成 `ai_error = translation or 'AI 返回了空翻译'`：
+            #    无 AI 模式那条路径 translation 是 None，`ai_error` 早就有原因了，
+            #    再赋一次会把「无 AI 模式」覆盖成「空翻译」（实测踩过）。
+            if translation:
+                ai_error = translation
+            elif not ai_error:
+                ai_error = 'AI 返回了空翻译'
             app.logger.warning(f'AI翻译失败（不再用原文冒充译文）: {ai_error}')
         except Exception as e:
             ai_error = f'{type(e).__name__}: {str(e)}'
             app.logger.error(f'AI翻译异常（不再用原文冒充译文）: {ai_error}')
     else:
-        ai_error = 'AI 助手未启用（Ollama / ai_helper 不可用）'
+        ai_error = 'AI 模块导入失败（ai_helper 不可用）—— 这不是「无 AI 模式」，请看启动日志'
 
     # 迷你词典兜底：只在**真的收录**这个词时返回（这是真译文）
     hit = _MINI_TRANSLATIONS.get(text.strip().lower())
@@ -903,14 +989,21 @@ def api_translate():
 
     # 没命中：如实报失败，绝不把英文原文塞进 translation 字段
     app.logger.warning(f'翻译失败且迷你词典无此词条: {text[:60]!r}')
-    translate_ledger.hit('fail')
-    return jsonify({
+    body = {
         'original': text,
         'translation': '',
         'source': 'unavailable',
         'success': False,
         'error': ai_error or '翻译服务暂不可用',
-    }), 503
+    }
+    # V11.78：503 的**原因**也要能在 JSON 里区分「没开 AI」和「AI 挂了」
+    _block = _ai_block()
+    if _block is not None:
+        body['ai'] = _block
+    # ⚠️ hit() 必须紧贴 return：账本守卫 `check_translate_ledger` §7.3 只看
+    #    前一两条语句里有没有 `hit()`（把「顺手加的一行代码」当成漏记）。
+    translate_ledger.hit('fail')
+    return jsonify(body), 503
 
 
 @app.route('/api/translate/stats', methods=['GET'])
@@ -1935,10 +2028,21 @@ def api_calculate_layout():
 
 @app.route('/api/ask', methods=['POST'])
 def api_ask():
-    """AI 智能问答（V11.2：基于本地 Ollama + 引用来源 + 构词法分析）"""
+    """AI 智能问答（V11.78：无 AI 时**仍然返回库内数据**）
+
+    V11.78 之前这里是 `if AI_HELPER is None: 400` —— 于是「没接 AI」等于
+    「连数据库都不给查」。现在两种「没有 AI」要分开：
+
+        `AI_HELPER is None`  -> ai_helper 导入失败（代码/依赖坏了）→ 400
+        `ai.enabled == False` -> 模式 off 或后端全挂（**正常状态**）→ 200 + 库内数据
+
+    后者返回 `answer: None` + `answer_available: false` + `ai` 块，
+    而 `citations` / `morphology` / `keywords` 一个不少。
+    """
     if AI_HELPER is None:
         return jsonify({
-            'error': 'AI 功能未启用（ai_helper 未能导入）。请确认已安装 requests，且 Ollama 服务可用'
+            'error': 'AI 模块导入失败（ai_helper 不可用），这不是「无 AI 模式」。'
+                     '请看启动日志里的 ImportError。'
         }), 400
 
     try:
@@ -1950,7 +2054,7 @@ def api_ask():
         if not question:
             return jsonify({'error': '问题不能为空'}), 400
 
-        # 调用 AI 助手回答问题
+        # 调用 AI 助手回答问题（无 AI 时它自己降级成「只给库内数据」）
         result = AI_HELPER.ask(question)
 
         return jsonify(result)
@@ -1961,10 +2065,11 @@ def api_ask():
 
 @app.route('/api/analyze_morphology', methods=['POST'])
 def api_analyze_morphology():
-    """基于分类槽的构词法分析（V11.1：核心功能，接本地 Ollama）"""
+    """基于分类槽的构词法分析（V11.78：无 AI 时给槽位与同槽词，不给 AI 分析）"""
     if AI_HELPER is None:
         return jsonify({
-            'error': 'AI 功能未启用（ai_helper 未能导入）。请确认已安装 requests，且 Ollama 服务可用'
+            'error': 'AI 模块导入失败（ai_helper 不可用），这不是「无 AI 模式」。'
+                     '请看启动日志里的 ImportError。'
         }), 400
 
     try:
@@ -2095,6 +2200,16 @@ def start_warmup():
             _WARMUP['state'] = 'unavailable'
             _WARMUP['error'] = 'AIHelper 未加载（ai_helper.py 导入失败）'
         return None
+    # V11.78：预热只对**本地**模型有意义。`off` / 纯在线模式下没有本地模型，
+    # 硬跑一次只会得到一条 `failed` 状态 —— 那会让人以为「预热坏了」。
+    _local = next((p for p in AI_HELPER.chain if p.name == 'local'), None)
+    if _local is None or not _local.configured():
+        with _WARMUP_LOCK:
+            _WARMUP['switch'] = WARM_TRANSLATE
+            _WARMUP['state'] = 'unavailable'
+            _WARMUP['error'] = ('当前模式（%s）没有本地模型，无需预热'
+                                % (AI_CONFIG.mode if AI_CONFIG else 'off'))
+        return None
     with _WARMUP_LOCK:
         if _warmup_thread is not None:
             return _warmup_thread
@@ -2112,28 +2227,222 @@ def start_warmup():
     return t
 
 
-@app.route('/api/ai/status')
-def api_ai_status():
-    """查询 AI 功能状态（V11.1：后端切换到本地 Ollama；V11.70：+ 预热状态）
+def _ai_status_payload(refresh=False):
+    """AI 状态的**唯一**组装处（`/api/ai/status` 与 `/api/ai/config` POST 共用）。
 
-    V11.76：删掉 `api_key_configured`。它读的是 `AIHelper.api_key` —— 那个字段
+    V11.76 删掉 `api_key_configured`：它读的是 `AIHelper.api_key` —— 那个字段
     自 V11.1 起**从未参与过任何请求**，于是这个字段只有两种取值：
-    传了 `--api-key`（死参数）= true，没传 = false。两种情况都与"AI 能不能用"无关，
-    前端/文档据此给出的建议全是错的。宁可不报，也不报一个假信号。
+    传了 `--api-key`（死参数）= true，没传 = false。两种情况都与"AI 能不能用"无关。
 
-    ⚠️ 仍然**只报配置、不探活**（真实可达性要打一次 `GET /api/tags`）。
-    这条留给 Provider 抽象那一版一起做 —— 半探活（探了但不判降级）比不探更误导。
+    V11.78 补上**真探活**：以前只报配置（"base_url 写着 11434" 就算启用），
+    而 Ollama 没开的时候用户看到的是「AI 已启用」，点一下等 120 秒超时。
+    现在是 `GET /api/tags` / `GET /v1/models` 的**实际结果**，带 10 秒缓存
+    （前端一进页面就打这个接口，不快不行）。
     """
-    return jsonify({
-        'enabled': AI_HELPER is not None,
-        'model': AI_HELPER.model if AI_HELPER else None,
-        'backend': 'ollama' if AI_HELPER else None,
-        'ollama_base': AI_HELPER.ollama_base if AI_HELPER else None,
-        # 本机 Ollama 不需要鉴权；在线模式接入后由 Provider 自己声明。
-        'auth_required': False,
+    cfg = AI_CONFIG
+    if AI_HELPER is None:
+        # 导入失败：连配置对象都可能没有。形状要和正常路径**一致**，
+        # 否则前端要写两套判据（那正是「两个真相」的开始）。
+        return {
+            'mode': 'off' if cfg is None else cfg.mode,
+            'mode_source': 'default' if cfg is None else cfg.origin_of('mode'),
+            'active': 'off',
+            'enabled': False,
+            'model': None,
+            'backend': None,
+            'ollama_base': None,
+            'degraded': True,
+            'degrade_reason': 'ai_helper 导入失败，AI 能力不可用',
+            'chain': [],
+            'auth_required': False,
+            'config_path': AI_CONFIG_PATH,
+            'notes': ['ai_helper 模块导入失败（见启动日志）'],
+            'probe': {'cached': False},
+            'warmup': warmup_snapshot(),
+        }
+
+    res = AI_HELPER.resolution(refresh=refresh)
+    data = res.to_dict()
+    online_configured = bool(cfg and cfg.online_configured())
+    return {
+        # ---- 模式与真实生效者 ----
+        'mode': data['mode'],
+        'mode_source': cfg.origin_of('mode') if cfg else 'default',
+        'active': data['active'],
+        'enabled': data['enabled'],
+        'model': data['model'],
+        # `backend` 保留旧名字（前端/文档已在用），值 = 生效的后端名
+        'backend': data['active'] if data['enabled'] else None,
+        'ollama_base': (cfg.local_base if cfg else None),
+        # ---- 降级必须报出来（静默降级是本项目反复踩的坑）----
+        'degraded': data['degraded'],
+        'degrade_reason': data['reason'],
+        # ---- 链：每个后端**实际探活**的结果，不是配置回显 ----
+        'chain': data['chain'],
+        'auth_required': bool(online_configured and data['active'] == 'online'),
+        'online': {
+            'configured': online_configured,
+            'base_url': cfg.online_base if cfg else '',
+            'model': cfg.online_model if cfg else '',
+            # ⚠️ 只报「有没有」，不报 key 本身（连长度都不报）
+            'key_set': bool(cfg and cfg.key_set()),
+        } if cfg else {'configured': False, 'base_url': '', 'model': '', 'key_set': False},
+        'config_path': AI_CONFIG_PATH,
+        'notes': list(cfg.notes) if cfg else [],
+        'probe': {'cached': data['cached'], 'at': data['probed_at']},
         # V11.70：`ready` 之前，「翻译慢」这件事是**可解释**的，不用再靠猜
         'warmup': warmup_snapshot(),
-    })
+    }
+
+
+@app.route('/api/ai/status')
+def api_ai_status():
+    """查询 AI 状态（V11.78：四态模式 + 真探活 + 降级链）。
+
+    Query:
+        refresh=1  跳过 10 秒探活缓存（设置界面点「测试连接」时用）
+    """
+    refresh = request.args.get('refresh') in ('1', 'true', 'yes')
+    return jsonify(_ai_status_payload(refresh=refresh))
+
+
+# ============================================================================
+# V11.78：AI 设置的后端接口
+# ----------------------------------------------------------------------------
+# 本版**只做后端**：前端那个「AI 设置」按钮按用户要求留到下一版（先设计）。
+# 这里先把契约定下来，免得界面落地时又反过来改接口：
+#
+#     GET  /api/ai/config  -> 脱敏配置（模式 / 本地 / 在线 / key 是否已配）
+#     POST /api/ai/config  -> 改模式或在线配置，**立刻生效、不用重启**
+#
+# 安全两条：
+#   1. key **只写不读**；`clear_key: true` 才清除。
+#   2. POST 只接受**本机**请求。服务默认只听 127.0.0.1，但用户可以 `--host 0.0.0.0`
+#      —— 那时局域网里的任何人都能改你的 key 指向（把 base_url 换成他的服务器
+#      就等于拿走你所有提问内容）。这一条不是洁癖，是泄漏面。
+# ============================================================================
+def _is_loopback_addr(addr):
+    """这个来源地址算不算「本机」。
+
+    `request.remote_addr` 在 Flask 里是字符串（IPv4 / IPv6 / None）。
+    `::1` 与 `127.0.0.1` 都要认；`::ffff:127.0.0.1` 是 IPv4-mapped，也要认。
+    """
+    if not addr:
+        return False
+    text = str(addr).strip().lower()
+    if text in ('127.0.0.1', '::1', 'localhost'):
+        return True
+    if text.startswith('::ffff:'):
+        text = text[len('::ffff:'):]
+    return text.startswith('127.')
+
+
+@app.route('/api/ai/config', methods=['GET'])
+def api_ai_config_get():
+    """读脱敏配置（**永不回显 key**）。"""
+    if AI_CONFIG is None:
+        return jsonify({'error': 'AI 配置尚未初始化（服务可能未通过 main() 启动）'}), 503
+    payload = AI_CONFIG.describe()
+    payload['config_path'] = AI_CONFIG_PATH
+    payload['status'] = _ai_status_payload()
+    return jsonify(payload)
+
+
+@app.route('/api/ai/config', methods=['POST'])
+def api_ai_config_post():
+    """改 AI 模式 / 在线配置。**立刻生效**（重建降级链，不重启服务）。
+
+    请求体（都可选，只改传了的）::
+
+        {"mode": "off|local|online|auto",
+         "local":  {"base_url": "...", "model": "..."},
+         "online": {"base_url": "...", "model": "...", "api_key": "...", "timeout": 60},
+         "clear_key": true,          // 清掉已存的 key
+         "persist": true}            // 是否写盘（默认 true）
+    """
+    global AI_CONFIG
+
+    if not _is_loopback_addr(request.remote_addr):
+        return jsonify({
+            'error': '只允许本机修改 AI 配置（当前来源 %s）。'
+                     '需要远程管理请显式开启反向代理鉴权，别把改 key 的接口开放到网络。'
+                     % request.remote_addr
+        }), 403
+    if AI_CONFIG is None:
+        return jsonify({'error': 'AI 配置尚未初始化'}), 503
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'error': '请求体必须是 JSON 对象'}), 400
+
+    new_cfg = AI_CONFIG.copy()
+
+    if 'mode' in body:
+        mode = ai_config.normalize_mode(body.get('mode'))
+        if mode is None:
+            return jsonify({'error': 'mode 只能是 %s 之一，收到 %r'
+                                     % ('/'.join(ai_layer.MODES), body.get('mode'))}), 400
+        new_cfg.mode = mode
+        new_cfg.origins['mode'] = 'file'      # 落盘后的真实来源
+
+    local = body.get('local') if isinstance(body.get('local'), dict) else {}
+    online = body.get('online') if isinstance(body.get('online'), dict) else {}
+    for field, key, section in (('local_base', 'base_url', local),
+                                ('local_model', 'model', local),
+                                ('online_base', 'base_url', online),
+                                ('online_model', 'model', online)):
+        if key not in section:
+            continue
+        raw = (section.get(key) or '').strip() if isinstance(section.get(key), str) else ''
+        if field.endswith('_base'):
+            try:
+                raw = ai_config.clean_base_url(raw, field)
+            except ValueError as e:
+                return jsonify({'error': str(e)}), 400
+        if field.endswith('_model') and not raw:
+            return jsonify({'error': '%s 不能为空' % field}), 400
+        setattr(new_cfg, field, raw)
+        new_cfg.origins[field] = 'file'
+
+    if body.get('clear_key'):
+        new_cfg.online_key = ''
+        new_cfg.origins['online_key'] = 'file'
+    elif isinstance(online.get('api_key'), str) and online.get('api_key').strip():
+        new_cfg.online_key = online['api_key'].strip()
+        new_cfg.origins['online_key'] = 'file'
+
+    timeout = online.get('timeout')
+    if isinstance(timeout, (int, float)):
+        if timeout <= 0:
+            return jsonify({'error': 'online.timeout 必须大于 0'}), 400
+        new_cfg.online_timeout = float(timeout)
+
+    # 保存失败**不许**静默：用户可以接受「这次没存上」，但不能接受「以为存上了」
+    saved_to = None
+    if body.get('persist', True):
+        try:
+            saved_to = ai_config.save_config(new_cfg, AI_CONFIG_PATH,
+                                            persist_key=True)
+        except OSError as e:
+            return jsonify({'error': '配置保存失败（%s）：%s —— 本次修改未生效'
+                                     % (AI_CONFIG_PATH, e)}), 500
+
+    AI_CONFIG = new_cfg
+    if AI_HELPER is not None:
+        AI_HELPER.reconfigure(new_cfg)
+        # 换模式之后预热状态要重来：off/online 模式下没有本地模型可预热
+        if new_cfg.mode == ai_config.MODE_OFF:
+            with _WARMUP_LOCK:
+                _WARMUP['state'] = 'off'
+                _WARMUP['error'] = '当前为无 AI 模式'
+    app.logger.info('AI 配置已更新：mode=%s（写入 %s）'
+                    % (new_cfg.mode, saved_to or '内存（persist=false）'))
+    payload = new_cfg.describe()
+    payload['config_path'] = AI_CONFIG_PATH
+    payload['saved_to'] = saved_to
+    payload['status'] = _ai_status_payload(refresh=True)
+    return jsonify(payload)
+
 
 
 @app.route('/api/stats')
@@ -2278,9 +2587,40 @@ def main():
     # 只被赋值（ai_helper.py 里 0 处使用），但 `/api/ai/status` 却拿它报
     # `api_key_configured=true` —— 传了就"显示已配置"，其实什么也没配。
     # 留着一个"看着有用、其实空转"的开关，比没有这个开关更坏。
-    # 在线模式的 key 参数（`--ai-key`）随 Provider 抽象一起加，不复用这个名字。
-    parser.add_argument('--ai-model', default='qwen2.5', help='AI模型名称（Ollama 模型，默认 qwen2.5）')
-    parser.add_argument('--ollama-url', default='http://localhost:11434', help='Ollama 服务地址（默认 http://localhost:11434）')
+    #
+    # ------------------------------------------------------------------
+    # V11.78：AI 三态（+ auto）参数组
+    #
+    # ⚠️ 这七个参数的 default **必须都是 None**：`ai_config.apply_cli()` 的判据是
+    #    「None = 没传」。如果这里写 `default='qwen2.5'`，那么每一次启动都会
+    #    **显式覆盖** `ai.json` 里的模型名 —— 用户在设置里改的值下次重启就没了，
+    #    而日志上看起来一切正常（踩过：这正是「配置文件不生效」的经典成因）。
+    # ------------------------------------------------------------------
+    parser.add_argument('--ai', default=None, type=str.lower,
+                        choices=ai_layer.MODES,
+                        help='V11.78 AI 模式（默认 auto）。'
+                             'off=不接任何模型（翻译只走受控层/术语表/记忆/迷你词典，'
+                             '问答只返回库内数据）；local=本机 Ollama；'
+                             'online=OpenAI 兼容在线服务；'
+                             'auto=先本地、再在线，都不行就退到 off')
+    parser.add_argument('--ai-model', default=None,
+                        help='本地模型名称（Ollama 模型，默认 %s）'
+                             % ai_config.DEFAULT_LOCAL_MODEL)
+    parser.add_argument('--ollama-url', default=None,
+                        help='本机 Ollama 地址（默认 %s）'
+                             % ai_config.DEFAULT_LOCAL_BASE)
+    parser.add_argument('--ai-base-url', default=None,
+                        help='V11.78 在线服务地址（OpenAI 兼容）。'
+                             '带不带 /v1 都行；不传=没有在线后端')
+    parser.add_argument('--ai-online-model', default=None,
+                        help='V11.78 在线模型名（如 gpt-4o-mini / deepseek-chat）')
+    parser.add_argument('--ai-key', default=None,
+                        help='V11.78 在线服务 API Key（**不会**回显、不会写进日志）。'
+                             '自己搭的无鉴权服务可以不传')
+    parser.add_argument('--ai-timeout', default=None, type=float,
+                        help='V11.78 在线请求超时秒数（默认 60）')
+    parser.add_argument('--ai-config', default=None,
+                        help='V11.78 AI 配置文件路径（默认 用户目录/ai.json）')
     parser.add_argument('--user-db', default=None,
                         help='V11.11 单词本同步库路径（默认 data/vocab_user.db；设为 off 可关闭后端持久化）')
     parser.add_argument('--family-db', default=None,
@@ -2309,6 +2649,20 @@ def main():
                              'on=第一条翻译 0.6s（代价：服务一起来就占 4.4GB 显存，30 分钟无请求自动释放）；'
                              'off=不碰显存，但模型被换出后第一条翻译要等 6~22s')
     args = parser.parse_args()
+
+    # ------------------------------------------------------------------
+    # V11.78：AI 配置在这里一次定下来（优先级 CLI > ai.json > 默认）
+    #
+    # 放在主库校验**之前**：`--ai-base-url ftp://x` 这种明显错误应该和
+    # `--warm-translate` 拼错一样，立刻退出并说清原因，而不是带病启动。
+    # ⚠️ 优先级只有 `ai_config.apply_cli()` 一处实现 —— 这里不写 `if args.ai`。
+    # ------------------------------------------------------------------
+    global AI_CONFIG, AI_CONFIG_PATH
+    AI_CONFIG_PATH = args.ai_config or ai_config.default_config_path()
+    try:
+        AI_CONFIG = ai_config.apply_cli(ai_config.load_config(AI_CONFIG_PATH), args)
+    except ValueError as e:
+        parser.error(str(e))
 
     # ------------------------------------------------------------------
     # V11.76：**启动即校验主库**，不过就 exit(2)，绝不进入 app.run()。
@@ -2480,17 +2834,37 @@ def main():
             # V11.76：不再传 api_key —— 那个参数自 V11.1 起在 AIHelper 里 0 处使用，
             # 传进去只会让 `/api/ai/status` 谎报"已配置"。
             db_path=args.db,
-            model=args.ai_model,
-            ollama_base=args.ollama_url,
+            # V11.78：模式 / 在线配置全部走 config；`model` / `ollama_base` 两个
+            # 旧参数**不再传** —— 它们现在只在「不传 config」的旧调用里生效。
+            config=AI_CONFIG,
             variant_rules_path=variant_rules_path,
             extra_db=EXTRA_DB_FOR_AI,      # V11.49：6 个小库 + 词族库
         )
         app.logger.info("=" * 60)
-        app.logger.info("🤖 AI 智能问答功能已启用（V11.2 - 引用来源 + 构词法）")
-        app.logger.info(f"  后端: Ollama ({args.ollama_url})")
-        app.logger.info(f"  模型: {args.ai_model}")
+        app.logger.info("🤖 AI 智能问答功能已加载（V11.78 - 三种模式 + 降级链）")
+        # V11.78：模式、来源、链、每个后端的状态**全部打出来**。
+        # 少了这几行，「为什么没走本地」只能靠猜 —— 而配置来源正是最容易看错的东西。
+        app.logger.info("  模式: %s（来源: %s）"
+                        % (AI_CONFIG.mode, AI_CONFIG.origin_of('mode')))
+        app.logger.info("  降级链: %s"
+                        % ' → '.join(p.name for p in AI_HELPER.chain))
+        app.logger.info("  本地: %s / %s（%s）"
+                        % (AI_CONFIG.local_base, AI_CONFIG.local_model,
+                           AI_CONFIG.origin_of('local_base')))
+        if AI_CONFIG.online_configured():
+            app.logger.info("  在线: %s / %s（key %s）"
+                            % (AI_CONFIG.online_base, AI_CONFIG.online_model,
+                               '已配置' if AI_CONFIG.key_set() else '未配置（无鉴权服务可留空）'))
+        else:
+            app.logger.info("  在线: 未配置（需要 --ai-base-url 与 --ai-online-model）")
+        for _n in AI_CONFIG.notes:
+            app.logger.warning("  ⚠️ AI 配置: %s" % _n)
+        if AI_CONFIG.mode == ai_config.MODE_OFF:
+            app.logger.warning("  无 AI 模式：翻译只走受控层/术语表/记忆/迷你词典，"
+                               "问答只返回库内数据 —— 词典主功能不受影响")
         app.logger.info("  接口: POST /api/ask")
         app.logger.info("  接口: POST /api/analyze_morphology (构词法分析)")
+        app.logger.info("  接口: GET  /api/ai/status · GET/POST /api/ai/config")
         # ⚠️ 必须遍历 **EXTRA_SOURCE_ORDER 的全部 7 个键**，不能遍历 EXTRA_DB_FOR_AI ——
         #    后者只在「命令行显式传了参数」时才有内容，平时是空字典，
         #    遍历它会打印出「已启用 0/7」这种自相矛盾的日志（第一版就是这么骗过自己的）。
@@ -2512,7 +2886,9 @@ def main():
     else:
         app.logger.info("=" * 60)
         app.logger.info("💡 AI 智能问答功能未启用（ai_helper.py 未能导入）")
-        app.logger.info(f"  启动 Ollama：ollama serve; ollama pull {args.ai_model}")
+        app.logger.warning("  ⚠️ 这是**导入失败**，不是「没接 AI」——"
+                           "没接 AI 是指 --ai off（此时 AI_HELPER 存在，只是没有后端）")
+        app.logger.info(f"  本地模式可启动 Ollama：ollama serve; ollama pull {AI_CONFIG.local_model}")
         app.logger.info("=" * 60)
 
     app.logger.info("=" * 60)
@@ -2589,11 +2965,19 @@ def main():
     # 同步等的话就变成 2.10 + 6.10 = 8.2 s 才能接第一个请求 ——
     # 把「翻译慢」换成「整个站开不了」，那是更糟的交换。
     # ------------------------------------------------------------------
-    if WARM_TRANSLATE == 'on' and AI_HELPER is not None:
-        app.logger.info("  ♻️ 翻译预热: 已启用（后台加载模型，服务立刻可用）")
-    elif WARM_TRANSLATE != 'on':
+    # V11.78：三种状态都要说清（以前只看开关，于是无 AI 模式下也打「已启用」）
+    _has_local = bool(AI_HELPER is not None and
+                      any(p.name == 'local' and p.configured() for p in AI_HELPER.chain))
+    if WARM_TRANSLATE != 'on':
         app.logger.info("  ♻️ 翻译预热: 已关闭（--warm-translate off）"
                         "—— 模型被换出后第一条翻译要等 6~22s")
+    elif not _has_local:
+        app.logger.info("  ♻️ 翻译预热: 跳过（当前模式 %s 没有本地模型）"
+                        % (AI_CONFIG.mode if AI_CONFIG else 'off'))
+    elif AI_HELPER is None:
+        app.logger.info("  ♻️ 翻译预热: 跳过（ai_helper 导入失败）")
+    else:
+        app.logger.info("  ♻️ 翻译预热: 已启用（后台加载模型，服务立刻可用）")
     start_warmup()
 
     app.run(host=args.host, port=args.port, debug=False, threaded=True)

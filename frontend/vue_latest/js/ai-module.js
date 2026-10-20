@@ -17,14 +17,40 @@ window.createAIModule = function(ctx) {
     var soundEnabled = ctx.soundEnabled;
     var wordInfo = ctx.wordInfo;
 
+        // V11.78：AI 有四态（off / local / online / auto），「没启用」的**原因不同**，
+        // 给用户的话也必须不同 —— 以前不管什么原因都写「装 Ollama、拉模型、重启」，
+        // 而 --ai off 的用户照着做一百遍也没用（后端根本不会连模型）。
+        // ⚠️ 用普通变量而不是 ref：模块里不新建响应式（ref 只在 app.js 的 setup 里建），
+        //    这里只在函数内部读一下，不需要驱动模板。
+        var aiModeValue = '';
+        var aiOffHint = function(data) {
+            var mode = (data && data.mode) || aiModeValue || '';
+            var detail = (data && (data.degrade_reason || data.reason)) || '';
+            if (mode === 'off') {
+                return '💤 当前是<b>无 AI 模式</b>（后端以 <code>--ai off</code> 启动）。<br><br>'
+                    + '词典查询、单词本、背单词、词源/关系/搭配等全部照常可用；'
+                    + '翻译仍会走模板 / 词条直查 / 术语表 / 翻译记忆这些<b>不花钱的层</b>；'
+                    + '只有需要大模型的问答与分析不生成内容。<br><br>'
+                    + '想要 AI：在「AI 设置」里切换模式，或让后端改用 <code>--ai local</code> / <code>--ai online</code>。';
+            }
+            if (detail) {
+                return '⚠️ 暂时没有可用的模型后端。<br><br>原因：' + detail + '<br><br>'
+                    + (mode === 'local'
+                        ? '本地模式三步确认：<br>1. 已启动 <code>ollama serve</code><br>2. 已拉取模型 <code>ollama pull qwen2.5</code><br>3. 模型名与后端配置一致。'
+                        : '检查「AI 设置」里的在线服务地址 / 模型名 / Key，或者改用本地模式。')
+                    + '<br><br>词典主功能不受影响。';
+            }
+            return '⚠️ AI 功能未启用。词典主功能（查词 / 单词本 / 背单词）不依赖 AI，仍可正常使用。';
+        };
         var checkAIStatus = function() {
             fetch('/api/ai/status')
                 .then(function(response) { return response.json(); })
                 .then(function(data) {
                     aiEnabled.value = data.enabled;
+                    aiModeValue = data.mode || '';
                     if (data.enabled) {
                         aiStatus.value = '已启用';
-                        aiModel.value = data.model || 'qwen-turbo';
+                        aiModel.value = data.model || '';
                         // 添加欢迎消息
                         if (aiMessages.value.length === 0) {
                             aiMessages.value.push({
@@ -33,11 +59,11 @@ window.createAIModule = function(ctx) {
                             });
                         }
                     } else {
-                        aiStatus.value = '未启用';
+                        aiStatus.value = (data.mode === 'off') ? '无 AI 模式' : '未启用';
                         aiModel.value = '';
                         aiMessages.value.push({
                             type: 'assistant',
-                            content: '⚠️ AI 功能未启用。<br><br>本机 AI 由 Ollama 提供，三步确认：<br>1. 已安装并启动 Ollama（<code>ollama serve</code>）<br>2. 已拉取模型（<code>ollama pull qwen2.5</code>）<br>3. 用该模型重启后端服务（<code>--ai-model qwen2.5</code>）<br><br>词典主功能（查词 / 单词本 / 背单词）不依赖 AI，仍可正常使用。'
+                            content: aiOffHint(data)
                         });
                     }
                 })
@@ -60,7 +86,7 @@ window.createAIModule = function(ctx) {
             if (!aiEnabled.value) {
                 aiMessages.value.push({
                     type: 'assistant',
-                    content: '⚠️ AI 功能未启用。<br><br>本机 AI 由 Ollama 提供：先启动 <code>ollama serve</code>，拉取模型（<code>ollama pull qwen2.5</code>），再用该模型重启后端。词典主功能不受影响。'
+                    content: aiOffHint(null)
                 });
                 return;
             }
@@ -104,6 +130,21 @@ window.createAIModule = function(ctx) {
                         aiMessages.value.push({
                             type: 'info',
                             content: '📊 提取关键词: ' + data.keywords.join(', ') + ' | 耗时: ' + data.query_time + '秒'
+                        });
+                    }
+                } else if (data.ai && data.ai.enabled === false) {
+                    // V11.78：这是**无 AI 模式**的正常返回（后端仍然查了库），
+                    // 不是「未收到有效回答」—— 那条错误提示会让用户以为服务坏了。
+                    aiMessages.value.push({
+                        type: 'assistant',
+                        content: aiOffHint(data.ai)
+                    });
+                    var _hits = (data.citations || []).length;
+                    if (_hits > 0 || (data.keywords || []).length > 0) {
+                        aiMessages.value.push({
+                            type: 'info',
+                            content: '📚 库内已检索到：关键词 ' + ((data.keywords || []).join(', ') || '—')
+                                + ' ｜ 可引用条目 ' + _hits + ' 条 ｜ 耗时 ' + data.query_time + ' 秒'
                         });
                     }
                 } else {

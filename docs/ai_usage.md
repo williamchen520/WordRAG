@@ -1,18 +1,20 @@
 # AI 智能问答功能使用说明（V10.42.0）
 
-> ⚠️ **本文档已过期，留作历史记录（V11.76 标注）。**
+> ⚠️ **本文档大部分已过期，留作历史记录（V11.78 标注）。**
 > 它描述的是 **V10.42 的云端通义千问方案**（`--api-key sk-xxx`），该方案在 **V11.1 已被替换**：
-> AI 后端改为**本机 Ollama**，不再需要任何 API Key。当前正确的启用方式只有两步：
+> AI 后端改为**本机 Ollama**，不再需要任何 API Key。**V11.78 起是四种模式**
+> （`--ai off|local|online|auto`），完整的启用方式见本文 §「启动服务」两节；快速版：
 >
 > ```bash
 > ollama serve                 # 本机起模型服务
 > ollama pull qwen2.5          # 拉模型（默认模型名）
-> python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --ai-model qwen2.5
+> python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --ai local
 > ```
 >
 > `--api-key` 参数在 **V11.76 已删除**（它自 V11.1 起就不再参与任何请求）。
-> 在线大模型（千问/网易/任意 OpenAI 兼容端点）属于后续版本，届时用新的 `--ai-key` 系列参数，
-> 不复用这个名字。下文所有涉及 `--api-key` 与 `morpheme/` 路径的命令均已失效，请勿照抄。
+> 在线大模型（千问/网易/任意 OpenAI 兼容端点）在 **V11.78 已落地**，用
+> `--ai online --ai-base-url … --ai-online-model … --ai-key …`，**不复用** `--api-key` 这个名字。
+> 下文所有涉及 `--api-key` 与 `morpheme/` 路径的命令均已失效，请勿照抄。
 
 ## 功能概述
 
@@ -78,17 +80,33 @@ API Key 格式：`sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
 ## 启动服务（启用 AI 功能）
 
-### 不启用 AI 功能
+### 不启用 AI 功能（V11.78 起这叫 `--ai off`，是一个**显式**模式）
 
 ```bash
-python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000
+python3 web_service/web_api.py --db ./data/unified_db/vocabulary.db --port 5000 --ai off
 ```
 
-此时不传任何 AI 参数即可，词典主功能（查词 / 单词本 / 背单词 / 图谱）**全部可用**，
-只有 `/api/ask`、`/api/analyze_morphology` 的分析文字和 `/api/translate` 的模型层不可用
-（翻译如实返回 503，不会把英文伪装成中文）。
+词典主功能（查词 / 单词本 / 背单词 / 图谱）**全部可用**，而且**响应与非 off 模式逐字节相同**
+（`check_ai_modes.py` §4 拿两个进程 dump 后对比）。不需要模型的四层翻译
+（**受控模板 / 词条直查 / 术语表 / 翻译记忆**）**照样工作**；只有「四层全未命中 + 又没模型」
+才 503，并且 `ai_error` 明写「当前为无 AI 模式」—— **不是**「无法连接 Ollama」。
 
-### 启用 AI 功能（V11.1 起：本机 Ollama，无需 API Key）
+`/api/ask` 与 `/api/analyze_morphology` 在无模型时返回 **HTTP 200**，但
+`answer` / `analysis` 为 `null` 且 `answer_available` / `analysis_available` 为 `false`，
+`citations` / `morphology` / `keywords` **照旧填好**（库内检索到的东西不会被丢掉）。
+
+### 启用 AI 功能（V11.78 起的三种模式 + 一条降级链）
+
+V11.78 把「有没有模型」变成一个显式状态，共四态：
+
+| `--ai` | 行为 |
+|---|---|
+| `off` | 永远不用模型（不探测、不预热、不请求） |
+| `local` | 只用本机 Ollama |
+| `online` | 只用 OpenAI 兼容的在线端点（需 `--ai-base-url` + `--ai-online-model`，可选 `--ai-key`） |
+| `auto`（**默认**） | **本地 → 在线 → 无 AI**，前一个不可用就自动降级，并在 `/api/ai/status` 里**报出降级原因** |
+
+**本机 Ollama（最常用）**：
 
 ```bash
 ollama serve
@@ -97,20 +115,51 @@ ollama pull qwen2.5
 python3 web_service/web_api.py \
   --db ./data/unified_db/vocabulary.db \
   --port 5000 \
-  --ai-model qwen2.5
+  --ai local
 ```
 
-参数说明：
-- `--ai-model`：Ollama 模型名（可选，默认 `qwen2.5`）
-- `--ollama-url`：Ollama 服务地址（可选，默认 `http://localhost:11434`）
-- （`--api-key` 已于 V11.76 删除：自 V11.1 起它就不参与任何请求，留着只会谎报"已配置"）
+**在线端点（任意 OpenAI 兼容服务）**：
 
-启动成功后会显示：
+```bash
+python3 web_service/web_api.py \
+  --db ./data/unified_db/vocabulary.db \
+  --port 5000 \
+  --ai online \
+  --ai-base-url https://api.example.com/v1 \
+  --ai-online-model <模型名> \
+  --ai-key sk-xxx
 ```
-🤖 AI 智能问答功能已启用
-  模型: qwen-turbo
-  接口: POST /api/ask
+
+参数说明（**七个参数只在传了的时候才覆盖配置文件，不传就沿用 `ai.json`**）：
+
+| 参数 | 含义 | 默认 |
+|---|---|---|
+| `--ai` | 模式：`off` / `local` / `online` / `auto` | `auto` |
+| `--ai-model` | 本机 Ollama 模型名 | `qwen2.5` |
+| `--ollama-url` | Ollama 地址 | `http://127.0.0.1:11434`（**不是 `localhost`** —— 有的机器解析成 `::1` 会假失败） |
+| `--ai-base-url` | 在线端点，`…` / `…/v1` / `…/v1/chat/completions` 三种写法都能认 | 空 |
+| `--ai-online-model` | 在线模型名 | 空 |
+| `--ai-key` | 在线端点的 key（**只写不读**，见下） | 空 |
+| `--ai-timeout` | 请求超时（秒） | `180` |
+| `--ai-config` | 配置文件路径 | 用户目录下的 `ai.json` |
+
+⚠️ **key 只写不读**：`/api/ai/status`、`GET /api/ai/config`、启动日志都只报
+`key_set: true/false`，**连长度都不报**。一次性传的 `--ai-key` **不会落盘**
+（要持久化请调 `POST /api/ai/config`，该接口**仅本机回环可调**）。
+`--api-key` 已于 V11.76 删除（自 V11.1 起它就不参与任何请求，留着只会谎报「已配置」）。
+
+启动时会打印模式、来源、降级链、本地/在线配置与 notes，例如：
+
 ```
+🤖 AI 模式: auto（来源: 默认）
+   降级链: local → online → off
+   本地: http://127.0.0.1:11434 / qwen2.5
+   在线: 未配置
+```
+
+要看**实际**在用哪个后端，看 `GET /api/ai/status` 的 `active` 与 `degraded`：
+`degraded: true` 表示「要的不是拿到的」，`degrade_reason` 用中文说明为什么。
+**主动选 `off` 不算降级**，不会报红。
 
 ## 使用方法
 
@@ -139,15 +188,28 @@ python3 web_service/web_api.py \
 GET /api/ai/status
 ```
 
-返回：
+返回（**V11.78 起的真实形状**，字段只多不少；`key_set` 只说有没有，**不透露内容与长度**）：
 ```json
 {
+  "mode": "auto",
+  "active": "local",
   "enabled": true,
   "model": "qwen2.5",
   "backend": "ollama",
-  "auth_required": false
+  "degraded": false,
+  "degrade_reason": null,
+  "chain": ["local", "online", "off"],
+  "auth_required": false,
+  "online": {"configured": false, "base_url": null, "model": null, "key_set": false},
+  "config_path": "…/ai.json",
+  "probe": {"local": {"ready": true, "reason": null}, "online": {"ready": false, "reason": "not-configured"}},
+  "warmup": {"state": "ready"},
+  "notes": []
 }
 ```
+
+`?refresh=1` 可强制重探（否则用 10 秒缓存）。`degraded` **只在「要的不是拿到的」时为真**，
+主动 `--ai off` 不算降级。
 
 #### 2. AI 智能问答
 
@@ -165,13 +227,20 @@ Content-Type: application/json
 {
   "question": "happy 和 glad 有什么区别？",
   "answer": "happy 和 glad 都表示...（AI 整理的回答）",
+  "answer_available": true,
   "keywords": ["happy", "glad"],
   "question_type": "difference",
   "words_queried": ["happy", "glad"],
   "query_time": 2.35,
-  "model": "qwen-turbo"
+  "model": "qwen2.5",
+  "ai": {"enabled": true, "mode": "auto", "active": "local", "degraded": false}
 }
 ```
+
+⚠️ **V11.78 起「没有模型」也是 HTTP 200**：`answer: null` + `answer_available: false`，
+`citations` / `morphology` / `keywords` 照旧填。**消费者要按 `answer_available` 判**，
+不能按 `answer` 空不空判 —— 「没检索到内容」与「没模型」都可能是空。
+只有 `AI_HELPER is None`（模块 import 失败 = 服务真坏了）才是 400。
 
 ## 技术架构
 

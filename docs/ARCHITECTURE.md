@@ -13,10 +13,17 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **9.07 万行**（frontend 18,123 = js 10,093 + css 5,379 + html 2,651 /
-  data_processing 11,800 / web_service 12,469 / tests 45,701 / morpheme_processing 1,954 /
-  tools 654 = **90,701**）
-  （2026-10-20 V11.77 实测；V11.77 增量 **89,699 → 90,701（+1,002）** = `web_service` **+245**
+- **规模**：约 **9.37 万行**（frontend 18,181 = js 10,151 + css 5,379 + html 2,651 /
+  data_processing 11,800 / web_service 14,211 / tests 46,906 / morpheme_processing 1,954 /
+  tools 654 = **93,706**）
+  （2026-10-20 V11.78 实测；V11.78 增量 **90,701 → 93,706（+3,005）** = `web_service` **+1,742**
+  （`ai/` **1,181 新增**（`config.py` 413 / `providers.py` 708 / `__init__.py` 60）
+  + `ai_helper.py` **+177**（净）+ `web_api.py` **+384**）
+  + `tests` **+1,205**（`check_ai_modes.py` **925 新增** / `_falsify_v1178.py` **245 新增** /
+  `check_warmup.py` **+35**）
+  + 前端 js **+58**（`ai-module.js` **+41** / `ai-advice-module.js` **+17** / `app.js` 一行版本号）。
+  **没有新库。新路由 2 个**（`GET`/`POST /api/ai/config`）。**没有新前端模块。**
+  ⚠️ 上一版 V11.77 的增量是 **89,699 → 90,701（+1,002）** = `web_service` **+245**
   （`paths.py` **223 新增** + `web_api.py` **+22** + 12 个模块合计 **−0**（每处「两行推路径」
   换成「一行 `paths.*`」，净减 48 行但新增 `import paths` 与注释））
   + `tests` **+757**（`check_paths.py` **550 新增** / `_falsify_v1177.py` **207 新增**）。
@@ -373,6 +380,8 @@
 │    oewn.py（词网义项查询层，V11.40）  us_pron.py（美式读音查询层，V11.41）
 │    db_guard.py（**主库连接唯一出口**：只读打开 + 启动五道闸门，V11.76）
 │    paths.py（**平台路径唯一出口**：资源根 / 用户可写目录 / 日志 / 可写库，V11.77）
+│    ai/（**AI 后端唯一出口**：config.py 模式与优先级 / providers.py 三家后端 + 真探针
+│         / __init__.py 门面；**不碰数据库、不碰 prompt**，V11.78）
 │    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
 │
 ├─ 构建期工具（离线跑，不在线上服务里）─────
@@ -707,13 +716,19 @@ report   →  target 含 portāre                          →  归出 port     
 **第一遍的边集合差集为空**（基础索引一字未动）；V11.28 的词族质量仍是 **0/40**。
 复现：`./venv_rag/Scripts/python.exe tests/measure_family_prefix_gap.py`
 
-### 流 4：翻译（只读，外部依赖 Ollama）
+### 流 4：翻译（只读，外部依赖可选：没有模型时前四层照常工作）
 
 ```
 详情页双语面板 → api.js WordAPI.translate() → POST /api/translate
-                                          → ai_helper.translate() → Ollama /api/chat
+                                          → 受控模板 / 词条直查 / 术语表 / 翻译记忆（**都不需要模型**）
+                                          → ai_helper._chat() → 按 --ai 模式选后端 → Ollama /api/chat
                                           → 迷你词典 _MINI_TRANSLATIONS（只做「真命中」兜底）
 ```
+
+**V11.78 起「模型」是一个显式状态**（`--ai off|local|online|auto`，见 `web_service/ai/`）：
+`--ai off` 时**前四层一条都不受影响**（§7 断言假 Ollama 调用次数 delta = 0），
+只有「四层全未命中 + 又没模型」才 503，且 `ai_error` 明写「当前为无 AI 模式」——
+**不是**「无法连接 Ollama」。这跟 `AI_HELPER is None`（import 失败，400）是两件事。
 
 **接口契约（V11.19 定，`tests/test_translate_contract.py` 钉住）**：
 
@@ -738,15 +753,20 @@ V11.19 之前失败时会 `dict.get(text, text)` 把英文原样返回、HTTP �
 「翻译失败，点击重试」（`.failed` 红字样式），点一下调 `retryFailedTranslations()`
 **只补翻失败的那些**，成功的条目和已加载的词条数据都不重查。
 
-### 流 5：AI 建议（只读，外部依赖 Ollama）
+### 流 5：AI 建议（只读，外部依赖可选：没有模型时只给「已检索到什么」）
 
 ```
 报告页「🤖 AI 诊断与建议」→ ai-advice-module.js
    ├─ 取数：getStudyReport()（V11.14 报告）+ quizResults（V11.13 测验错题）
    ├─ 组装：buildStudyPrompt() / buildWrongPrompt() / buildMemoryTipPrompt()
-   └─ POST /api/ask → ai_helper.ask() → Ollama
+   └─ POST /api/ask → ai_helper.ask() → 按 --ai 模式选后端
 三个单词列表的「💡 记忆」→ askMemoryTip(word) → POST /api/ask（同一通路）
 ```
+
+**没有模型时 `/api/ask` 仍是 200**：`answer: null` + `answer_available: false`，
+而 `citations` / `morphology` / `keywords` 照旧填 —— 前端据此显示
+「库内已检索到：关键词 … ｜ 可引用条目 N 条 ｜ 耗时 …」。
+**`answer` 为 `null` 与「⚠️ 失败文本」是两件不同的事**，前端不能合并成同一句报错。
 
 **数据来源铁律**：难词一律取自 `getStudyReport().hardWords`（ef 升序 + 答错次数降序），
 错题取自 `quizResults`。**不要用 `w.difficulty`** —— 那是 V10 的字段，V11 数据结构里不存在
@@ -1181,8 +1201,19 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    两套号于是 **V11.47 重新同步** —— 注意 API 号**跳过了 V11.46**，这是对的，不是漏号。
    （⚠️ 第 1 节还用了**另一个起点**：自 V11.34 起算「连续第 N 次真改后端」，
    所以 V11.45 在那里写「第十二次」、这里写「第十四次」，两个都对，**别把两套计数混着比**。）
-   📌 V11.48 起每一次递增（含 V11.49～V11.75）都逐条记在 `AGENTS.md` §1 规则 3 那一行里，
-   本表不再复制。**最新一次是 V11.75（自 V11.19 起第四十一次）**：`detect_question_type`
+   📌 V11.48 起每一次递增（含 V11.49～V11.78）都逐条记在 `AGENTS.md` §1 规则 3 那一行里，
+   本表不再复制。**最新一次是 V11.78（自 V11.19 起第四十四次）**：新增 `web_service/ai/` 包
+   （`config.py` 模式与优先级 / `providers.py` 三家后端 + 真探针 / `__init__.py` 门面）
+   + 两个新路由 `GET` / `POST /api/ai/config` + `--ai` 等 7 个启动参数
+   + `/api/ai/status` 响应体多出 `mode` / `degraded` / `degrade_reason` / `chain` / `probe` / `warmup`。
+   ⚠️ **`/api/ask` 在「没模型」时从 400 改成 `200` + `answer: null` + `answer_available: false`**
+   —— 这是**响应契约的变化**：消费者要按 `answer_available` 判，**不能按 `answer` 是否为空判**
+   （「没检索到内容」与「没有模型」是两件事，前者 `answer_available` 也是 false）。
+   上一次是 V11.77（第四十三次）：新增 `web_service/paths.py`，13 个模块 **19 处**
+   `dirname(dirname(abspath(__file__)))` 全部改走它，两个可写库迁出安装目录。
+   再上一次是 V11.76（第四十二次）：新增 `web_service/db_guard.py`（只读 + 启动五道闸门），
+   `--host` 默认改 `127.0.0.1`，删掉自 V11.1 起空转的 `--api-key`，日志目录改绝对路径。
+   再上一次是 V11.75（第四十一次）：`detect_question_type`
    关键词表再补 4 条**结构**（`来自(?!\s*的)` / `借自(?!\s*的)` /
    `mean\s*[^\w]{0,3}(?:在这个上下文里|在这句话里|在这个句子里)` /
    `(?:mean|meaning)\s+in this context`）与 6 条同族措辞，修掉**最后三个**覆盖洞

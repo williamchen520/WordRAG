@@ -201,12 +201,29 @@ window.createAIAdviceModule = function (ctx) {
     };
 
     // AI 可用性前置校验：不可用就**不发请求**，直接给出可读原因
+    //
+    // V11.78：措辞不再假定「本机 Ollama」—— 后端可能是 `--ai off`（用户主动关的）、
+    // 本地模型没起、或在线服务没配。这三种的处理办法完全不同，所以只说「没有可用后端」，
+    // 把具体原因留给 `/api/ai/status`（设置界面会读它）。
     var aiBlocked = function () {
         if (ctx.aiEnabled && ctx.aiEnabled.value === false) {
-            return 'AI 功能未启用：本机 AI 依赖 Ollama（先运行 ollama serve 并拉取模型），'
-                + '详情见后端 /api/ai/status；词典主功能不受影响。';
+            return 'AI 未启用（当前没有可用的后端）：可能是无 AI 模式（--ai off），'
+                + '或本地模型 / 在线服务未就绪。详见 AI 状态（/api/ai/status）；'
+                + '词典与背单词功能不受影响。';
         }
         return '';
+    };
+
+    // V11.78：`answer` 为 null 有两种含义，不许都报成「未收到有效回答」
+    var noAnswerReason = function (data) {
+        if (data && data.ai && data.ai.enabled === false) {
+            if (data.ai.mode === 'off') {
+                return '当前是无 AI 模式（后端未启用任何模型）：学习建议 / 错词分析'
+                    + '需要大模型生成，暂不提供；错词统计与背单词不受影响。';
+            }
+            return 'AI 暂不可用：' + (data.ai.reason || '没有可用的模型后端');
+        }
+        return '未收到有效回答（后端没有返回 answer 字段）';
     };
 
     // ---------------------------------------------------------------- 学习建议 / 错词分析
@@ -253,7 +270,7 @@ window.createAIAdviceModule = function (ctx) {
                 return false;
             }
             if (!r.data.answer) {
-                adviceError.value = '未收到有效回答（后端没有返回 answer 字段）';
+                adviceError.value = noAnswerReason(r.data);
                 return false;
             }
             adviceText.value = r.data.answer;
@@ -292,7 +309,7 @@ window.createAIAdviceModule = function (ctx) {
                 tipError.value = '后端返回 HTTP ' + r.status + (r.data.error ? '：' + r.data.error : '');
                 return false;
             }
-            if (!r.data.answer) { tipError.value = '未收到有效回答'; return false; }
+            if (!r.data.answer) { tipError.value = noAnswerReason(r.data); return false; }
             tipText.value = r.data.answer;
             return true;
         }).catch(function (e) {

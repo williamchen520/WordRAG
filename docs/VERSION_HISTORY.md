@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.77
+> 最新版本：V11.78
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -3770,6 +3770,114 @@ V11.46 后端一行没动 → `API_VERSION` 停在 V11.45。本版动了后端�
 
 ---
 
+### 🔌 V11.78 - 三种 AI 模式兼容：`off` / `local` / `online`（+ `auto` 降级链）
+
+**这一版把「有没有模型」从一个散在各处的隐含假设，变成一个显式、可配置、可探测、可降级的状态。**
+以前它的表现是：`ai_helper` 直连 `11434`、Ollama 没开就抛异常、界面上一句「⚠️ 无法连接」——
+用户既分不清这是**配置错了**还是**真出故障**，也**没法主动选择「我不要模型」**。
+
+#### 1. 是什么
+
+新增 **`web_service/ai/` 包**（模块 docstring 明写边界：**⚠️ 本包不碰数据库、不碰 prompt**）：
+
+| 文件 | 行数 | 职责 |
+|---|---|---|
+| `ai/config.py` | 413 | `MODES`、`MODE_OFF`、`DEFAULT_MODE`、`AIConfig`（`__slots__`）、`load_config()`、`save_config()`、`apply_cli()`、`clean_base_url()` |
+| `ai/providers.py` | 708 | `ProviderError`、`OffProvider` / `LocalProvider` / `OnlineProvider`、`build_chain()` / `resolve_chain()`、`Resolution`、真探针 |
+| `ai/__init__.py` | 60 | 门面，只做 re-export（外部一律 `from ai import …`） |
+
+**四态，不是三态**：`--ai off|local|online|auto`。`auto` = **本地 → 在线 → 无 AI** 的降级链，
+而且**是默认值** —— 双击启动、什么都不配，行为与 V11.77 完全一致，不会因为升级突然没模型。
+
+**七个新启动参数**（全部 `default=None`，理由见 §2）：`--ai`、`--ai-model`、`--ollama-url`、
+`--ai-base-url`、`--ai-online-model`、`--ai-key`、`--ai-timeout`、`--ai-config`。
+
+**两个新路由**：`GET /api/ai/config`（只读，key 打码）、`POST /api/ai/config`（**仅本机回环**）。
+`/api/ai/status` 的响应体重写，多出 `mode / active / enabled / degraded / degrade_reason / chain /
+online{configured,base_url,model,key_set} / config_path / probe / warmup`。
+
+**没有新库、没有新前端模块。**
+
+#### 2. 三件必须做对的事
+
+| # | 规则 | 做错的后果 | 守卫 |
+|---|---|---|---|
+| 1 | **CLI > `ai.json` > 默认**，唯一实现在 `apply_cli()`；判别式是 **`None` = 没传** | 七个参数里任意一个留了非 `None` 的 `default` → 文件里设的模型**每次重启都被悄悄冲掉**，而且不报错 | §2.11 起真进程、§2.12 CLI 覆盖文件 |
+| 2 | **key 只写不读** | `describe()` / `/api/ai/status` / `GET /api/ai/config` 一律只报 `key_set: true/false`，**连长度都不报**；`save_config(persist_key=False)` 是默认（一次性的 `--ai-key` 不该落盘），只有 `POST /api/ai/config` 传 `True` | §3 五路（对象 / 文件 / 真 HTTP / 启动日志 / `_is_loopback_addr` 表） |
+| 3 | **探针是真探针**，不是把配置回显一遍 | `GET {local}/api/tags`、`GET {online}/v1/models`，`PROBE_TIMEOUT=1.5`、`PROBE_TTL=10` 秒缓存、改配置 `reset_probe_cache()`。把假服务关掉 `ready` 必须翻 `False` | §6.3 起 |
+
+`LocalProvider.probe` 还区分两件**修法完全不同**的事：**`model-missing`**（Ollama 在跑、模型没拉）
+与 **`unreachable`**（服务根本不在）。
+
+#### 3. `degraded` 的语义
+
+`Resolution` = `mode, active, chain, degraded, reason, cached, probed_at`。
+**`degraded` 只在「要的不是拿到的」时为真** —— 主动选 `off` **不算降级**，不报红、不道歉。
+降级必须**说出来**（`degraded: true` + 人话 `degrade_reason`），不许静默切换。
+`online` 模式没配 base_url/model 时会**降到本地**并在 `notes` 里说明，而不是抛异常。
+
+⚠️ **loopback 必须绕系统代理**：`_session_for()` 对 `127.0.0.1 / localhost / ::1 / 0.0.0.0`
+设 `trust_env = False`。本地代理一开，探测 127.0.0.1 就报 `unreachable` ——
+于是「Ollama 明明在跑」被判成没模型、**整站静默降级，还没有任何地方报错**。
+
+#### 4. 「无 AI」是一等公民，不是异常分支
+
+| 断言 | 证据 |
+|---|---|
+| `/api/search`、`/api/word/<w>` 在 `off` 与 `local` 下**逐字节相同** | §4 起两个进程 dump 后 byte-compare |
+| 模板 / 术语表 / 翻译记忆 / 词条直查**照样工作**（这四层都不需要模型） | §7 逐层验证 |
+| 假 Ollama 的**调用次数 delta = 0** | §7 计数器 |
+| `/api/ask` 返回 **`answer: null` + `answer_available: false`（HTTP 200）** | §4 形状断言 |
+| `--warm-translate on` + `--ai off` ⇒ `warmup.state == 'unavailable'` | §4 |
+
+- `answer` 为 `null` 与「⚠️ 失败文本」是**两件不同的事**，前端据此给不同文案 ——
+  「库内已检索到：关键词 … ｜ 可引用条目 N 条 ｜ 耗时 …」，而不是一句报错。
+  `citations` / `morphology` / `keywords` 在两种情况下都照旧填。
+- **`AI_HELPER is None`（import 失败）与 `ai.enabled == False`（没后端 / 模式 off）必须分开**：
+  前者 400（服务真坏了），后者 200/503 + 明确原因。以前都压成 400 + 「装 Ollama 三步」，
+  对 `--ai off` 的用户是**纯误导**。
+- **`start_warmup()` 在 `off` / 仅在线模式下直接 `unavailable`** —— 没有本地模型就别起一个
+  注定失败的后台线程。
+
+#### 5. `'off'` 有两个含义了
+
+`--xxx-db off`（关掉一个库）与 `--ai off`（没有模型）毫无关系。为让
+`check_db_switch.py` 那条「除 `db_switch.py` 外不许出现 `== 'off'` 字面量」的 AST 规则
+**保持锋利**（而不是把它改松 —— 松了就再也拦不住第 8 处手抄），AI 侧一律比
+`ai_config.MODE_OFF` / `OffProvider.name` / `ai.providers.REASON_OFF`。
+这是本版唯一一次「为了让守卫不改」而调整生产代码形状的地方。
+
+#### 6. 守卫与假绿
+
+`tests/check_ai_modes.py`：**9 节 108 项**。§1 模式解析（含 `apply_cli` 的 `ValueError` 单元断言
+与端到端 `error:` + `必须`）、§2 优先级、§3 key 不外泄、§4 两进程逐字节对比、
+§5 降级链、§6 真探针 + 缓存、§7 翻译链路、§8 单一事实源（`ast` + `tokenize`）、§9 请求形状。
+
+`tests/_falsify_v1178.py`：**10 个变异 10/10 HIT**（A `--ai-model` default 退回 `'qwen2.5'` → §2.11；
+B `persist_key=True` → §2.8；C `describe()` 泄露 key → §3.1；D `/api/ask` 不可用时 400 → §4.9；
+E 本地链丢掉 online → §5.4；F `probe` 恒 ready → §6.3；G 503 回原文 → §7.4；
+H `web_api` 里写死 `/api/chat` → §8.1；I 不带 `Authorization` → §9.11；J 不校验协议 → §1.6）。
+每个都验三件事：退出码翻转、**打中指定的 §编号**、md5 逐字节还原。
+
+⚠️ **本版两次「自己造假绿」，都是自我纠错掉的**：
+- §8.3 / §8.6 第一版是**纯子串扫描**，把我**自己写的 docstring** 也扫了进来（文档里合法地提到
+  `deepseek` / `moonshot` / `/api/chat`）→ 改成用 `ast` 收集 docstring 行、再拿 `tokenize` 的
+  STRING token 过滤掉。**守卫生来就在读源码，它读不懂注释与字符串的区别就会咬自己。**
+- 假绿 A 原本 0 红（变异打在 §2.3 根本不管的地方）、J 打错编号（`--help` 的 usage 文本里也有 `http://`）
+  → 补 §2.11 / §2.12 两个**真起进程**的断言，并把 §1.6 改成 `apply_cli` 的单元断言。
+  **「守卫红了」不等于「守卫红对了地方」。**
+
+⚠️ **工具坑（又一次）**：在 bash heredoc 里写 python 补丁脚本时，`":\n"` 里的反斜杠被 heredoc 吃掉，
+七个替换全变成 `:/n`，`SyntaxError: invalid syntax`。**脚本要先落成文件再跑，别把转义嵌进 heredoc。**
+
+**后端动了、前端也动了** → `API_VERSION` = `APP_VERSION` = **V11.78**（第四十四次）；
+规模 **90,701 → 93,706**（+3,005 = `web_service` **+1,742**「`ai/` 1,181 + `ai_helper.py` +177 +
+`web_api.py` +384」/ `tests` **+1,205**「`check_ai_modes.py` 925 / `_falsify_v1178.py` 245 /
+`check_warmup.py` +35」/ 前端 js **+58**）。同步改动：`check_warmup.py` 的 `FakeHelper` 补 `chain`
+（接口真变了，该改的是桩），`check_translate_ledger.py` §7.3 的 `hit('fail')` 位置回归到 `return` 前。
+
+---
+
 ### 🛤 V11.77 - 路径收成一条出口：`paths.py`（资源根 / 用户可写目录 / 日志 / 两个可写库）
 
 **这一版不改任何查询逻辑，只回答一个问题：一个路径该在哪算。**
@@ -7228,14 +7336,15 @@ V11.48 只改前端，所以 API 号**跳过 V11.48**，不是漏号），`APP_V
 
 ## 📅 版本统计
 
-- **版本数量**（2026-10-20 V11.76 实测，**每条命令都可直接复现**）：
-  - 全文出现过的**唯一版本号 141 个**（V10.1 ～ V11.76）：
+- **版本数量**（2026-10-20 V11.78 实测，**每条命令都可直接复现**）：
+  - 全文出现过的**唯一版本号 143 个**（V10.1 ～ V11.78）：
     `grep -oE 'V[0-9]+\.[0-9]+(\.[0-9]+)?' docs/VERSION_HISTORY.md | sort -u | wc -l`
-  - 其中**带独立 `###` 章节的 V11.x 有 77 个**（V11.0 ～ V11.76，每个都有）：
+  - 其中**带独立 `###` 章节的 V11.x 有 79 个**（V11.0 ～ V11.78，每个都有）：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
-  - 若换成「**含 V11 的 `###` 标题行数**」则是 **78 行**：
+  - 若换成「**含 V11 的 `###` 标题行数**」则是 **80 行**：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -c 'V11'`
-  > 本版（V11.77）三个数 **142 / 78 / 79**，都是刚跑出来的；V11.76 当时是 **141 / 77 / 78**
+  > 本版（V11.78）三个数 **143 / 79 / 80**，都是刚跑出来的；V11.77 当时是 **142 / 78 / 79**，
+> V11.76 当时是 **141 / 77 / 78**
 > ，V11.74 当时是 **139 / 75 / 76**，
 > V11.73 当时是 **138 / 74 / 75**，
 > V11.72 当时是 **137 / 73 / 74**，

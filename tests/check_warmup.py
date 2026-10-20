@@ -127,13 +127,27 @@ def serve_fake(mode):
 
 
 class FakeHelper(object):
-    """给 start_warmup 用的桩：只验状态机，不碰网络。"""
+    """给 start_warmup 用的桩：只验状态机，不碰网络。
 
-    def __init__(self, result=None, raises=None):
+    V11.78：`start_warmup()` 现在要先看**链里有没有本地后端**（off / 纯在线模式
+    不该预热）。所以桩必须带一个最小的 chain —— 这不是为了让守卫变绿，
+    而是这条接口真的变了：没有本地模型的模式不预热，本身就是要守住的行为
+    （见 `check_ai_modes.py` §4.8）。
+    """
+
+    class _Local(object):
+        name = 'local'
+        label = '本地模型（桩）'
+
+        def configured(self):
+            return True
+
+    def __init__(self, result=None, raises=None, chain=None):
         self.calls = [0]
         self._result = result or {'ok': True, 'load_ms': 6096.0, 'total_ms': 6200.0,
                                   'wall_ms': 6339.0, 'error': None}
         self._raises = raises
+        self.chain = list(chain) if chain is not None else [self._Local()]
 
     def warmup(self):
         self.calls[0] += 1
@@ -436,13 +450,34 @@ def check_static():
     status_fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef)
                       and n.name == 'api_ai_status'), None)
     ok(status_fn is not None, '§8.10 找不到 api_ai_status()')
-    if status_fn is not None:
-        ret = next((n for n in ast.walk(status_fn) if isinstance(n, ast.Call)
-                    and isinstance(n.func, ast.Name) and n.func.id == 'jsonify'), None)
-        keys = set()
-        if ret is not None and ret.args and isinstance(ret.args[0], ast.Dict):
-            keys = {k.value for k in ret.args[0].keys if isinstance(k, ast.Constant)}
-        ok('warmup' in keys, '§8.11 /api/ai/status 没把 warmup 报出来（接口少了这个数）')
+
+    # V11.78：状态体搬进了 `_ai_status_payload()`（`/api/ai/config` POST 也要用它），
+    # 所以「warmup 必须在响应里」这条判据换个落点：先找 payload 函数里的返回字典，
+    # 再补一条**运行期**检查（真打一次接口）—— 结构变了，判据的含义不变。
+    payload_fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef)
+                       and n.name == '_ai_status_payload'), None)
+    keys = set()
+    if payload_fn is not None:
+        for node in ast.walk(payload_fn):
+            if isinstance(node, ast.Dict):
+                keys |= {k.value for k in node.keys if isinstance(k, ast.Constant)}
+    ok('warmup' in keys,
+       '§8.11 状态负载里没把 warmup 报出来（接口少了这个数，payload 键=%r）'
+       % sorted(k for k in keys if isinstance(k, str))[:6])
+
+    try:
+        import web_api as _wa
+        _saved = _wa.AI_HELPER
+        _wa.AI_HELPER = None          # 只验形状，不打网络
+        try:
+            with _wa.app.test_client() as cli:
+                _payload = cli.get('/api/ai/status').get_json()
+            ok(isinstance(_payload, dict) and 'warmup' in _payload,
+               '§8.13 运行期 /api/ai/status 真的有 warmup 字段')
+        finally:
+            _wa.AI_HELPER = _saved
+    except Exception as exc:
+        ok(False, '§8.13 调 /api/ai/status 失败：%r' % exc)
 
     # 状态机的「就绪」必须由 ok 决定，不许写死
     ok("'state': 'ready' if ok else 'failed'" in src,

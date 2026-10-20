@@ -42,28 +42,27 @@ except ImportError:
 import os as _os
 
 # ---------------------------------------------------------------------------
-# 翻译（/api/translate）的两项硬配置 —— V11.19 修「英文翻译不出中文」
+# V11.78：AI 能力层（模式 / 配置 / 三个后端）
 #
-# 背景：本机 Ollama 的模型默认空闲 5 分钟就被换出显存。下一次翻译要重新加载
-# 7B 模型，实测 **冷启动 45~55 秒**（logs/app_20261016.log 里真实用户请求
-# 耗时 62192ms / 60075ms）。而原来这里 `timeout=60`，于是冷启动那次必然超时，
-# 接口静默退回迷你词典并把英文原样当翻译返回 —— 用户看到的就是
-# 「英文翻译不出中文」。
-#
-# TRANSLATE_TIMEOUT：单次翻译的超时上限。必须 > 冷启动加载时间 + 生成长文本。
-#   实测最坏 ≈ 55s(加载) + 20s(长词源生成) ≈ 75s，给到 180s 留 2 倍余量。
-# TRANSLATE_KEEP_ALIVE：每次请求都告诉 Ollama「用完别卸载」，
-#   翻译完 30 分钟内再翻就不用重新加载，把 50s 压回 1~5s。
-#
-# 机器特别慢时可以用环境变量放宽，不必改代码：
-#   set ETYMOLOGY_TRANSLATE_TIMEOUT=300
-#   set ETYMOLOGY_TRANSLATE_KEEP_ALIVE=2h
+# 以前本文件**直接写死** Ollama：三处出网点各自拼 `{ollama_base}/api/xxx`。
+# 现在出网只有一条出口 —— `self.chain`（Provider 降级链），
+# 本文件只负责「查库 + 拼 prompt + 解析结果」。
 # ---------------------------------------------------------------------------
-try:
-    TRANSLATE_TIMEOUT = int(_os.environ.get('ETYMOLOGY_TRANSLATE_TIMEOUT') or 180)
-except ValueError:
-    TRANSLATE_TIMEOUT = 180
-TRANSLATE_KEEP_ALIVE = _os.environ.get('ETYMOLOGY_TRANSLATE_KEEP_ALIVE') or '30m'
+from ai import (
+    OffProvider,
+    LocalProvider,
+    OnlineProvider,
+    ProviderError,
+    build_chain,
+    resolve_chain,
+)
+from ai.providers import REASON_OFF     # `ProviderError.reason` 里的「没有 AI」
+from ai.config import (          # noqa: F401  —— V11.19 起的两个常量，原地 re-export
+    TRANSLATE_TIMEOUT,
+    TRANSLATE_KEEP_ALIVE,
+)
+from ai.providers import reset_probe_cache     # noqa: F401
+
 
 
 # ============================================================
@@ -317,20 +316,32 @@ def _compile_question_patterns(question_types):
 
 
 class AIHelper:
-    """AI 智能问答助手"""
+    """AI 智能问答助手。
 
-    def __init__(self, api_key=None, db_path=None, model="qwen2.5",
-                 ollama_base="http://localhost:11434", variant_rules_path=None,
-                 extra_db=None):
+    V11.78 起它分成**两半**，这条边界是「无 AI 也能用」的关键：
+
+        查库那一半（extract_keywords / query_word_info / build_context / ...）
+            —— 不依赖任何模型，`mode=off` 时照常工作
+        AI 那一半（`_chat` -> Provider.chat）
+            —— 唯一出网点；`mode=off` 时根本没有后端可调
+
+    所以「AI 不可用」不再是 `AI_HELPER is None`（那表示模块没导入），
+    而是 `helper.ai_available() == False`。
+    """
+
+    def __init__(self, api_key=None, db_path=None, model=None,
+                 ollama_base=None, variant_rules_path=None,
+                 extra_db=None, config=None, chain=None):
         """
         初始化 AI 助手（V11.6：后端 Ollama + 引用来源 + 构词法 + 严格只基于库内数据作答
-        V11.49：额外接入 6 个小库 + 词族库）
+        V11.49：额外接入 6 个小库 + 词族库
+        V11.78：出网改走 Provider 降级链，`config` / `chain` 由 web_api 传入）
 
         Args:
-            api_key: 已废弃，保留仅为兼容旧调用（Ollama 无需鉴权）
+            api_key: 已废弃，保留仅为兼容旧调用（本机 Ollama 无需鉴权）
             db_path: SQLite 数据库路径（主库）
-            model: Ollama 模型名称（默认 qwen2.5）
-            ollama_base: Ollama 服务地址（默认 http://localhost:11434）
+            model: 本地模型名；**仅在不传 `config` 时生效**（旧调用方式）
+            ollama_base: 本机 Ollama 地址；**仅在不传 `config` 时生效**（旧调用方式）
             variant_rules_path: 形态变化规则文件路径（morpheme_variant_rules.json）
             extra_db: V11.49 补充库路径覆盖表，键取自 `EXTRA_SOURCE_ORDER`
                       （`'ecdict' / 'zipf' / 'colloc' / 'family' / 'oewn' /
@@ -339,16 +350,36 @@ class AIHelper:
                       不传（或某个键不传）= 沿用各查询模块自己已配好的路径。
                       `web_api.main()` 会把 `--xxx-db off` 解析成 `None` 传进来，
                       这样「关掉某个库」在主接口和 AI 上下文里是**同一个开关**。
+            config: `ai.config.AIConfig`（四态模式 + 在线配置）。传了它就不再理
+                    `model` / `ollama_base` —— 那两条是旧调用方式的兼容入口。
+            chain: 直接给一条 Provider 链（守卫注入假后端时用，优先级最高）。
 
-        用法：
+        用法（旧）：
             1) ollama serve        # 启动 Ollama
             2) ollama pull qwen2.5  # 拉取模型（首次）
+        用法（新）：由 `web_api.main()` 读 `ai.json` + 命令行后传 `config=`。
         """
         self.api_key = api_key
         self.db_path = db_path
-        self.model = model
-        self.ollama_base = ollama_base.rstrip('/')
-        self.api_url = f"{self.ollama_base}/api/chat"
+
+        # ---------------------------------------------------------------
+        # 出网：唯一一条链
+        # ---------------------------------------------------------------
+        # `config` 一定有值：旧调用（model/ollama_base）在这里被翻译成一份
+        # 「只要本地」的配置。**不能让 self.config 是 None** —— 否则
+        # `resolution()` 只能拿一个 mode=off 的假配置去算「降级了吗」，
+        # 于是「local 明明可用」也会被报成 degraded（实测第一版就是 True）。
+        self.config = config if config is not None else self._legacy_config(model, ollama_base)
+        self.chain = list(chain) if chain else build_chain(self.config)
+        self._resolution = None          # 上次解析结果（懒算，避免构造时打网络）
+        self._last_route = None          # 上一次真的把请求送出去的后端名（审计用）
+        # `model` / `ollama_base` 保留成**配置快照**（旧代码与旧守卫要读）：
+        # 它们表达「配的是什么」，不表达「这次实际用了谁」—— 后者是 `active_model`。
+        local = next((p for p in self.chain if p.name == 'local'), None)
+        self.ollama_base = (local.base_url if local else (ollama_base or '')) or ''
+        self.model = (self.config.online_model
+                      if self.config.mode == 'online' and self.config.online_model
+                      else self.config.local_model)
 
         # V11.49：补充库路径覆盖表（**不是**库路径的第二份拷贝 ——
         # 真正的默认值仍在各查询模块里，这里只收 `main()` 解析出来的覆盖值）
@@ -423,6 +454,164 @@ class AIHelper:
         self.variant_rules_path = variant_rules_path
         if variant_rules_path:
             self.load_variant_rules(variant_rules_path)
+
+    # ==================================================================
+    # V11.78：AI 能力层 —— 出网只有这一个出口
+    # ==================================================================
+    @staticmethod
+    def _legacy_config(model, ollama_base):
+        """把旧调用（`model=` / `ollama_base=`）翻译成一份配置。
+
+        旧调用在仓库里还有守卫与 `__main__` 在用，**不许把它们改坏** ——
+        所以这里是「只配本地」，而不是硬塞一个 auto（auto 会去探在线，
+        构造时就可能打网络，而旧调用者从未预期这一点）。
+        """
+        from ai import AIConfig
+        cfg = AIConfig(mode='local')
+        if model:
+            cfg.local_model = model
+        if ollama_base:
+            cfg.local_base = ollama_base.rstrip('/')
+        return cfg
+
+    def reconfigure(self, config):
+        """换一套配置（`/api/ai/config` POST 之后调）。**不重启服务**。
+
+        Returns:
+            self（方便链式写法）
+        """
+        self.config = config
+        self.chain = build_chain(config)
+        self._resolution = None
+        self._last_route = None
+        reset_probe_cache()                 # 配置变了，旧探活结果立刻作废
+        local = next((p for p in self.chain if p.name == 'local'), None)
+        self.ollama_base = (local.base_url if local else '') or ''
+        self.model = (config.online_model if config.mode == 'online' and config.online_model
+                      else config.local_model)
+        return self
+
+    def resolution(self, refresh=False):
+        """当前「谁在用」——探活结果（10s 缓存，`refresh=True` 强制重探）。
+
+        Returns:
+            ai.providers.Resolution
+        """
+        if self._resolution is None or refresh:
+            cfg = self.config
+            if cfg is None:                 # 显式 chain 且没给 config（守卫场景）
+                from ai import AIConfig
+                cfg = AIConfig(mode='off')
+            self._resolution = resolve_chain(cfg, use_cache=not refresh,
+                                            chain=self.chain)
+        return self._resolution
+
+    def ai_available(self, refresh=False):
+        """有没有**真的能用**的 AI 后端（`off` / 全部探活失败都算没有）。"""
+        return self.resolution(refresh).enabled
+
+    @property
+    def active_provider(self):
+        return self.resolution().active
+
+    @property
+    def active_model(self):
+        """这次实际会用的模型名（降级到在线时**不是**本地模型名）。
+
+        `off` 时返回 **None** —— 没有后端就没有模型。回退到 `self.model`
+        会让状态接口在无 AI 模式下报出一个「正在用 qwen2.5」的假信号
+        （实测第一版就是这么错的）。
+        """
+        res = self.resolution()
+        if res.active.name == OffProvider.name:
+            return None
+        return res.active.model or None
+
+    def ai_block(self, refresh=False):
+        """给响应体用的 `ai` 字段 —— 让「用没用 AI」在 JSON 里看得见。
+
+        ⚠️ 不含 key、不含对象（只有字符串和布尔），可以直接 `jsonify`。
+        """
+        res = self.resolution(refresh=refresh)
+        return {
+            'mode': res.mode,
+            'active': res.active.name,
+            'enabled': res.enabled,
+            'model': self.active_model,
+            'degraded': res.degraded,
+            'reason': res.reason,
+        }
+
+    def _chat(self, messages, temperature=0.3, max_tokens=2000,
+              timeout=None, keep_alive=None):
+        """沿降级链请求，返回文本。**全部失败才抛** `ProviderError`。
+
+        这是本文件**唯一**的出网点（V11.78 之前有三处，各自拼 URL）。
+        沿链重试而不是只打第一个：`local` 挂了的时候，配了在线就该用在线 ——
+        这正是「降级链」要的东西。`off` 是终点，遇到它立刻停（没有第 4 个可选）。
+        """
+        errors = []
+        for provider in self.chain:
+            if provider.name == OffProvider.name:
+                break
+            try:
+                text = provider.chat(messages, temperature=temperature,
+                                     max_tokens=max_tokens, timeout=timeout,
+                                     keep_alive=keep_alive)
+                self._last_route = provider.name
+                return text
+            except ProviderError as e:
+                errors.append(e)
+                continue
+        if errors:
+            last = errors[-1]
+            raise ProviderError(last.reason,
+                                '；'.join(e.message for e in errors if e.message),
+                                provider=last.provider, status=last.status)
+        raise ProviderError(REASON_OFF, '当前为无 AI 模式（未启用任何模型后端）',
+                            provider='off')
+
+    # ---------------------------------------------------------------- 错误文案
+    def _error_text(self, err, action='chat'):
+        """把 `ProviderError` 翻成**旧版一模一样的 ⚠️ 文案**。
+
+        为什么要保持文案：前端与用户已经认识这几句（「无法连接 Ollama 服务」
+        「请确认已启动 ollama serve」），换措辞等于让已有的排查经验失效。
+        但**不许**再用「英文原文冒充译文」那种降级 —— 那从 V11.19 起就禁了。
+        """
+        where = err.provider or ''
+        is_local = where == 'local' or (not where and self.ollama_base)
+        base = self.ollama_base if is_local else (getattr(self.active_provider, 'base_url', '') or '')
+        model = self.model
+        if err.reason == REASON_OFF:
+            return ('⚠️ 当前为**无 AI 模式**：未启用任何模型后端。'
+                    '词典查询、单词本、背单词等功能不受影响。')
+        if err.reason == 'no-requests':
+            return '⚠️ 未安装 requests 库，请运行 pip install requests'
+        if err.reason == 'not-configured':
+            return '⚠️ %s' % err.message
+        if err.reason == 'unreachable':
+            if is_local:
+                return (f"⚠️ 无法连接 Ollama 服务（{base}）。\n"
+                        f"   请确认 Ollama 已启动：`ollama serve`\n"
+                        f"   并执行：`ollama pull {model}`")
+            return f'⚠️ 无法连接在线模型服务（{base}）：{err.message}'
+        if err.reason == 'timeout':
+            if action == 'translate':
+                return (f'⚠️ 翻译超时（超过 {TRANSLATE_TIMEOUT}s，模型 {model}）。'
+                        f'首次翻译需要把模型加载进显存，稍等片刻后重试即可。')
+            if is_local:
+                return f'⚠️ Ollama 调用超时（{model}），请稍后重试或换用更小的模型'
+            return f'⚠️ 在线模型调用超时（{model}）'
+        if err.reason == 'auth':
+            return f'⚠️ {err.message}'
+        if err.reason == 'empty':
+            return '⚠️ %s' % err.message
+        if err.reason == 'http':
+            if action == 'translate':
+                return '⚠️ 翻译调用失败（%s）' % err.message
+            return '⚠️ %s' % err.message
+        return '⚠️ AI 调用出错：%s' % err.message
 
     def set_api_key(self, api_key):
         """设置 API Key"""
@@ -613,18 +802,42 @@ class AIHelper:
         # 4. 构建提示词
         prompt = self._build_morphology_prompt(word, word_info, slots, same_slot_words)
 
-        # 5. 调用AI生成分析
-        analysis = self.call_qwen_api(prompt)
+        # 5. V11.78：没有可用 AI 时**不生成分析**，但分类槽与同槽词照常返回。
+        #    这一段数据本来就是查库得到的（`identify_morphology_slots` /
+        #    `query_same_slot_words`），不该被「AI 没开」一起带走 ——
+        #    以前 `AI_HELPER is None` 就直接 400，等于把库里的东西也扣下了。
+        self._last_route = None
+        ai = self.ai_block()
+        if not ai['enabled']:
+            return {
+                'word': word,
+                'slots': slots,
+                'word_info': word_info,
+                'same_slot_words': same_slot_words,
+                'analysis': None,
+                'analysis_available': False,
+                'query_time': round(time.time() - start_time, 2),
+                'model': None,
+                'ai': ai,
+            }
 
-        # 6. 返回结果
+        # 6. 调用AI生成分析
+        analysis = self.call_qwen_api(prompt)
+        if self._last_route:
+            ai['active'] = self._last_route
+            ai['model'] = self.active_model
+
+        # 7. 返回结果
         return {
             'word': word,
             'slots': slots,
             'word_info': word_info,
             'same_slot_words': same_slot_words,
             'analysis': analysis,
+            'analysis_available': not str(analysis).lstrip().startswith('⚠️'),
             'query_time': round(time.time() - start_time, 2),
-            'model': self.model,
+            'model': ai['model'],
+            'ai': ai,
         }
 
     def _build_morphology_prompt(self, word, word_info, slots, same_slot_words):
@@ -2194,57 +2407,31 @@ class AIHelper:
 
     def call_qwen_api(self, prompt):
         """
-        调用本地 Ollama 模型（V11.1：从通义千问 API 切换到本地 Ollama）
+        把一段 prompt 送给「当前可用的模型后端」（V11.78：不再直连 Ollama）。
 
-        接口：POST {ollama_base}/api/chat
-        请求体：{"model": <name>, "messages": [{"role": "user", "content": <prompt>}], "stream": false}
-        响应：{"message": {"role": "assistant", "content": "..."}, ...}
+        出网只剩 `self._chat()` 一条出口：`local` → `online` → 停（`off`）。
+        返回**仍是字符串**（失败是 `⚠️` 开头的文案）—— 这是 V11.2 以来的契约，
+        调用方（`ask` / `analyze_morphology`）与前端都按字符串处理。
 
         Args:
             prompt: 提示词
 
         Returns:
-            str: AI 回答
+            str: AI 回答，或 `⚠️ ...` 形式的失败说明
         """
-        if requests is None:
-            return "⚠️ 未安装 requests 库，请运行 pip install requests"
-
+        if not self.ai_available():
+            return self._error_text(ProviderError(REASON_OFF, ''), action='chat')
         try:
-            data = {
-                'model': self.model,
-                'messages': [{'role': 'user', 'content': prompt}],
-                'stream': False,
-                'options': {
-                    'temperature': 0.7,
-                    'top_p': 0.8,
-                    'num_predict': 2000,
-                }
-            }
-
-            response = requests.post(
-                self.api_url,
-                json=data,
-                timeout=120
+            return self._chat(
+                [{'role': 'user', 'content': prompt}],
+                temperature=0.7,
+                max_tokens=2000,
+                timeout=120,
             )
-
-            if response.status_code == 200:
-                result = response.json()
-                answer = (result.get('message') or {}).get('content', '') \
-                         or result.get('response', '') \
-                         or ''
-                if not answer:
-                    return f"⚠️ Ollama 返回了空内容（model={self.model}）。请确认模型已拉取：`ollama pull {self.model}`"
-                return answer
-            return f"⚠️ Ollama 调用失败（状态码：{response.status_code}）：{response.text[:200]}"
-
-        except requests.exceptions.ConnectionError:
-            return (f"⚠️ 无法连接 Ollama 服务（{self.ollama_base}）。\n"
-                    f"   请确认 Ollama 已启动：`ollama serve`\n"
-                    f"   并执行：`ollama pull {self.model}`")
-        except requests.exceptions.Timeout:
-            return f"⚠️ Ollama 调用超时（{self.model}），请稍后重试或换用更小的模型"
-        except Exception as e:
-            return f"⚠️ Ollama 调用出错：{type(e).__name__}: {str(e)}"
+        except ProviderError as e:
+            return self._error_text(e, action='chat')
+        except Exception as e:                     # 第三道网：绝不让调用方 500
+            return f'⚠️ AI 调用出错：{type(e).__name__}: {e}'
 
     # ------------------------------------------------------------------
     # V11.70：冷启动预热 —— 把「模型进显存」这件事从请求路径上挪走
@@ -2280,52 +2467,18 @@ class AIHelper:
                 'error':    str | None      失败原因（ok=False 时必有）
             }
         """
-        if requests is None:
-            return {'ok': False, 'load_ms': None, 'total_ms': None,
-                    'wall_ms': 0.0, 'error': 'requests 库未安装'}
-        t0 = time.time()
+        # V11.78：预热只对**本地**后端有意义（在线服务没有「显存」这个概念，
+        # 替用户预热等于替他花钱）。链里有 local 就交给它，没有就如实说不预热。
+        local = next((p for p in self.chain if p.name == 'local'), None)
+        if local is None or not local.configured():
+            return {'ok': False, 'load_ms': None, 'total_ms': None, 'wall_ms': 0.0,
+                    'error': '当前模式（%s）没有本地模型，无需预热'
+                             % (getattr(self.config, 'mode', 'off') if self.config else 'local')}
         try:
-            resp = requests.post(
-                f'{self.ollama_base}/api/generate',
-                json={
-                    'model': self.model,
-                    # ⚠️ prompt 不能是空串。空 prompt 时 Ollama 只回
-                    #     `{"done":true,"done_reason":"load"}` —— **一个时长字段都没有**，
-                    #     于是 load_ms 会静默变成 0（第一版就这么写，实测 0 ms/6120 ms）。
-                    #     给一个字的 prompt + num_predict=1：同样只加载 + 生成 1 个 token，
-                    #     但 load_duration / total_duration 都在，数字才有来源。
-                    'prompt': 'hi',
-                    'stream': False,
-                    'keep_alive': TRANSLATE_KEEP_ALIVE,
-                    'options': {'num_predict': 1},
-                },
-                timeout=timeout or TRANSLATE_TIMEOUT,
-            )
-            wall = (time.time() - t0) * 1000.0
-            if resp.status_code != 200:
-                return {'ok': False, 'load_ms': None, 'total_ms': None, 'wall_ms': wall,
-                        'error': f'Ollama 状态码 {resp.status_code}：{resp.text[:160]}'}
-            body = resp.json()
-            ns = 1e6     # Ollama 的时长字段是**纳秒**
-            # 缺字段时报 None，不许用 0 冒充「加载耗时为 0」
-            load_ns = body.get('load_duration')
-            total_ns = body.get('total_duration')
-            return {'ok': True,
-                    'load_ms': None if load_ns is None else load_ns / ns,
-                    'total_ms': None if total_ns is None else total_ns / ns,
-                    'wall_ms': wall, 'error': None}
-        except requests.exceptions.ConnectionError:
+            return local.warmup(timeout=timeout)
+        except Exception as e:              # local.warmup 自己保证不抛；这里是第三道网
             return {'ok': False, 'load_ms': None, 'total_ms': None,
-                    'wall_ms': (time.time() - t0) * 1000.0,
-                    'error': f'无法连接 Ollama（{self.ollama_base}）'}
-        except requests.exceptions.Timeout:
-            return {'ok': False, 'load_ms': None, 'total_ms': None,
-                    'wall_ms': (time.time() - t0) * 1000.0,
-                    'error': f'预热超时（>{(timeout or TRANSLATE_TIMEOUT)}s）'}
-        except Exception as e:
-            return {'ok': False, 'load_ms': None, 'total_ms': None,
-                    'wall_ms': (time.time() - t0) * 1000.0,
-                    'error': f'{type(e).__name__}: {e}'}
+                    'wall_ms': 0.0, 'error': f'{type(e).__name__}: {e}'}
 
     def translate(self, text, source_lang="en", target_lang="zh"):
         """
@@ -2342,8 +2495,10 @@ class AIHelper:
         if not text or not text.strip():
             return text
 
-        if requests is None:
-            return "⚠️ requests 库未安装，无法调用翻译API"
+        # V11.78：无 AI 模式**不进模型**。返回 ⚠️ 文案而不是原文 ——
+        # 「把英文原样当译文」从 V11.19 起就是明确禁止的（接口层会转成 503）。
+        if not self.ai_available():
+            return self._error_text(ProviderError(REASON_OFF, ''), action='translate')
 
         try:
             # 设计翻译prompt，让AI只返回翻译结果
@@ -2362,47 +2517,28 @@ class AIHelper:
             else:
                 prompt = f"请把下面的文本从{source_lang}翻译成{target_lang}，只返回翻译结果，不要解释，不要加引号：\n\n{text}"
 
-            data = {
-                'model': self.model,
-                'messages': [
+            answer = self._chat(
+                [
                     {'role': 'system', 'content': '你是一个专业的翻译助手，只返回翻译结果，不要解释，不要加引号。'},
-                    {'role': 'user', 'content': prompt}
+                    {'role': 'user', 'content': prompt},
                 ],
-                'stream': False,
-                # V11.19：翻译完别把模型从显存卸载（默认 5 分钟就卸，下次要重新加载 50s）
-                'keep_alive': TRANSLATE_KEEP_ALIVE,
-                'options': {
-                    'temperature': 0.3,  # 翻译用低温度，更准确
-                    'top_p': 0.8,
-                    'num_predict': 2000,
-                }
-            }
-
-            response = requests.post(
-                self.api_url,
-                json=data,
+                temperature=0.3,      # 翻译用低温度，更准确
+                max_tokens=2000,
                 # V11.19：60s 不够冷启动（实测加载模型 45~55s），冷启动那条必然超时，
                 # 超时后接口会把英文原样当翻译返回 -> 用户看到「翻译不出中文」
-                timeout=TRANSLATE_TIMEOUT
+                timeout=TRANSLATE_TIMEOUT,
+                # V11.19：翻译完别把模型从显存卸载（默认 5 分钟就卸，下次要重新加载 50s）
+                keep_alive=TRANSLATE_KEEP_ALIVE,
             )
+            # 模型偶尔会给答案套引号；剥掉（这是 V11.1 起的既有行为）
+            if answer.startswith('"') and answer.endswith('"'):
+                answer = answer[1:-1]
+            if answer.startswith("'") and answer.endswith("'"):
+                answer = answer[1:-1]
+            return answer.strip()
 
-            if response.status_code == 200:
-                result = response.json()
-                answer = (result.get('message') or {}).get('content', '') or result.get('response', '')
-                answer = answer.strip()
-                if answer.startswith('"') and answer.endswith('"'):
-                    answer = answer[1:-1]
-                if answer.startswith("'") and answer.endswith("'"):
-                    answer = answer[1:-1]
-                return answer.strip()
-            return f"⚠️ 翻译调用失败（状态码：{response.status_code}）：{response.text[:200]}"
-
-        except requests.exceptions.ConnectionError:
-            return f"⚠️ 无法连接 Ollama 服务（{self.ollama_base}）。请先启动 Ollama：`ollama serve`"
-        except requests.exceptions.Timeout:
-            # V11.19：把超时秒数带出来，方便判断是「模型冷启动」还是「服务卡死」
-            return (f"⚠️ 翻译超时（超过 {TRANSLATE_TIMEOUT}s，模型 {self.model}）。"
-                    f"首次翻译需要把模型加载进显存，稍等片刻后重试即可。")
+        except ProviderError as e:
+            return self._error_text(e, action='translate')
         except Exception as e:
             return f"⚠️ 翻译出错：{type(e).__name__}: {str(e)}"
 
@@ -2458,16 +2594,47 @@ class AIHelper:
         context = self._inject_citations(context, citations, morphology,
                                          citation_stats=citation_stats)
 
+        # 6b. V11.78：**没有可用 AI 时，只交库内数据**。
+        #     以前这种情况会去调 Ollama、等一次超时，然后把「⚠️ 无法连接」
+        #     当成回答返回 —— 用户以为「数据库里没有」，其实是「AI 没开」。
+        #     现在 answer 明确是 None，`answer_available: false`，
+        #     而 citations / morphology / keywords 照常给全。
+        self._last_route = None
+        ai = self.ai_block()
+        if not ai['enabled']:
+            return {
+                'question': question,
+                'answer': None,
+                'answer_available': False,
+                'citations': citations,
+                'citation_stats': citation_stats,
+                'morphology': morphology,
+                'keywords': keywords,
+                'question_type': q_type,
+                'words_queried': [info.get('word') for info in word_infos if info],
+                'query_time': round(time.time() - start_time, 2),
+                'model': None,
+                'ai': ai,
+            }
+
         # 7. 调用 LLM
         answer = self.call_qwen_api(context)
 
         # 8. 自动追加「引用来源」段（若 LLM 已在答案中写则不重复）
         answer = self._append_references_section(answer, citations)
 
+        # 8b. 这次到底走了谁：`_last_route` 是**真的发出去了**的后端，
+        #     探活缓存可能还停在上一秒的判断上，不许拿它冒充。
+        if self._last_route:
+            ai['active'] = self._last_route
+            ai['model'] = self.active_model
+
         # 9. 返回结果
         return {
             'question': question,
             'answer': answer,
+            # ⚠️ 开头的文案是「失败说明」，不是回答 —— 让客户端能区分（铁律 2）
+            'answer_available': not str(answer).lstrip().startswith('⚠️'),
             'citations': citations,
             # V11.59：引用条目被截断了多少 —— 前端目前不消费它，但 API 必须说出来
             # （「隐藏必须报数」，铁律 2）。
@@ -2477,7 +2644,8 @@ class AIHelper:
             'question_type': q_type,
             'words_queried': [info.get('word') for info in word_infos if info],
             'query_time': round(time.time() - start_time, 2),
-            'model': self.model,
+            'model': ai['model'],
+            'ai': ai,
         }
 
     # ------------------------------------------------------------------ V11.2
@@ -2880,19 +3048,26 @@ class AIHelper:
 if __name__ == '__main__':
     import argparse
 
-    parser = argparse.ArgumentParser(description='AI 智能问答测试（V11.1：本地 Ollama）')
+    from ai.config import DEFAULT_LOCAL_BASE, DEFAULT_LOCAL_MODEL
+
+    parser = argparse.ArgumentParser(description='AI 智能问答测试（V11.78：三种模式）')
     parser.add_argument('--db', required=True, help='SQLite 数据库路径')
     parser.add_argument('--question', required=True, help='用户问题')
-    parser.add_argument('--model', default='qwen2.5', help='Ollama 模型名称（默认 qwen2.5）')
-    parser.add_argument('--ollama-base', default='http://localhost:11434', help='Ollama 服务地址')
+    parser.add_argument('--mode', default='auto', choices=('off', 'local', 'online', 'auto'),
+                        help='AI 模式（V11.78）。off=不接模型，只输出库内数据')
+    parser.add_argument('--model', default=DEFAULT_LOCAL_MODEL, help='本地模型名称')
+    parser.add_argument('--ollama-base', default=DEFAULT_LOCAL_BASE, help='Ollama 服务地址')
 
     args = parser.parse_args()
 
-    ai = AIHelper(db_path=args.db, model=args.model, ollama_base=args.ollama_base)
+    from ai.config import AIConfig
+    _cfg = AIConfig(mode=args.mode, local_base=args.ollama_base, local_model=args.model)
+    ai = AIHelper(db_path=args.db, config=_cfg)
 
     print("=" * 70)
     print("🤖 AI 智能问答测试")
     print("=" * 70)
+    print(f"模式：{args.mode}")
     print(f"问题：{args.question}")
     print("-" * 70)
 
@@ -2902,7 +3077,9 @@ if __name__ == '__main__':
     print(f"问题类型：{result['question_type']}")
     print(f"查询单词：{result['words_queried']}")
     print(f"耗时：{result['query_time']}秒")
+    print(f"AI：{result.get('ai')}")
     print("-" * 70)
     print("AI 回答：")
-    print(result['answer'])
+    print(result['answer'] if result.get('answer') is not None
+          else '（无 AI 模式：未生成回答，仅返回库内数据）')
     print("=" * 70)
