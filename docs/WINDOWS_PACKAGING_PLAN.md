@@ -55,14 +55,15 @@
 | `frontend/vue_latest/`（html + 24 js + css + img） | 912 KB | 要 |
 | `rules/*.json` | 20 KB | 要 |
 | `web_service/glossary.json` | ~40 KB | 要（`glossary.py:48` 用 `paths.resource_path('web_service','glossary.json')`，frozen 后就是 `_internal/web_service/`） |
-| **合计** | **≈ 4.9 GB** | |
+| **合计** | **≈ 4.9 GB（4.66 GiB）** | ⚠️ 单位：本文件表格里的小写 MB/GB 是**十进制**（跟 Windows 文件夹显示一致），
+§2.3 的 MiB 是二进制；主库同一个文件 = 4,533,858,304 B = 4,324 MiB = 4.53 GB |
 
 **明确排除**（很容易手滑打进去）：
 
 | 路径 | 体积 | 为什么排除 |
 |---|---|---|
-| `data/sources/` | 5.6 GB | 建库原料，运行时零引用 |
-| `data/unified_index_v2/` | 5.2 GB | 同上 |
+| `data/sources/` | 5.6 GB | 建库原料。**不是"零引用"**，而是"只在构建期被打开"——证据见 §2.1、§2.2 |
+| `data/unified_index_v2/` | 5.2 GB | 建库中间产物，运行期**确实零引用**（唯一命中是 `ai_helper.py:1508` 的一行注释） |
 | `data/unified_db/*.bak*`（4 个） | **13.1 GB** | 手工备份，不是数据 |
 | `data/*.bak-*`（3 个） | 226 MB | 同上 |
 | **`data/vocab_user.db`**（45 KB） | — | ⚠️ **这是开发者自己的单词本**，打进去等于给每个用户预置了别人的词表 |
@@ -71,6 +72,71 @@
 
 > 📌 排除清单不能靠"记得"，必须写进 `.spec` 的显式 `datas` 列表（白名单制），
 > 并在 `tests/check_packaging.py` 里断言「黑名单里的名字一个都不在 `datas` 里」。
+
+### 2.1 运行时数据依赖的**权威清单**（grep 出来的，不是猜的）
+
+`web_service/**` 里全部 `paths.data_path(...)` / `paths.resource_path(...)` 调用，共 17 处：
+
+| 调用 | 次数 | 在包里？ |
+|---|---|---|
+| `data_path('unified_db','vocabulary.db')` | 1 | ✅ 4,324 MB |
+| `data_path('ecdict.db' / 'collocations.db' / 'word_family.db' / 'oewn.db' / 'wordfreq.db' / 'cmudict.db' / 'polarity.db' / 'degree_scale.db')` | 各 1～2 | ✅ 合计 344 MiB |
+| `resource_path('frontend','vue_latest')` | 1 | ✅ 912 KB |
+| `resource_path('rules','morpheme_variant_rules.json')` | 1 | ✅（连带 `rules/` 整个目录 20 KB） |
+| `resource_path('web_service','glossary.json')` | 1 | ✅ 40 KB |
+| `resource_path('web_service','morpheme_variant_rules.json')` | 1 | ❌ **死路径**——该文件不存在，V11.77 已查明 5 条候选里有 3 条永远命中不了 |
+| `data_path('sources','brown.zip')` | 2 | ❌ 构建期（见 §2.2） |
+| `data_path('sources','OANC-1.0.1-UTF8.zip')` | 1 | ❌ 构建期 |
+| `data_path('vocab_user.db')` / `data_path('translation_tm.db')` | 各 1 | ❌ **这两个是 `user_db(legacy=...)` 的老位置参数**，只用于"搬一次"，绝不能出现在安装目录里 |
+
+### 2.2 排除原始语料之后，会不会瘸？——三条实测
+
+用户决定：**原始英文数据不打包，只打处理后的库。** 这个决定是对的，但要验，不能想当然：
+
+1. **zip 只在构建期被打开。** `brown_corpus.default_zip()` / `default_oanc_zip()`
+   的**全部**调用点落在 `word_family.py --build`（`build_index()` → `build_freq_table()`）
+   与 `data_processing/build_collocations.py`。
+   而 `web_api.py` **一次都没调过 `build_index`**（grep 零命中）⇒ 请求路径永远碰不到 zip。
+
+2. **派生库是自足的。** 实测 `word_family.is_ready() = True`，
+   `family_stems` **893,365 行**、`word_freq` 表存在 → 词族反查与词频排序都不需要 zip。
+   同理 `collocations.db`（145 MB）已经是 Brown + OANC 的**成品**，
+   `wordfreq.db`（9.6 MB）已经是 `build_freq_table` 的**成品**。
+
+3. **缺语料是降级，不是崩溃。** `build_freq_table` 的注释与实现都是"语料缺失只会降级"
+   （退化为按义项数排序）。
+   ⚠️ 但启动日志里那句 **"未建索引，需跑 `word_family.py --build`"** 在打包版里
+   是**用户做不到的指令**（既没有 `data_processing/`，也没有 `brown.zip`）。
+   → 出包时必须让 `word_family.db` 处于"已就绪"状态发出去（当前实测就是 `True`），
+   否则日志会教用户去做一件不可能的事。
+
+4. **代价（要说清）**：装机后**无法重建**任何派生库。数据若要更新，
+   只能发一个新的词库包（这也是 §10-④ 建议"程序包 + 词库包"分开的理由之一）。
+
+### 2.3 主库 4,324 MiB 的构成（想再瘦的话，看这里）
+
+```
+page_size 4096 / page_count 1,106,899 / freelist 0  →  VACUUM 一点也省不下来（本来就没空页）
+```
+
+按 rowid 均匀抽样 1,500 行外推（不含索引页）：
+
+| 表 | 行数 | 均行字节 | 外推 |
+|---|---|---|---|
+| `words` | 2,380,743 | 597 | **1,356 MB** |
+| `relations` | 4,940,254 | 129 | 606 MB |
+| `relation_categories` | 5,156,540 | 110 | 542 MB |
+| `word_sense_tags` | 1,068,425 | 23 | 24 MB |
+| **表数据合计** | | | **2,527 MB** |
+| **索引 + 开销** | | | **1,796 MB（42%）** |
+
+> ⚠️ 这个数**第一次是错的**：按 `LIMIT 800` 取前 800 行，算出 `words` 均行 4,115 字节、
+> 合计 9.3 GB ——比文件本身（4.2 GB）还大。原因是 rowid 靠前的行恰好是长词条。
+> 换成 rowid 均匀抽样才对上（2,527 + 1,796 = 4,323 ≈ 4,324 MB）。**抽样口径不同，结论翻面。**
+
+**结论**：42% 的体积是索引。要再瘦只能删"运行时用不到的索引"，那是**数据层**改动
+（`data_processing/` 脚本 + 重建库，`API_VERSION` 之外的事），**不属打包分支**。
+打包阶段先接受 4.3 GB。
 
 ---
 
