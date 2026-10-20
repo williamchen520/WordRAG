@@ -17,6 +17,9 @@ r"""measure_question_type_gaps.py —— 两个「覆盖洞」该补什么词，
 （同义词 跨度 3）就会输给 `mean`（跨度 4）→ **同义词问题被判成释义问题**。
 所以本脚本要量的不是「加哪个词能修洞」，而是「加哪个词修洞且不制造新错判」。
 
+⚠️ V11.75 之后：基线 = 现表**减去** V11.74 加的那两条（见 `APPLIED` / `strip_kw`），
+所以本脚本仍然能量「加之前是什么样」。
+
 三节：
 
   §1 基线：复现两个洞；并用独立复算（不调 `detect_question_type`）对整份语料
@@ -206,19 +209,40 @@ def with_kw(base, q_type, kws):
     return out
 
 
+# V11.74 已经落进 `question_types` 的那两条（重建基线用）。
+# 不抄一份字面量表（V11.74 的教训：抄进脚本就是测脚本），而是从**活的表对象**里减。
+APPLIED = {'definition': [r'does .+ mean[^\w]*$'], 'derivation': [r'derivatives? of']}
+
+
+def strip_kw(base, added):
+    out = {t: list(v) for t, v in base.items()}
+    missing = []
+    for q_type, kws in added.items():
+        for kw in kws:
+            if kw in out[q_type]:
+                out[q_type].remove(kw)
+            else:
+                missing.append('%s / %r' % (q_type, kw))
+    assert not missing, '基线重建失败：现表里没有这些条目 %s' % missing
+    return out
+
+
 # ══════════════════════════════════════════════════ §1 基线
 def s1_baseline(h):
     sec('§1 基线：两个洞复现 + 复算模型忠实度')
-    base = h.question_types
+    base = strip_kw(h.question_types, APPLIED)
+    ok(len([k for v in base.values() for k in v]) + 2
+       == len([k for v in h.question_types.values() for k in v]),
+       '§1.0 基线重建可信：现表 = 基线 + V11.74 那 2 条')
 
     got = [(q, winner(q, base)) for q, _ in HOLES]
     for (q, expect), (_q, g) in zip(HOLES, got):
         ok(g == 'general', '§1.1 %-38r → %s（洞：一个关键词都没命中）' % (q, g))
-        ok(h.detect_question_type(q) == g,
-           '§1.2 实现的判定与复算一致（%s）' % h.detect_question_type(q))
+        ok(h.detect_question_type(q) == winner(q, h.question_types),
+           '§1.2 实现与复算在**当前表**上一致（%s）' % h.detect_question_type(q))
 
-    bad = [(q, winner(q, base), h.detect_question_type(q)) for q in CORPUS
-           if winner(q, base) != h.detect_question_type(q)]
+    bad = [(q, winner(q, h.question_types), h.detect_question_type(q)) for q in CORPUS
+           if winner(q, h.question_types) != h.detect_question_type(q)]
     ok(not bad, '§1.3 复算模型与实现在 %d 条主语料上逐条一致 %s' % (len(CORPUS), bad or ''))
 
     bad2 = [(q, winner(q, base), e) for q, e in HIJACK_PROBES
@@ -233,10 +257,12 @@ def s1_baseline(h):
        '§1.5 %d 条「带上下文」探针**今天**全都判 wsd（补词前的基线）%s'
        % (len(CONTEXT_PROBES), bad3 or ''))
 
+    # 本脚本写于 V11.74，当时把第三个缺口（中英混写）**只报不修**；
+    # V11.75 已修（`mean` 与中文上下文词绑定）。这里改成记录「已经修好了」。
     for q, e, g in PRE_EXISTING_MISS:
-        ok(winner(q, base) == g,
-           '§1.6 已知的第三个缺口（中英混写）今天仍是 %s：%r（本版**不修**，只报）'
-           % (g, q))
+        ok(winner(q, h.question_types) == e,
+           '§1.6 第三个缺口（中英混写）**已由 V11.75 修掉**：%r → %s（计划里是 %s）'
+           % (q, winner(q, h.question_types), g))
 
     for q, e in HOLES_LONG:
         print('  §1.7 长说法 %-38r → %-10s（期望 %s）' % (q, winner(q, base), e))

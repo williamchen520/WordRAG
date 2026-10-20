@@ -378,14 +378,33 @@ class AIHelper:
         #     （跨度 23 > `in this sentence` 的 16），把 wsd 的那类提问吃掉。
         #   · `derivatives? of` —— 「derivative(s) of X」这个结构。
         # 量测与判据见 `tests/measure_question_type_gaps.py`。
+        #
+        # V11.75：同样方式补掉剩下三个洞（守卫 §7.1 / §7.4 里钉着的那两个，
+        # 以及本版量出来的第三个英文说法）。**还是没有一条裸词**：
+        #   · `来自(?!\s*的)` / `借自(?!\s*的)` —— 收「这个词来自哪里」「这个词借自哪里」。
+        #     裸 `来自` 跨度 2，与 `意思`(2) 持平，按表内先后 etymology 在 definition
+        #     之前 → `来自 的意思是什么` 会被判成 etymology（实测抢 1 条探针）。
+        #     负向预查 `(?!\s*的)` 把「X 的…」这种**话题在前**的形状排除掉：
+        #     那种提问里 X 是被查的词，不是意图。
+        #   · `mean\s*[^\w]{0,3}(?:在这个上下文里|在这句话里|在这个句子里)` ——
+        #     中英混写（`what does take mean 在这个上下文里`）。把英文 `mean` 与中文
+        #     上下文词**绑在一起**，所以 `用 take 在这个上下文里造个句子` 完全不受影响
+        #     （裸加 `在这个上下文里` 会把这条从 example 抢成 wsd，实测 1 条翻面）。
+        #   · `(?:mean|meaning)\s+in this context` —— 英文侧，同理绑 `mean`。
+        # 量测见 `tests/measure_question_type_gaps2.py`（三节，54 条语料 / 9 条探针）。
+        #   · 同族措辞 `怎么来的` / `起源于` / `借用自` / `借来的` / `借词` / `\bcomes? from`：
+        #     同一个「词源」意图的变体，本版一并收（量过：0 翻面 / 0 抢探针）。
+        #     ⚠️ 最后那条第一版写成 `come from`，量的时候发现 `this word comes from where`
+        #     仍是 general —— `come from` **不是** `comes from` 的子串（V11.74 的
+        #     `derive` vs `derivatives` 是同一个毛病）。`\b` 是为了不把 `becomes from` 算进来。
         self.question_types = {
             'etymology_story': ['词源故事', '词源的故事', '故事', '讲一下.*故事', '给我.*故事', 'story', 'etymology story'],
             'morphology': ['构词法', '构词', '词根词缀', '词根', '词缀', '前缀', '后缀', 'morphology', 'word formation', 'prefix', 'suffix', 'root'],
             'difference': ['区别', '不同', '差异', 'difference', 'distinguish', 'compare'],
             'example': ['例句', '造句', '例子', '句子', 'example', 'sentence', 'make a sentence', 'examples of'],
-            'wsd': ['词义消歧', '歧义', '多个意思', '不同含义', '几种意思', '哪个意思', '(?:什么意思.*上下文|上下文.*什么意思)', '在这句话里', '在这个句子', 'word sense', 'disambiguation', 'wsd', 'which meaning', 'in this sentence'],
+            'wsd': ['词义消歧', '歧义', '多个意思', '不同含义', '几种意思', '哪个意思', '(?:什么意思.*上下文|上下文.*什么意思)', '在这句话里', '在这个句子', 'word sense', 'disambiguation', 'wsd', 'which meaning', 'in this sentence', r'mean\s*[^\w]{0,3}(?:在这个上下文里|在这句话里|在这个句子里)', r'(?:mean|meaning)\s+in this context'],
             'usage': ['用法', '怎么用', '使用', 'usage', 'how to use'],
-            'etymology': ['词源', '来源', '由来', 'etymology', 'origin', 'history'],
+            'etymology': ['词源', '来源', '由来', 'etymology', 'origin', 'history', r'来自(?!\s*的)', r'借自(?!\s*的)', '怎么来的', '起源于', '借用自', '借来的', '借词', r'\bcomes? from'],
             'synonym': ['同义词', '近义词', 'synonym', 'similar'],
             'antonym': ['反义词', 'antonym', 'opposite'],
             'derivation': ['派生词', '衍生', 'derivation', 'derive', r'derivatives? of'],

@@ -13,7 +13,7 @@ r"""_falsify_v1174.py —— 对 V11.74 的守卫做假绿检验（跑完自动�
   B 把 `derivatives? of` 换回裸词  → §11.3（derivation 里不许有裸 derivative）
   C 去掉 `$` 锚定                   → §11.7（锚定版不该命中"还有后半句"的提问）
   D 整条删掉 `derivatives? of`     → §11.1（洞必须判对）
-  E 守卫里条数钉 82 → 80            → §2.2
+  E 守卫里条数钉 92 → 80            → §2.2
   F 守卫里 EXPECTED_META 少一项     → §4.4
 
   ⚠️ C 必须**同时**把守卫里 EXPECTED_META 的那一项改成不带锚的样子。
@@ -51,8 +51,8 @@ FORWARD = [
       (GUARD, "    r'does .+ mean[^\\w]*$',\n", "    r'does .+ mean',\n")], '§11.8'),
     ('D 整条删掉 derivatives? of',
      [(AI, ", " + DER_RE, '')], '§11.1'),
-    ('E 条数钉 82 → 80',
-     [(GUARD, 'ok(len(flat) == 82', 'ok(len(flat) == 80')], '§2.2'),
+    ('E 条数钉 92 → 80',
+     [(GUARD, 'ok(len(flat) == 92', 'ok(len(flat) == 80')], '§2.2'),
     ('F EXPECTED_META 少一项',
      [(GUARD, "    'derivatives? of',\n", "")], '§4.4'),
 ]
