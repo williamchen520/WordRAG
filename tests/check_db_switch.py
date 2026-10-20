@@ -260,9 +260,12 @@ def s8():
     # ⚠️ 注释里也提到 `db_switch.resolve(`（讲解用的），只数**代码行**（铁律 51）。
     n_resolve = sum(1 for ln in src.splitlines()
                     if 'db_switch.resolve(' in ln and not ln.strip().startswith('#'))
-    check(n_resolve == len(SOURCES),
-          '`db_switch.resolve(` 出现 %d 次，应为 %d 次（六个开关各一次）'
-          % (n_resolve, len(SOURCES)))
+    # V11.68：多了第 7 个开关 `--tm-db`（翻译记忆，**唯一可写**的库）。
+    # 它不是「查询源」，所以不进 SOURCES（那 6 个还带着 setter / AI 侧映射的契约），
+    # 但同样必须经 `resolve()` 归一 —— 否则 `--tm-db off` 会关不掉（V11.60 那个病）。
+    check(n_resolve == len(SOURCES) + 1,
+          '`db_switch.resolve(` 出现 %d 次，应为 %d 次（六个查询源 + 翻译记忆）'
+          % (n_resolve, len(SOURCES) + 1))
     print('  六个启动参数全部经 `db_switch.resolve(...)` 归一，跳过式写法 0 处')
 
 

@@ -321,6 +321,8 @@ def check_whole_db(limit=0):
 def check_api_criterion5():
     sec('§6 判据 5：模板命中时 MT 不许被调用（API 层）')
     import web_api
+    from _isolation import tm_off
+    tm_off()          # 关掉翻译记忆：本节测的是模板层，不测「上一次谁跑过」
 
     calls = {'n': 0}
 

@@ -77,6 +77,10 @@ import glossary
 # 命令行那个 `off` 由 `db_switch.resolve()` 归一（它才是唯一一处认得 `off` 的代码）；
 # 本文件不做二次判断。
 import db_switch
+# V11.68：受控翻译第 ③ 层（翻译记忆）。**唯一会写库的一层** —— 译文落成一行，
+# 下次原样返回，不再经过模型（`docs/TRANSLATION_PLAN.md` §0「受控」的字面含义）。
+# 独立小库 `data/translation_tm.db`（主库只读，不往里写），`--tm-db off` 能真关掉。
+import tm_store
 
 # 导入 AI 助手
 try:
@@ -91,7 +95,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.66'
+API_VERSION = 'V11.68'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -580,26 +584,47 @@ def api_word_full_network(word):
     return jsonify(network)
 
 
+_TM_DOWN_WARNED = set()
+
+
+def _warn_tm_down_once(why):
+    """翻译记忆「库不在」只报一次（每个 reason 一次），不刷屏。
+
+    为什么不做成「每次请求都 warning」：一个词页 7 条请求，TM 没建过时会把日志刷满，
+    然后运维学会无视它 —— 那比不报还糟（铁律 2 的另一面：报告要看得见，不是要吵）。
+    """
+    if why in _TM_DOWN_WARNED:
+        return
+    _TM_DOWN_WARNED.add(why)
+    app.logger.warning('翻译记忆不可用（%s）—— 每次翻译都会重新调 MT，'
+                       '且这次进程内只提示这一遍' % why)
+
+
 @app.route('/api/translate', methods=['POST'])
 def api_translate():
     """翻译（英文→中文）。
 
-    五层，**下面是运行时顺序**；括号里是 `docs/TRANSLATION_PLAN.md` 的层号
+    六层，**下面是运行时顺序**；括号里是 `docs/TRANSLATION_PLAN.md` 的层号
     （文档按「谁控制」编号，不按先后 —— ①b / ① 都排在 ② 之后，理由见那一行的说明）：
 
         1. 模板层（V11.64，文档 ②）       `plural of pie` → 「pie 的复数」，**不查库不联网**
         2. 词条直查（V11.65，文档 ①b）    `hood` → ECDICT 的中文，**只在整条输入恰好是词条时**
         3. 术语表滤镜（V11.66，文档 ①）    `(law)` → 「（法律）」，**不决定要不要翻**，只决定括号里写什么
-        4. MT（模型）                     任意句子（3 命中时送进去的是**去掉标签**的英文）
-        5. 迷你词典（V11.19）             只在 4 也失败、且**真的收录**时兜底
+        4. 翻译记忆（V11.68，文档 ③）      翻过的那一句原样返回（`source='tm'`），**不生成**
+        5. MT（模型）                     任意句子（3 命中时送进去的是**去掉标签**的英文）
+        6. 迷你词典（V11.19）             只在 5 也失败、且**真的收录**时兜底
 
     为什么 1 排在 2 前面（尽管文档编号反着）：两层实测重叠 **0 条**，顺序不影响今天的
     任何输入；但模板的译文是我们自己校准、能改的，ECDICT 是外部数据、错了只能等上游 ——
-    真撞上时让**能改的那个**赢。3 包着 4（不是并列），因为它是滤镜：过一遍就还给 MT。
+    真撞上时让**能改的那个**赢。3 包着 4 和 5（不是并列），因为它是滤镜：过一遍就还给 MT。
 
-    1/2 命中时 4 **根本不会被调用**（判据 5，守卫 §6 / `check_dict_layer` §6 用
-    「一被调用就抛异常」的桩证明）；3 命中且整条只有一个括号时 4 也不会被调用
-    （`check_glossary` §5）。数据库优先：能查到的绝不生成，该固定的绝不交给模型。
+    1/2 命中时 5 **根本不会被调用**（判据 5，守卫 §6 / `check_dict_layer` §6 用
+    「一被调用就抛异常」的桩证明）；3 命中且整条只有一个括号时 5 也不会被调用
+    （`check_glossary` §5）。4 命中同样不生成（`check_translation_memory` §5）。
+    数据库优先：能查到的绝不生成，该固定的绝不交给模型。
+
+    5 成功后**必须写回 4**（V11.68）——否则「受控」无从谈起：同一句今天一个说法、
+    明天另一个说法，错了也没地方改。反过来，6 的兜底**不写回**：降级不许固化成永久。
 
     V11.19 修复用户报的「英文翻译不出中文」：
         旧实现在 AI 翻译失败时（最常见的是 Ollama 冷启动超时）会静默退回一个
@@ -697,6 +722,32 @@ def api_translate():
         # --------------------------------------------------------------
         gplan = glossary.plan(text)
 
+        # --------------------------------------------------------------
+        # 翻译记忆（V11.68，文档层号 ③）—— 唯一「命中就原样返回、不再生成」的一层
+        #
+        # 为什么排在受控层**之后**：模板 / 词条直查 / 术语表是**我们定的**译法，
+        # TM 里是**上次模型给的**译法。两层撞上时让能改的那个赢（判据 5 的同一条道理）。
+        # 排在 ① 之后还有一个好处：TM 命中时术语表已经决定了括号里写什么，
+        # 不会出现「先拿旧译文、再被滤镜改写」的二次拼装。
+        #
+        # 为什么值得：一次 SQLite 点查（~0.1 ms）对一次 Ollama 调用（0.5–28 s，
+        # 冷启动实测 27.9 s）。但**别把它当命中率**——全库实测跨词复用只有 6.85%，
+        # 抽 200 个词的一页请求里 13.27% 能靠「别人先翻过」命中，70.5% 的词整页
+        # 一条都不命中（`tests/measure_tm_scope.py`）。它真正的价值是「同一个词看第二遍
+        # 不再花钱、措辞不再变」，不是省翻译量。数字写在 `docs/TRANSLATION_PLAN.md` §12。
+        # --------------------------------------------------------------
+        tm_zh, tm_why = tm_store.lookup(text)
+        if tm_zh:
+            return jsonify({
+                'original': text,
+                'translation': tm_zh,
+                'source': 'tm',
+                'success': True
+            })
+        if db_switch.is_down(tm_why):
+            # 「库不在」不许静默，但也不许每次请求都喊一遍（一个词页 7 条会刷满日志）。
+            _warn_tm_down_once(tm_why)
+
     # 优先使用AI大模型翻译
     # V11.3 修复：V11.1 切到本地 Ollama 后不再需要 api_key，但这里仍用
     # `AI_HELPER.api_key` 作守卫，导致条件恒为 False、AI 翻译从未生效，
@@ -720,11 +771,27 @@ def api_translate():
             translation = AI_HELPER.translate(mt_input, source_lang=source_lang, target_lang=target_lang)
             # 如果翻译结果不是错误提示，就返回AI翻译结果
             if translation and not translation.startswith('⚠️'):
+                # 受控层拼装**只做一次**，写回与响应共用同一个值 —— 否则「库里存的」
+                # 和「用户看到的」会慢慢对不上（铁律 1）。
+                final = glossary.compose(gplan, translation) if gplan is not None else translation
+                # 写回（V11.68 阶段 2 的核心）：**只有 MT 真的成功了才写**。
+                # 下面的迷你词典兜底是 V11.19 的降级路径，**不写** —— 降级一旦落库
+                # 就变成永久（下次再也不重试真 MT），见 `tm_store.py` 模块头纪律 1。
+                stored, why = tm_store.remember(
+                    text, final, 'ai_qwen', model=AI_HELPER.model,
+                    glossary_term=(gplan['term'] if gplan is not None else None))
+                if not stored:
+                    if why in ('db-off', 'db-missing', 'db-broken'):
+                        # 「库不在」按 reason 只喊一遍（一个词页 7 条，不能刷屏）
+                        _warn_tm_down_once(why)
+                    elif why not in ('exists', 'empty', 'too-long', 'no-translation'):
+                        app.logger.warning('翻译记忆写回失败（%s）: %r' % (why, text[:40]))
                 body = {
                     'original': text,
-                    'translation': glossary.compose(gplan, translation) if gplan is not None else translation,
+                    'translation': final,
                     'source': 'ai_qwen',
                     'model': AI_HELPER.model,
+                    'stored': stored,      # 这一条有没有真的落库（能标不删）
                     'success': True
                 }
                 if gplan is not None:
@@ -759,6 +826,35 @@ def api_translate():
         'success': False,
         'error': ai_error or '翻译服务暂不可用',
     }), 503
+
+
+@app.route('/api/translate/memory', methods=['GET'])
+def api_translate_memory():
+    """翻译记忆的**账本**（V11.68）：库里有多少行、命中多少次、写失败几次。
+
+    为什么要这个接口而不是靠日志：`docs/TRANSLATION_PLAN.md` §8 把阶段 2 卡在
+    「需要真实点击数据」上 —— 而 TM 本身**就是**那份点击数据（每条 = 一句被真正
+    翻过的文本 + 时间）。不给它一个出口，那些数据只有 `sqlite3` 能看见，
+    等于没有（铁律 2：隐藏必报数）。
+
+    `rows` / `hits` 是**库里**的累计（跨重启）；`runtime` 是**这次进程**的计数器。
+    两个分开报，混成一个就会得出「关了 TM 还有命中」这种自相矛盾的结论。
+    """
+    s = tm_store.stats()
+    return jsonify({
+        'available': s['available'],
+        'reason': s['reason'],
+        'db': s['path'],
+        'rows': s['rows'],
+        'hits': s['hits'],
+        'never_hit': s['never_hit'],
+        'glossary_rows': s['glossary_rows'],
+        'models': s['models'],
+        'oldest': s['oldest'],
+        'newest': s['newest'],
+        'runtime': s['runtime'],
+        'version': API_VERSION,
+    })
 
 
 # ============================================================================
@@ -1908,6 +2004,9 @@ def main():
                         help='V11.40 词网义项库路径（默认 data/oewn.db；设为 off 可关闭词网义项块）')
     parser.add_argument('--cmudict-db', default=None,
                         help='V11.41 美式读音库路径（默认 data/cmudict.db；设为 off 可关闭美式音标行）')
+    parser.add_argument('--tm-db', default=None,
+                        help='V11.68 翻译记忆库路径（默认 data/translation_tm.db，首次启动自动建表；'
+                             '设为 off 可关闭翻译记忆——关掉后每次翻译都会重新调 MT）')
     args = parser.parse_args()
 
     global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH
@@ -1961,6 +2060,19 @@ def main():
     oewn_query.set_oewn_db(db_switch.resolve(getattr(args, 'oewn_db', None)))
     # V11.41：美式读音。与 ECDICT 的英式音标**并存不合并**：两个源、两套记法、两行显示。
     us_pron_query.set_cmudict_db(db_switch.resolve(getattr(args, 'cmudict_db', None)))
+
+    # ------------------------------------------------------------------
+    # V11.68：翻译记忆（唯一**可写**的库 —— 其它六个小库和主库都只读）。
+    #
+    # 三态照 V11.60 的形状直传；**启动时就把表建好**，不留给第一次写：
+    # 否则「库建不出来」这件事会晚到用户点翻译时才暴露（那时看到的是 500，
+    # 看不到真实原因）。建表失败也不许静默 —— 下面启动日志会把它打成 warning。
+    # ------------------------------------------------------------------
+    _tm_db = db_switch.resolve(getattr(args, 'tm_db', None))
+    tm_store.set_tm_db(_tm_db)
+    TM_DB_READY, TM_DB_WHY = (None, 'db-off')
+    if _tm_db is not db_switch.OFF:
+        TM_DB_READY, TM_DB_WHY = tm_store.ensure_schema()
 
     # ------------------------------------------------------------------
     # V11.49：把上面这一批「小库开关」的**解析结果**交给 AI 助手。
@@ -2067,6 +2179,18 @@ def main():
         app.logger.info(f"  词族: {FAMILY_DB_PATH}（{'已建索引' if _ready else '未建索引，需跑 word_family.py --build'}）")
     else:
         app.logger.info("  词族: 未启用")
+    # V11.68：翻译记忆的状态必须打进启动日志 —— 关掉 / 建不出来 / 从没写过
+    # 三种状态看起来都正常（翻译照样出中文），差别只在「措辞会不会变」和「要不要重花钱」。
+    if _tm_db is db_switch.OFF:
+        app.logger.warning("  翻译记忆: 已关闭（--tm-db off）—— 每次翻译都会重新调 MT，措辞不固定")
+    elif TM_DB_READY:
+        _tm_s = tm_store.stats()
+        app.logger.info("  翻译记忆: %s（%d 行 / 命中 %d 次%s）"
+                        % (tm_store.db_path(), _tm_s['rows'], _tm_s['hits'],
+                           '，最早 %s' % _tm_s['oldest'] if _tm_s['oldest'] else '，还是空的'))
+    else:
+        app.logger.warning("  翻译记忆: 建表失败（%s）%s —— 翻译照常可用，但结果不会落库"
+                           % (TM_DB_WHY, tm_store.db_path() or ''))
     app.logger.info(f"  服务地址: http://{args.host}:{args.port}")
     app.logger.info(f"  日志文件: {log_file}")
     app.logger.info("=" * 60)
@@ -2075,6 +2199,7 @@ def main():
     app.logger.info("    GET  /api/word/<word>               查询单词完整信息")
     app.logger.info("    GET  /api/word/<word>/network       查询单词网络")
     app.logger.info("    GET  /api/stats                      查看请求统计")
+    app.logger.info("    GET  /api/translate/memory          查看翻译记忆账本（V11.68）")
     if USER_DB_PATH:
         app.logger.info("    POST /api/vocab/auth/register        注册单词本账号")
         app.logger.info("    GET  /api/vocab/state                拉取单词本（含词表）")

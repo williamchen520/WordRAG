@@ -36,6 +36,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'web_service'))
 
 import web_api  # noqa: E402
+from _isolation import tm_off   # noqa: E402
+
+# V11.68：/api/translate 会写回翻译记忆，桩的假译文会污染后面的用例
+# （实测 source 从 ai_qwen 变 tm、该 503 的地方变 200）。契约测试只测契约，
+# 所以整份文件都关掉 TM —— 隔离逻辑只有一份，在 tests/_isolation.py。
+tm_off()
 
 _RESULTS = []
 

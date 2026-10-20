@@ -235,6 +235,8 @@ def check_compose():
 def check_api():
     sec('§5 判据 5：受控层不许被 MT 覆盖（回显桩）')
     import web_api
+    from _isolation import tm_off
+    tm_off()          # 关掉翻译记忆：本节测的是滤镜，不测「上一次谁跑过」
 
     seen = []
 

@@ -305,6 +305,8 @@ def check_cap(limit=0):
 def check_api():
     sec('§6 数据库优先：词条命中时 MT 不许被调用（API 层）')
     import web_api
+    from _isolation import tm_off
+    tm_off()          # 关掉翻译记忆：本节测的是词条闸门，不测「上一次谁跑过」
 
     calls = {'n': 0}
 
