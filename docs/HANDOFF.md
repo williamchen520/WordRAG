@@ -3973,6 +3973,12 @@ D 坏源码 + 放宽 §7.9 → 那条消息消失）。
 - 版本号：`API_VERSION` → **V11.68**（第三十四次）、`APP_VERSION` → V11.68（前端只改这一行）。
   规模 **78,411 → 79,981（+1,570）**（`web_service` +457 / `tests` +1,113 / 前端 +0），
   基线取自 `72d8ebc` 的 worktree 实测。
+- **真服务端到端（5099，真模型 qwen2.5，不是桩）**：同一句
+  `a small garden tool with a curved blade used for pruning` —— 第一次 `source=ai_qwen` /
+  `stored=true`、服务端 **40,217.4 ms**（含冷启动）；第二次 `source=tm`、译文逐字相同、
+  **170.5 ms**（**236×**）；账本 `rows=1 / hits=1 / models=['qwen2.5']`。
+  （顺带清掉 8:21 起一直占着 5099 的 V11.66 旧进程 —— `/api/stats` 报 V11.66 就是这个原因，
+  不是新代码没生效。）
 - **本地已提交、未推送。**
 
 ## 6. 任务卡模板（复制用）

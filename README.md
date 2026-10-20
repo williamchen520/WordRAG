@@ -1239,6 +1239,9 @@ word_family **61.7%** / collocations **54.2%** / oewn **49.2%** / polarity **20.
 - **账本**：`GET /api/translate/memory`（`rows` / `hits` / `never_hit` / `glossary_rows` /
   `models` / 时间范围 + 本次进程的 `runtime`）。这也是 `TRANSLATION_PLAN.md` §8
   「阶段 2 需要真实点击数据」那个死结的解法 —— **写回本身就在产生那份数据**。
+- **真服务实测（5099，真模型，不是桩）**：同一句第一次 **40,217 ms**（含冷启动）、
+  第二次 `source=tm` **170.5 ms**（**236×**），译文逐字相同。收益不是「省翻译量」，
+  是**同一句不再重花 40 秒、也不会换个说法**。
 - **后端动了** → `API_VERSION` V11.66 → **V11.68**（第三十四次；V11.67 后端没动，跳过）；
   规模 **78,411 → 79,981（+1,570）**（`web_service` +457 / `tests` +1,113 / 前端 +0）。
   守卫 `check_translation_memory` **11 节 / 109 项**，假绿 `_falsify_v1168` **11/11 + 反向 1/1**。

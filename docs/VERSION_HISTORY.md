@@ -3853,7 +3853,14 @@ WAL + `busy_timeout=3000`（Flask `threaded=True`，读写会撞）；每次操�
 §3 三条纪律、§4 **一个词页 7 条：第一遍 7 次 MT / 第二遍 0 次**且全为 `source='tm'`、
 §5 受控层优先（库里塞错译文）、§6 降级不落库、§7 `off` 只关缓存不关能力、§8 顺序与来源、
 §9 写失败可见、§10 账本口径、§11 守卫自己没写生产库。
-假绿 `_falsify_v1168` **11/11 + 反向 1/1**。账本接口 `GET /api/translate/memory`。
+假绿 `_falsify_v1168` **11/11 + 反向 1/1**。账本接口 `GET /api/translate/memory`。
+
+**真服务端到端（5099，真模型 qwen2.5，不是桩）**：同一句
+`a small garden tool with a curved blade used for pruning` ——
+第一次 `source=ai_qwen` / `stored=true`，服务端 **40,217.4 ms**（含冷启动）；
+第二次 `source=tm`、译文逐字相同，服务端 **170.5 ms**（**236×**），
+账本 `rows=1 / hits=1 / models=['qwen2.5']`。这一对数字才是「受控」的实际收益：
+不是省翻译量，是**同一句不再重花 40 秒、也不会换个说法**。
 
 #### 6. 规模
 
