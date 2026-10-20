@@ -913,3 +913,44 @@ DATA_VERSION.json
 | 3 | `build/windows/build.ps1` 一把梭 | 目前两条命令够用，等 check_packaging 写完一起做 |
 | 4 | `DATA_VERSION.json` 生成脚本 | 归属待定（见 §10 末尾），倾向回主干做 |
 | 5 | 托盘退出 | 第一版先用"任务管理器 + README 说明"，见 §5.4 |
+
+### 12.7 V11.80 重新打包（前端离线化合入后，2026-10-21 05:06）
+
+合入 `feature/morphology-databases` 的 V11.80（Vue / Cytoscape 从 unpkg 落到
+`frontend/vue_latest/vendor/`）之后重打一遍，产物从 104 → **110 个文件**、
+安装包 14.9 → **15.0 MB**：
+
+| 项 | V11.79 | V11.80 |
+|---|---|---|
+| PyInstaller 用时 | 52.6 s | 46.8 s |
+| `_internal` 文件数 | 104 | **110**（+6：2 个 js + 2 份 MIT 全文 + `MANIFEST.json` + `README.md`） |
+| `_internal` 体积 | 20 MB | 20.1 MB（21,066,642 B） |
+| exe | 7,977,648 B | 7,977,636 B |
+| 安装包 | 15,595,762 B | **15,746,411 B**（+147 KB） |
+| `--selftest` | `DATA_DIR_OK OK` | `DATA_DIR_OK OK`（`data_root` 仍在 `_internal` 之外） |
+
+三条新证据（都是量出来的，不是「看着对」）：
+
+1. `/vendor/vue.global.prod.js` 回 **170,605 B**、`/vendor/cytoscape.min.js` 回 **365,827 B**，
+   与磁盘字节数**逐个一致** —— Flask 没做压缩/改写，哈希契约在打包版里同样成立。
+2. 打包版断网渲染（`--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"`）：
+   dump **9,662 B**、`data-v-app` 出现 **1 次**、残留 `{{` **0 处**、console **零报错**，
+   与源码模式跑出来的数字完全一致。
+3. `/api/word/test`、`/api/search?q=test`、`/api/ai/status` 全 **200**（词库用 `--data-dir`
+   指向仓库那份 4,533,858,304 B 的主库）。
+
+⚠️ **新坑：PyInstaller 的 `COLLECT` 会先删输出目录，而这个删除会撞上批量删除闸门。**
+它打的是 `Removing dir ..._out\EtymologyRAG`，121 个文件、阈值 50 →
+`safe-delete` 要求逐条确认，命令以非 0 退出，但**报错行埋在 200 行 INFO 中间**
+（`[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`），第一眼只会看到
+「EXE 阶段明明成功了，怎么没有包」。
+→ 处置：**先 `move` 再打**，不要 `rm`：
+
+```bat
+move build\windows\_out\EtymologyRAG build\windows\_work\old_EtymologyRAG_v1179
+```
+
+`_work\` 已在 `.gitignore` 里，旧包留着可回退，也不用申请删除授权。
+
+小坑：Inno Setup 选「仅为我安装」时 `ISCC.exe` 在 `%LOCALAPPDATA%\Programs\Inno Setup 6\`，
+不在 `%ProgramFiles(x86)%` —— README 第 5 节已把两条路径都写上。

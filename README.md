@@ -138,7 +138,7 @@ build\windows\_out\EtymologyRAG\EtymologyRAG.exe --selftest
 ```
 build\windows\_out\EtymologyRAG\
 ├─ EtymologyRAG.exe        ← 引导器（无控制台，版本号来自 app.js 的 APP_VERSION）
-└─ _internal\              ← Python 运行时 + Flask + 前端 + rules（20 MB / 104 个文件）
+└─ _internal\              ← Python 运行时 + Flask + 前端 + rules（20 MB / 110 个文件）
 ```
 
 **词库不在这里面**。程序启动时把 `ETYMOLOGY_DATA_DIR` 指向 `<exe目录>\data`，
@@ -169,9 +169,12 @@ DATA_DIR_OK                OK
 两个安装包，**先程序、后词库**：
 
 ```bat
+:: 装给"所有用户"时在 Program Files (x86)，选"仅为我安装"时在 %LOCALAPPDATA%\Programs
+:: （本机实测是后者；上面那条报"不是内部或外部命令"，就换下面这条）
 set ISCC="%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+:: set ISCC="%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 
-:: ① 程序包（实测 14.9 MB）：exe + _internal，装到 %LOCALAPPDATA%\Programs\EtymologyRAG
+:: ① 程序包（实测 15.0 MB）：exe + _internal，装到 %LOCALAPPDATA%\Programs\EtymologyRAG
 %ISCC% build\windows\etymology_rag.iss
 
 :: ② 词库包（≈2.5–3 GB）：9 个词库装到 {app}\data
