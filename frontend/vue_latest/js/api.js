@@ -194,3 +194,45 @@ var SysInfoAPI = {
         });
     }
 };
+
+/**
+ * V11.81：首次启动的免责声明（同意记录）。
+ *
+ * 只有两件事：问「要不要弹」，以及「记一笔同意」。
+ * ⚠️ 条款的**版本号不在这里**：前端不写第二份，界面上的版本也是
+ *    `GET /api/app/firstrun` 给的 —— 否则改一处忘一处，就会出现
+ *    「界面显示 1.0、文件里记的是 1.1」。
+ */
+var ConsentAPI = {
+    /** @returns {Promise<{needs_consent:boolean, doc_version:string,
+     *                     accepted_version:string|null, accepted_at:string, path:string}>} */
+    getFirstRun: function() {
+        return fetch(API_BASE + '/api/app/firstrun').then(function(response) {
+            if (!response.ok) {
+                throw new Error('读取条款状态失败: ' + response.status);
+            }
+            return response.json();
+        });
+    },
+
+    /**
+     * 记录同意。**不带版本号**：版本由后端决定，客户端说了不算。
+     * 注意 200 也可能意味着「没写进去」—— 要看返回里的 persisted。
+     * @returns {Promise<{ok:boolean, persisted:boolean, doc_version:string,
+     *                    accepted_at:string, path:string, error?:string}>}
+     */
+    accept: function() {
+        return fetch(API_BASE + '/api/app/consent', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ accepted: true })
+        }).then(function(response) {
+            return response.json().then(function(data) {
+                if (!response.ok) {
+                    throw new Error((data && data.error) || ('记录失败: ' + response.status));
+                }
+                return data;
+            });
+        });
+    }
+};

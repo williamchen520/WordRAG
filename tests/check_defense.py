@@ -6,6 +6,10 @@
      `web_api` 的 500 钩子有没有偷偷改响应形状。
   §2 崩溃日志的行为（真跑）：同堆栈去重、超限轮转、`SystemExit` 放过、
      写盘失败不抛异常。
+  §3 启动环境自检：Win10 判据、内存门禁**失败要放行**、阈值只有一处、
+     前端不许自己算内存。
+  §4 首次启动的免责声明：判据是「accepted **且** 版本相同」、写盘失败不抛、
+     遮罩没有关闭按钮且 z-index 压过 AI 设置、条款正文含商店版必须写明的四件事。
 
 为什么这几条必须**静态 + 行为**两道一起钉：
   - 只看代码看不出「`install()` 被放在了 `import web_api` 之后」——启动期异常
@@ -36,8 +40,12 @@ CRASHLOG = os.path.join(SERVICE, 'crashlog.py')
 LAUNCHER = os.path.join(SERVICE, 'launcher.py')
 WEB_API = os.path.join(SERVICE, 'web_api.py')
 SYSENV = os.path.join(SERVICE, 'sysenv.py')
+CONSENT = os.path.join(SERVICE, 'consent.py')
 INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 AI_SETTINGS_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'ai-settings-module.js')
+CONSENT_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'consent-module.js')
+APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
+CSS = os.path.join(ROOT, 'frontend', 'vue_latest', 'css', 'style.css')
 
 PASS = [0]
 FAIL = [0]
@@ -336,10 +344,223 @@ def s3_sysenv(sections):
             say('        ' + line.strip()[:110])
 
 
+# ============================================================================
+# §4 首次启动的免责声明（consent.json + 全屏遮罩）
+# ============================================================================
+# 这一节最容易写成"看着有就行"：模板里有个遮罩、后端有个路由，就绿了。
+# 但真正会出事的是三处**语义**：
+#   ① 判据必须是「accepted 且版本相同」——只记 true 等于替老用户同意新条款；
+#   ② 写盘失败必须是 200 + persisted:false，而不是 500 —— 前端要能据此
+#      放出「仍然进入（本次不记录）」，不然用户被一个关不掉的弹窗锁死；
+#   ③ 遮罩的 z-index 必须压过 AI 设置弹窗，否则首次启动时用户能绕过条款去点别处。
+
+CHILD_CONSENT = r'''
+import io, json, os, sys
+sys.path.insert(0, r"%(service)s")
+import paths, consent
+
+out = {}
+out["doc_version"] = consent.DOC_VERSION
+out["needs_before"] = consent.needs_consent()
+
+rec, persisted, err = consent.accept()
+out["persisted"] = persisted
+out["err"] = err
+out["record_version"] = rec.get("version")
+out["needs_after"] = consent.needs_consent()
+out["file_exists"] = os.path.isfile(consent.consent_path())
+# ⚠️ 不要把整份 json 打进 RESULT 行：RESULT 是「一行一个值」，
+#    多行值会被解析器截断成第一行，断言就变成永远假（本次已踩）。
+if out["file_exists"]:
+    txt = io.open(consent.consent_path(), encoding="utf-8").read().lower()
+else:
+    txt = ""
+out["txt_has_accepted"] = ('"accepted": true' in txt)
+
+# ① 坏文件（半截 / 手改成乱码）→ 当作没同意过，且不许抛
+with io.open(consent.consent_path(), "w", encoding="utf-8") as fh:
+    fh.write("{ this is not json")
+out["needs_corrupt"] = consent.needs_consent()
+
+# ② 旧版本的同意 → 必须重弹（这正是"按版本号记"的意义）
+with io.open(consent.consent_path(), "w", encoding="utf-8") as fh:
+    json.dump({"accepted": True, "version": "0.9", "accepted_at": "x"}, fh)
+out["needs_old_version"] = consent.needs_consent()
+
+# ③ accepted 是个"看起来像真"的字符串 → 也不能算同意
+with io.open(consent.consent_path(), "w", encoding="utf-8") as fh:
+    json.dump({"accepted": "yes", "version": consent.DOC_VERSION}, fh)
+out["needs_truthy_string"] = consent.needs_consent()
+
+# ④ 写盘失败：不许抛异常，且不许留下 .tmp 半截文件
+real_replace = os.replace
+
+def boom(src, dst):
+    raise OSError("disk full (simulated)")
+
+os.replace = boom
+try:
+    rec2, p2, e2 = consent.accept()
+finally:
+    os.replace = real_replace
+out["fail_persisted"] = p2
+out["fail_err"] = e2
+out["tmp_left"] = os.path.isfile(consent.consent_path() + ".tmp")
+
+for k in sorted(out):
+    print("RESULT %%s = %%s" %% (k, out[k]))
+print("CONSENT_PATH = " + consent.consent_path())
+'''
+
+
+def _js_code(src):
+    """去掉 JS 注释，只留代码（**本仓库第 7 次**栽在「守卫读到自己注释」）。
+
+    §4.7 / §4.8 的判据是「前端不碰 consent.json」「前端不写第二份版本号」，
+    而模块的文件头注释里**正面解释了这两件事**（"记录由后端落盘 <用户目录>/consent.json"、
+    "版本号在后端 DOC_VERSION"）—— 不剥注释，守卫就会把解释当成违规。
+
+    只剥 `/* … */` 和**整行** `// …`：不碰行尾的 `//` —— 正文里有
+    `https://gitee.com/...`，一刀切会把字符串里的 URL 也削掉。
+    """
+    out = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
+    return re.sub(r'(?m)^[ \t]*//.*$', '', out)
+
+
+def _zindex(css, selector):
+    m = re.search(re.escape(selector) + r'\s*\{[^}]*?z-index:\s*(\d+)', css, re.S)
+    return int(m.group(1)) if m else -1
+
+
+def s4_consent(sections):
+    say('=== §4 首次启动免责声明（静态 + 后端行为 + 前端状态机） ===')
+    if not ok(os.path.isfile(CONSENT), '§4.1 consent.py 存在（%s）' % rel(CONSENT)):
+        return
+    cs = read(CONSENT)
+
+    m = re.search(r"^DOC_VERSION\s*=\s*'(\d+\.\d+)'", cs, re.M)
+    ok(bool(m), '§4.2 DOC_VERSION 是模块级常量（%s）'
+       % (m.group(1) if m else '没找到'))
+    ok('accepted_version == DOC_VERSION' in cs,
+       '§4.3 判据是「accepted 且版本相同」—— 只记 true 就等于替老用户同意新条款')
+    ok('os.replace(' in cs,
+       '§4.4 用 os.replace 原子替换（断电时不会留下半截 JSON）')
+    ok('except OSError as exc:' in cs and 'return record, False' in cs,
+       '§4.5 写盘失败返回 persisted=False，**不抛异常**（抛了就是 500 + 关不掉的弹窗）')
+    ok("except (ValueError, OSError):" in cs,
+       '§4.6 load() 对坏 JSON 容错（半截文件 / 权限不足都当「没同意过」）')
+
+    js = read(CONSENT_JS) if os.path.isfile(CONSENT_JS) else ''
+    js_code = _js_code(js)
+    ok('consent.json' not in js_code,
+       '§4.7 前端**不碰文件**（路径由后端给；打包后前端猜出来的路径一定是错的）')
+    ok('DOC_VERSION' not in js_code,
+       '§4.8 前端不写第二份版本号（否则会出现「界面 1.0、文件 1.1」）')
+
+    ws = read(WEB_API)
+    ok("'/api/app/firstrun'" in ws, '§4.9 后端有 GET /api/app/firstrun')
+    ok("'/api/app/consent'" in ws, '§4.10 后端有 POST /api/app/consent')
+    ok("if body.get('accepted') is not True:" in ws,
+       '§4.11 只认 `accepted is True`（"true"/1/真值串一律 400）')
+    ok("body.get('version')" not in ws,
+       '§4.12 版本号**不采信客户端**（旧页面不能把旧条款记成新版的同意）')
+    ok('if not persisted:' in ws and "'persisted': persisted" in ws,
+       '§4.13 写盘失败仍是 200 + persisted 字段（前端据此放行，而不是被 500 卡死）')
+
+    idx = read(INDEX)
+    ok('class="consent-mask" v-if="consent.needs"' in idx,
+       '§4.14 遮罩由 consent.needs 控制（v-if，不是 v-show —— 关掉就不该留在 DOM 里）')
+    i = idx.find('class="consent-mask"')
+    block = idx[i:i + 6000] if i >= 0 else ''
+    ok('consent-head-title' in block,
+       '§4.15 取到的是遮罩那一段（防「切片切错位置 → 下面几条恒真」）')
+    ok('✕' not in block and 'closeConsent' not in block,
+       '§4.16 遮罩里**没有关闭按钮**（加个 ✕ 等于把免责声明做成随手能点掉的横幅）')
+    ok(':disabled="!consentCanEnter"' in block,
+       '§4.17 没勾选时「进入」是禁用态')
+    ok('acceptConsent(true)' in block and 'consent.overridable' in block,
+       '§4.18 写不进去时给一条**显式**的「仍然进入（本次不记录）」，且只在失败后出现')
+
+    css = read(CSS)
+    z_consent = _zindex(css, '.consent-mask')
+    z_ai = _zindex(css, '.ai-settings-mask')
+    ok(z_consent > 0 and z_ai > 0 and z_consent > z_ai,
+       '§4.19 遮罩压过 AI 设置弹窗（z-index %d > %d）—— 否则首次启动能绕过条款' % (z_consent, z_ai))
+
+    app = read(APP_JS)
+    j = app.find('var consent = reactive({')
+    head = app[j:j + 400] if j >= 0 else ''
+    ok('needs: false' in head,
+       '§4.20 reactive 的 needs 初值 false（初值 true 会让无头回归平白多出遮罩）')
+    ok('consent: consent,' in app, '§4.21 ctx 里有 consent（模板要看得见）')
+    ok('window.createConsentModule(ctx)' in app and '...consentModule,' in app,
+       '§4.22 模块创建并展开进 setup 的返回值')
+    ok('ctx.loadConsent()' in app,
+       '§4.23 onMounted 真的会问一次（写了模块却不调用 = 永远不弹）')
+
+    # ---- 后端行为：子进程，用户目录先改道 ----
+    tmp = tempfile.mkdtemp(prefix='etym_consent_')
+    try:
+        env = dict(os.environ)
+        env['ETYMOLOGY_USER_DIR'] = tmp
+        env['PYTHONIOENCODING'] = 'utf-8'
+        proc = subprocess.run([sys.executable, '-c', CHILD_CONSENT % {'service': SERVICE}],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=120)
+        out = proc.stdout.decode('utf-8', 'replace')
+        err = proc.stderr.decode('utf-8', 'replace')
+        if not ok(proc.returncode == 0,
+                  '§4.24 子进程正常结束（rc=%d）%s'
+                  % (proc.returncode, '' if proc.returncode == 0 else ' | ' + err[-300:])):
+            return
+        res = {}
+        for line in out.splitlines():
+            if line.startswith('RESULT '):
+                k, _, v = line[len('RESULT '):].partition(' = ')
+                res[k.strip()] = v.strip()
+
+        ok(res.get('needs_before') == 'True', '§4.25 第一次启动：needs_consent=True')
+        ok(res.get('persisted') == 'True', '§4.26 accept() 写盘成功')
+        ok(res.get('record_version') == res.get('doc_version'),
+           '§4.27 文件里记的是**后端的**版本号（%s）' % res.get('record_version'))
+        ok(res.get('needs_after') == 'False', '§4.28 记录之后 needs_consent=False')
+        ok(res.get('txt_has_accepted') == 'True',
+           '§4.29 consent.json 里真的写了 accepted: true')
+        ok(res.get('needs_corrupt') == 'True',
+           '§4.30 文件被改成乱码 → 仍要求同意（fail-closed）')
+        ok(res.get('needs_old_version') == 'True',
+           '§4.31 同意过 **旧版本** → 必须重弹（这条就是「按版本号记」的意义）')
+        ok(res.get('needs_truthy_string') == 'True',
+           '§4.32 accepted 是字符串 "yes" → 不算同意（布尔判断不做隐式转换）')
+        ok(res.get('fail_persisted') == 'False',
+           '§4.33 写盘失败时返回 persisted=False')
+        ok(bool(res.get('fail_err')), '§4.34 失败原因不为空（%s）' % (res.get('fail_err') or '')[:60])
+        ok(res.get('tmp_left') == 'False',
+           '§4.35 失败后不留下 .tmp 半截文件（下次启动会被 load 当成坏文件）')
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # ---- 前端状态机：vm 里跑（遮罩只在首启出现，截图验不算回归）----
+    node = os.environ.get('NODE_BIN') or shutil.which('node')
+    if not ok(bool(node), '§4.36 找得到 node（用来跑前端状态机）'):
+        return
+    gate = os.path.join(ROOT, 'tests', 'check_consent_gate.js')
+    if not ok(os.path.isfile(gate), '§4.37 check_consent_gate.js 存在'):
+        return
+    proc = subprocess.run([node, gate], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          timeout=120)
+    out = (proc.stdout or b'').decode('utf-8', 'replace')
+    ok(proc.returncode == 0, '§4.38 前端状态机 30 项全过（rc=%d）' % proc.returncode)
+    for line in out.splitlines():
+        if 'FAIL' in line:
+            say('        ' + line.strip()[:110])
+
+
 SECTIONS = [
     ('1', s1_crashlog_wiring),
     ('2', s2_crashlog_behavior),
     ('3', s3_sysenv),
+    ('4', s4_consent),
 ]
 
 

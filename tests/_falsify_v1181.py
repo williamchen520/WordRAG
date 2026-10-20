@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""V11.81 第 1/5 项假绿检验：把「崩溃留遗言」一条条改坏，看 check_defense.py 是否真的红。
+"""V11.81 假绿检验：把「崩溃留遗言 / 环境自检 / 免责声明」一条条改坏，
+看 check_defense.py 是否真的红。
 
 ## 判据（与 v1180 同一套）
 
@@ -9,7 +10,7 @@
 每条变异后**逐字节还原**（信号接管，见 `_emergency_restore`：
 V11.75 出现过「被 SIGTERM 杀在半路，改坏留在生产代码里」）。
 
-## 8 个变异
+## 22 个变异（A–L 是第 1/2 项，M–V 是第 3/5 项免责声明）
 
 | # | 改坏什么 | 跑哪节 | 期望打中 |
 |---|---|---|---|
@@ -21,6 +22,20 @@ V11.75 出现过「被 SIGTERM 杀在半路，改坏留在生产代码里」）�
 | F | 不接 `threading.excepthook` | §1 | §1.3 |
 | G | 在 crashlog 里读一次 `__file__` | §1 | §1.8 |
 | H | `__main__` 兜底不再问 `is_installed()`（会弹两次窗） | §1 | §1.13 |
+| I | 前端偷偷写死阈值 16 | §3 | §3.19 |
+| J | 版本闸门挪到装载数据目录之后 | §3 | §3.9 |
+| K | open-folder 白名单失效 | §3 | §3.15 |
+| L | 前端不再绑定内存门禁 | §3 | §3.16 |
+| M | 同意判据不看版本号 | §4 | §4.3 / §4.31 |
+| N | 写盘失败改成往外抛 | §4 | §4.5 / §4.24 |
+| O | `accepted` 用隐式真值 | §4 | §4.32 |
+| P | POST 只判真值 | §4 | §4.11 |
+| Q | 没写进去却报 `persisted=True` | §4 | §4.13 |
+| R | 遮罩加了个关闭按钮 | §4 | §4.16 |
+| S | 遮罩层级降到 AI 弹窗之下 | §4 | §4.19 |
+| T | reactive 初值改成 true | §4 | §4.20 |
+| U | `v-if` 改成 `v-show` | §4 | §4.14 |
+| V | 挂载时不再问后端 | §4 | §4.23 |
 
 用法：./venv_rag/Scripts/python.exe tests/_falsify_v1181.py
 """
@@ -38,8 +53,11 @@ PY = sys.executable
 CRASHLOG = os.path.join(ROOT, 'web_service', 'crashlog.py')
 LAUNCHER = os.path.join(ROOT, 'web_service', 'launcher.py')
 WEB_API = os.path.join(ROOT, 'web_service', 'web_api.py')
+CONSENT = os.path.join(ROOT, 'web_service', 'consent.py')
 INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
+APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 AI_SETTINGS_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'ai-settings-module.js')
+CSS = os.path.join(ROOT, 'frontend', 'vue_latest', 'css', 'style.css')
 
 _backup = {}
 
@@ -183,6 +201,65 @@ def mut_l():
                  'data-disabled="!localAiAllowed"')
 
 
+# ---------------------------------------------------------------------------
+# V11.81 第 3/5 项：免责声明
+# ---------------------------------------------------------------------------
+def mut_m():
+    """同意判据退化成「只看 accepted」，不看版本 —— 改文案就等于替老用户同意。"""
+    replace_text(CONSENT, 'and accepted_version == DOC_VERSION',
+                 'and True  # 假绿检验：不看版本号')
+
+
+def mut_n():
+    """写盘失败改成往外抛 —— 前端会拿到 500，然后被一个关不掉的弹窗锁死。"""
+    replace_text(CONSENT, '    except OSError as exc:', '    except ZeroDivisionError as exc:')
+
+
+def mut_o():
+    """布尔判断改用隐式真值 —— `"accepted": "yes"` 也会被当成同意。"""
+    replace_text(CONSENT, "(data.get('accepted') is True)",
+                 "bool(data.get('accepted'))")
+
+
+def mut_p():
+    """POST 只判真值 —— 传 `"accepted": "yes"` 也能把同意写进去。"""
+    replace_text(WEB_API, "    if body.get('accepted') is not True:",
+                 "    if not body.get('accepted'):")
+
+
+def mut_q():
+    """明明没写进去，却回报 persisted=True —— 前端会直接放行且不补写。"""
+    replace_text(WEB_API, "        'persisted': persisted,", "        'persisted': True,")
+
+
+def mut_r():
+    """给遮罩加一个关闭按钮 —— 免责声明变成随手能点掉的横幅。"""
+    replace_text(INDEX, '<span class="consent-head-title">使用条款与免责声明</span>',
+                 '<span class="consent-head-title">✕ 使用条款与免责声明</span>')
+
+
+def mut_s():
+    """遮罩的层级降到 AI 设置弹窗之下 —— 首次启动能绕过去点别的。"""
+    replace_text(CSS, '    z-index: 20000;', '    z-index: 1000;')
+
+
+def mut_t():
+    """reactive 初值改成 true —— 无头回归里平白多出一层全屏遮罩。"""
+    replace_text(APP_JS, '            needs: false,            // 要不要显示遮罩（后端说了算）',
+                 '            needs: true,             // 假绿检验')
+
+
+def mut_u():
+    """v-if 改成 v-show —— 关掉之后遮罩还留在 DOM 里（能被脚本改回来）。"""
+    replace_text(INDEX, 'class="consent-mask" v-if="consent.needs"',
+                 'class="consent-mask" v-show="consent.needs"')
+
+
+def mut_v():
+    """写了模块却不在挂载时问一次 —— 永远不弹，等于没有免责声明。"""
+    replace_text(APP_JS, '            if (ctx.loadConsent) ctx.loadConsent();',
+                 '            // 假绿检验：不再问后端')
+
 
 MUTATIONS = [
     ('A', 'install 挪到 import web_api 之后', mut_a, [LAUNCHER], '1', ('§1.11',)),
@@ -197,6 +274,17 @@ MUTATIONS = [
     ('J', '版本闸门挪到装载数据目录之后', mut_j, [LAUNCHER], '3', ('§3.9',)),
     ('K', 'open-folder 白名单失效', mut_k, [WEB_API], '3', ('§3.15',)),
     ('L', '前端不再绑定门禁', mut_l, [INDEX], '3', ('§3.16',)),
+    # V11.81 第 3/5 项
+    ('M', '同意判据不看版本号', mut_m, [CONSENT], '4', ('§4.3', '§4.31')),
+    ('N', '写盘失败改成往外抛', mut_n, [CONSENT], '4', ('§4.5', '§4.24')),
+    ('O', 'accepted 用隐式真值', mut_o, [CONSENT], '4', ('§4.32',)),
+    ('P', 'POST 只判真值', mut_p, [WEB_API], '4', ('§4.11',)),
+    ('Q', '没写进去却报 persisted=True', mut_q, [WEB_API], '4', ('§4.13',)),
+    ('R', '遮罩加了个关闭按钮', mut_r, [INDEX], '4', ('§4.16',)),
+    ('S', '遮罩层级降到 AI 弹窗之下', mut_s, [CSS], '4', ('§4.19',)),
+    ('T', 'reactive 初值改成 true', mut_t, [APP_JS], '4', ('§4.20',)),
+    ('U', 'v-if 改成 v-show', mut_u, [INDEX], '4', ('§4.14',)),
+    ('V', '挂载时不再问后端', mut_v, [APP_JS], '4', ('§4.23',)),
 ]
 
 PASS = []

@@ -24,6 +24,7 @@
       "initGraph": "graph-module.js",
       "isInVocabBook": "vocab-module-v2.js",
       "loadCollocations": "collocation-module.js",
+      "loadConsent": "consent-module.js",
       "loadCooccurrence": "collocation-module.js",
       "loadEcdict": "ecdict-module.js",
       "loadUsPron": "uspron-module.js",
@@ -71,6 +72,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 180,
+  "hub_baseline": 181,
   "dangling_must_be_empty": true
 }

@@ -131,6 +131,21 @@ createApp({
             // 这时**不限制**本地模型 —— 拿不到不等于配置不够，不能把门锁死。
             sys: null,
         });
+        // V11.81：首次启动的免责声明（第 3/5 项）。`needs` 初始 **false**：
+        // 页面挂载后由 loadConsent() 问后端，问到了才决定弹不弹。
+        // 为什么不初始化成 true —— 无头回归只跑 setup()、不挂载，初始 true 会让
+        // 「模板引用」那几节平白多出一个全屏遮罩。真浏览器里 onMounted 必调
+        // loadConsent()，而它的两条失败路径（读不到 / 读出错）都是 fail-closed
+        // （照样弹），所以初始 false 不会把条款漏掉。
+        var consent = reactive({
+            needs: false,            // 要不要显示遮罩（后端说了算）
+            docVersion: '',          // 条款版本（**只有后端有**，前端不写第二份）
+            acceptedAt: '',          // 上次同意的时间（只显示，不参与判断）
+            agreed: false,           // 勾选状态（不持久化，见 consent-module 文件头）
+            saving: false,           // 正在提交
+            error: '',               // 写不进去时的原因（原样显示，不许吞）
+            overridable: false,      // 失败后才放出「仍然进入（本次不记录）」
+        });
         var aiMessages = ref([]);                // 聊天消息列表
         var aiInput = ref('');                   // 输入框内容
         var aiLoading = ref(false);               // 是否正在加载
@@ -1404,6 +1419,9 @@ createApp({
             SysInfoAPI.get().then(function(info) {
                 if (info && info.mem) aiSettings.sys = info.mem;
             }).catch(function() { /* 静默：门禁是加法，不是前置条件 */ });
+            // V11.81：问一次「要不要弹免责声明」。后端说要弹、或者根本读不到，
+            // 都会把遮罩压上来（fail-closed：条款必须先看见）。
+            if (ctx.loadConsent) ctx.loadConsent();
             // V11.22：把「每日计划」的输入框初始化成当前词表的真实值
             // （默认值 30 只是占位，读了 localStorage 才知道当前词表每天几个）
             if (ctx.syncPlanForm) ctx.syncPlanForm();
@@ -1770,6 +1788,8 @@ createApp({
             clearHistory: clearHistory,
             clearRelationFilters: clearRelationFilters,
             collectRelationTags: collectRelationTags,
+            // V11.81：首次启动的免责声明（consent-module.js 读写这一个对象）
+            consent: consent,
             copyWord: copyWord,
             currentCenterWord: currentCenterWord,
             cy: cy,
@@ -2077,6 +2097,10 @@ createApp({
         // 排在 aiModule 之后 —— 它用 ctx.checkAIStatus 让聊天页的状态跟上真实情况。
         var aiSettingsModule = window.createAISettingsModule(ctx);
         for (var k6 in aiSettingsModule) { ctx[k6] = aiSettingsModule[k6]; }
+        // V11.81：首次启动的免责声明。只读写 ctx.consent + 打 /api/app/*，
+        // 不新建 ref、不依赖别的模块；排在最后，diff 只落在末尾。
+        var consentModule = window.createConsentModule(ctx);
+        for (var k7 in consentModule) { ctx[k7] = consentModule[k7]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2331,6 +2355,7 @@ createApp({
         ...originModule,        // V11.71：跨语言来源（借自 / 同源，句子由后端拼）
         ...degreeScaleModule,   // V11.73：程度级阶（链与档位说明由后端给）
         ...aiSettingsModule,    // V11.79：AI 设置（模式/预设/测试/保存；key 只写不读）
+        ...consentModule,       // V11.81：首次启动的免责声明（没同意过就压住整页）
             // 版本号
             appVersion: APP_VERSION,
 

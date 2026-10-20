@@ -16,6 +16,46 @@
 </head>
 <body>
     <div id="app">
+        <!-- ==================== V11.81：首次启动的免责声明 ====================
+             三条硬规矩（都不是风格问题）：
+             ① z-index 20000，压过 AI 设置弹窗（.ai-settings-mask 是 3000）——
+                首次启动时它必须是页面上**唯一**能操作的东西；
+             ② **没有关闭按钮**：只有勾选「我已阅读并同意」之后「进入」才可点。
+                给它加个 ✕ 等于把免责声明做成一条随手能点掉的横幅；
+             ③ 条款正文在 js/consent-module.js，**版本号只在后端** consent.py。
+                两边各存一份的话，改一处忘一处就会出现「界面显示 1.0、
+                consent.json 里记的是 1.1」—— 那等于悄悄替老用户表了态。
+             显示是 fail-closed（后端读不到也弹），记录是 fail-open
+             （写不进去时给一条**显式**的「仍然进入（本次不记录）」）：
+             永远关不掉的弹窗比没有弹窗更糟。 -->
+        <div class="consent-mask" v-if="consent.needs" role="dialog" aria-modal="true"
+             aria-label="使用条款与免责声明">
+            <div class="consent-dialog">
+                <div class="consent-head">
+                    <span class="consent-head-title">使用条款与免责声明</span>
+                    <span class="consent-head-ver" v-if="consent.docVersion">条款版本 {{ consent.docVersion }}</span>
+                </div>
+                <div class="consent-body">
+                    <div class="consent-sec" v-for="sec in consentSections" :key="sec.title">
+                        <div class="consent-sec-title">{{ sec.title }}</div>
+                        <p class="consent-p" v-for="(para, pi) in sec.paras" :key="pi">{{ para }}</p>
+                    </div>
+                </div>
+                <label class="consent-agree">
+                    <input type="checkbox" v-model="consent.agreed" :disabled="consent.saving">
+                    <span>我已阅读并同意上述条款</span>
+                </label>
+                <div class="consent-err" v-if="consent.error">{{ consent.error }}</div>
+                <div class="consent-actions">
+                    <button class="consent-enter" :disabled="!consentCanEnter" @click="acceptConsent()">
+                        {{ consent.saving ? '正在进入…' : '进入' }}
+                    </button>
+                    <button class="consent-skip" v-if="consent.overridable"
+                            @click="acceptConsent(true)">仍然进入（本次不记录）</button>
+                </div>
+            </div>
+        </div>
+
         <!-- 顶部标题栏 -->
         <header class="top-header">
             <div class="header-left">
@@ -2824,6 +2864,9 @@
     <script src="js/degree-scale-module.js"></script>
     <!-- V11.79：AI 设置弹窗（只打 /api/ai/*；依赖 api.js 的 AIConfigAPI） -->
     <script src="js/ai-settings-module.js"></script>
+    <!-- V11.81：首次启动的免责声明（只打 /api/app/*；条款正文在本文件里，
+         版本号在后端 consent.py —— 依赖 api.js 的 ConsentAPI） -->
+    <script src="js/consent-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

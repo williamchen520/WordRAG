@@ -1,0 +1,239 @@
+/**
+ * check_consent_gate.js —— 首次启动免责声明的状态机（V11.81 第 3/5 项）
+ *
+ * 为什么不靠浏览器截图验：
+ *   遮罩只在**第一次启动**出现（consent.json 写过就不再出现），而且它压住
+ *   整个页面 —— 用 `--dump-dom` 验一次就得先把真实用户目录里的 consent.json
+ *   删掉再装回去，这种「验一次要动用户数据」的测试不算回归。
+ *   所以这里把 `consent-module.js` 装进 vm，用假的 `Vue` / `ConsentAPI` /
+ *   `localStorage` 直接把状态机跑一遍。
+ *
+ * 五条判据：
+ *   1. **显示是 fail-closed**：后端说 `needs_consent:true`、或者根本读不到，
+ *      都必须弹（条款必须先看见）。
+ *   2. **记录是 fail-open**：写盘失败 / 请求失败时，**不许假装成功**
+ *      （`needs` 仍为 true，并把原因说出来），但同时放出「仍然进入」那条显式路径，
+ *      否则用户会被一个永远关不掉的弹窗锁在门外。
+ *   3. **没勾选不许进**（`acceptConsent()` 直接拒，且不发请求）。
+ *   4. **成功才关**，并把 localStorage 里那条「待补写」清掉。
+ *   5. **上次点了同意但没写成** → 这次先放行再补写，不重复拦人。
+ *
+ * 退出码 0 = 全过；1 = 有失败。
+ * 用法：node tests/check_consent_gate.js
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.dirname(__dirname);
+const SRC = path.join(ROOT, 'frontend', 'vue_latest', 'js', 'consent-module.js');
+
+let pass = 0;
+let fail = 0;
+
+function ok(cond, msg) {
+    if (cond) { pass += 1; console.log('  PASS  ' + msg); }
+    else { fail += 1; console.log('  FAIL  ' + msg); }
+}
+
+const store = {};
+const api = {};          // 每个用例换一次，模块里通过 sandbox.ConsentAPI 转调
+
+const sandbox = {
+    window: {
+        localStorage: {
+            getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+            setItem: function (k, v) { store[k] = String(v); },
+            removeItem: function (k) { delete store[k]; }
+        }
+    },
+    console: console,
+    Vue: {
+        computed: function (fn) {
+            return { get value() { return fn(); } };
+        }
+    },
+    ConsentAPI: {
+        getFirstRun: function () { return api.getFirstRun(); },
+        accept: function () { return api.accept(); }
+    }
+};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox, { filename: SRC });
+
+if (typeof sandbox.window.createConsentModule !== 'function') {
+    console.log('!! 模块没有导出 window.createConsentModule，后面的断言无从谈起');
+    process.exit(1);
+}
+
+function makeModule() {
+    const ctx = {
+        consent: {
+            needs: false, docVersion: '', acceptedAt: '',
+            agreed: false, saving: false, error: '', overridable: false
+        }
+    };
+    return sandbox.window.createConsentModule(ctx);
+}
+
+// 让 then/catch/finally 的链条跑完（模块内部是 Promise，不能同步断言）
+function flush() {
+    return new Promise(function (r) { setTimeout(r, 0); }).then(function () {
+        return new Promise(function (r) { setTimeout(r, 0); });
+    }).then(function () {
+        return new Promise(function (r) { setTimeout(r, 0); });
+    });
+}
+
+const LS_KEY = 'etymology.consent.pending';
+
+(async function main() {
+    // ---- 1) 后端说要弹 ----
+    api.getFirstRun = function () {
+        return Promise.resolve({ needs_consent: true, doc_version: '1.0', accepted_at: '' });
+    };
+    api.accept = function () { return Promise.resolve({ ok: true, persisted: true }); };
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        ok(m.consent.needs === true, '§1.1 needs_consent=true → 弹遮罩');
+        ok(m.consent.docVersion === '1.0', '§1.2 版本号来自后端（1.0）');
+        ok(m.consentCanEnter.value === false, '§1.3 没勾选时「进入」不可点');
+    }
+
+    // ---- 2) 后端说不用弹（已同意过同一版）----
+    api.getFirstRun = function () {
+        return Promise.resolve({ needs_consent: false, doc_version: '1.0', accepted_at: '2026-10-21T05:00:00' });
+    };
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        ok(m.consent.needs === false, '§2.1 needs_consent=false → 不弹');
+        ok(m.consent.acceptedAt === '2026-10-21T05:00:00', '§2.2 记住上次同意时间（只显示，不参与判断）');
+    }
+
+    // ---- 3) 后端读不到：照样弹（fail-closed）----
+    api.getFirstRun = function () { return Promise.reject(new Error('ECONNREFUSED')); };
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        ok(m.consent.needs === true, '§3.1 后端读不到时**仍然弹**（条款必须先看见）');
+        ok(m.consent.error === '', '§3.2 读不到不报错（还没到「同意」那一步，别先吓人）');
+    }
+
+    // ---- 4) 没勾选就点「进入」：拒绝，且不发请求 ----
+    api.getFirstRun = function () {
+        return Promise.resolve({ needs_consent: true, doc_version: '1.0' });
+    };
+    let acceptCalls = 0;
+    api.accept = function () { acceptCalls += 1; return Promise.resolve({ ok: true, persisted: true }); };
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        m.acceptConsent();
+        await flush();
+        ok(acceptCalls === 0, '§4.1 没勾选时**不发请求**（前端先挡一道）');
+        ok(m.consent.needs === true, '§4.2 没勾选时遮罩不动');
+        ok(m.consent.error.length > 0, '§4.3 给出原因（' + m.consent.error + '）');
+    }
+
+    // ---- 5) 勾选 + 写盘成功 → 关掉，清掉待补写 ----
+    store[LS_KEY] = '1.0';        // 假装之前留过一条
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        // 上面这条会命中「上次没写成 → 先放行再补写」，因此 needs 已经是 false
+        ok(m.consent.needs === false, '§5.1 有待补写记录时先放行（不重复拦人）');
+        ok(acceptCalls === 1, '§5.2 并且**自动补写**一次（acceptCalls=' + acceptCalls + '）');
+        ok(!(LS_KEY in store), '§5.3 补写成功后清掉 localStorage 里的待补写');
+    }
+
+    // ---- 6) 勾选 + 后端 200 但 persisted:false → 不许假装成功 ----
+    delete store[LS_KEY];         // 每个用例都从「没有待补写」开始，否则会走 §5 那条路
+    api.getFirstRun = function () {
+        return Promise.resolve({ needs_consent: true, doc_version: '1.0' });
+    };
+    api.accept = function () {
+        return Promise.resolve({ ok: true, persisted: false, error: '写入失败：PermissionError: [Errno 13]' });
+    };
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        m.consent.agreed = true;
+        m.acceptConsent();
+        await flush();
+        ok(m.consent.needs === true,
+            '§6.1 没写进磁盘时**不关遮罩**（200 不等于成功）');
+        ok(m.consent.overridable === true, '§6.2 放出「仍然进入（本次不记录）」');
+        ok(m.consent.error.indexOf('PermissionError') >= 0,
+            '§6.3 后端给的原因原样带出来（不吞）');
+        ok(store[LS_KEY] === '1.0', '§6.4 localStorage 记下待补写版本');
+        ok(m.consentCanEnter.value === true, '§6.5 勾选后「进入」可点（可以再试一次）');
+    }
+
+    // ---- 7) 请求直接失败（后端没起来）→ 同样不假装成功 ----
+    delete store[LS_KEY];         // 上一节失败时留下的待补写会让我们走「自动放行」，那是另一条用例
+    api.accept = function () { return Promise.reject(new Error('Failed to fetch')); };
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        m.consent.agreed = true;
+        m.acceptConsent();
+        await flush();
+        ok(m.consent.needs === true, '§7.1 请求失败时不关遮罩');
+        ok(m.consent.overridable === true, '§7.2 同样给出「仍然进入」这条路（不许把人锁死）');
+        ok(m.consent.error.indexOf('记录失败') >= 0, '§7.3 错误文案说清楚是"记录失败"');
+    }
+
+    // ---- 8) 显式放行：关掉遮罩 + 本地记一笔 ----
+    delete store[LS_KEY];
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        m.consent.agreed = true;
+        m.acceptConsent(true);          // 模板里「仍然进入」按钮走的就是这个分支
+        await flush();
+        ok(m.consent.needs === false, '§8.1 显式放行后遮罩关闭');
+        ok(m.consent.error === '', '§8.2 放行后不再挂错误');
+        ok(store[LS_KEY] === '1.0', '§8.3 本地记下版本（下次启动会自动补写）');
+    }
+
+    // ---- 9) 显式放行也要先勾选（放行的是"记录"，不是"同意"）----
+    delete store[LS_KEY];
+    {
+        const m = makeModule();
+        m.loadConsent();
+        await flush();
+        m.consent.agreed = false;
+        m.acceptConsent(true);
+        await flush();
+        ok(m.consent.needs === true, '§9.1 没勾选时连「仍然进入」也不放行（那是对记录放行，不是对条款放行）');
+    }
+
+    // ---- 10) 条款正文包含商店版必须写明的四件事 ----
+    {
+        const m = makeModule();
+        const text = JSON.stringify(m.consentSections);
+        ok(text.indexOf('gitee.com/williamsucas/etymology-rag') >= 0,
+            '§10.1 正文含开源地址');
+        ok(text.indexOf('一键安装') >= 0, '§10.2 正文说明「商店版只提供一键安装的便利」');
+        ok(text.indexOf('一对一技术支持') >= 0, '§10.3 正文说明「不含一对一技术指导」');
+        ok(text.indexOf('API Key') >= 0 && text.indexOf('费用') >= 0,
+            '§10.4 正文说明「在线 API Key 与费用自理」');
+        ok(text.indexOf('AGPL-3.0') >= 0, '§10.5 正文写明 AGPL-3.0');
+    }
+
+    console.log('');
+    console.log('PASS ' + pass + '  FAIL ' + fail);
+    process.exit(fail === 0 ? 0 : 1);
+})();

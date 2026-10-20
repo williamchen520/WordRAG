@@ -5785,3 +5785,160 @@ input, textarea, select {
         max-height: 94vh;
     }
 }
+
+/* ============================================================================
+   V11.81：首次启动的免责声明（consent-module.js）
+   ----------------------------------------------------------------------------
+   z-index 20000 —— 必须压过 AI 设置弹窗（.ai-settings-mask 是 3000）：
+   首次启动时这一层是页面上唯一能操作的东西。
+   遮罩上没有关闭按钮（模板里也没有），只有勾选同意后「进入」才可点。
+   ========================================================================== */
+
+.consent-mask {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(16, 20, 34, .72);
+}
+
+.consent-dialog {
+    width: 780px;
+    max-width: 100%;
+    max-height: 90vh;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .34);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.consent-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 14px 18px;
+    border-bottom: 1px solid #eef0f6;
+}
+
+.consent-head-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #2b3040;
+}
+
+.consent-head-ver {
+    font-size: 12px;
+    color: #98a0b5;
+}
+
+.consent-body {
+    flex: 1;
+    padding: 12px 18px;
+    overflow-y: auto;
+}
+
+.consent-sec {
+    margin-bottom: 12px;
+}
+
+.consent-sec-title {
+    margin-bottom: 4px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #3a4256;
+}
+
+.consent-p {
+    margin: 0 0 5px;
+    font-size: 13px;
+    line-height: 1.75;
+    color: #4a5062;
+}
+
+.consent-agree {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 18px;
+    border-top: 1px solid #eef0f6;
+    background: #fafbfe;
+    font-size: 13px;
+    color: #2b3040;
+    cursor: pointer;
+}
+
+.consent-agree input {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+}
+
+.consent-agree input:disabled {
+    cursor: not-allowed;
+}
+
+.consent-err {
+    padding: 8px 18px;
+    border-top: 1px solid #f6d4d1;
+    background: #fdeceb;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #a32d2d;
+}
+
+.consent-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 12px 18px;
+    border-top: 1px solid #eef0f6;
+}
+
+.consent-enter {
+    padding: 8px 22px;
+    border: none;
+    border-radius: 7px;
+    background: #667eea;
+    color: #fff;
+    font-size: 13.5px;
+    cursor: pointer;
+    transition: background .15s;
+}
+
+.consent-enter:hover:not(:disabled) {
+    background: #5568d8;
+}
+
+.consent-enter:disabled {
+    background: #c8cfe3;
+    cursor: not-allowed;
+}
+
+.consent-skip {
+    padding: 8px 14px;
+    border: 1px solid #d8dcea;
+    border-radius: 7px;
+    background: #fff;
+    color: #6b7280;
+    font-size: 12.5px;
+    cursor: pointer;
+}
+
+.consent-skip:hover {
+    background: #f4f6fb;
+}
+
+@media (max-width: 720px) {
+    .consent-dialog {
+        max-height: 94vh;
+    }
+}

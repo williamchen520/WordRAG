@@ -98,6 +98,9 @@ import crashlog
 # V11.81：启动环境自检（Windows 版本 / 物理内存）。门禁的**唯一**判据在这里，
 # 前端只负责按 `/api/sysinfo` 的结果把「本地模型」那一项灰掉 —— 阈值不许两边各写一份。
 import sysenv
+# V11.81：首次启动的免责声明（记「同意过哪一版条款」）。条款**版本号只有这里一份**，
+# 前端界面上显示的版本也是后端给的 —— 前端再写一份就迟早出现「界面 1.0、记录 1.1」。
+import consent
 # V11.68：受控翻译第 ③ 层（翻译记忆）。**唯一会写库的一层** —— 译文落成一行，
 # 下次原样返回，不再经过模型（`docs/TRANSLATION_PLAN.md` §0「受控」的字面含义）。
 # 独立小库 `data/translation_tm.db`（主库只读，不往里写），`--tm-db off` 能真关掉。
@@ -2413,6 +2416,43 @@ def api_open_folder():
         return jsonify({'ok': True, 'path': target})
     except Exception as exc:
         return jsonify({'error': '打开失败：%s' % exc, 'path': target}), 500
+
+
+# ============================================================================
+# V11.81：首次启动的免责声明（第 3/5 项）
+# ----------------------------------------------------------------------------
+#     GET  /api/app/firstrun  -> 要不要弹 / 条款版本 / 上次同意的时间 / 记在哪
+#     POST /api/app/consent   -> 记一笔「同意」，落 <用户目录>/consent.json
+#
+# ⚠️ 三条边界：
+#   ① 写入的版本号**只用后端的 `consent.DOC_VERSION`**，客户端传什么都不看 ——
+#      否则一个开着旧页面的标签页能把「旧版条款」记成新版的同意；
+#   ② 写盘失败**不是 4xx/5xx**，是 200 + `persisted: false` + 原因。前端据此
+#      把话说清楚并给一条「仍然进入（本次不记录）」的路 —— 永远关不掉的弹窗
+#      会把用户锁在门外；
+#   ③ 这个接口只写一个 json，**不碰词库、不碰用户数据**。
+@app.route('/api/app/firstrun', methods=['GET'])
+def api_app_firstrun():
+    return jsonify(consent.status())
+
+
+@app.route('/api/app/consent', methods=['POST'])
+def api_app_consent():
+    body = request.get_json(silent=True) or {}
+    if body.get('accepted') is not True:
+        return jsonify({'error': '只有 accepted=true 才记录（收到 %r）'
+                                 % (body.get('accepted'),)}), 400
+    record, persisted, err = consent.accept()
+    out = {
+        'ok': True,
+        'persisted': persisted,
+        'doc_version': record['version'],
+        'accepted_at': record['accepted_at'],
+        'path': consent.consent_path(),
+    }
+    if not persisted:
+        out['error'] = '写入失败：%s' % err
+    return jsonify(out)
 
 
 # ============================================================================
