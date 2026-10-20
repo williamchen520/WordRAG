@@ -36,7 +36,7 @@ var watch = Vue.watch;
 // 版本号（唯一来源，后续小版本递增只改这里：...V11.5、V11.6、V11.7 ...）
 // ⚠️ V11.46 那一版两套号第一次分开过（只改前端 → `API_VERSION` 停在 V11.45）。
 //    V11.47 动了后端产物（oewn.db 的索引）与 `/wordnet/status` 的字段，两套号重新对齐。
-var APP_VERSION = 'V11.70';
+var APP_VERSION = 'V11.71';
 
 // ==================== 图谱配置常量 ====================
 
@@ -2027,6 +2027,10 @@ createApp({
         // V11.41：美式读音（CMUdict）
         var usPronModule = window.createUsPronModule(ctx);
         for (var k3 in usPronModule) { ctx[k3] = usPronModule[k3]; }
+        // V11.71：跨语言来源（「借自 / 同源」两行）。只读 ctx.wordInfo.origin，
+        // 不建 ref、不额外发请求 —— 数据跟着 `/api/word/<word>` 一起来。
+        var originModule = window.createOriginModule(ctx);
+        for (var k4 in originModule) { ctx[k4] = originModule[k4]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2278,6 +2282,7 @@ createApp({
         ...ecdictModule,        // V11.37：ECDICT 补充信息（音标/屈折/中文/考试标签）
         ...wordnetModule,       // V11.40：词网义项（义项级反义/同义词/例句/领域）
         ...usPronModule,        // V11.41：美式读音（CMUdict → IPA，与英式并列）
+        ...originModule,        // V11.71：跨语言来源（借自 / 同源，句子由后端拼）
             // 版本号
             appVersion: APP_VERSION,
 

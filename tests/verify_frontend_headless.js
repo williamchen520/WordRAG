@@ -4027,6 +4027,77 @@ async function checkUsPron() {
     }
 }
 
+async function checkOriginLine() {
+    say('\n=== 33) 跨语言来源两行（V11.71，T10 第 11 项）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    // ---- 33.1 正常：两行都取到，路径必须穿过 metadata 那一层 ----
+    ex.wordInfo.value = { word: 'biology', metadata: { origin: {
+        direct_text: '借自 新拉丁语 biologia',
+        cognate_text: '同源 希腊语 βιολογία · 法语 biologie'
+    } } };
+    if (ex.originDirectText.value !== '借自 新拉丁语 biologia') {
+        say('  FAIL 直接来源没取到：' + JSON.stringify(ex.originDirectText.value)); ok = false;
+    } else if (ex.originCognateText.value !== '同源 希腊语 βιολογία · 法语 biologie') {
+        say('  FAIL 同源那行没取到：' + JSON.stringify(ex.originCognateText.value)); ok = false;
+    } else {
+        say('  OK   两行都从 metadata.origin 取到（层级正确，未错取到顶层）');
+    }
+
+    // ---- 33.2 没有 origin 字段：两行都空、整块不显示 ----
+    ex.wordInfo.value = { word: 'computer', metadata: {} };
+    if (ex.originDirectText.value !== '' || ex.originCognateText.value !== ''
+        || ex.originHasContent.value !== false) {
+        say('  FAIL 没有 origin 时没退回空：'
+            + JSON.stringify([ex.originDirectText.value, ex.originCognateText.value,
+                              ex.originHasContent.value]));
+        ok = false;
+    } else {
+        say('  OK   没有 origin 字段 → 两行都空、originHasContent=false（区块不显示）');
+    }
+
+    // ---- 33.3 **反向约束**：只有同源、没有直接来源时，整块仍要显示 ----
+    // 实测 12,685 个词形只有 cog 一支；若闸门写成「必须有直接来源」，这批会全部消失
+    ex.wordInfo.value = { word: 'x', metadata: { origin: {
+        direct_text: '', cognate_text: '同源 德语 frei' } } };
+    if (ex.originHasContent.value !== true) {
+        say('  FAIL 只有同源那行时整块被判定为空（这批词会全部不显示）'); ok = false;
+    } else {
+        say('  OK   只有同源一行时 originHasContent 仍为 true（不要求必须有直接来源）');
+    }
+
+    // ---- 33.4 响应形状异常不许炸 ----
+    let bad = '';
+    try {
+        ex.wordInfo.value = null;
+        bad = JSON.stringify([ex.originDirectText.value, ex.originCognateText.value,
+                              ex.originHasContent.value]);
+        ex.wordInfo.value = 'oops';
+        bad += '|' + String(ex.originDirectText.value);
+        ex.wordInfo.value = { metadata: { origin: 'oops' } };
+        bad += '|' + String(ex.originCognateText.value);
+    } catch (e) { bad = 'THROW:' + e.message; }
+    if (bad !== '["","",false]||') {
+        say('  FAIL 响应形状异常时没兜住：' + bad); ok = false;
+    } else {
+        say('  OK   wordInfo 为 null / 字符串 / origin 为字符串时都退回空串，模板不炸');
+    }
+
+    // ---- 33.5 模板锚点 ----
+    const html = fs.readFileSync(INDEX_HTML, 'utf8');
+    const need = ['origin-module.js', 'originDirectText', 'originCognateText',
+                  'originHasContent'];
+    const miss = need.filter(x => html.indexOf(x) < 0);
+    if (miss.length) {
+        say('  FAIL index.html 缺：' + JSON.stringify(miss)); ok = false;
+    } else if (html.split('class="origin-line').length - 1 !== 2) {
+        say('  FAIL origin-line 应恰好两处（直接来源 / 同源）'); ok = false;
+    } else {
+        say('  OK   两行各自一个 origin-line，各带 v-if（空行不会露出来）');
+    }
+}
+
 async function checkRelationTruncation() {
     say('\n=== 30) 关系列表的分页与报数（V11.47）===');
     const ex = global.__EX;
@@ -4440,6 +4511,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkRelationTruncation)
     .then(checkGraphRingLayout)
     .then(checkTranslateMode)
+    .then(checkOriginLine)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

@@ -86,6 +86,11 @@ import tm_store
 # 7 个出口各记一个名字 —— 否则「只翻没命中的」这句话永远无法核对：
 # 一页 7 条里几条真的进了模型，只有账本能回答。纯内存计数，不落库。
 import translate_ledger
+# V11.71：T10 第 11 项「跨语言对应」—— 词条页那一行「借自 / 同源」。
+# **不新建库、不加查询层**：数据本来就在 `words.etymology_detail` 里（两支互不覆盖：
+# 模板支 77,227 词 / 语言字段支 66,914 词，并集 154,729，能展示 125,704 = 81.24%）。
+# 本模块只做「解析 + 合成一句中文」，纯函数；**关系标签与语言中文名都在这里**（铁律 12）。
+import etymology_origin
 
 # 导入 AI 助手
 try:
@@ -100,7 +105,7 @@ except ImportError:
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.70'
+API_VERSION = 'V11.71'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1052,6 +1057,17 @@ def query_word_metadata(conn, word):
     cursor = conn.cursor()
     cursor.execute('SELECT * FROM words WHERE word = ?', (word,))
     rows = cursor.fetchall()
+
+    # V11.71：跨语言来源（「借自 新拉丁语 biologia」/「同源 德语 frei」）。
+    # **不额外查库**：用的是上面这条 SELECT 已经取到的 `etymology_detail` 列。
+    # 数据不足时 `build_origin` 返回 None → 这个字段完全不出现（不是空对象）：
+    # 「没有来源数据」和「来源是空的」是两件事，前端不该去猜（铁律 41）。
+    # ⚠️ 字段名**不叫** `etymology_detail`：V11.62 把那一坨白传删掉了，
+    # `check_word_payload` §1.1/§3.1 会拦住它复活；这里只下发合成好的两句话。
+    _origin = etymology_origin.build_origin(
+        [r['etymology_detail'] for r in rows])
+    if _origin:
+        result['origin'] = _origin
 
     # V11.35：整词一次取完，不在释义循环里逐条查（`bank` 有 13 行）
     tags_by_row, tags_available = _fetch_sense_tags(conn, [r['id'] for r in rows])

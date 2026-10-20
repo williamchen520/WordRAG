@@ -13,13 +13,20 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **8.26 万行**（frontend 17,836 = js 9,939 + css 5,286 + html 2,611 /
-  data_processing 11,507 / web_service 11,085 / tests 39,542 / morpheme_processing 1,954 /
-  tools 654 = **82,578**）
-  （2026-10-20 V11.70 实测；V11.70 增量 **81,326 → 82,578（+1,252）** = `web_service` **+234**
+- **规模**：约 **8.48 万行**（frontend 17,928 = js 10,002 + css 5,307 + html 2,619 /
+  data_processing 11,507 / web_service 11,555 / tests 41,153 / morpheme_processing 1,954 /
+  tools 654 = **84,751**）
+  （2026-10-20 V11.71 实测；V11.71 增量 **82,578 → 84,751（+2,173）**，其中 **+366 不属于本版**
+  —— 那是无版本号的评估提交 `9b70e4d` 的 `measure_degree_scale_verdict.py`；本版自身 **+1,807**
+  = `web_service` **+470**（`etymology_origin.py` **454 新增** + `web_api.py` **+16**）
+  + `tests` **+1,245**（`measure_origin_line.py` 547 / `check_origin_line.py` 462 /
+  `_falsify_v1171.py` 236）+ 前端 **+92**（`origin-module.js` **58 新增** / `style.css` +21 /
+  `index.html` +8 / `app.js` +5 的接线）。另有 `verify_frontend_headless.js` **+72 不计入**
+  （它是 `.js`，`measure_code_size.py` 只数 `tests/*.py`）。
+  ⚠️ V11.70 的增量是 **81,326 → 82,578（+1,252）** = `web_service` **+234**
   （`ai_helper.py` **+81** 的 `warmup()` + `web_api.py` **+153** 的状态机 / 开关 / 接口字段）
   + `tests` **+1,018**（`check_warmup.py` 473 / `measure_cold_start.py` 341 /
-  `_falsify_v1170.py` 204））+ 前端 **+0**（`app.js` 只换一行版本号）。
+  `_falsify_v1170.py` 204）+ 前端 **+0**（`app.js` 只换一行版本号）。
   ⚠️ V11.69 的增量是 **79,981 → 81,326（+1,345）** = `web_service` **+225**
   （`translate_ledger.py` **155 新增** + `web_api.py` **约 70**）+ `tests` **+1,120**
   （`check_translate_ledger.py` 445 / `measure_translate_batch.py` 263 /
@@ -435,6 +442,11 @@
 | `definition_tags` | **义项级**语域 / 主题标签（V11.35），键是 **`merged.definitions` 的下标** | 每条释义下的标签 |
 | `tag_stats` | `available` / `register_defs` / `topic_defs` / `topics_total` / `topics_shown` / `topics_hidden`（V11.35） | 汇总条 + **隐藏条数必须报出来** |
 | `sources` | 每源**一个**对象 —— ⚠️ 同源多行会互相覆盖（实测挡住 144,884 行 = 6.09%），**已知缺陷**，只作兼容保留 | 无（前端只读 `merged`） |
+| `origin` | **跨语言对应**（V11.71）：`direct`（`relation`/`language`/`term`）+ `cognates`（≤3）+ 两条**渲染好的中文行** `direct_text` / `cognate_text`；`etymology_origin.py` 由 `etymology_detail` **算出来**，原始结构仍不下发 | 详情页「🌱 词源」段落 |
+
+⚠️ `origin` **不是** `etymology_detail` 的改名：后者 V11.62 起已从响应删除（纯白传），
+`origin` 是**派生字段**（模板链按 继承 > 借自 > 仿译 > 派生 取第一条，同源最多 3 个，
+中文串在后端拼好 —— 前端不许存语言名映射表，铁律 12）。有同源无直接来源时**照样出**同源行。
 
 ⚠️ `words` 表**一行 = 一个「词 + 词性 + 词源组」条目**，不是「一个词」：`bank` 13 行、`set` 13 行。
 所以「这个词有几种词性/几个同形义」只能从 `entries` 读，从 `merged` 读不出来。
@@ -1522,6 +1534,28 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     空 prompt 时 Ollama 只回 `{"done_reason":"load"}`，`load_ms` 会静默变 0，
     日志照样打出「加载 0 ms / 含往返 6120 ms」这种既真又假的话。
     与铁律 26（「查不到」不许写成 `0`）、铁律 48（可核对优先）同源。
+
+50. **名字要从数据自身里切出来，不能靠码表猜；切的时候必须卡词边界，白名单要排在「像前缀」判断之前**（V11.71）。
+    跨语言对应要显示「借自 新拉丁语 biologia」这样的中文行，难点不是关系判定，而是**语言名从哪来**：
+    `etymology_templates` 里有 **23,342 个不同的语言代码**（`en`/`la`/`sa`/`ira-pro`…），
+    手写码表不可能覆盖；名字其实就写在 `expansion` 原文里（形如 `<语言名> <词形>[(转写, "注释")]`）。
+    下面三条都是实测逼出来的，没有一条是设计时想到的：
+    ① **不许「按结尾切」** —— 最初想「去掉结尾那个词形，剩下就是语言名」，命中率只有 **36–71%**：
+       印地语 / 意第绪语 / 哥特语 / 阿维斯陀语这类带转写括号，结尾根本不是词形。
+       改成「定位已知词形的位置，它前面那段就是语言名」→ **98.48%**。
+    ② **必须卡词边界** —— 直接 `find(term)` 会被短词咬掉半个语言名：
+       `Alemannic German` 的 `a`、`West Frisian` 的 `is` → 切出 `A` / `West Fr`。
+       判据是「词形前一字符必须是空格」；缺这一条时错的**全是最常见的短词**（`a`/`an`/`is`/`on`）。
+    ③ **白名单要排在「像前缀」检查之前** —— 为了拒掉截断（`Ger`、`Middle Engl`）会写一条
+       「若某名字是已知名的前缀则拒绝」，但 `German` 是 `German Low German` 的前缀、
+       `Malay` 是 `Malayalam` 的前缀、`Norwegian` 是 `Norwegian Nynorsk` 的前缀 ——
+       三个**真语言**被自己的守卫误杀，`tea` 的同源行直接消失。顺序必须是「在册即放行，再查前缀」。
+    ⚠️ 配套两条：① 这类功能**只会静默失败**（切错层 → 那些行根本不出现；忘剥 `Borrowed from`
+    → 界面出现「借自 Borrowed from New Latin」；码表缺项 → 把 `ira-pro` 原样贴给用户），
+    **没有任何旧守卫会因此变红**，所以必须**先把渲染结果量出来**（`measure_origin_line.py` E 节
+    打印 40 个真词的成品中文行），再写断言；② 译名表覆盖不到的语言**就显示英文名，不许猜** ——
+    前 1000 词里只有 **0.7%**（15 / 2,234）落在这里，都是真正罕见的语言（古亚美尼亚语、古威尔士语…）。
+    与铁律 20（覆盖率低先看分母）、铁律 34（按「那条消息消失」判）同源。
 
 ---
 

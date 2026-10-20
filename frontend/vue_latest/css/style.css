@@ -780,6 +780,27 @@ body {
     border: 1px solid #ffeaa7;
 }
 
+/* V11.71：跨语言来源注记（「借自 XX」「同源 XX」）。
+   和上面的词源散文**不是同一块** —— 散文是维基原文（可能带 AI 翻译、可能被截断），
+   这两行是结构化结论（不依赖翻译质量）。所以底色更淡、字号更小，不抢散文的视觉。 */
+.origin-line {
+    margin-top: 8px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: #f4f8ff;
+    border: 1px solid #d6e4ff;
+    color: #2c4a7c;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+/* 同源那行是「别的语言里的兄弟词」，比直接来源更次一级的信息 */
+.origin-cognate {
+    background: #f8f8fa;
+    border-color: #e4e4ea;
+    color: #56566b;
+}
+
 /* 构词法分析（V11.6：专用面板） */
 .morph-btn {
     background: #f0fff4;

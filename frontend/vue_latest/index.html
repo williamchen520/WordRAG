@@ -366,9 +366,15 @@
                             </div>
 
                             <!-- 词源 -->
-                            <div v-if="etymologyText" class="section">
+                            <!-- V11.71：区块的显示条件从「有词源散文」放宽到「有散文**或**有来源注记」——
+                                 有 81.24% 的词形能出「借自 / 同源」，其中一部分没有英文散文，
+                                 但注记本身是有内容的（不许因为散文为空就整块不显示）。 -->
+                            <div v-if="etymologyText || originHasContent" class="section">
                                 <h3>🌱 词源</h3>
-                                <p class="etymology-text">{{ etymologyText }}</p>
+                                <p v-if="etymologyText" class="etymology-text">{{ etymologyText }}</p>
+                                <!-- V11.71：两行来自库里的词源模板（后端已拼好句子，这里只管显示） -->
+                                <p v-if="originDirectText" class="origin-line">{{ originDirectText }}</p>
+                                <p v-if="originCognateText" class="origin-line origin-cognate">{{ originCognateText }}</p>
                                 <p
                                     v-if="showBilingual && translatedEtymology"
                                     :class="['etymology-translation', { failed: isTranslationFailed(translatedEtymology) }]"
@@ -2605,6 +2611,8 @@
     <script src="js/wordnet-module.js"></script>
     <!-- V11.41：美式读音（CMUdict → IPA；与 ECDICT 的英式音标并列，不合并） -->
     <script src="js/uspron-module.js"></script>
+    <!-- V11.71：跨语言来源（「借自 / 同源」两行；句子由后端拼好，本模块只取字段） -->
+    <script src="js/origin-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>
