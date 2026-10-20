@@ -55,6 +55,28 @@ def _app_version():
 
 VERSION_STR, VERSION_TUPLE = _app_version()
 
+
+def _watermark():
+    """从 `web_service/watermark.py` 读作者签名（暗码），塞进 exe 的版本资源。
+
+    为什么不在 .spec 里再抄一份：暗码只有一份才有意义。抄一份 = 改一处忘一处 =
+    同一个版本的两个载体写着两段码，而程序照跑，谁都不会发现（守卫能发现，
+    但那要靠人去跑）。这里解析失败就**拒绝打包**，不给「悄悄不带签名」的机会。
+    """
+    path = os.path.join(SERVICE, 'watermark.py')
+    with open(path, encoding='utf-8', errors='replace') as fp:
+        src = fp.read()
+    m = re.search(r'^MARKER\s*=\s*\((.*?)\)', src, re.S | re.M)
+    if not m:
+        raise SystemExit('[spec] 在 watermark.py 里找不到 MARKER = (...)，拒绝打包（签名必须可追溯）')
+    literal = ''.join(re.findall(r"'([^']*)'", m.group(1)))
+    if not literal or set(literal) - set('.- /'):
+        raise SystemExit('[spec] MARKER 解析结果不像摩斯码：%r' % literal[:40])
+    return literal
+
+
+WATERMARK = _watermark()
+
 _VERSION_INFO_TEMPLATE = """\
 VSVersionInfo(
   ffi=FixedFileInfo(
@@ -67,6 +89,7 @@ VSVersionInfo(
       StringStruct('FileVersion', '%(ver)s'),
       StringStruct('InternalName', 'EtymologyRAG'),
       StringStruct('LegalCopyright', 'AGPL-3.0-or-later'),
+      StringStruct('Comments', '%(wm)s'),
       StringStruct('OriginalFilename', 'EtymologyRAG.exe'),
       StringStruct('ProductName', 'EtymologyRAG'),
       StringStruct('ProductVersion', '%(ver)s')])]),
@@ -81,8 +104,11 @@ def _write_version_file():
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, 'version_info.txt')
     with open(path, 'w', encoding='utf-8') as fp:
-        fp.write(_VERSION_INFO_TEMPLATE % {'tup': str(VERSION_TUPLE), 'ver': VERSION_STR.lstrip('V')})
+        fp.write(_VERSION_INFO_TEMPLATE % {'tup': str(VERSION_TUPLE),
+                                           'ver': VERSION_STR.lstrip('V'),
+                                           'wm': WATERMARK})
     print('[spec] 版本资源：%s  ←  app.js 的 %s' % (path, VERSION_STR))
+    print('[spec] 签名（暗码）：%d 字符，写进 Comments 字段' % len(WATERMARK))
     return path
 
 

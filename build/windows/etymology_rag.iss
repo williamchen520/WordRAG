@@ -61,6 +61,11 @@ Compression=lzma2/max
 SolidCompression=yes
 ; 没有代码签名证书 → 保留默认，README 里已写明 SmartScreen 会拦一次
 MinVersion=10.0.17763
+; V11.82：安装第一屏显示 AGPL-3.0 全文（许可协议）。
+;   本工程是 AGPL-3.0-or-later，**分发二进制时必须带协议文本**；以前只在源码仓库里有，
+;   用户机器上没有 —— 那等于「协议只约束了不装软件的人」。
+;   全文 661 行，Inno 会放在一个可滚动的 License 页里，用户点「我接受」才能继续。
+LicenseFile=..\..\LICENSE
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
@@ -70,6 +75,9 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Source: "{#BuiltDir}\*"; DestDir: "{app}"; \
     Excludes: "data\*"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
+; V11.82：协议全文留在安装目录。改名 .txt 不是装饰 —— 没有扩展名的 LICENSE
+;   在资源管理器里双击会用「选择打开方式」的对话框打开，而小白用户到这里已经放弃了。
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>词源智能RAG - Vue版</title>
+    <!-- V11.82：作者签名（暗码）。与 web_service/watermark.py 的 MARKER **逐字节**相同，
+         由 tests/check_watermark.py §3 比对；改这里不改那里 = 守卫红。
+         <meta> 不渲染、不参与任何逻辑，删掉功能照跑 —— 它的作用只有一个：
+         「这份前端是谁写的」。抄前端是最省事的山寨路径，而抄走的是带签名的版本。 -->
+    <meta name="etym-signature" content="-- .- -.-- / - .... .. ... / .--- --- ..- .-. -. . -.-- / .-.. . .- -.. / ..- ... / ... - .- .-. .-- .- .-. -.. / - .-. .- ...- . .-.. . .-. / -.-. .... . -. .--">
     <!-- V11.80：两个第三方库改成**本地固定副本**，不再从 unpkg CDN 引。
          原来那两行是 https://unpkg.com/...，断网 / CDN 被墙 / 公司防火墙拦 CDN 时
          **整站白屏**，而所有无头测试都发现不了 —— 它们用 vm 直接 require js/*.js，

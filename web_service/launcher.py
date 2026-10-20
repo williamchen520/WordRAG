@@ -50,6 +50,7 @@ _stream_shim.ensure_streams()
 import paths  # noqa: E402  （必须在 shim 之后，见文件头）
 import crashlog  # noqa: E402  （只依赖 paths，不碰业务）
 import sysenv  # noqa: E402    （V11.81：系统版本 / 物理内存）
+import watermark  # noqa: E402  （V11.82：作者签名；import 在这里 = 它一定会被收进产物）
 
 PORT_START = 5099
 PORT_END = 5200          # 开区间上界：5099…5199
@@ -276,9 +277,13 @@ def selftest():
     info['win_ok'] = sysenv.windows_ok()
     info['mem_total_gb'] = sysenv.total_memory_gb()
     info['local_ai_allowed'] = sysenv.local_ai_allowed()
+    # V11.82：签名 ID —— 售后拿到用户贴的这一行，就能判断「这是不是我们的包」。
+    # 只报 ID（sha256 前 12 位），暗码本身不打印：打印出来就等于把它写进每一张截图。
+    info['build'] = watermark.ID
     for k in ('frozen', 'resource_root', 'data_root', 'user_dir', 'log_dir',
               'main_db', 'main_db_exists', 'main_db_bytes', 'data_root_inside_internal',
-              'crash_log', 'win_text', 'win_ok', 'mem_total_gb', 'local_ai_allowed'):
+              'crash_log', 'win_text', 'win_ok', 'mem_total_gb', 'local_ai_allowed',
+              'build'):
         print('%-26s %s' % (k, info[k]))
     print('%-26s %s' % ('DATA_DIR_OK',
                         'OK' if info['main_db_exists'] and not info['data_root_inside_internal']

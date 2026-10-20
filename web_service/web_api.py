@@ -101,6 +101,9 @@ import sysenv
 # V11.81：首次启动的免责声明（记「同意过哪一版条款」）。条款**版本号只有这里一份**，
 # 前端界面上显示的版本也是后端给的 —— 前端再写一份就迟早出现「界面 1.0、记录 1.1」。
 import consent
+# V11.82：作者签名（暗码）。这里**只取 ID 报给 /api/sysinfo**，不做任何判断 ——
+# 它的作用是「这份二进制出自本工程」，删掉它程序照跑，所以别把它写成启动闸门。
+import watermark
 # V11.68：受控翻译第 ③ 层（翻译记忆）。**唯一会写库的一层** —— 译文落成一行，
 # 下次原样返回，不再经过模型（`docs/TRANSLATION_PLAN.md` §0「受控」的字面含义）。
 # 独立小库 `data/translation_tm.db`（主库只读，不往里写），`--tm-db off` 能真关掉。
@@ -2383,6 +2386,9 @@ def api_sysinfo():
         'resource_root': paths.resource_root(),
         'crash_log': crashlog.last_log_path(),
     }
+    # V11.82：签名 ID（不是判定，只是「这一份是谁打的包」）。原始暗码**不上网** ——
+    # ID 是它的 sha256 前 12 位，够售后对数，也不把签名摊在接口上。
+    data['build'] = {'watermark': watermark.ID}
     return jsonify(data)
 
 
