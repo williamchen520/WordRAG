@@ -1,0 +1,10 @@
+{
+  "binaries_scanned": 29,
+  "generated_by": "tests/check_runtime_deps.py --freeze",
+  "missing": {},
+  "note": "打包产物的非系统 DLL 依赖实测结果。.iss 的检测项从这里派生，不许手抄。",
+  "shipped_runtime": [
+    "vcruntime140.dll",
+    "vcruntime140_1.dll"
+  ]
+}

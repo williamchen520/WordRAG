@@ -82,24 +82,56 @@ Filename: "{app}\{#MyAppExeName}"; Description: "立即启动 {#MyAppName}"; \
 
 [Code]
 // ---------------------------------------------------------------------------
-// VC++ 运行库：PyInstaller 通常会把 vcruntime140.dll 收进 _internal\，
-// 那就什么都不用做。只有目标机报 0xc000007b / 缺 msvcp140.dll 才需要提示。
-// 刻意**不**静默安装 redist：安装包已经够大，"装不上"更难查。
+// 运行库检测（V11.81 第 5/5 项）
+//
+// 一、为什么**不**静默安装 vc_redist.exe
+//   装它要管理员权限，而本包是 PrivilegesRequired=lowest。要么把安装包改成
+//   要提权（给小白用户再加一道「是/否」，还会被杀软弹一次），要么在 lowest 下
+//   装不起来 —— 两条路都比「随包带 DLL」差。PyInstaller 已经把
+//   VCRUNTIME140.dll / VCRUNTIME140_1.dll 收进了 _internal\，程序按 app-local
+//   加载，目标机**不需要任何 VC++ redist**。这不是猜的：
+//   tests/check_runtime_deps.py 读的是产物的 PE 导入表（29 个二进制 / 202 条
+//   导入边），结论是「零缺口」，缺口清单固化在 runtime_deps.json。
+//
+// 二、那这里检测什么
+//   检测「装完之后那两个 DLL 还在不在」。真实会缺的原因基本只有一个：
+//   杀毒软件把 DLL 当可疑文件删掉（复制→扫描→删除）。那时程序会报 0xc000007b
+//   或直接闪退，而没有任何控制台 —— 用户只会说「装完打不开」。
+//   装完当场点名，比事后猜有用。
+//
+// 三、检测是**静默**的
+//   一切正常时不显示任何东西（没有页面、没有按钮、没有提示音）；
+//   只有缺文件时才弹一次，并给出两条具体的下一步（白名单 / 装 redist）。
+//
+// 清单来源：build\windows\runtime_deps.json（由上面的守卫量出来、--freeze 写出）。
+// 守卫 §3.5 会逐项核对这里的名字 —— **不许手抄**，也不许只查其中一个。
 // ---------------------------------------------------------------------------
-function VCRuntimePresent: Boolean;
+function RuntimeFilePresent(const FileName: String): Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\_internal\vcruntime140.dll'))
-         or FileExists(ExpandConstant('{sys}\vcruntime140.dll'));
+  Result := FileExists(ExpandConstant('{app}\_internal\' + FileName))
+         or FileExists(ExpandConstant('{sys}\' + FileName));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Missing: String;
 begin
   if CurStep = ssPostInstall then
   begin
-    if not VCRuntimePresent then
-      MsgBox('未检测到 Microsoft Visual C++ 运行库（vcruntime140.dll）。' + #13#10 +
-             '程序可能无法启动。请安装 "Microsoft Visual C++ 2015-2022 x64 运行库" 后重试。',
-             mbInformation, MB_OK);
+    Missing := '';
+    if not RuntimeFilePresent('vcruntime140.dll') then
+      Missing := Missing + '  vcruntime140.dll' + #13#10;
+    if not RuntimeFilePresent('vcruntime140_1.dll') then
+      Missing := Missing + '  vcruntime140_1.dll' + #13#10;
+
+    if Missing <> '' then
+      // ⚠️ 续行**不要以 `#13#10` 开头**：ISPP 会把「行首的 #」当成预处理指令
+      //    （"Unknown preprocessor directive"）。所以 + #13#10 必须挂在上一行末尾。
+      MsgBox('安装已完成，但下面这些运行库文件不见了：' + #13#10#13#10 + Missing + #13#10 +
+             '程序很可能打不开（最常见的原因是杀毒软件把 DLL 当成可疑文件删了）。' + #13#10 +
+             '请把安装目录加入杀毒软件白名单，然后重新运行本安装程序；' + #13#10 +
+             '如果仍然不行，再安装「Microsoft Visual C++ 2015-2022 x64 运行库」。',
+             mbError, MB_OK);
   end;
 end;
 
