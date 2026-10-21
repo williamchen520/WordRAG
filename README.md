@@ -242,13 +242,23 @@ venv\Scripts\python.exe build\windows\make_msix.py --dev-cert
 venv\Scripts\python.exe build\windows\make_msix.py --pfx cert.pfx --pfx-password *** --timestamp http://timestamp.digicert.com
 ```
 
-产物 `build\windows\_out\msix\EtymologyRAG_<ver>_x64.msix`（实测 **18.7 MB**，含回读校验 ≈18 s）。
+两个内容变体（V11.91 起）：
+
+| 命令 | 产物 | 体积 | 词库在哪 |
+|---|---|---|---|
+| `--dev-cert` | `EtymologyRAG_<ver>_x64.msix` | **18.7 MiB** | 另装（`%LOCALAPPDATA%\EtymologyRAG\data`） |
+| `--dev-cert --with-data` | `..._x64-withdata.msix` | **891.6 MiB** | **在包内**（`<程序目录>\data`，卸载跟着走） |
 
 MSIX 与 Inno 的取舍只有一条：**包绑签名**——`Publisher` 与证书 `Subject` 必须逐字符相同，
 改一个字节签名就失效，所以「改个名当成自己的」这条路被堵住。代价是安装目录
 `C:\Program Files\WindowsApps` **只读**、且**必须签名才能装**（旁加载也一样）。
-因此**主库（4.5 GB）永远不进包**：装到 `%LOCALAPPDATA%\EtymologyRAG\data`，
-启动时由 `launcher.data_candidates()` 按候选探测（有 `unified_db\vocabulary.db` 才算数）。
+词库进不进包是这个只读目录逼出来的取舍：进包则开箱即用、卸载干净，代价是词库每变一次
+要重发整个包（商店渠道**只用这一种**，见 `docs/MSIX_PACKAGING.md` §9.6）；
+不进包则换库不用重下 900 MB。两种情况都由 `launcher.data_candidates()` 按候选探测
+（`<exe 旁>\data` → `%LOCALAPPDATA%\EtymologyRAG\data` → 老路径，有
+`unified_db\vocabulary.db` 才算数）。
+
+用户视角的安装步骤见 [`docs/INSTALL_AND_USAGE.md`](docs/INSTALL_AND_USAGE.md)；
 安装/卸载脚本与九个踩过的坑见 `docs/MSIX_PACKAGING.md`。
 
 ---

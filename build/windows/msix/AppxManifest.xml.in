@@ -13,10 +13,12 @@
      什么都不会发生。与之配套的 `rescap:runFullTrust` 受限能力也必须在
      Capabilities 里，否则安装阶段就被拒。
 
-  2. **包内**不含词库**。** `data/`（4.5 GB 主库）由词库包装到
-     `%LOCALAPPDATA%\EtymologyRAG\data`，`launcher.py` 按「命令行 data-dir 开关 →
-     exe 旁边 → 用户目录」的顺序找。把词库打进 MSIX 的后果：每次升级都要
-     重写 4.5 GB 到 `WindowsApps`（用户没法自己换库），而这个目录还是只读的。
+  2. **词库进不进包由 `make_msix.py` 的词库开关决定**（`with_data`）。打开它时，9 个库
+     放进 `<程序目录>\data`（与 exe 同层），卸载时跟着走，这是商店渠道的形态；不打开时
+     包里没有词库，`launcher.py` 按「命令行开关 → 环境变量 → exe 旁边 → 用户目录 →
+     老路径」逐个候选探测，词库包把库装到 `%LOCALAPPDATA%\EtymologyRAG\data`。
+     落点必须是 `<程序目录>\data`，不能是 `_internal\data`：后者在 `resource_root()` 里，
+     可写的东西一律不许落到那儿（`tests/check_paths.py` §3.4/§3.5 钉着）。
      （注意这段注释里**不能**出现两个连续的短横线：XML 注释里那是非法字符，
      `makeappx` 会报 C00CEE23 并指到这一行。`tests/check_msix.py` §2.4 钉住了它。）
 

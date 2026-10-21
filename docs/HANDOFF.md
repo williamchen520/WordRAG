@@ -4988,6 +4988,15 @@ MSIX 卸载**不清**它，会残留 4.57 GB）。
 装 `-withdata` 那个，装完跑 `EtymologyRAG.exe --selftest`，`data_integrity` 应为
 `ok(9/9, 4.57 GB, data=2026.11)`；再卸载一次确认那 4.57 GB **跟着走了**。
 
+**附（同日，纯文档）**：新增 `docs/INSTALL_AND_USAGE.md` —— 用户向的安装与使用教程
+（三条路线各自怎么装 / 怎么验 / 怎么卸 + 界面导览 + `biology` 走一遍 + 故障对照表 +
+「报障贴哪 8 行」+ 已实测与未验证清单）。写教程时顺手抓到**两处被 V11.91 作废的表述**，
+一并改掉：`README.md` §5.1 的「主库永远不进包」改成两个内容变体的对比表；
+`build/windows/msix/AppxManifest.xml.in` 头注释第 2 条同样改（**注释里没写
+`with-data` 的双短横线**——XML 注释里那是非法字符，`check_msix` §2.4 钉着）。
+`check_msix` 114/0、`check_version_sync` 43/0、`check_paths` 40/0、`check_defense` 114/0、
+`check_data_pack` 72/0 复核后仍全绿；版本号未动（无代码变更）。
+
 ## 6. 任务卡模板（复制用）
 
 ```
