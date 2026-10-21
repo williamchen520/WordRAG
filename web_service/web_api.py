@@ -98,6 +98,11 @@ import crashlog
 # V11.81：启动环境自检（Windows 版本 / 物理内存）。门禁的**唯一**判据在这里，
 # 前端只负责按 `/api/sysinfo` 的结果把「本地模型」那一项灰掉 —— 阈值不许两边各写一份。
 import sysenv
+# V11.84：前缀搜索的**唯一出口**（`LIKE 'p%'` → 区间扫描）。`LIKE` 默认大小写
+# 不敏感、用不上 BINARY 索引，实测整表扫 238 万行（中位 634 ms / p95 1,209 ms）；
+# 区间扫描是 `SEARCH ... (word>? AND word<?)`（中位 3.6 ms）。数字见
+# `tests/measure_search_prefix.py`，判据见 `tests/check_prefix_search.py`。
+import prefix_search
 # V11.81：首次启动的免责声明（记「同意过哪一版条款」）。条款**版本号只有这里一份**，
 # 前端界面上显示的版本也是后端给的 —— 前端再写一份就迟早出现「界面 1.0、记录 1.1」。
 import consent
@@ -144,7 +149,7 @@ from ai import config as ai_config
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.83'
+API_VERSION = 'V11.84'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -424,23 +429,32 @@ def index():
 
 @app.route('/api/search')
 def api_search():
-    """模糊搜索单词（前缀匹配）"""
+    """模糊搜索单词（前缀匹配）
+
+    V11.84：改走 `prefix_search.query_prefix`（区间扫描，走索引）。
+
+    旧写法 `word LIKE ?` + `prefix + '%'` 有两个毛病，这次一起收掉：
+      ① 计划是 **SCAN**（`LIKE` 默认大小写不敏感，用不上 BINARY 索引），
+         238 万行整表扫，p95 1,209 ms；
+      ② `%` / `_` 是 LIKE 的通配符，`q=%` 会返回 10 个与输入无关的词。
+    现在两者都没了：`q=%` 只找真正以 `%` 开头的词（有 6,172 个非 a–z 开头的词，
+    所以这不是空集合）。
+    """
     prefix = request.args.get('q', '').lower().strip()
-    limit = int(request.args.get('limit', 10))
+    # limit 以前直连 SQL：`limit=abc` 抛 ValueError（500）、`limit=1e8` 把全库吐出来。
+    # 夹取放在 prefix_search（它是这条 SQL 的一部分），范围 [1, 200]。
+    limit = prefix_search.clamp_limit(request.args.get('limit', prefix_search.DEFAULT_LIMIT))
 
     if not prefix:
         return jsonify({'words': []})
 
     conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute(
-        'SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?',
-        (prefix + '%', limit)
-    )
-    rows = cursor.fetchall()
-    conn.close()
+    try:
+        words = prefix_search.query_prefix(conn, prefix, limit)
+    finally:
+        conn.close()
 
-    return jsonify({'words': [row['word'] for row in rows]})
+    return jsonify({'words': words})
 
 
 @app.route('/api/word/<word>')

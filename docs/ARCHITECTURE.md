@@ -13,18 +13,24 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.28 万行**（frontend 20,500 = js 11,254 + css 6,275 + html 2,971 /
-  data_processing 11,800 / web_service 15,952 / tests 51,911 / morpheme_processing 1,954 /
-  tools 656 = **102,773**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.83 实测；**两版合计 100,620 → 102,773（+2,153）**：
+- **规模**：约 **10.40 万行**（frontend 20,501 = js 11,255 + css 6,275 + html 2,971 /
+  data_processing 11,800 / web_service 16,103 / tests 52,966 / morpheme_processing 1,954 /
+  tools 656 = **103,980**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.84 实测；**V11.84 +1,207**：`prefix_search.py` **140 新增** /
+  `check_prefix_search.py` **556** / `measure_search_prefix.py` **284** /
+  `_falsify_v1184.py` **215** / `web_api.py` **+14** / `ai_helper.py` **−3** /
+  `app.js` 版本注释 **+1**。
+  **后端真改了：新模块 1 个（`prefix_search`），路由数不变（仍 31 条），
+  `API_VERSION` 同步到 V11.84。**）
+  （再往前：**两版合计 100,620 → 102,773（+2,153）** —— V11.82 + V11.83：
   V11.82 **+535**（`watermark.py` **41 新增** / `check_watermark.py` **260 新增** /
   `_falsify_v1182.py` **218 新增** / `launcher.py` 与 `web_api.py` 接线 / html +5）+
   V11.83 **+1,618**（`dbkey.py` **179 新增** / `opendb.py` **222 新增** /
   12 个模块接入 **+33** / `check_dbkey.py` **451 新增** / `measure_sqlcipher.py` **489 新增** /
   `_falsify_v1183.py` **232 新增** / `app.js` 版本注释 **+1** /
   `measure_code_size.py` 模块计数口径 **+11**）。
-  **后端真改了：新库 3 个（`watermark` / `dbkey` / `opendb`）、没有新路由，
-  `API_VERSION` 同步到 V11.83。**）
+  新库 3 个（`watermark` / `dbkey` / `opendb`）、没有新路由，
+  `API_VERSION` 同步到 V11.83。
   （上一版 V11.81 的增量 **96,066 → 100,620（+4,554）** = `web_service` **+1,255**
   （`crashlog.py` **331 新增** / `sysenv.py` **176** / `consent.py` **119** / `launcher.py` 与
   `web_api.py` 的接线）+ `tests` **+1,958**（`check_defense.py` **692 新增** /
@@ -414,6 +420,8 @@
 │         收口 19 处 connect / 15 处 except / 6 处 row_factory；异常并成元组导出）
 │    dbkey.py（密钥入口，V11.83：env → 资源根 → 用户目录，只出 raw key，只报来源不报值）
 │    watermark.py（作者签名，V11.82：只有 MARKER + ID，没有明文、没有编码器）
+│    prefix_search.py（**前缀搜索唯一出口**，V11.84：`LIKE 'p%'` → 开区间扫描，
+│         判据是 `p <= s < p[:-1]+chr(ord(p[-1])+1)`；上界算不出来时退回 LIKE）
 │    ai/（**AI 后端唯一出口**：config.py 模式与优先级 / providers.py 三家后端 + 真探针
 │         / __init__.py 门面；**不碰数据库、不碰 prompt**，V11.78）
 │    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
@@ -1251,7 +1259,10 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
    `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
    （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
-   **最新一次是 V11.83（自 V11.19 起第四十六次；V11.82 与 V11.83 一起同步）**：
+   **最新一次是 V11.84（自 V11.19 起第四十七次）**：新增 `web_service/prefix_search.py`
+   （前缀搜索唯一出口），`/api/search` 与 `ai_helper` 的前缀分支都改走区间扫描；
+   **没有新模块以外的东西**（路由数不变），`API_VERSION` = V11.84。
+   上一次是 V11.83（第四十六次；V11.82 与 V11.83 一起同步）：
    新增 `web_service/opendb.py`（SQLite 打开唯一出口：按文件头判明文/密文，
    收口 19 处 connect / 15 处 except / 6 处 row_factory）+ `web_service/dbkey.py`
    （密钥三级查找，只出 raw key）+ `web_service/watermark.py`（作者签名，V11.82）；
@@ -1748,7 +1759,14 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     ② 密文连接的 `row_factory` 要用 `sqlcipher3.Row`（`sqlite3.Row` 只认 `sqlite3.Cursor`，
     在 `fetchall()` 抛 `TypeError`，而连接与查询都正常）；③ 只读一律 `mode=ro` URI，
     不用 `PRAGMA query_only`（一条 `=0` 就关了）。守卫 `tests/check_dbkey.py` §4 钉住。
-54. **密钥只许从 `dbkey.py` 的三级查找拿，永远不进版本库**（V11.83）。
+54. **密钥只许从 `dbkey.py` 的三级查找拿，永远不进版本库**（V11.83）。需要读密钥的只有 `opendb._apply_key`，别处一律不碰。
+55. **前缀查询只许走 `web_service/prefix_search.py`，不许自己拼 `LIKE 'p%'`**（V11.84）。
+    `LIKE` 默认大小写不敏感，用不上 BINARY 排序的索引 —— 实测整表扫 238 万行，
+    中位 1,468 ms / p95 1,965 ms；区间扫描 5.6 / 6.6 ms。**别用 `PRAGMA
+    case_sensitive_like=ON`「修」它**：那是连接级的，会把别的模块里 LIKE 的语义一起改掉
+    （`oewn.py` 的 `name LIKE 'idx_%'`）。后缀 `LIKE '%x'` 不在此列 —— 没有倒排索引，
+    改不了，只能在注释里写清楚。判据与穷举见 `tests/check_prefix_search.py`。
+
     顺序固定：`ETYMOLOGY_DB_KEY` → 资源根（打包版 `_internal\`）→ 用户目录。
     **用户目录那条必须排最后** —— 它可写，若优先，能写用户目录的人就能把程序指到自己的库上。
     只接受 64 位十六进制（raw key）：口令模式要 PBKDF2 25.6 万次迭代 = **每次连接 +240 ms**，

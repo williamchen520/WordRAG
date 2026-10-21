@@ -3,7 +3,7 @@
 **输入一个英文单词，把它的词源链、同源词族、语义关系、搭配与真实语料一起摊开。**
 后端是一个只读的 SQLite 词库 + Flask API，前端是一份不需要构建的静态页面。
 
-> 当前版本：**V11.83**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
+> 当前版本：**V11.84**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
 > 许可：**AGPL-3.0-or-later** —— 见 [LICENSE](LICENSE)
 
 | | |
@@ -11,10 +11,10 @@
 | 词条 | 2,380,743 行（`words`） |
 | 语义关系 | 4,940,254 条（`relations`）+ 5,156,540 条分类（`relation_categories`） |
 | 主库体积 | 4.32 GiB（`data/unified_db/vocabulary.db`） |
-| 后端 | Python 3 + Flask（36 个 `.py`（含 `ai/` 包 3 个）/ 31 个路由） |
+| 后端 | Python 3 + Flask（37 个 `.py`（含 `ai/` 包 3 个）/ 31 个路由） |
 | 前端 | 23 个 `window.createXxxModule` 模块 + `app.js` + `api.js` / `constants.js` / `utils.js`，**无打包器** |
 | 前端依赖 | Vue **3.5.44** / Cytoscape **3.28.1**，**本地固定副本**（`frontend/vue_latest/vendor/`）—— 断网可用 |
-| 守卫脚本 | 38 个 `tests/check_*.py` + 3 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 守卫脚本 | 39 个 `tests/check_*.py` + 3 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
 | 交付加密 | 九个只读库可用 SQLCipher 页级加密（`build/windows/encrypt_data.py`），密钥**不在仓库** |
 
 ---
@@ -223,7 +223,7 @@ EtymologyRAG-Data-<数据版本>.exe
 
 ```
 etymology-rag\
-├─ web_service\              Flask API（36 个 .py / 31 个路由）
+├─ web_service\              Flask API（37 个 .py / 31 个路由）
 │  ├─ web_api.py             主服务与全部路由
 │  ├─ launcher.py            桌面入口（打包后的 exe 就是它）
 │  ├─ _stream_shim.py        windowed 下 stdout/stderr 为 None 的兜底
@@ -236,7 +236,7 @@ etymology-rag\
 ├─ morpheme_processing\      词素切分
 ├─ rules\                    词素变体规则（只读资源）
 ├─ build\windows\            .spec / .iss / app.ico（第 4、5 节用）
-├─ tests\                    38 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
+├─ tests\                    39 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
 └─ docs\                     架构、版本历史、交接板、数据源说明
 ```
 

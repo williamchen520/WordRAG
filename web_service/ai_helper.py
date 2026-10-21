@@ -31,6 +31,7 @@ import sqlite3
 
 import db_switch   # V11.72：`off` 的唯一判据（以前这里自己写了一次 `v == 'off'`）
 import db_guard    # V11.76：主库只读连接（create 模式会给错路径造 0 字节空库）
+import prefix_search  # V11.84：前缀分支的唯一出口（区间扫描；`LIKE 'p%'` 是整表 SCAN）
 import time
 from collections import defaultdict
 
@@ -732,22 +733,18 @@ class AIHelper:
             slot_type = slot.get('type', 'prefix')
 
             if slot_type == 'prefix':
-                # 查询以这个变体开头的单词
-                cursor.execute(
-                    'SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?',
-                    (variant + '%', max_words)
-                )
+                # 查询以这个变体开头的单词（V11.84：走区间扫描，索引可用）
+                words = prefix_search.query_prefix(conn, variant, max_words)
             else:
-                # 查询以这个变体结尾的单词
+                # 查询以这个变体结尾的单词 —— **只能 LIKE**：没有倒排索引，
+                # 后缀匹配天生是 SCAN（`LIMIT` 会让它在常见后缀上提前收工）。
                 cursor.execute(
                     'SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?',
                     ('%' + variant, max_words)
                 )
+                words = [row[0] for row in cursor.fetchall() if row and row[0]]
 
-            rows = cursor.fetchall()
             conn.close()
-
-            words = [row[0] for row in rows if row and row[0]]
             # 如果数据库中没有，使用规则中的例词
             if not words:
                 words = slot.get('examples', [])

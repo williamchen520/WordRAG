@@ -39,7 +39,8 @@ var watch = Vue.watch;
 // ⚠️ V11.80 又一次分开：Vue / Cytoscape 从 CDN 换成本地固定副本（只动 index.html + vendor/），
 //    后端一行没改 → `API_VERSION` 仍停在 V11.78。
 // V11.82（作者签名 / 暗码）与 V11.83（词库页级加密）后端都真改了 → 两套号重新同步到 V11.83。
-var APP_VERSION = 'V11.83';
+// V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
+var APP_VERSION = 'V11.84';
 
 // ==================== 图谱配置常量 ====================
 

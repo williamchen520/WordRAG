@@ -56,3 +56,5 @@ build/windows/_data_enc/
 *.exe
 *.msi
 *.7z
+# 量测脚本的产物：数字以脚本为准，产物本身不进库
+/tests/report*.json
