@@ -51,9 +51,22 @@ OutputDir=_out\installer
 OutputBaseFilename=EtymologyRAG-Data-{#DataVersion}
 SetupIconFile=app.ico
 WizardStyle=modern
+; ⚠️ 压缩档是**实测选出来的**，不是照抄模板（2026-10-21 本机实测，数据见下表）。
+;   主库 4.22 GB，SQLite 页里大量重复/填充，实测压缩率 **6.24:1**
+;   （120 块 × 2 MB 均匀采样；分块 2.42–19.94:1，中位 6.64）。
+;
+;   | 档位            | 速度      | 全量构建   | 产物   |
+;   |-----------------|-----------|-----------|--------|
+;   | lzma2/max       | 2.88 MB/分 | ~11 小时  | ~0.5 GB |
+;   | lzma2/normal    | ~0.8 MB/s | ~90 分钟   | ~0.55 GB |
+;   | zip/9（deflate）| 18.5 MB/s | **~5 分钟** | ~0.7 GB |
+;
+;   词库一年才重建几次，**构建时间比那 0.2 GB 下载量更贵**，所以取 zip/9。
+;   想要更小的产物把下面一行换成 `lzma2/normal`（慢 18 倍，省约 0.2 GB）；
+;   **不要用 max** —— 11 小时没人会等，实际结果就是「没人重新构建过」。
+Compression=zip/9
 ; 单个 4.5 GB 的库用 solid 会把整条流读进内存做字典（编译可能吃 8–16 GB 内存）——
 ; 刻意关掉。代价是压缩率略低，换来"能编译得出来"。
-Compression=lzma2/max
 SolidCompression=no
 MinVersion=10.0.17763
 

@@ -108,7 +108,7 @@
 | `web_service/glossary.json` | ~40 KB | `_internal\web_service\`（`glossary.py:48` 用 `paths.resource_path('web_service','glossary.json')`） | 程序包 |
 | Python 运行时 + Flask + requests | ≈ 35–45 MB | `_internal\` | 程序包 |
 | **程序包小计** | **≈ 50–60 MB** | | |
-| **词库包小计** | **≈ 4.9 GB（4.66 GiB）** | | |
+| **词库包小计** | **≈ 4.89 GB（4.56 GiB）** | | |
 
 > ⚠️ 单位：本文件表格里的小写 MB/GB 是**十进制**（跟 Windows 文件夹显示一致），
 > §2.3 的 MiB 是二进制；主库同一个文件 = 4,533,858,304 B = 4,324 MiB = 4.53 GB
@@ -607,7 +607,7 @@ DefaultDirName={localappdata}\Programs\EtymologyRAG
 | 包 | 内容 | 装到 | 未压缩 | 预计压缩后 | 什么时候重发 |
 |---|---|---|---|---|---|
 | `EtymologyRAG-Setup-x.y.z.exe` | exe + `_internal\`（Python/Flask/前端/rules） | `{app}` | **≈ 55 MB** | **≈ 25–30 MB** | 每次改代码（本项目的常态） |
-| `EtymologyRAG-Data-2026.10.exe` | 10 个词库 + `DATA_VERSION.json` | `{app}\data` | **≈ 4.9 GB** | **≈ 2.5–3.0 GB**（待实测） | 只在数据变了 |
+| `EtymologyRAG-Data-2026.10.exe` | **9 个词库**（+ 可选 `DATA_VERSION.json`） | `{app}\data` | **≈ 4.89 GB（4.56 GiB）** | **831 MiB（0.87 GB）** —— 2026-10-21 实测 | 只在数据变了 |
 
 **为什么不是"一个包打天下"**：你以后一定会频繁改程序、但不会每周重建词库。
 单包方案下每次改一行前端都要重传 3 GB —— 这不合理。
@@ -615,9 +615,14 @@ DefaultDirName={localappdata}\Programs\EtymologyRAG
 **为什么不是"分卷"**（`DiskSpanning`）：用户要一次拿全 `setup.exe` + `setup-1.bin` + …
 少一个就装不上，且丢一个就得整包重下。两个**语义清晰**的包比三个编号文件好解释得多。
 
-**4 GB 那道坎现在还剩多少**：词库包压缩后预计 2.5–3.0 GB，**离 4 GB 还有余量**；
-但这仍然是**必须实测的数**（SQLite 里大量重复 JSON 文本，压缩率可能比预期好，也可能因为
-索引页随机分布而变差）。如果真超了，退路是 `DiskSpanning=yes`（词库包分 2 卷）。
+**「压缩后 2.5–3 GB」这个预估是错的，实测 831 MiB**（2026-10-21 首次真构建）：
+SQLite 页里大量重复文本与填充，整体压缩率 **5.62:1**（先用 120 块 × 2 MB 均匀采样预估
+6.24，实测偏低 —— 采样偏乐观，这条本身值得记住）。
+所以既碰不到 2 GB 的老坎，也碰不到 4 GB 的新坎（Inno Setup **6.5.2 起**单包上限从约
+2 GB 提到约 4 GB；更早的版本超过 2 GB 必须 `DiskSpanning=yes`）。
+真正的坑不在大小，在**压缩档**：`lzma2/max` 在本机只有 2.88 MB/分钟输出 → 全量
+**约 11 小时**（实测跑了一刻钟就砍掉）；换 `zip/9` 后 **683 秒**出包。
+详见 `etymology_rag_data.iss` 里那张实测表 —— **能跑完的档位才是对的档位**。
 
 **另外**：`SolidCompression=no` 是刻意的 —— solid 模式对一个 4.5 GB 的库
 要求把整个流读进内存做字典，编译时可能吃 8–16 GB 内存，且编译时间翻倍。

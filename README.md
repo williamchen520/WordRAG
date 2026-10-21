@@ -59,7 +59,8 @@ data\
 三条取数据的路：
 
 1. **拿现成的词库包**（推荐）：项目的 Release 里提供 `EtymologyRAG-Data-*.exe`
-   （Inno 安装包，约 2.5–3 GB 压缩）或 7z 压缩包，装/解压到程序旁边的 `data\` 即可。
+   （Inno 安装包，**2026.10 版实测 831 MiB**，装的是 9 个库、不是整棵 `data\`）或 7z 压缩包，
+   装/解压到程序旁边的 `data\` 即可。
 2. **自己重建**：`data_processing/` 下的脚本 + 原始语料（Brown / OANC / ECDICT /
    Open English WordNet 等，见 `docs/EXTERNAL_DATA_SOURCES.md`）。**需要几十 GB 磁盘
    与数小时算力**，普通使用者不要走这条。
@@ -192,7 +193,7 @@ set ISCC="%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 :: ① 程序包（实测 15.0 MB）：exe + _internal，装到 %LOCALAPPDATA%\Programs\EtymologyRAG
 %ISCC% build\windows\etymology_rag.iss
 
-:: ② 词库包（≈2.5–3 GB）：9 个词库装到 {app}\data
+:: ② 词库包（2026.10 实测 831 MiB，编译约 11 分钟）：9 个库装到 {app}\data
 %ISCC% build\windows\etymology_rag_data.iss
 ```
 
