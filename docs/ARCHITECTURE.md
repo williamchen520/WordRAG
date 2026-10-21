@@ -13,10 +13,19 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.06 万行**（frontend 20,494 = js 11,253 + css 6,275 + html 2,966 /
-  data_processing 11,800 / web_service 15,466 / tests 50,250 / morpheme_processing 1,954 /
-  tools 656 = **100,620**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.81 实测；V11.81 增量 **96,066 → 100,620（+4,554）** = `web_service` **+1,255**
+- **规模**：约 **10.28 万行**（frontend 20,500 = js 11,254 + css 6,275 + html 2,971 /
+  data_processing 11,800 / web_service 15,952 / tests 51,911 / morpheme_processing 1,954 /
+  tools 656 = **102,773**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.83 实测；**两版合计 100,620 → 102,773（+2,153）**：
+  V11.82 **+535**（`watermark.py` **41 新增** / `check_watermark.py` **260 新增** /
+  `_falsify_v1182.py` **218 新增** / `launcher.py` 与 `web_api.py` 接线 / html +5）+
+  V11.83 **+1,618**（`dbkey.py` **179 新增** / `opendb.py` **222 新增** /
+  12 个模块接入 **+33** / `check_dbkey.py` **451 新增** / `measure_sqlcipher.py` **489 新增** /
+  `_falsify_v1183.py` **232 新增** / `app.js` 版本注释 **+1** /
+  `measure_code_size.py` 模块计数口径 **+11**）。
+  **后端真改了：新库 3 个（`watermark` / `dbkey` / `opendb`）、没有新路由，
+  `API_VERSION` 同步到 V11.83。**）
+  （上一版 V11.81 的增量 **96,066 → 100,620（+4,554）** = `web_service` **+1,255**
   （`crashlog.py` **331 新增** / `sysenv.py` **176** / `consent.py` **119** / `launcher.py` 与
   `web_api.py` 的接线）+ `tests` **+1,958**（`check_defense.py` **692 新增** /
   `check_runtime_deps.py` **381** / `check_help_gate.js` **289** / `_falsify_v1181.py` **422** /
@@ -401,6 +410,10 @@
 │    oewn.py（词网义项查询层，V11.40）  us_pron.py（美式读音查询层，V11.41）
 │    db_guard.py（**主库连接唯一出口**：只读打开 + 启动五道闸门，V11.76）
 │    paths.py（**平台路径唯一出口**：资源根 / 用户可写目录 / 日志 / 可写库，V11.77）
+│    opendb.py（**SQLite 打开唯一出口**，V11.83：按文件头判明文/密文，
+│         收口 19 处 connect / 15 处 except / 6 处 row_factory；异常并成元组导出）
+│    dbkey.py（密钥入口，V11.83：env → 资源根 → 用户目录，只出 raw key，只报来源不报值）
+│    watermark.py（作者签名，V11.82：只有 MARKER + ID，没有明文、没有编码器）
 │    ai/（**AI 后端唯一出口**：config.py 模式与优先级 / providers.py 三家后端 + 真探针
 │         / __init__.py 门面；**不碰数据库、不碰 prompt**，V11.78）
 │    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
@@ -1238,7 +1251,17 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
    `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
    （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
-   **最新一次是 V11.78（自 V11.19 起第四十四次）**：新增 `web_service/ai/` 包
+   **最新一次是 V11.83（自 V11.19 起第四十六次；V11.82 与 V11.83 一起同步）**：
+   新增 `web_service/opendb.py`（SQLite 打开唯一出口：按文件头判明文/密文，
+   收口 19 处 connect / 15 处 except / 6 处 row_factory）+ `web_service/dbkey.py`
+   （密钥三级查找，只出 raw key）+ `web_service/watermark.py`（作者签名，V11.82）；
+   **没有新路由**，但 `/api/sysinfo` 多出 `build.watermark` 与 `db: {present, source}`
+   两块，`--selftest` 多出 `build` / `db_kind` / `db_key` / `db_driver` 四行。
+   ⚠️ **无密钥启动是退出码 2**，不是空库降级；两种病因（加密库 vs 文件损坏）分两条写，
+   因为头 16 字节不是魔数时**这两种可能无法区分**，不许猜一个。
+   上一次是 V11.81（第四十五次）：新增 `crashlog.py` / `sysenv.py` / `consent.py` 三个模块
+   + 四条路由（`/api/sysinfo`、`/api/app/open-folder`、`/api/app/firstrun`、`/api/app/consent`）。
+   再上一次是 V11.78（第四十四次）：新增 `web_service/ai/` 包
    （`config.py` 模式与优先级 / `providers.py` 三家后端 + 真探针 / `__init__.py` 门面）
    + 两个新路由 `GET` / `POST /api/ai/config` + `--ai` 等 7 个启动参数
    + `/api/ai/status` 响应体多出 `mode` / `degraded` / `degrade_reason` / `chain` / `probe` / `warmup`。
@@ -1716,6 +1739,22 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     写成 `>=` 会让修好的版本看起来比修前更糟 —— 假红）；**量测脚本自己也会写生产库**
     （三态之后 `None` 是「恢复默认」，拿它当「关闭」去测就打开了默认库，
     V11.68 那条「写路径不许建库」在这里有第二个入口）。
+53. **打开任何一个 SQLite 库只许走 `web_service/opendb.py`**（V11.83）。
+    不许在业务模块里 `import sqlite3` 直接 `connect()`：交付层的词库可能是密文，
+    而「这台机器上是明文还是密文」**不许读配置判断**（配置与文件不符 = 同一个库在两台
+    机器上行为不同，最难查的一类故障）。判据只有一个 —— **文件头 16 字节**。
+    三条配套：① `except` 要用 `opendb.Error`（**元组**）—— `sqlcipher3.dbapi2.Error`
+    不是 `sqlite3.Error` 的子类，只捕一家的后果是「表不存在」这种正常降级被报成崩溃；
+    ② 密文连接的 `row_factory` 要用 `sqlcipher3.Row`（`sqlite3.Row` 只认 `sqlite3.Cursor`，
+    在 `fetchall()` 抛 `TypeError`，而连接与查询都正常）；③ 只读一律 `mode=ro` URI，
+    不用 `PRAGMA query_only`（一条 `=0` 就关了）。守卫 `tests/check_dbkey.py` §4 钉住。
+54. **密钥只许从 `dbkey.py` 的三级查找拿，永远不进版本库**（V11.83）。
+    顺序固定：`ETYMOLOGY_DB_KEY` → 资源根（打包版 `_internal\`）→ 用户目录。
+    **用户目录那条必须排最后** —— 它可写，若优先，能写用户目录的人就能把程序指到自己的库上。
+    只接受 64 位十六进制（raw key）：口令模式要 PBKDF2 25.6 万次迭代 = **每次连接 +240 ms**，
+    而本工程是「每请求一个连接」，这种毛病上线后查不出来。
+    对外**只报来源不报值**（`{present, source}`）；`.gitignore` 挡 `dbkey.hex` / `build/private/`
+    —— 这两个条目和密钥本身同等重要。
 
 ---
 

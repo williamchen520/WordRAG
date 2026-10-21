@@ -3,7 +3,7 @@
 **输入一个英文单词，把它的词源链、同源词族、语义关系、搭配与真实语料一起摊开。**
 后端是一个只读的 SQLite 词库 + Flask API，前端是一份不需要构建的静态页面。
 
-> 当前版本：**V11.81**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
+> 当前版本：**V11.83**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
 > 许可：**AGPL-3.0-or-later** —— 见 [LICENSE](LICENSE)
 
 | | |
@@ -11,10 +11,11 @@
 | 词条 | 2,380,743 行（`words`） |
 | 语义关系 | 4,940,254 条（`relations`）+ 5,156,540 条分类（`relation_categories`） |
 | 主库体积 | 4.32 GiB（`data/unified_db/vocabulary.db`） |
-| 后端 | Python 3 + Flask（33 个模块 / 31 个路由） |
-| 前端 | 23 个 `window.createXxxModule` 模块 + `app.js`，**无打包器** |
+| 后端 | Python 3 + Flask（36 个 `.py`（含 `ai/` 包 3 个）/ 31 个路由） |
+| 前端 | 23 个 `window.createXxxModule` 模块 + `app.js` + `api.js` / `constants.js` / `utils.js`，**无打包器** |
 | 前端依赖 | Vue **3.5.44** / Cytoscape **3.28.1**，**本地固定副本**（`frontend/vue_latest/vendor/`）—— 断网可用 |
-| 守卫脚本 | 36 个 `tests/check_*.py` + 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 守卫脚本 | 38 个 `tests/check_*.py` + 3 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 交付加密 | 九个只读库可用 SQLCipher 页级加密（`build/windows/encrypt_data.py`），密钥**不在仓库** |
 
 ---
 
@@ -67,6 +68,20 @@ data\
 > ⚠️ **`data\vocab_user.db` 与 `data\translation_tm.db` 是「用户可写数据」**
 > （单词本、翻译记忆）。程序运行时会自动接管到 `%LOCALAPPDATA%\EtymologyRAG`。
 > 发布词库时**绝不能**把它们打进去 —— 那等于把自己的单词本发给所有用户。
+
+### 词库可以是密文（V11.83 起）
+
+交付层的九个只读库可以选择用 **SQLCipher 页级加密**（`build/windows/encrypt_data.py`）。
+程序**按文件头判**，不看配置：头 16 字节是 `SQLite format 3\0` 就是明文，否则走 sqlcipher3。
+所以明文库与密文库可以同时存在，同一个 exe 都能读。
+
+密文库需要一把密钥，三级查找（**顺序固定**）：
+`ETYMOLOGY_DB_KEY` 环境变量 → 程序目录的 `dbkey.hex`（打包版在 `_internal\`）→
+用户目录 `%LOCALAPPDATA%\EtymologyRAG\dbkey.hex`。密钥本身**永远不进仓库**
+（`.gitignore` 已挡 `dbkey.hex` / `build/private/`），丢了就只能重新发一份词库。
+
+排障看 `--selftest` 的三行：`db_kind`（plain / encrypted）/ `db_key`（present + 来源）/
+`db_driver`（sqlite3 / sqlcipher3）。细节见 `docs/DB_ENCRYPTION.md`。
 
 ---
 
@@ -197,6 +212,7 @@ EtymologyRAG-Data-<数据版本>.exe
 | 卸载不误删词库 | 程序包不写通配 `{app}` 的 `[UninstallDelete]`；词库包卸载时**询问**后再删 |
 | 装错顺序 | 词库包先查注册表找程序目录，找不到就提示"请先装程序"并退出 |
 | 4 GB 单文件上限 | 拆成两个包，最大那个 ≈3 GB，不碰上限；真超了再加 `DiskSpanning` |
+| 词库要不要加密 | `python build\windows\encrypt_data.py --genkey` 生成 `build\private\dbkey.hex`（**先备份**），再 `--encrypt data`（4.53 GB ≈ 145 s）；产物进词库包，`dbkey.hex` 随程序包落到 `_internal\` |
 
 **没有代码签名证书**，所以首次运行会被 SmartScreen 拦一次
 （"更多信息 → 仍要运行"）。这是现实，不是 bug。
@@ -207,7 +223,7 @@ EtymologyRAG-Data-<数据版本>.exe
 
 ```
 etymology-rag\
-├─ web_service\              Flask API（33 个模块 / 31 个路由）
+├─ web_service\              Flask API（36 个 .py / 31 个路由）
 │  ├─ web_api.py             主服务与全部路由
 │  ├─ launcher.py            桌面入口（打包后的 exe 就是它）
 │  ├─ _stream_shim.py        windowed 下 stdout/stderr 为 None 的兜底
@@ -220,7 +236,7 @@ etymology-rag\
 ├─ morpheme_processing\      词素切分
 ├─ rules\                    词素变体规则（只读资源）
 ├─ build\windows\            .spec / .iss / app.ico（第 4、5 节用）
-├─ tests\                    32 个 check_*.py + 8 个 test_*.py + 无头前端 harness
+├─ tests\                    38 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
 └─ docs\                     架构、版本历史、交接板、数据源说明
 ```
 

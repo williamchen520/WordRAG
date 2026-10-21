@@ -17,6 +17,7 @@
 """
 import argparse
 import os
+import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY_DIRS = ('web_service', 'data_processing', 'morpheme_processing', 'tests', 'tools')
@@ -37,6 +38,12 @@ def walk(sub, exts):
 def count(path):
     with open(path, 'rb') as f:
         return f.read().count(b'\n') + (0 if _ends_nl(path) else 1)
+
+
+def _read(path):
+    """只给「数模块」用：js/ 下都是 UTF-8，坏字节直接忽略，别让量测脚本自己崩。"""
+    with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+        return f.read()
 
 
 def _ends_nl(path):
@@ -72,8 +79,12 @@ def main():
     for d in PY_DIRS:
         cnt, n = py_by_dir[d]
         print('   %-20s %5d 个文件  %s 行' % (d, cnt, format(n, ',')))
-    print('前端 .js  %s 行（%d 个文件 = %d 个模块 + app.js）'
-          % (format(js_n, ','), len(js), len(js) - 1))
+    # 模块数按内容数，不按「文件数 - 1」：js/ 下还有 api.js / constants.js / utils.js
+    # 三个库文件（它们不是 `window.createXxxModule` 模块），减一法会把它们算成模块。
+    js_mods = [p for p in js
+               if re.search(r'window\.create[A-Za-z]+Module\s*=', _read(p))]
+    print('前端 .js  %s 行（%d 个文件 = %d 个模块 + app.js + %d 个库文件）'
+          % (format(js_n, ','), len(js), len(js_mods), len(js) - len(js_mods) - 1))
     print('     .css  %s 行' % format(css_n, ','))
     print('     .html %s 行' % format(html_n, ','))
     print('合计       %s 行' % format(total, ','))

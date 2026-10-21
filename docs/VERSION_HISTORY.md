@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.81
+> 最新版本：V11.83
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -4048,6 +4048,183 @@ PyInstaller 已经把 `VCRUNTIME140.dll` / `VCRUNTIME140_1.dll` 打进 `_interna
 
 ---
 
+### 🔏 V11.82 - 作者签名（暗码）+ 安装包补协议页
+
+**先说它「不是」什么**：不是加密，也不是授权。删掉它程序照跑，解开 `pyz` 就能读出来。
+唯一作用是**溯源** —— 证明「这份二进制出自本工程」，挡住「抄走代码 / 前端、改名换姓说自研」。
+把这个边界写进模块头部，是为了避免后面有人拿它当安全措施去汇报。
+
+#### 1. 一条 161 字符的摩斯码
+
+两段明文拼成一条码：`MAY THIS JOURNEY LEAD US STARWARD`（「愿此行，终抵群星」的官方英文译法）
+\+ `TRAVELER CHENW` → `MARKER`（**161 字符**，`/` 是词分隔符）。
+码本身不在本文档里抄一份（`watermark.py` 里也是**跨行拼接**的，原文搜不到）：
+`tests/check_watermark.py` 用自己那份码表独立解出来，再和三个载体逐字节比对。
+
+三个载体，各自堵一条泄露路径：
+
+| 载体 | 谁带出去 |
+|---|---|
+| exe 版本资源的 `Comments` 字段 | 装到用户硬盘的那份二进制 |
+| `index.html` 的 `<meta name="etym-signature">` | 抄前端的人（最省事的山寨路径） |
+| `--selftest` 的 `build` 行 / `/api/sysinfo` 的 `build.watermark` | 售后票据（**只报 ID** `f8d4bd0364f5`，不报码） |
+
+#### 2. 三个刻意的设计
+
+1. **`watermark.py`（41 行）里没有明文，也没有编码器。** 留一个「明文 → 码」的函数，
+   明文就必须跟着进代码，规矩立刻作废；签名是编写时算一次的产物。
+   明文**只**写在 `tests/check_watermark.py`（不进安装包）。
+2. **守卫有自己一份摩斯码表。** 它不 import 被守卫的实现去解码 —— 共享实现的话，
+   当初写错一个点，守卫会跟着一起错。改一个点必须让 §2.3 红，另有反证 §2.5。
+3. **`.spec` 从 `watermark.py` 解析签名，不手抄。** 抄一份 = 改一处忘一处 =
+   同一版本的两个载体写着两段码，而程序照跑，谁都不会发现。
+
+#### 3. §4 的判据改成看内容，不看 mtime
+
+第一版按 mtime 判「产物新旧」：改一个注释就把产物判成旧的，这条断言从此永远在跳过
+（跳过等于没验）。现在看内容 —— 当前签名在 → 绿；是**别的**摩斯码 → 「改了码没重打包」，红；
+一个都没有 → 签名功能之前的包，明确跳过。
+写这条时踩了个真坑：`[.\- ]{40,}` 漏了 `/`，于是「有没有摩斯串」恒为假、过期包被判成旧包。
+
+#### 4. 「LICENSE + 启动弹窗」早就有了，缺的是安装包里没有
+
+`LICENSE` 本来就是 AGPL-3.0 全文（661 行），README 与首次启动的免责声明也都写着
+AGPL-3.0-or-later —— 那两件事早已落地。缺的是**用户机器上根本没有协议文本**。本版补两条：
+
+- `LicenseFile=..\..\LICENSE`：安装第一屏显示全文，点「我接受」才能继续；
+- `[Files] ... DestName: "LICENSE.txt"`：留在安装目录（不加扩展名的话双击会弹
+  「选择打开方式」，而小白用户到这里已经放弃了）。
+
+#### 5. 验证
+
+- `tests/check_watermark.py` **27 PASS / 0 FAIL / 0 SKIP**（§1 源头 / §2 独立解码 /
+  §3 三个载体逐字节一致 / §4 产物 / §5 不散落）。
+- 重打包（PyInstaller 51 s）：exe **7,999,840 B**；**Windows 自己读出来的**
+  `(Get-Item exe).VersionInfo.Comments` = 那 161 字符（不是「在字节里搜到了」，
+  是系统 API 读的）；`_internal` 里的 `index.html` 带 meta。
+- `--selftest` 多出一行 `build f8d4bd0364f5`，其余 13 行不变。
+- 安装包重编译 12.1 s（日志里有 `Compressing: ...\LICENSE`），**15,803,852 B**
+  （上一版 15,746,630）。
+- `tests/_falsify_v1182.py` **7 变异 / 22 项全中**（改码一个字母 / 删 meta / meta 改一字符 /
+  去 `Comments` / ID 写死 / 去掉 import / 签名散落到前端 js），每个都退出码翻转 +
+  打中预期断言 + 逐字节还原。
+
+#### 6. 版本号与规模
+
+`APP_VERSION` = `API_VERSION` = V11.83（本版与 V11.83 一起同步，见下）。
+规模 **100,620 → 101,155（+535）** = `web_service` **+52**（`watermark.py` **41 新增** +
+`launcher.py` / `web_api.py` 接线）+ `tests` **+478**（`check_watermark.py` **260 新增** /
+`_falsify_v1182.py` **218 新增**）+ html **+5**（meta 一行 + 说明）。
+
+---
+
+### 🔐 V11.83 - 词库页级加密（SQLCipher）：先量后决定，密钥不进仓库
+
+代码全在仓库里，**词库是唯一不公开的资产**。这一版把交付层的词库做成密文 ——
+但结论是**量出来的**，不是照着「加个密更安全」写出来的。
+
+#### 1. 四个必须用数字回答的问题
+
+`tests/measure_sqlcipher.py` **489 行**（只读 + 生成副本，一条命令复现；本机 Win10 19045 / SSD）：
+
+| 问题 | 数字 |
+|---|---|
+| 连接一次要多久 | 口令模式 **+240 ms/次**（PBKDF2 25.6 万次迭代）；**raw key +0.2～0.6 ms**；明文 0.4 ms |
+| 全量加密要多久 | 4.53 GB → **144.8 s（21.7–29.9 MB/s）** —— 构建期一次，装机期零成本 |
+| 查询变慢多少 | 索引查询 **0.6–1.1×**（无损失）；全表 `COUNT(*)` **2.3–3×** |
+| 加密后读得对不对 | 四张表行数全等（238 万 / 494 万 / 515 万 / 106 万），5 个词逐字节一致 |
+
+**决定性的一条**：本工程是「每请求一个连接」（`get_db()`），口令模式等于给每个接口加
+240 ms —— 所以产品里**只能用 raw key**（`PRAGMA key = "x'<64 hex>'"`，跳过密钥派生）。
+
+#### 2. 一个入口，按文件头判
+
+新增 `web_service/opendb.py` **222 行**：看头 16 字节 —— `b'SQLite format 3\x00'` 是明文，
+否则走 sqlcipher3 + `PRAGMA key`。**判据不读配置、不依赖扩展名**：配置开关一旦与文件不符，
+就会出现「同一个库在两台机器上行为不同」这种最难查的故障。
+
+- 19 处连接、15 处 `except`、6 处 `row_factory` 全部收进这一个入口（12 个模块）。
+- 异常**并成元组**导出（`opendb.Error`）：`sqlcipher3.dbapi2.Error` **不是** `sqlite3.Error`
+  的子类（实测 `issubclass` 为 False），只捕一家的后果是「表不存在」这种正常降级
+  被当成崩溃上报到 500 钩子。
+- 只读走 `mode=ro` URI（SQLite 在**打开阶段**就拒写），不用 `PRAGMA query_only`
+  （一条 `=0` 就关了）；路径用 `Path.as_uri()` 编码，含空格 / 中文也能开。
+
+#### 3. 两个只在密文下才炸的坑
+
+1. **`sqlite3.Row` 只认 `sqlite3.Cursor`** —— 密文连接在 `fetchall()` 抛
+   `TypeError: Row() argument 1 must be sqlite3.Cursor`，而连接和查询本身都正常。
+   `db_guard.validate` 是第一个撞上的（**启动即崩**）。行工厂改成按连接类型选。
+2. **SQLCipher 的密钥校验是懒的**：装完 key 不读页，错密钥不会当场报，要拖到第一条业务查询
+   —— 栈里看不出是密钥问题。所以 `_apply_key` 装完立刻 `SELECT count(*) FROM sqlite_master`
+   读一页。
+
+#### 4. 密钥：只在这台机器上
+
+`web_service/dbkey.py` **179 行**，三级查找：环境变量 `ETYMOLOGY_DB_KEY` →
+`resource_root()/dbkey.hex`（打包版是 `_internal\`）→ `user_dir()/dbkey.hex`。
+**顺序不能反**：用户目录可写，若它优先，能写用户目录的人就能把程序指到他自己的库上。
+
+- `.gitignore` 新增 `dbkey.hex` / `build/private/` / `build/windows/_data_enc/` ——
+  **这是整个仓库最重要的一行**（守卫 `check_dbkey.py` §1 钉住）。
+- `key_expr()` 只接受 64 位十六进制（raw key）。不接受口令：那会让连接开销变成 240 ms，
+  而这种毛病上线后**查不出来**。
+- 只报来源不报值：`/api/sysinfo` 的 `db.key` 是 `{present, source}`，`--selftest` 打
+  `db_kind` / `db_key` / `db_driver` 三行 —— 售后三连问（装的是加密版吗 / 密钥在哪 /
+  找到了吗）看这三行就答完了。
+
+#### 5. 构建期：`build/windows/encrypt_data.py`（175 行）
+
+官方路径 `ATTACH '<明文>' AS plain KEY ''` + `sqlcipher_export('main','plain')`
+（SQLCipher 4 拒绝空口令，`PRAGMA key=''` 直接报错 —— 只有 ATTACH 支持明文模式）。
+九个只读库，**不含** `vocab_user.db` / `translation_tm.db`（用户自己的数据，加密它们只会让
+「看一眼自己的单词本」变难）。产物原子替换，导完自检「是密文且读得回来」。
+
+实测：`collocations` 138.7 MB → 125.6 MB / 4.0 s（34.4 MB/s）；`oewn` 39.8 → 36.4 MB。
+密文比明文小是因为 export 是整表重写，等于顺手 VACUUM（主库 4.53 GB 的比值 1.0027，
+说明它本来就不碎片）。
+
+#### 6. 验证
+
+- `tests/check_dbkey.py` **39 PASS / 0 FAIL**（§1 密钥不进仓库 / §2 判据 / §3 打开行为 14 条 /
+  §4 收口 / §5 sysinfo 不泄密）。§1.1 的口径是 `git ls-files -co --exclude-standard` ——
+  **只扫会进版本库的文件**：按目录扫会把本机那把**正确**的密钥判成泄露，等于逼人不要在本机留密钥。
+- `tests/_falsify_v1183.py` **10 变异 / 10 命中**（判据恒判明文 / 密钥长度不校验 / Row 写死
+  sqlite3 / 去掉读页探针 / 不报 `KeyMissing` / 裸连接 / `from opendb import Error` /
+  `.gitignore` 不挡 / 仓库里出现 64 位 hex / sysinfo 少 `db` 段），每个都退出码翻转 +
+  逐条打中预期断言 + 逐字节还原。
+- **端到端**：同一个 `web_api.py`，`--db data/unified_db/vocabulary.db` 与
+  `--db _out/sqlcipher/vocabulary.db.enc`（4.5 GB 密文）+ `ETYMOLOGY_DB_KEY` 各起一个服务，
+  7 个词的 `/api/word/<w>` **去掉 `query_time` 后 md5 全等**，`/api/search` 输出一致。
+- 无密钥启动：退出码 **2**，提示「找不到密钥 … 把 `dbkey.hex` 放到程序目录或用户目录」，
+  并**分开写**「① 加密词库 ② 文件损坏」两条修法（头 16 字节不是魔数时这两种可能无法区分，
+  所以不许猜一个）。
+
+#### 7. 顺手挖出来、但**本版没动**的一条
+
+`SELECT DISTINCT word ... WHERE word LIKE 'ru%'` 明文就要 254–529 ms（`SCAN words`），
+加密后 1.4–2.1×。换成**区间扫描**（`word >= 'ru' AND word < 'rv'`）后 SQLite 改走
+`SEARCH ... (word>? AND word<?)`：**明文 0.08 ms / 密文 0.09 ms**。
+那 2× 是 SQL 写法的锅，不是加密的锅 —— 但改它会动业务 SQL，**留作下一项的输入**。
+
+#### 8. 版本号与规模
+
+`APP_VERSION` = `API_VERSION` = **V11.83** —— **第四十六次同步**（第四十五次是 V11.81；
+V11.82 与 V11.83 后端都真改了：新增 `watermark.py` / `dbkey.py` / `opendb.py` 三个模块，
+**没有新路由**，但 `/api/sysinfo` 多出 `build.watermark` 与 `db` 两块）。
+
+规模 **101,155 → 102,773（+1,618）** = `web_service` **+434**（`dbkey.py` **179** /
+`opendb.py` **222** / 12 个模块接线 **+33**）+ `tests` **+1,183**
+（`check_dbkey.py` **451 新增** / `measure_sqlcipher.py` **489 新增** /
+`_falsify_v1183.py` **232 新增** / `measure_code_size.py` 模块计数口径 **+11**）
+\+ 前端 js **+1**（`app.js` 版本注释）。两版合计 **100,620 → 102,773（+2,153）**。
+⚠️ 顺手修了 `measure_code_size.py` 的一处口径错：它原来按「文件数 − 1」算模块数，
+把 `api.js` / `constants.js` / `utils.js` 三个库文件也算成模块（会打印「26 个模块 + app.js」）；
+现在按内容数 `window.createXxxModule =`，实测 **23 个模块 + app.js + 3 个库文件 = 27**，
+与 README 的表述一致。
+
+---
+
 ### 🎛 V11.79 - AI 设置弹窗：把四种模式搬到界面上（**纯前端**）
 
 **这一版一行后端代码都不改**，只把 V11.78 已经做出来的四态（`auto` / `local` / `online` / `off`）
@@ -7710,14 +7887,15 @@ V11.48 只改前端，所以 API 号**跳过 V11.48**，不是漏号），`APP_V
 
 ## 📅 版本统计
 
-- **版本数量**（2026-10-21 V11.81 实测，**每条命令都可直接复现**）：
-  - 全文出现过的**唯一版本号 146 个**（V10.1 ～ V11.81）：
+- **版本数量**（2026-10-21 V11.83 实测，**每条命令都可直接复现**）：
+  - 全文出现过的**唯一版本号 148 个**（V10.1 ～ V11.83）：
     `grep -oE 'V[0-9]+\.[0-9]+(\.[0-9]+)?' docs/VERSION_HISTORY.md | sort -u | wc -l`
-  - 其中**带独立 `###` 章节的 V11.x 有 82 个**（V11.0 ～ V11.81，每个都有）：
+  - 其中**带独立 `###` 章节的 V11.x 有 84 个**（V11.0 ～ V11.83，每个都有）：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
-  - 若换成「**含 V11 的 `###` 标题行数**」则是 **83 行**：
+  - 若换成「**含 V11 的 `###` 标题行数**」则是 **85 行**：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -c 'V11'`
-  > 本版（V11.81）三个数 **146 / 82 / 83**，都是刚跑出来的；V11.80 当时是 **145 / 81 / 82**，
+  > 本版（V11.83）三个数 **148 / 84 / 85**，都是刚跑出来的；V11.81 当时是 **146 / 82 / 83**，
+  > V11.80 当时是 **145 / 81 / 82**，
 > V11.79 当时是 **144 / 80 / 81**，
 > V11.78 当时是 **143 / 79 / 80**，V11.77 当时是 **142 / 78 / 79**，V11.76 当时是 **141 / 77 / 78**
 > ，V11.74 当时是 **139 / 75 / 76**，
