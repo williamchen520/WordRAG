@@ -259,6 +259,8 @@ MSIX 与 Inno 的取舍只有一条：**包绑签名**——`Publisher` 与证�
 `unified_db\vocabulary.db` 才算数）。
 
 用户视角的安装步骤见 [`docs/INSTALL_AND_USAGE.md`](docs/INSTALL_AND_USAGE.md)；
+**没碰过命令行的人**看 [`docs/MSIX_INSTALL_WALKTHROUGH.md`](docs/MSIX_INSTALL_WALKTHROUGH.md)
+（目录分别是谁的、怎么开管理员窗口、每条命令逐字解释）；
 安装/卸载脚本与九个踩过的坑见 `docs/MSIX_PACKAGING.md`。
 
 ---
