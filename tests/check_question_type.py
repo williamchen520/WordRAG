@@ -93,7 +93,9 @@ def s2_patterns(helper):
     pats = helper._question_patterns
     ok(len(pats) == len(flat),
        '§2.1 `_question_patterns` 条数 = 关键词总数（%d / %d）' % (len(pats), len(flat)))
-    ok(len(flat) == 92, '§2.2 关键词总数仍是 **92**（%d；V11.75 补了 10 条 = 8 条词源措辞 + 2 条 wsd 结构）' % len(flat))
+    ok(len(flat) == 95, '§2.2 关键词总数仍是 **95**（%d；V11.75 补 10 条 = 8 条词源措辞 + 2 条 wsd 结构，'
+                        'V11.87 补 3 条 = 1 条带主语约束的词源结构 + 2 条把上下文标记绑在动词上的结构）'
+                        % len(flat))
     ok(len(helper.question_types) == 12,
        '§2.3 类型数仍是 **12**（%d）' % len(helper.question_types))
     same_order = all(pats[i][0] == flat[i][0] and pats[i][1] == flat[i][1]
@@ -186,6 +188,10 @@ EXPECTED_META = [
     r'来自(?!\s*的)',
     r'借自(?!\s*的)',
     r'\bcomes? from',
+    # V11.87：三条，仍然全是结构（一条带主语约束，两条把上下文标记绑在动词上）
+    r'(?:\b[a-z]{2,}|词|说法|字)\s*是?从(?:哪|何)(?:儿|里)?(?:而)?来',
+    r'在上下文里(?:指|表示|是)',
+    r'\bmean\s+here\b',
 ]
 
 
@@ -279,25 +285,26 @@ def s6_recompute(helper):
 
 # ══════════════════════════════════════════════════════════════ §7 已知缺口报数
 def s7_known_gaps(helper):
-    sec('§7 已知缺口：如实报数，不许假装全修好')
+    sec('§7 已知缺口：如实报数（V11.87 起为 **0 条**，判据在 §13）')
 
-    # V11.75 之前的两个缺口（`来自` 与中英混写）**已修**，判据挪到 §12。
-    # 本节只留「还没修的那些」——而且必须是**量出来的**，不是凭感觉列的。
+    # V11.75 之前的两个缺口（`来自` 与中英混写）**已修**，判据在 §12。
+    # V11.87 把最后三条也修了（`从哪来的` / `在上下文里` / `mean here`），判据在 §13。
+    # 本节保留「报数」职责：**只要还剩一条就是红**，不许悄悄把清单缩短了事。
     still = [
-        ('take 是从哪来的', 'etymology', '`从哪来的` 这个说法没进表（`来自` 认，`从…来的` 不认）'),
-        ('这个词在上下文里指什么', 'wsd', '`在上下文里` 没进表；加裸词会抢走「用 X 在上下文里造句」'),
-        ('what does take mean here', 'wsd', '英文的 `here` 当上下文标记没进表'),
+        ('take 是从哪来的', 'etymology'),
+        ('这个词在上下文里指什么', 'wsd'),
+        ('what does take mean here', 'wsd'),
     ]
-    still = [q for q, _t, _w in still]
-    got = [(q, helper.detect_question_type(q)) for q in still]
-    ok(all(g == 'general' for _q, g in got),
-       '§7.1 这三条**仍然**落到 general（缺口是真的，不是脚本漏测）：%s' % got)
+    left = [(q, helper.detect_question_type(q)) for q, _e in still
+            if helper.detect_question_type(q) == 'general']
+    ok(not left, '§7.1 已知缺口现在是 **0** 条（仍是 general 的：%s）' % (left or '无'))
 
-    # 反向：既然号称「没修」，就不许表里有能命中它的条目。
+    # 反向：既然号称「修完了」，就不许靠「把词塞进表里但表里连裸词也没有」来敷衍 ——
+    # 表里仍然不许出现这三条的**裸词**形式（那会靠跨度抢走别的问题类型，见 §13.6）。
     flat = [kw for kws in helper.question_types.values() for kw in kws]
-    for kw in ['从哪来的', '在上下文里', 'here']:
+    for kw in ['从哪来的', '在上下文里', 'here', '哪来的']:
         ok(kw not in flat,
-           '§7.2 %r 确实不在表里（缺口是真的）' % kw)
+           '§7.2 表里仍然**没有**裸 %r（修法是结构，不是加词）' % kw)
 
     q = 'take 在这句话里是什么意思'
     ok(helper.detect_question_type(q) == 'wsd',
@@ -416,8 +423,8 @@ def s12_holes_fixed(helper):
     # 判据从**编译表**里取实际在用的那条（V11.74 的教训：抄字面量就是测脚本）。
     et_meta = [(kw, p) for t, kw, p in helper._question_patterns
                if t == 'etymology' and _re_meta(kw)]
-    ok(len(et_meta) == 3,
-       '§12.4 etymology 里正好 3 条结构（来自 / 借自 / comes? from），当前 %d 条' % len(et_meta))
+    ok(len(et_meta) == 4,
+       '§12.4 etymology 里正好 4 条结构（来自 / 借自 / comes? from / V11.87 那条主语约束），当前 %d 条' % len(et_meta))
     lai = [(kw, p) for kw, p in et_meta if '来自' in kw]
     ok(len(lai) == 1, '§12.5 其中「来自」那条唯一（%d 条）' % len(lai))
     if len(lai) == 1:
@@ -443,6 +450,84 @@ def s12_holes_fixed(helper):
 
 
 
+# ══════════════════════════════════════════════════════════════ §13 最后三个洞
+def s13_holes_fixed(helper):
+    sec('§13 V11.87：最后三个洞已修，仍然**没有**一条裸词')
+
+    holes = [
+        ('take 是从哪来的', 'etymology', 'H1 只认 `怎么来的`，不认 `从…来的`'),
+        ('这个词在上下文里指什么', 'wsd', 'H2 `在上下文里` 没进表（`在这个上下文里` 认）'),
+        ('what does take mean here', 'wsd', 'H3 英文的 `here` 当上下文标记没进表'),
+    ]
+    for q, expect, why in holes:
+        got = helper.detect_question_type(q)
+        ok(got == expect, '§13.1 [%s] %r → %s（期望 %s）' % (why, q[:30], got, expect))
+
+    family = [
+        ('这个词是从哪儿来的', 'etymology'),
+        ('这个说法从哪来的', 'etymology'),
+        ('take 是从哪里来的', 'etymology'),
+        ('这个词从何而来', 'etymology'),                       # `(?:而)?` 收的就是这个
+        ('what does take mean here in this sentence', 'wsd'),
+        ('so what does take mean here', 'wsd'),
+    ]
+    bad = [(q, helper.detect_question_type(q), e) for q, e in family
+           if helper.detect_question_type(q) != e]
+    ok(not bad, '§13.2 同族措辞 %d 条全对 %s' % (len(family), bad or ''))
+
+    # 反向约束（本节要点）：三条都必须是**结构**，不许是裸词。
+    # 裸 `here` 与 V11.74 的裸 `mean` 是同一类错误：`here` 本身可能就是被查的词。
+    flat = [kw for kws in helper.question_types.values() for kw in kws]
+    for kw in ['here', '在上下文里', '从哪来的', '哪来的']:
+        ok(kw not in flat, '§13.3 表里**没有**裸 %r' % kw)
+
+    # 从**编译表**里取实际在用的那条（V11.74 的教训：抄字面量就是测脚本）
+    def hits(q_type, probe):
+        return [(kw, p) for t, kw, p in helper._question_patterns
+                if t == q_type and p.search(probe)]
+
+    et_hit = hits('etymology', 'take 是从哪来的')
+    ok(len(et_hit) == 1,
+       '§13.4 etymology 里只有**一条**命中 `take 是从哪来的`（%d 条）' % len(et_hit))
+    if len(et_hit) == 1:
+        kw_et, pat_et = et_hit[0]
+        ok(_re_meta(kw_et), '§13.5 它是结构不是裸词（%r）' % kw_et)
+
+    # 这一版最关键的一条取舍：加了主语约束之后，**例句的来历不再被当成词源**
+    ok(helper.detect_question_type('这个例句是从哪来的') == 'example',
+       '§13.6 `这个例句是从哪来的` 仍是 example'
+       '（不带主语约束的版本会判成 etymology —— 量出来的唯一一条洞外翻面）→ %s'
+       % helper.detect_question_type('这个例句是从哪来的'))
+    ok(helper.detect_question_type('这个例句来自哪里') == 'example',
+       '§13.7 `这个例句来自哪里` 仍是 example（V11.75 起就如此）→ %s'
+       % helper.detect_question_type('这个例句来自哪里'))
+
+    # wsd 两条：把上下文标记绑在「指/表示/是」与 `mean` 上，所以下面两条不受影响
+    ok(helper.detect_question_type('用 take 在上下文里造个句子') == 'example',
+       '§13.8 `用 take 在上下文里造个句子` 仍是 example'
+       '（裸加 `在上下文里` 会抢成 wsd）→ %s'
+       % helper.detect_question_type('用 take 在上下文里造个句子'))
+    for q, expect in [('here 的意思是什么', 'definition'),
+                      ('here 的同义词有哪些', 'synonym'),
+                      ('what does here mean', 'definition')]:
+        got = helper.detect_question_type(q)
+        ok(got == expect,
+           '§13.9 查 `here` 这个词本身 %r → %s（期望 %s；裸 `here` 会抢成 wsd）'
+           % (q[:24], got, expect))
+
+    # 量测脚本与配置不许漂移：定选那一组必须真的进了表
+    sys.path.insert(0, os.path.join(ROOT, 'tests'))
+    import measure_question_type_gaps3 as m3
+    chosen = [kw for kws in m3.CHOICE.values() for kw in kws]
+    miss = [kw for kw in chosen if kw not in flat]
+    ok(not miss, '§13.10 量测定选 %d 条全部在表里 %s' % (len(chosen), miss or ''))
+    applied = [kw for kws in m3.APPLIED.values() for kw in kws]
+    ok(sorted(applied) == sorted(chosen),
+       '§13.11 量测脚本的 APPLIED 与 CHOICE 一致（基线可重建）')
+
+
+
+# ══════════════════════════════════════════════════════════════ §8 兜底
 def s8_default(helper):
     sec('§8 无命中必须落到 general，不许抛错')
     for q in ['', '   ', 'hello world', '12345', 'asdfghjkl']:
@@ -457,7 +542,7 @@ def s8_default(helper):
 
 # ══════════════════════════════════════════════════════════════ §9 性能
 def s9_perf(helper):
-    sec('§9 性能：92 条正则 × 每次提问，不能成为瓶颈')
+    sec('§9 性能：95 条正则 × 每次提问，不能成为瓶颈')
     qs = ['take 这个词的词源故事是什么', 'what is the difference between prefix and suffix',
           '帮我分析一下这个词的构词法', 'take 在这个上下文里什么意思'] * 25
     t0 = time.time()
@@ -482,7 +567,7 @@ def s10_docs():
 
 def main():
     print('=' * 74)
-    print('V11.61 守卫（V11.75 扩到 12 节）：detect_question_type （正则 + 匹配跨度最长者胜）')
+    print('V11.61 守卫（V11.87 扩到 13 节）：detect_question_type （正则 + 匹配跨度最长者胜）')
     print('=' * 74)
     helper = new_helper()
     s1_source_shape()
@@ -497,6 +582,7 @@ def main():
     s10_docs()
     s11_holes_fixed(helper)
     s12_holes_fixed(helper)
+    s13_holes_fixed(helper)
 
     print('\n' + '=' * 74)
     if FAIL:

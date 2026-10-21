@@ -430,14 +430,28 @@ class AIHelper:
         #     ⚠️ 最后那条第一版写成 `come from`，量的时候发现 `this word comes from where`
         #     仍是 general —— `come from` **不是** `comes from` 的子串（V11.74 的
         #     `derive` vs `derivatives` 是同一个毛病）。`\b` 是为了不把 `becomes from` 算进来。
+        # V11.87：把守卫 §7 里**钉了两版**的最后三个缺口修掉。做法与前两版一致：
+        # 只收结构，且结构必须先量出来（`tests/measure_question_type_gaps3.py`，
+        # 四节：基线 / 候选对比 / 定选 / 反向约束）。
+        #   · `(?:\b[a-z]{2,}|词|说法|字)\s*是?从(?:哪|何)(?:儿|里)?(?:而)?来`
+        #     —— 收「X 是从哪来的」。**关键是开头那个主语约束**：不带它时
+        #     `这个例句是从哪来的` 会被判成 etymology（量出来唯一一条洞外翻面），
+        #     而例句的来历不是词源。主语限定为「拉丁词 / 词 / 说法 / 字」之后
+        #     洞外翻面 0 条；顺带收下 `这个词从何而来`（`(?:而)?`）。
+        #   · `在上下文里(?:指|表示|是)` —— 收「在上下文里指什么」。裸词
+        #     `在上下文里` 量出来会压坏 `用 take 在上下文里造个句子`（example→wsd），
+        #     所以必须跟「指/表示/是」绑在一起。
+        #   · `\bmean\s+here\b` —— 收 `what does take mean here`。裸 `here` 会抢走
+        #     `here 的意思是什么` 与 `here 的同义词有哪些`（`here` 本身是英语词，
+        #     与 V11.74 的裸 `mean` 同一类错误），所以只收 `mean + here` 这个结构。
         self.question_types = {
             'etymology_story': ['词源故事', '词源的故事', '故事', '讲一下.*故事', '给我.*故事', 'story', 'etymology story'],
             'morphology': ['构词法', '构词', '词根词缀', '词根', '词缀', '前缀', '后缀', 'morphology', 'word formation', 'prefix', 'suffix', 'root'],
             'difference': ['区别', '不同', '差异', 'difference', 'distinguish', 'compare'],
             'example': ['例句', '造句', '例子', '句子', 'example', 'sentence', 'make a sentence', 'examples of'],
-            'wsd': ['词义消歧', '歧义', '多个意思', '不同含义', '几种意思', '哪个意思', '(?:什么意思.*上下文|上下文.*什么意思)', '在这句话里', '在这个句子', 'word sense', 'disambiguation', 'wsd', 'which meaning', 'in this sentence', r'mean\s*[^\w]{0,3}(?:在这个上下文里|在这句话里|在这个句子里)', r'(?:mean|meaning)\s+in this context'],
+            'wsd': ['词义消歧', '歧义', '多个意思', '不同含义', '几种意思', '哪个意思', '(?:什么意思.*上下文|上下文.*什么意思)', '在这句话里', '在这个句子', 'word sense', 'disambiguation', 'wsd', 'which meaning', 'in this sentence', r'mean\s*[^\w]{0,3}(?:在这个上下文里|在这句话里|在这个句子里)', r'(?:mean|meaning)\s+in this context', r'在上下文里(?:指|表示|是)', r'\bmean\s+here\b'],
             'usage': ['用法', '怎么用', '使用', 'usage', 'how to use'],
-            'etymology': ['词源', '来源', '由来', 'etymology', 'origin', 'history', r'来自(?!\s*的)', r'借自(?!\s*的)', '怎么来的', '起源于', '借用自', '借来的', '借词', r'\bcomes? from'],
+            'etymology': ['词源', '来源', '由来', 'etymology', 'origin', 'history', r'来自(?!\s*的)', r'借自(?!\s*的)', '怎么来的', '起源于', '借用自', '借来的', '借词', r'\bcomes? from', r'(?:\b[a-z]{2,}|词|说法|字)\s*是?从(?:哪|何)(?:儿|里)?(?:而)?来'],
             'synonym': ['同义词', '近义词', 'synonym', 'similar'],
             'antonym': ['反义词', 'antonym', 'opposite'],
             'derivation': ['派生词', '衍生', 'derivation', 'derive', r'derivatives? of'],
