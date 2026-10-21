@@ -607,7 +607,7 @@ DefaultDirName={localappdata}\Programs\EtymologyRAG
 | 包 | 内容 | 装到 | 未压缩 | 预计压缩后 | 什么时候重发 |
 |---|---|---|---|---|---|
 | `EtymologyRAG-Setup-x.y.z.exe` | exe + `_internal\`（Python/Flask/前端/rules） | `{app}` = `%LOCALAPPDATA%\Programs\EtymologyRAG` | **≈ 34 MB** | **16.6 MB**（11.85 实测） | 每次改代码（本项目的常态） |
-| `EtymologyRAG-Data-2026.10.exe` | **9 个词库** + `DATA_VERSION.json` | `%LOCALAPPDATA%\EtymologyRAG\data` | **≈ 4.89 GB（4.56 GiB）** | **831 MiB（0.87 GB）** —— 2026-10-21 实测 | 只在数据变了 |
+| `EtymologyRAG-Data-2026.11.exe` | **9 个词库** + `DATA_VERSION.json` | `%LOCALAPPDATA%\EtymologyRAG\data` | **≈ 4.91 GB（4.57 GiB）** | **833 MiB（0.87 GB）** —— 2026-10-21 实测 | 只在数据变了 |
 
 **词库的落点为什么不是 `{app}\data`（V11.85 改动）**：`{app}` 是程序自己的安装目录，
 而 MSIX 版的程序在 `WindowsApps\` 下、那个目录**只读** —— 4.56 GB 根本写不进去。

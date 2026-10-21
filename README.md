@@ -59,7 +59,7 @@ data\
 三条取数据的路：
 
 1. **拿现成的词库包**（推荐）：项目的 Release 里提供 `EtymologyRAG-Data-*.exe`
-   （Inno 安装包，**2026.10 版实测 831 MiB**，装的是 9 个库、不是整棵 `data\`）。
+   （Inno 安装包，**2026.11 版实测 833 MiB**，装的是 9 个库、不是整棵 `data\`）。
    它**固定装到 `%LOCALAPPDATA%\EtymologyRAG\data`** —— 便携版（exe 旁边）、
    Inno 版、MSIX 版三条路都从这个位置读库，所以先装程序还是先装词库都可以。
    手动版也行：把这 9 个库按同样结构拷到那个目录即可。
@@ -203,7 +203,7 @@ set ISCC="%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 :: ① 程序包（11.85 实测 16.6 MB）：exe + _internal，装到 %LOCALAPPDATA%\Programs\EtymologyRAG
 %ISCC% build\windows\etymology_rag.iss
 
-:: ② 词库包（2026.10 实测 831 MiB，编译约 11 分钟）：9 个库装到 %LOCALAPPDATA%\EtymologyRAG\data
+:: ② 词库包（2026.11 实测 833 MiB / 575.5 s，编译约 10 分钟）：9 个库装到 %LOCALAPPDATA%\EtymologyRAG\data
 ::    编译前先跑一次清单脚本（约 100 秒，4.56 GB 要算 sha256），否则包里没有 DATA_VERSION.json
 python build\windows\make_data_version.py
 %ISCC% build\windows\etymology_rag_data.iss

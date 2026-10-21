@@ -34,7 +34,7 @@
 ; 词库版本：只在数据重建时改这一行（推荐格式 年.月）
 ; 这是版本号的**唯一出处**：build/windows/make_data_version.py 也从这里读，
 ; 由它写进 data/DATA_VERSION.json。
-#define DataVersion "2026.10"
+#define DataVersion "2026.11"
 
 #define DataSrc AddBackslash(SourcePath) + "..\..\data"
 

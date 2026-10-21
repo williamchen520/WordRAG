@@ -156,7 +156,7 @@ MSIX 版不写这个键，等于把 MSIX 用户全挡在门外）。所以「先
 
 1. **真正装一次**（`install_dev.ps1`）→ 开始菜单出现图标、点开能起服务、`EtymologyRAG.exe --selftest` 能跑。
    装完最该看的是 V11.86 新增的那四行：
-   `data_version`（`2026.10`）/ `data_integrity`（应为 `ok(9/9, 4.56 GB, data=2026.10)`）/
+   `data_version`（`2026.11`）/ `data_integrity`（应为 `ok(9/9, 4.57 GB, data=2026.11)`）/
    `data_db_present`（`9/9`）/ `data_total_bytes`（`4893900800`）。
    词库没装全时 `data_integrity` 会写 `truncated N: …` 或 `missing N: …`，
    **退出码 6**（`4` 是「根本没装」，两者别混）。

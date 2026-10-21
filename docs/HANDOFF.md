@@ -19,6 +19,7 @@
 | 项 | 值 |
 |---|---|
 | 版本 | **V11.90**（`APP_VERSION` = `API_VERSION` = **V11.90**，第五十三次同步 —— `sources` 从「每源一行」改成「每源全部条目列表」：旧写法 `sources[source] = metadata` 是**赋值不是追加**，同源多行互相覆盖，实测挡住 **144,884 行（6.09%）**（`bank` 13 行只有 4 行读得到；V11.34 的 `entries` 只有行级 pos/def_indices、不带正文，替代不了）；先量了代价（`sources` 占整份响应 3.63%，改后该字段 +94%、整份响应 +3.4%）才决定不搞「老形状 + sources_all 并存」；载荷守卫新增 §6 四条独立复算的不变量（603 项）；`_falsify_v1190.py` 4 变异 4 命中）；上一版 V11.89（`APP_VERSION` = **V11.89**、`API_VERSION` 仍停在 **V11.87** —— 语义关系分类槽里 183,041 行英文字段名改成中文，**修的是生产者不只是数据**：`build_unified_index_v2.py` 的 kaikki 分支改走唯一权威 `wordnet_fields.classify()`（原来直接把 `rel_type` 写进 `sub_category`，V11.33 只回填了反义那一种、生产者一直没改）；新增 `data_processing/backfill_relation_names.py`（干跑默认，`--apply` 先备份 4.53 GB / 16.9 s 再单事务 / 8.0 s，五项对账 + 幂等 0 行）与守卫 `tests/check_relation_names.py`（7 节 53 项）；`relations` 与 `relation_categories` 行数一条没变 → 两套号第七次分开）；上一版 V11.88（`APP_VERSION` = **V11.88**、`API_VERSION` 仍停在 **V11.87** —— V11.88 新增「版本号同步守卫」`tests/check_version_sync.py`（7 节 43 项 + 内建自测，假绿 `_falsify_v1188.py` 11 变异 11 命中），把 AGENTS §6 挂了五十多版的那条待办做掉；**首次运行就抓到 3 处真漂移**（规模戳停在 V11.86 / 两处规模数字比实测少 392）；`web_service/` 与前端一行未动 → 两套号第六次分开）；上一版 V11.87（`APP_VERSION` = `API_VERSION` = **V11.87** —— V11.87 把 `detect_question_type` **最后三个已知缺口清零**：关键词 **92 → 95**，三条全是结构（`是从哪来的` 带主语约束 / `在上下文里(指|表示|是)` / `\bmean\s+here\b`），`check_question_type.py` §7 的报数从 3 条变 **0**，守卫 12 → 13 段 / 108 项，假绿 8 变异 8 命中，路由数不变 32 条）；上一版 V11.86（新增 `web_service/datacheck.py` 词库完整性对账 + `/api/data-status`，两套号 V11.86）；再上一版 V11.85（词库落点改候选探测、MSIX 打包，两套号 V11.85）；**以下为 V11.84 及之前的原文（保留，未改写）**：防盗版两件套落地，外加补上「版本号同步」本身：① **作者签名（暗码，V11.82）** `web_service/watermark.py` **41 行** —— 161 字符摩斯码（两段明文拼成），**不是加密、也不是授权**，唯一作用是溯源（挡住「抄走代码改名换姓说自研」）；三个载体堵三条泄露路径：exe 版本资源 `Comments`（装到用户硬盘的那份二进制）/ `index.html` 的 `<meta name="etym-signature">`（抄前端的人）/ `--selftest` 的 `build` 行与 `/api/sysinfo` 的 `build.watermark`（**只报 ID**，不报码）；`.spec` **从 `watermark.py` 解析**签名而不是手抄一份，`watermark.py` 里**没有明文也没有编码器**（明文只在 `tests/check_watermark.py`，且它自带一份码表、不 import 被测实现 —— 共享实现的话当初写错一个点，守卫会跟着一起错）；顺手补上安装包缺的那页协议（`LicenseFile` + 装到 `LICENSE.txt`）——「LICENSE 文件 + 启动弹窗」早就有了，缺的是**用户机器上根本没有协议文本**；② **词库页级加密（V11.83）** `web_service/opendb.py` **222 行** + `dbkey.py` **179 行** + `build/windows/encrypt_data.py` **175 行** —— **结论全是量出来的，不是「加个密更安全」**：口令模式 **+240 ms/次**（PBKDF2 25.6 万次迭代），而本工程是「**每请求一个连接**」→ 产品里只能用 raw key（+0.2～0.6 ms）；全量加密 4.53 GB / **144.8 s**（构建期一次，装机期零成本）；索引查询 **0.6–1.1×**（无损失）、全表扫描 **2.3–3×**；加密后四张表行数全等、5 个词逐字节一致。**判据只看文件头 16 字节**（`SQLite format 3\0` = 明文，否则 sqlcipher3），**不看配置**——配置与文件不符就会出现「同一个库在两台机器上行为不同」；19 处 connect / 15 处 except / 6 处 row_factory 全部收口到这一个入口，异常**并成元组**导出（`sqlcipher3.dbapi2.Error` **不是** `sqlite3.Error` 的子类），只读走 `mode=ro` URI；密钥三级查找 env → 资源根 → **用户目录（必须排最后：它可写，优先就等于能被改道）**，`.gitignore` 挡 `dbkey.hex` / `build/private/`；无密钥启动 **退出码 2**，「加密库」与「文件损坏」**分两条写**（头 16 字节不是魔数时无法区分，不许猜一个））；守卫 `check_watermark.py` **27 PASS** / `check_dbkey.py` **39 PASS**（§1 用 `git ls-files -co --exclude-standard` 只扫会进版本库的文件），假绿 `_falsify_v1182` **7 变异 22 项** + `_falsify_v1183` **10 变异 10 项**；端到端：同一个 `web_api.py` 分别指着明文库与 4.5 GB 密文库各起一个服务，7 个词的 `/api/word/<w>` 去掉 `query_time` 后 **md5 全等**；规模 **100,620 → 102,773（+2,153）**（V11.82 +535 / V11.83 +1,618）；**没有新路由**，但 `/api/sysinfo` 多出 `build.watermark` 与 `db.{present,source}`、`--selftest` 多四行 → 两套号**第四十六次同步**；上一版 **V11.81**（`APP_VERSION` = `API_VERSION` = **V11.81** —— 商店版的「防御层」五连做，因为要上架（约 30 元）给普通用户，售后必须为零：① **全局崩溃日志** `web_service/crashlog.py`（`sys.excepthook` + `threading.excepthook` + Flask `@app.errorhandler(Exception)` **三处**——**Flask 会吞掉请求期异常，excepthook 永远看不到**，只装一处就漏掉最常见的那类；1 MiB 轮转 / 同堆栈 60 s 去重（启动期崩溃循环能在几秒内写满磁盘）/ 附 `console.log` 尾巴 4 KB / 跳过 `SystemExit` / `ETYMOLOGY_NO_DIALOG=1` 时只写 stderr，否则 MessageBox 会把自动化挂住）；② **启动环境自检** `web_service/sysenv.py`（Win10 判据是 `major==10 and build>=10240`；内存用 **`GlobalMemoryStatusEx` 的物理总量**而不是可用量——可用量随浏览器浮动，同一台机器十分钟后结论就翻面；**检测失败一律放行**（「检测不出来」不等于「不满足」）；阈值只有 `MIN_LOCAL_AI_GB` 一处；注入点 `ETYMOLOGY_FAKE_MEM_GB` / `ETYMOLOGY_FAKE_WIN_BUILD` 用来真跑到低配分支）；③ **首次启动免责声明**（`web_service/consent.py` + `frontend/vue_latest/js/consent-module.js`：判据是 `accepted is True` **且**版本相同——版本号只认后端 `DOC_VERSION`，客户端传什么都不看；**显示 fail-closed、记录 fail-open**，写不进去时给一条显式的「仍然进入（本次不记录）」；遮罩 `z-index 20000` 压过 AI 设置 3000）；④ **帮助与 FAQ** `help-module.js`（顶栏「? 帮助」→ 环境表 + 7 条 FAQ；**所有路径问 `/api/sysinfo`**，一个都不写死——打包后用户目录由 `paths.py` 决定、还能被环境变量改道；「打开文件夹」**只送键** `log`/`user`/`data`，非法键零请求；帮助页**只读**）；⑤ **运行库依赖先量后决定** `tests/check_runtime_deps.py`（直接读产物 **29 个二进制 / 202 条 PE 导入边**，实测**零缺口** → 结论是「这个包不需要 vc_redist」；清单由 `--freeze` 落成 `build/windows/runtime_deps.json`，`.iss` 的静默检测从它派生，**不许手抄**；仍然**不**静默装 redist——那要管理员权限，与 `PrivilegesRequired=lowest` 冲突）。**新增 3 个后端模块 + 4 条路由（`/api/sysinfo`、`/api/app/open-folder`、`/api/app/firstrun`、`/api/app/consent`）→ 两套号第四十五次同步。** 守卫 `check_defense.py` **5 节 114 项**（含真子进程跑崩溃日志与 consent、vm 里跑两个前端状态机）/ `check_runtime_deps.py` **16 项**（`--compile` 调 ISCC 真编译通过）/ `check_help_gate.js` **45 项**；假绿 `_falsify_v1181.py` **31 变异 94/94 HIT** + `_falsify_v1181_deps.py` **5 变异 16/16 HIT**；规模 96,066 → 100,620（+4,554））；上一版 **V11.80**（`APP_VERSION` = V11.80，**`API_VERSION` 停在 V11.78** —— 本版只改前端资源：`index.html` 头两行原来是 unpkg CDN 的 Vue 与 Cytoscape，**断网 / CDN 被墙就整站白屏**，而所有无头测试都照不出来（`vm` 直接 require `js/*.js`，那两个文件根本不加载，cytoscape 还是桩）。改法：两个库落成 `frontend/vue_latest/vendor/` 本地固定副本（Vue **3.5.44** prod 170,605 B / Cytoscape **3.28.1** 365,827 B + 两份 MIT 全文 + `MANIFEST.json` 记 sha256），`index.html` 两行 `<script src>` 指过去、顺序不变（顺序 = 依赖顺序）。**真断网实测**（Edge 无头 + `--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"`）：改前 `data-v-app` **0** 次、dump 321,289 B（= 未编译模板原样留着，白屏）；改后 **1** 次、9,662 B。守卫 `check_offline_assets.py` **7 节 22 项** + `_falsify_v1180` **9 变异 28/28 HIT**；规模 95,431 → 96,066（+635）。）；上一版 **V11.79**（`APP_VERSION` = V11.79，**`API_VERSION` 停在 V11.78** —— 本版**一行后端代码都没改**，只给 V11.78 的四态补一个界面入口：顶栏「⚙️ AI 设置」按钮 + 760px 弹窗（当前状态 / 模式四选一 / 7 条服务商预设 / 本地与在线地址 / Key / 测试连接 / 保存 / 清除配置 / 重新读取）。新增 `ai-settings-module.js` **318 行** + `api.js` 的 `AIConfigAPI`（**+56**，AI 三个接口只在这里出现）+ `app.js` 一个 `aiSettings` 对象（**+33**）+ `index.html` **+168** + `style.css` **+393**。**四条硬边界**：Key 不落地（不写 localStorage/cookie，存完与关窗即清空）、不直连厂商（模块内 **0 个 `fetch`**，厂商域名只出现在 `PRESETS` 且必须 https）、Key 不回显（后端连长度都不给 → 掩码是**常量** `••••••••`，「截几位」根本不存在）、「测试连接」不是只读探测（`persist:false` **不写盘但立即生效**，界面明写「已临时生效、未写盘」）。守卫 `check_ai_settings_frontend.py` **10 节 44 项** + `_falsify_v1179.py` **10/10 HIT**；无头新增第 35 节 9 项。**两套号第二次分开（第一次 V11.46），不是漏改**）；上一版 **V11.78**（`API_VERSION` = `APP_VERSION` = V11.78，第四十四次；后端新增 `web_service/ai/` 包（**AI 后端唯一出口**：`config.py` 四态模式 + `apply_cli()` 唯一优先级 + key 只写不读 / `providers.py` 三家后端 + **真探针** + 降级链 / `__init__.py` 门面），`ai_helper` 出网收口到唯一一处 `_chat()`，`web_api` 新增 7 个 `--ai*` 参数（`default` 全 `None`）+ 2 个 `/api/ai/config` 路由（POST **仅本机**）+ `/api/ai/status` 重写；**无 AI 时 `/api/search`、`/api/word/<w>` 与有模型时逐字节相同**，`/api/ask` 改 `200` + `answer: null` + `answer_available: false` → 两套号同步；**前端也真改了**：`ai-module.js` +41 / `ai-advice-module.js` +17，无新模块）；上上版 V11.77（新增 `web_service/paths.py` 平台路径唯一出口，13 个模块 19 处 `dirname(dirname(abspath(__file__)))` 全换掉，两个可写库迁出安装目录）；再上一版 V11.76（四个静默缺陷：主库只读 + 启动五道闸门 / `--host` 默认 `127.0.0.1` / 删空转的 `--api-key` / 日志目录绝对化） |
+| 交付 | 冻结 exe **11.90.0.0**（114 文件 / PyInstaller 79.6 s）/ `EtymologyRAG-Setup-11.90.0.0.exe` **16.6 MiB**（21.0 s）/ `EtymologyRAG_11.90.0.0_x64.msix` **18.7 MiB**（119 文件回读一致，自签 `4aa1d680`）/ 词库包 `EtymologyRAG-Data-2026.11.exe` **832.9 MiB**（575.5 s，sha256 `a3feb924`）；词库版本 `2026.10` → **`2026.11`**（V11.89 改了库，不重打用户装回去还是英文字段名），`--selftest` 现报 `data_integrity ok(9/9, 4.57 GB, data=2026.11)`。⚠️ 打包前必须把 `F:\Windows Performance Toolkit` 从 `PATH` 剔掉，否则 PyInstaller 会把它的 `ucrtbase.dll`（+39 个 `api-ms-win-crt-*`）打进包，`_internal` 里的那份会顶掉系统的 |
 上一版 **V11.61**（**`detect_question_type` 的 4 条 `.*` 死配置必须真的能命中（判据换成「最具体者胜」）** —— V11.60 收尾时列的「下一个候选 ⑦」）。
 ⚠️ **开工先量这张卡自己，量出来的第一句就得改措辞**（`tests/measure_question_type.py`）：
 卡片写「永远匹配不上」，实测**字面打出 `.*` 三个字符照样命中 4/4** —— 这不是「实现坏了」，
@@ -4889,6 +4890,52 @@ V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」�
   下一步）、代码签名（证书还没进证书库）、AI 中转服务器（独立项目）。
 - **注意**：`words` 表 0 个含大写字母是「`lower()` + 区间」成立的前提 ——
   哪天词库混进大写词，搜索会**静默漏词**；`check_prefix_search.py` §3.1 盯的就是这条。
+
+### 2026-10-21 21:5x–22:2x · WorkBuddy · **V11.90 交付层全重打 + 词库包升到 2026.11（顺手挖出一个「产物取决于 PATH」的坑）**
+
+**为什么这一版必须重打**：V11.89 动了 `vocabulary.db`（183,041 行英文字段名 → 中文），
+可交付层还停在 **11.88** —— `check_msix` §5.1/§5.5 直接红（文件名与清单都是 `11.88.0.0`），
+而且用户装回去的词库仍是英文字段名。所以这一版不是「顺手重打」，是**必须重打**。
+
+**结果（全部实测）**
+
+| 产物 | 大小 | 构建 |
+|---|---|---|
+| `_out\EtymologyRAG\`（冻结目录） | **114 个文件 / 35,075,002 B** | PyInstaller 6.22.3，79.6 s |
+| `EtymologyRAG-Setup-11.90.0.0.exe` | 17,406,440 B（**16.6 MiB**） | ISCC 21.0 s，sha256 `f4160bb6` |
+| `EtymologyRAG_11.90.0.0_x64.msix` | 19,621,675 B（**18.7 MiB**） | 119 文件回读一致，自签 `4aa1d680` |
+| `EtymologyRAG-Data-2026.11.exe` | 873,328,874 B（**832.9 MiB**） | ISCC **575.5 s**，sha256 `a3feb924` |
+
+`DATA_VERSION.json` 重算：9 个库 / 4,906,573,824 B，主库 4,546,531,328 B / sha256 `6d352d86`
+（旧清单记的是 4,533,858,304 / `3860e519`）。冻结产物 `--selftest` 现在报
+`data_integrity ok(9/9, 4.57 GB, data=2026.11)`（之前是 `FAIL … size 1: unified_db/vocabulary.db`）。
+
+⚠️ **主库为什么涨了 12.1 MB（必须查，不能当没看见）**：`page_count` 1,109,993 × 4096 与
+文件字节**逐字节吻合**，`freelist_count = 0`，`relations` / `relation_categories` 行数
+一条没变（4,940,254 / 5,156,540），表还是那 5 张 —— 结论是**回填本身**造成的：
+`related → 相关关系` 在 UTF-8 里既变长（7→12 字节）又**换了排序位置**，B-tree 索引叶子
+大面积分裂，空页散在中间所以 `freelist` 归零。**不是测试写脏了生产库**。
+
+⚠️ **挖到的坑：打包产物取决于打包机的 `PATH`。** 第一次打出来的包比 11.88 大 **711 KB**，
+`_internal` 多 **40 个文件**；其中 `ucrtbase.dll`（1,122,768 B）与
+`F:\Windows Performance Toolkit\ucrtbase.dll` **逐字节相同**（sha256 `c04daeba…`），
+而 System32 那个是 `3c600563…`。原因：PyInstaller **顺着 `PATH` 解析 DLL 依赖**，
+那个目录在 `PATH` 上 → 被判「非系统 DLL」打进包，还连带 39 个 `api-ms-win-crt-*.dll`。
+后果两层：① 不可复现；② `_internal` 在冻结程序的 DLL 搜索路径上，**外来 `ucrtbase.dll`
+会顶掉系统自带的**。修法不是往 `.spec` 加 `excludes`（那会把「本该系统提供」与
+「被 PATH 污染抓错」混为一谈），而是**打包前把这类目录从 `PATH` 剔掉**；剔掉后
+114 个文件、零 `ucrtbase` / `api-ms-win`、目录只比 11.88 多 306 B。
+⚠️ `check_runtime_deps.py` 在**带污染与不带污染两次产物上都是 16/0**（70 二进制 /
+245 导入边 / 0 缺口）—— 这 40 个文件没有造成缺依赖，**依赖守卫抓不到这个坑**，
+只能靠「体积对比 + 逐字节比对来源」。
+
+**守卫复核**：`check_msix` 85/0（原 83/2）· `check_data_pack` 72/0 ·
+`check_datacheck` 73/0 · `check_runtime_deps` 16/0 · `check_version_sync` 41/0 ·
+`check_word_payload` 603/0 · `check_relation_names` 53/0。
+
+**还剩一件（只能你做）**：真机装一遍 —— 程序包 `11.90` + 词库包 `2026.11`，装完跑
+`EtymologyRAG.exe --selftest`，`data_integrity` 应为 `ok(9/9, 4.57 GB, data=2026.11)`；
+再看词条页的关系分类下拉里是「相关关系 / 同义关系…」而不是 `related` / `synonym`。
 
 ## 6. 任务卡模板（复制用）
 
