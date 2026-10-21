@@ -263,6 +263,11 @@ MSIX 与 Inno 的取舍只有一条：**包绑签名**——`Publisher` 与证�
 （目录分别是谁的、怎么开管理员窗口、每条命令逐字解释）；
 安装/卸载脚本与九个踩过的坑见 `docs/MSIX_PACKAGING.md`。
 
+上架材料：[`docs/store/STORE_LISTING.md`](docs/store/STORE_LISTING.md)（商店文案，中英双语）·
+[`docs/PRIVACY.md`](docs/PRIVACY.md)（隐私政策，英文版 `PRIVACY.en.md`）·
+[`docs/DISCLAIMER.md`](docs/DISCLAIMER.md)（首启免责声明弹窗文案）。
+⚠️ 隐私政策里的联系邮箱还是占位符，**提交商店前必须填真实地址**。
+
 ---
 
 ## 6. 目录结构
