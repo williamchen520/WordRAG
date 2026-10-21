@@ -1,268 +1,270 @@
-# MSIX 安装手把手：目录在哪、命令行怎么开、每条命令在干什么
+# MSIX 安装：从 `D:\RAG` 开始，一步一步来
 
-> 适用 **V11.91**（2026-10-21）· 读者：**没碰过命令行的人**，或者要一步一步教别人装的人。
-> 相关文档：`INSTALL_AND_USAGE.md`（全部三条路线的总览）· `MSIX_PACKAGING.md`（打包与签名）·
+> 适用 **V11.92** · 读者：**没开过命令行的人**（或者要把步骤念给家人听的人）。
+> 相关：`INSTALL_AND_USAGE.md`（三条安装路线全景）· `MSIX_PACKAGING.md`（签名与打包）·
 > `MSIX_BUILD_GUIDE.md`（怎么把包打出来）。
 >
-> **读法**：§1–§2 讲"东西都在哪个目录、那目录是谁的"；§3 教你怎么把命令窗口打开；
-> §4–§5 把每条命令**拆成一个词一个词**解释；§6–§8 是装完确认、数据在哪、卸载。
-> 只想照抄命令 → 直接看 **§9 一页速查卡**。
+> **本文的前提**：你手上有一个文件夹，路径是 `D:\RAG`，里面躺着安装包。
+> 你不知道什么是"命令行"，也不打算知道。全文按这个前提写。
+> 想直接照做 → §11 一页速查卡；遇到陌生的词 → §1。
 
 ---
 
-## 0. 三句话说完
+## 0. 装完会发生什么：一张图
 
-1. 你要装的是**一个文件**：`EtymologyRAG_11.92.0.0_x64-withdata.msix`（891.6 MiB）。词库在这个文件里面，装完就能用。
-2. 装完**程序本体**落在 `C:\Program Files\WindowsApps\...`——那是**系统管的只读目录**，你不用进去，从开始菜单点图标就行。
-3. 你的**单词本 / 日志 / AI 配置**落在 `%LOCALAPPDATA%` 下——那是**你自己的目录**，卸载会一起清掉，所以卸载前要先导出单词本。
+```
+你现在有：  D:\RAG\EtymologyRAG_11.92.0.0_x64-withdata.msix    ← 892 MiB 的一个文件
+                        │
+                        │  双击 → 点「安装」   （或者两句命令，见 §5）
+                        ▼
+装完变成：  C:\Program Files\WindowsApps\EtymologyRAG.Desktop_<一串字母>\
+              └── EtymologyRAG\        ← 程序在这儿，4.57 GiB，含 9 个词库
+                        │
+                        ▼
+以后用法：  开始菜单搜 EtymologyRAG → 点图标 → 浏览器自动打开查词页面
+```
+
+三句要紧的：
+
+1. **装完占的是 C 盘 4.57 GiB，不是 D 盘。** 包放在 D 盘只是"从哪儿拿的"，装进去的位置由 Windows 决定（`C:\Program Files\WindowsApps`）。**C 盘请留出至少 6 GiB**（装的过程中还要临时空间）。
+2. **装完不用进任何系统目录**。日常操作就是开始菜单点图标。
+3. 你的**单词本 / 日志 / AI 配置**落在 `%LOCALAPPDATA%` 下面（§7.2），**卸载会跟着一起删**，重要的单词本先导出。
 
 ---
 
-## 1. 先把"路径"这个词讲清楚（只讲这次用得上的）
+## 1. 先弄懂三个词：路径、命令、证书
 
-Windows 里的路径，就是"从哪儿开始、一层层往里走"。看懂下面这张表，后面所有命令都能读懂。
+### 1.1 "路径"是什么
 
-| 写法 | 意思 | 例子 |
+路径 = 从哪块盘开始、一层一层走进去、最后到哪个文件。跟说快递地址一个道理：`中国 → 北京 → 海淀区 → XX 路 3 号`。
+
+`D:\RAG\EtymologyRAG_11.92.0.0_x64-withdata.msix` 一段一段读：
+
+| 这一段 | 叫什么 | 意思 |
 |---|---|---|
-| `F:\` | **盘符**，一块磁盘的最外层 | `F:\etymology-rag` |
-| `\` | 往下进一层 | `build` 里的 `windows` → `build\windows` |
-| `..` | **往回退一层** | `build\windows\..\..` 就是仓库根 |
-| `.`（或 `.\`） | 当前这一层 | `.\install_dev.ps1` = 这里面的这个脚本 |
-| 以盘符开头，如 `F:\...` | **绝对路径**：跟你站在哪无关 | `F:\etymology-rag\README.md` |
-| 不以盘符开头，如 `build\...` | **相对路径**：跟着"你当前站在哪个目录"走 | `build\windows\msix\install_dev.ps1` |
-| 路径里有空格 | **必须加引号**，否则空格会把路径断成两截 | `"C:\Program Files\WindowsApps"` |
+| `D:` | 盘符 | 你的 D 盘（第二块硬盘 / 第二个分区） |
+| `\` | 分隔符 | 往里走一层 |
+| `RAG` | 文件夹名 | D 盘里一个叫 RAG 的文件夹 |
+| `\EtymologyRAG_11.92.0.0_x64-withdata.msix` | 文件名 | 安装包本身。最后那段 `.msix` 是**扩展名**，表示"这是一个应用安装包" |
 
-⚠️ 十条"命令跑不动"里有九条是最后两行：**站错目录**（相对路径对不上）、**忘了引号**。
+三种"位置"最容易混，一次分清：
 
----
+| 说法 | 例子 | 指什么 | 你能改吗 |
+|---|---|---|---|
+| **安装包在哪** | `D:\RAG\...msix` | 你要双击的那个文件的位置 | 能（放哪都行） |
+| **装到哪去了** | `C:\Program Files\WindowsApps\...` | Windows 装进去的位置 | **不能**，系统定的 |
+| **你的数据在哪** | `%LOCALAPPDATA%\...` | 单词本、日志、AI 配置 | 不能，但能整个拷走 |
 
-## 2. 五个目录：各自是谁的、干什么的、能不能删
+**怎么拿到一个文件的准确路径**（不用手打，也就不会打错）：
 
-装这一套东西，一共只会碰到五个目录。先认识它们，后面就不会糊涂。
+- 打开那个文件夹 → **点一下窗口顶部的地址栏** → 路径变成可复制的文字 → `Ctrl+C`；
+- 或者 **Shift + 右键点那个文件** → 菜单里 **「复制为路径」** → 得到带引号的完整路径。
 
-| 代号 | 真实路径（示例） | 这是**谁的**目录 | 什么时候出现 | 能删吗 |
-|---|---|---|---|---|
-| ① 仓库 | `F:\etymology-rag` | **你的**（你解压/克隆代码的地方） | 下载代码时 | 别删，删了要重下 |
-| ② 产物 | `<仓库>\build\windows\_out\msix\` | **打包脚本**产出的 | 打完包 | 可删，删了要重打 |
-| ③ 证书 | `<仓库>\build\windows\_work\msix\devcert\` | **打包脚本**产出的 | 打完包 | **别删**，删了已装的包下次升级要重新信任 |
-| ④ 安装目录 | `C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.92.0.0_x64__<一堆字母>\` | **Windows 的**（系统安装服务写进去，只读） | 装包成功之后 | 只能通过"卸载"删 |
-| ⑤ 用户数据 | `%LOCALAPPDATA%\EtymologyRAG\`，MSIX 下多半被转到 `...\Packages\<包族名>\LocalCache\Local\EtymologyRAG\` | **你自己的**（程序运行时写） | 第一次启动之后 | 可以删，但单词本会没 |
+### 1.2 "命令行 / 终端"是什么
 
-> 你的仓库不一定在 `F:` 盘。要确认：打开那个文件夹，**点一下地址栏**，路径就变成可复制的文字（Ctrl+C）。
-
-### 2.1 ① 仓库目录长什么样（只列这次用得上的）
+就是一个**靠打字让电脑干活**的窗口，没有按钮。打开后你会看到这么一行：
 
 ```
-F:\etymology-rag\                     ← ① 仓库根，命令里的 cd 就是站到这
-├── README.md
-├── docs\                             ← 文档（就是你现在看的这份）
-│   └── INSTALL_AND_USAGE.md
-├── data\                             ← 源码模式用的词库（分发时不带，太大）
-└── build\windows\                    ← 交付层的全部脚本
-    ├── make_msix.py                  ← 打包脚本（打 .msix 用它）
-    ├── build_app.py                  ← 先冻结成 exe 用它
-    ├── msix\
-    │   ├── AppxManifest.xml.in       ← 包的"身份证"模板
-    │   ├── identity.json             ← 包名、发布者，唯一来源
-    │   └── install_dev.ps1           ← **你要跑的就是这个安装脚本**
-    ├── _out\msix\                    ← ② 打好的 .msix 放这
-    └── _work\msix\devcert\           ← ③ 自签证书放这
+PS C:\WINDOWS\system32>
 ```
 
-### 2.2 ② 产物目录：你要装的那个文件
+- `PS` = 你在 PowerShell 里（另一种老的叫 `cmd`，长得像 `C:\>`，**本文一律不用它**）；
+- `C:\WINDOWS\system32` = **你当前"站"在哪个文件夹**，它是会变的；
+- `>` 后面是光标，在那儿打字，**按回车**才执行。
 
-```
-F:\etymology-rag\build\windows\_out\msix\
-├── EtymologyRAG_11.92.0.0_x64-withdata.msix   ← 891.6 MiB，**推荐装这个**（词库在包里）
-├── EtymologyRAG_11.92.0.0_x64.msix            ← 18.7 MiB，只有程序，词库要另装
-└── EtymologyRAG_11.8x.0.0_x64.msix            ← 历史版本，可以不管
-```
+**为什么装这个包会用到它？** 只用一种情况：**要给的命令只有两句**，比点六屏向导更快、更不会点错。想完全不碰它也行——§4 是全程点鼠标，§5 是两句命令，两条路效果完全一样。
 
-文件名怎么读：`EtymologyRAG` 程序名 · `11.92.0.0` 版本 · `x64` 64 位 · `withdata` 带词库。
+### 1.3 "证书"是什么，为什么会出现"未受信任"
 
-### 2.3 ④ 安装目录：装完之后里面是什么（**实测自包内结构**）
+MSIX 包上有一道**签名**，用来回答 Windows 的两个问题："这包是谁做的？做完之后有没有被人改过？"
 
-装上之后，`Get-AppxPackage` 会告诉你一个 `InstallLocation`，它的结构是固定的：
+签名要用一张证书。证书分两种：
 
-```
-C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.92.0.0_x64__<发布者哈希>\
-├── AppxManifest.xml          ← 给 Windows 看的"身份证"（不是给你点的）
-├── AppxBlockMap.xml          ← 每个文件的校验清单
-├── AppxSignature.p7x         ← 签名，用自签那张证书签的
-├── [Content_Types].xml
-├── LICENSE.txt
-├── Assets\                   ← 开始菜单里那三个图标（png）
-├── AppxMetadata\CodeIntegrity.cat
-└── EtymologyRAG\             ← **你真正要用的东西全在这一层**
-    ├── EtymologyRAG.exe      ← 主程序（开始菜单点开的就是它）
-    ├── _internal\            ← Python 运行时 + 依赖 dll + 前端页面（114 个文件）
-    └── data\                 ← 词库（只有 -withdata 的包才有）
-        ├── DATA_VERSION.json          ← 词库清单：9 个库的字节数与 sha256
-        ├── unified_db\vocabulary.db   ← 主库，4.23 GiB，238 万词条
-        ├── cmudict.db                 ← 发音词典
-        ├── collocations.db            ← 搭配
-        ├── degree_scale.db            ← 程度级阶
-        ├── ecdict.db                  ← 英汉释义
-        ├── oewn.db                    ← Open English WordNet
-        ├── polarity.db                ← 情感极性
-        ├── word_family.db             ← 词族
-        └── wordfreq.db                ← 词频
-```
-
-记两个位置就够，加起来一共九层里的一层：
-
-- 程序：`<InstallLocation>\EtymologyRAG\EtymologyRAG.exe`
-- 词库：`<InstallLocation>\EtymologyRAG\data\unified_db\vocabulary.db`
-
-`<InstallLocation>` 那串不用背，`Get-AppxPackage` 一条命令就能问出来（§6.1）。
-
----
-
-## 3. 怎么打开命令行（Windows 上没有"命令行"图标，要这样找）
-
-### 3.1 开一个**管理员**窗口
-
-装 MSIX 自签包必须用管理员：证书要写进**机器级**的证书库，普通权限写不进去。
-
-- **Win11**：右键点「开始」按钮（或按 `Win + X`）→ 菜单里选 **「终端(管理员)」** → 弹出的确认框点「是」。
-- **Win10**：同上，菜单里叫 **「Windows PowerShell(管理员)」**。
-- 菜单里找不到？**开始菜单 → 直接输入 `powershell`** → 在「Windows PowerShell」上**右键** → **「以管理员身份运行」**。
-
-窗口标题栏会带「管理员」三个字。装完可以直接关掉它，以后用不上。
-
-### 3.2 怎么确认自己真的是管理员
-
-标题栏有「管理员」就够了。想要硬证据，敲这一行：
-
-```powershell
-whoami /groups | findstr /i "S-1-16-12288"
-```
-
-有输出 = 高完整性 = 管理员；一行都没有 = 你现在不是管理员，重开一个窗口。
-
-### 3.3 窗口里怎么操作
-
-- 提示符长这样：`PS C:\WINDOWS\system32>`。开头的 `PS` 表示"你在 PowerShell 里"，后面是**你当前站的目录**（所以它是会变的）。
-- **粘贴**：直接**右键**；或 `Ctrl + V`；或 `Ctrl + Shift + V`。
-- **执行**：回车。
-- **复制**：用鼠标选中文字，然后按 `Ctrl + C` 或回车。
-- 一条命令执行完才会出现下一个提示符。**提示符没回来 = 还在干活**（装 891 MB 的包要等一会儿），这时别重复按回车。
-
-### 3.4 ⚠️ 别用 `cmd`（黑底、`C:\>` 那个）
-
-`Add-AppxPackage`、`Import-Certificate`、`Get-AppxPackage`、`Get-ChildItem` 全是 **PowerShell 专有命令**，
-`cmd` 一个都不认识，只会回你一句「不是内部或外部命令」。这是新手最常见的一次卡壳。
-
----
-
-## 4. 安装命令：一个字一个字拆开
-
-### 4.1 第一步：站到仓库目录
-
-```powershell
-cd F:\etymology-rag
-```
-
-| 这一段 | 是什么 | 说明 |
+| | 正式证书（商店版 / 花钱买的） | 现在这个包用的**自签证书** |
 |---|---|---|
-| `cd` | change directory，进入某个目录 | 回车后提示符会变成 `PS F:\etymology-rag>`，说明站对了 |
-| `F:\etymology-rag` | **绝对路径**（从盘符开始） | 换成你自己的仓库路径。不用先敲 `F:`，`cd` 一条就切盘 |
+| 谁签的 | 权威机构；商店版由**微软**替我们重签 | 我们自己用 Windows 自带工具造的 |
+| Windows 认识它吗 | **天生认识** | **不认识**，要你先手动说一句"这张可信" |
+| 用户要做什么 | 双击就能装 | **先信任一次证书**，再装 |
+| 在哪 | —— | §4 的六屏向导 / §5 的一句命令 |
 
-回车后如果提示符**没变**，说明路径打错了（比如盘符不对），看窗口里的红字。
+所以这套流程里多出来的那一步，**不是程序有问题，是"还没买证书、还没上商店"的临时状态**。§10 讲以后从商店装会简化成什么样。
 
-### 4.2 第二步：那一行安装命令
+本机实测的现状：这个包的签名状态是"**签名完整，只差根证书没被信任**"——缺的就是"信任"这一下。
+
+---
+
+## 2. 装之前，先看清你手上有什么
+
+打开 `D:\RAG`，点窗口上方 **「查看」→ 勾选「文件扩展名」**，让文件名后面的 `.msix` / `.cer` 显示出来，然后对照下面两种。
+
+### 情况 A：文件夹里只有 1 个文件
+
+```
+D:\RAG\
+└── EtymologyRAG_11.92.0.0_x64-withdata.msix      ← 892 MiB
+```
+
+说明它有正式签名（商店下载的，或以后用买来的证书签的）。**直接看 §3，双击就行。**
+
+### 情况 B：文件夹里有 2 个文件
+
+```
+D:\RAG\
+├── EtymologyRAG_11.92.0.0_x64-withdata.msix      ← 892 MiB，程序 + 词库
+└── EtymologyRAG-dev.cer                          ← 不到 1 KB，证书
+```
+
+这是**自签包**，也就是现在这一版。先信任证书（§4 点鼠标 / §5 两句命令），再装。
+
+⚠️ **两个文件必须是一起拿到的一对。** 用了别人的 `.cer`，装的时候会报 `0x800B0109`，而且错误信息里看不出原因（§9 第一行、§12 第 1 条）。
+
+### 顺手确认你没拿错包
+
+| 文件名里带这些字样 | 大小 | 是什么 | 该装吗 |
+|---|---|---|---|
+| `_x64-withdata.msix` | **892 MiB** | 程序 + 9 个词库，开箱即用 | ✅ **装这个** |
+| `_x64.msix` | 18.7 MiB | 只有程序，词库要另装 | ❌ 装完会提示"词库未安装" |
+| `-unsigned.msix` | 17 MiB | 未签名，Windows 会拒装 | ❌ 别碰 |
+| `EtymologyRAG-Data-2026.11.exe` | 833 MiB | 词库包，给 exe 版用的 | ❌ 装 MSIX 不需要它 |
+
+看不准大小：**右键那个文件 → 属性 → 「大小」**（Windows 显示的是 MiB，所以 892 MiB 会显示成"891 MB"，是同一个东西）。
+
+---
+
+## 3. 路线甲：双击，一路点下去（情况 A 专用）
+
+1. **双击**那个 `.msix`。
+2. Windows 弹出 **「应用安装程序」** 窗口（本机已确认装了它，版本 1.29）。窗口里会写：应用名称 `EtymologyRAG`、发行者 `EtymologyRAG contributors`、版本 `11.92.0.0`。
+3. 点蓝色 **「安装」**。
+4. 等它转圈。892 MiB 要解开成 4.57 GiB，**几分钟都正常**，别关窗口。
+5. 出现 **「此产品已安装」** 和蓝色 **「打开」** → 点「打开」→ 浏览器自动打开查词页面。
+
+完事，一个字都不用打。
+
+> 如果第 2 步什么都没弹，或者弹的是「此应用包未受信任」——那说明手上这个是情况 B 的自签包，去 §4。
+
+---
+
+## 4. 路线乙：双击信任证书 + 双击安装（情况 B，全程鼠标）
+
+### 4.1 第一步：打开证书文件
+
+**双击** `D:\RAG\EtymologyRAG-dev.cer`。
+
+- 如果先弹一个 **「打开文件 - 安全警告」**（文件是从网上下的 / U 盘来的会有），点 **「打开」**；
+- 接着出现一个标题叫 **「证书」** 的小窗口，里面写着 `颁发给: EtymologyRAG contributors`、`颁发者: EtymologyRAG contributors`。
+  两行一模一样是**正常**的——自己给自己签的证书就是这样。
+
+### 4.2 第二步：点「安装证书…」，走六屏向导
+
+在「证书」窗口的下方点 **「安装证书…」** → 弹出 **「证书导入向导」**。
+
+六屏里只认两个关键词：**本地计算机**、**受信任人**。
+
+| 第几屏 | 屏幕上写什么 | 你怎么点 |
+|---|---|---|
+| ① 欢迎 | 「欢迎使用证书导入向导」，底部有「存储位置」两行单选 | 选 **「本地计算机」**（**不要**选"当前用户"）→ **「下一步」** |
+| — | **「你要允许此应用对你的设备进行更改吗？」**（蓝底系统弹窗） | 点 **「是」**。这一步要管理员账号，没有就过不去 |
+| ② 要导入的文件 | 文件名已经填好 | 直接 **「下一步」** |
+| ③ 证书存储 | 「自动选择证书存储」/「将所有证书都放入下列存储」 | 选 **「将所有证书都放入下列存储」** → 点 **「浏览…」** |
+| ④ 选择证书存储 | 一长串文件夹名字 | 找到并选中 **「受信任人」**（英文 Trusted People）→ **「确定」** |
+| ⑤ 正在完成… | 最后确认 | **「完成」** |
+| — | 「导入成功」 | 「确定」，然后把窗口都关掉 |
+
+**为什么必须选"本地计算机"**：MSIX 判断"这个包受不受信任"是**整台机器**一起判的。放进"当前用户"的柜子，装的那一刻照样报未受信任——这是最常见的白走一趟。
+
+**为什么是"受信任人"而不是"受信任的根证书颁发机构"**：旁加载自签应用，微软指定的位置就是「受信任人」。「根」那个柜子是给权威机构根证书用的，不该塞自签证书。
+
+> 不同 Windows 版本的向导文字会略有差别。抓住两处就够：**①本地计算机 ②受信任人**。看到"密码"这一屏，说明你选的不是 `.cer` 而是 `.pfx` 之类的另一种文件——本流程没有这种文件。
+
+### 4.3 第三步：装
+
+回到 `D:\RAG`，**双击** `.msix` → 「应用安装程序」窗口 → **「安装」** → 等 → **「打开」**。
+
+跟 §3 完全一样。证书那一关已经过了，这次不会再说不受信任。
+
+### 4.4 如果双击没反应
+
+有些被精简/清理过的系统把 `.msix` 的"双击打开"关联删掉了（本机这个关联是**每个用户单独记**的，清理软件会动它）。表现：双击一下，什么也没发生。
+
+先试右键：**右键 `.msix` → 有没有「安装」**。有就点它。没有就走 §5 的两句命令——比去找关联恢复快得多。
+
+---
+
+## 5. 路线丙：只有两句命令（会打字的话，这条最稳）
+
+### 5.1 为什么推荐这条
+
+- 只有**两句**，能复制粘贴，不会在"选择证书存储"那一屏选错柜子；
+- 两句都写**完整路径**（`D:\` 开头），所以**不需要先切换目录**。
+  这一点特别说明：网上大量教程的第一步是 `cd 某个目录`，而你不知道自己"站"在哪，就会一直报"找不到路径"。**这里没有 `cd`。**
+
+### 5.2 打开一个管理员窗口
+
+| 系统 | 怎么点 |
+|---|---|
+| Win11 / Win10 通用 | 按 **`Win + X`** → 点 **「终端(管理员)」**（较老的 Win10 叫 **「Windows PowerShell(管理员)」**）→ 弹窗点 **「是」** |
+| 备用 | 开始菜单 → 直接敲 `powershell` → 在「Windows PowerShell」上**右键** → **「以管理员身份运行」** |
+
+**确认自己真的是管理员**：标题栏带「管理员」三个字就够了。要硬证据就敲这行：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build\windows\msix\install_dev.ps1
+whoami /groups | findstr S-1-16-12288
 ```
+
+有输出 = 是管理员；一行都没有 = 不是，重开一个窗口。
+
+> ⚠️ 别用黑底的 `cmd`（提示符是 `C:\>`）。`Import-Certificate`、`Add-AppxPackage` 都是 PowerShell 专有命令，`cmd` 一个都不认识，只会回你「不是内部或外部命令」。
+
+### 5.3 第一句：把证书放进"受信任人"
+
+```powershell
+Import-Certificate -FilePath "D:\RAG\EtymologyRAG-dev.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+```
+
+一个字一个字拆：
 
 | 这一段 | 是什么 | 少了它会怎样 |
 |---|---|---|
-| `powershell` | 启动**一个新的** PowerShell 进程 | 直接敲脚本名也行，但那样 `-ExecutionPolicy` 就带不上了 |
-| `-ExecutionPolicy Bypass` | **只对这个新窗口生效**：允许跑脚本 | 报「无法加载文件 …install_dev.ps1，因为在此系统上禁止运行脚本」（系统默认禁止运行 .ps1） |
-| `-File` | 告诉它"后面那串是一个脚本文件"，不是一条命令 | 它会把路径当成命令去执行，报「无法将 … 识别为 cmdlet」 |
-| `build\windows\msix\install_dev.ps1` | 脚本文件路径，**相对你当前站的目录** | 站错目录 → 报「找不到路径」。这就是 §1 那张表最后两行的意义 |
+| `Import-Certificate` | **导入证书**这个动作 | —— |
+| `-FilePath` | 参数名：要导入哪个文件 | 它不知道拿哪个 |
+| `"D:\RAG\EtymologyRAG-dev.cer"` | **证书文件的完整路径**（就是 §1.1 那种写法，只是把文件名换成 `.cer`） | 报「找不到路径」——九成是盘符或文件夹名打错 |
+| `-CertStoreLocation` | 参数名：放进哪个柜子 | —— |
+| `Cert:\LocalMachine\TrustedPeople` | 柜子的地址。`Cert:` 是**证书库的"盘符"**（证书库也是一块可以浏览的盘，跟 `C:` 一个道理）；`LocalMachine` = **这台机器的**（不是某个用户的）；`TrustedPeople` = **受信任人** | 放错柜子 = 等于没放，装的时候照样报未受信任 |
 
-两点要说清：
+**不会打路径怎么办**（零基础最稳的办法）：把这句打到 `-FilePath "` 就停下，然后**从资源管理器把那个 `.cer` 拖进这个窗口**——路径会自动补全、还带引号。一个字母都不会错。
 
-- `Bypass` **不改你机器上的任何设置**。它是"这一条命令、这一次"的豁免。永久改那是 `Set-ExecutionPolicy`，我们不那么干。
-- 这一行里**唯一跟着你站哪走**的，就是 `build\...` 那一段。脚本内部用 `$PSScriptRoot` 自己算出仓库根（往上三层），所以它不看你站在哪。
+回车后正常回给你一小段摘要：
 
-### 4.3 不想先 `cd`：用绝对路径（推荐给"复制粘贴党"）
-
-```powershell
-powershell -ExecutionPolicy Bypass -File "F:\etymology-rag\build\windows\msix\install_dev.ps1"
+```
+Thumbprint                                Subject
+----------                                -------
+C297929C6A6737454867DF53889308D18CA2D3B0  CN=EtymologyRAG contributors
 ```
 
-加引号是为了以后路径里有空格也不会断（比如放在 `D:\我的 项目\`）。
+看到 `CN=EtymologyRAG contributors` 就算成了。
 
-### 4.4 想指定装哪个包 / 用哪张证书
+### 5.4 第二句：装
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build\windows\msix\install_dev.ps1 `
-  -Package build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata.msix
+Add-AppxPackage -Path "D:\RAG\EtymologyRAG_11.92.0.0_x64-withdata.msix"
 ```
 
 | 这一段 | 是什么 |
 |---|---|
-| 行尾的 `` ` `` （反引号） | PowerShell 的"这一行还没写完，下一行接着"。粘成一行、去掉反引号效果一样 |
-| `-Package <路径>` | **脚本自己的参数**（不是 `powershell` 的），对应 `install_dev.ps1` 第 33–36 行的 `param()` |
-| `-Cert <路径>` | 同上，指定用哪张 `.cer` |
+| `Add-AppxPackage` | **安装一个应用包**（Windows 自带命令，跟我们程序无关） |
+| `-Path` | 参数名：要装哪个文件 |
+| `"D:\RAG\EtymologyRAG_11.92.0.0_x64-withdata.msix"` | **安装包的完整路径**。养成加引号的习惯——路径里万一有空格（`D:\我的 项目\`）也不会断成两截 |
 
-⚠️ **不指定 `-Package` 时，脚本挑的是 `_out\msix` 下"最新修改"的那个 `.msix`**（会排除 `-unsigned`）。
-现在最新的是 `-withdata`，所以默认就是对的。但如果你之后**又重打了那个 18.7 MiB 的包**，被挑中的就换成它了——
-症状是"装上了，但一启动说没词库"。想稳就显式写 `-Package`。
+回车后：**没有进度条，光标就停在那儿**，这是正常的。它背后在干四件事：校验签名 → 解包 → 把 4.57 GiB 写进 `C:\Program Files\WindowsApps\...` → 注册开始菜单图标。
 
----
+**892 MiB 的包，等 1～5 分钟都正常**，期间别关窗口、别重复按回车。
 
-## 5. 脚本内部真正干的两件事（每条也拆开）
+**成功的样子**：光标回到下一行等你输入，**没有任何红字**。PowerShell 的规矩是"没消息就是好消息"。
 
-窗口里你会先看到它打印「包：」「证书：」两行，然后是两个步骤。
+这两句**不需要** `-Force`，也**不要**加 `-AllowUnsigned`（那是未签名包用的，加了等于绕过签名检查）。
 
-### 5.1 第 [1/2] 步：把证书的**公钥**放进"受信任人"
-
-```powershell
-Import-Certificate -FilePath build\windows\_work\msix\devcert\EtymologyRAG-dev.cer `
-  -CertStoreLocation Cert:\LocalMachine\TrustedPeople
-```
-
-| 这一段 | 是什么 | 为什么 |
-|---|---|---|
-| `Import-Certificate` | 把一个证书**文件**装进 Windows 的证书库 | 不装，Windows 就认为这个包是"未受信任"的，安装会被拒 |
-| `-FilePath ...EtymologyRAG-dev.cer` | 证书文件，920 字节 | `.cer` 里**只有公钥**。验签只需要公钥 |
-| `-CertStoreLocation` | 装到哪个"柜子" | —— |
-| `Cert:\LocalMachine\TrustedPeople` | 看起来像路径，**它确实是路径**，只是"盘符"是 `Cert:` | PowerShell 把证书库也做成了一块盘，跟 `C:` 一样可以 `Get-ChildItem` 浏览 |
-| └ `LocalMachine` | **本机**（这一台机器上所有用户共用） | 所以要管理员。改成 `CurrentUser` 就只对你这个账户生效 |
-| └ `TrustedPeople` | "受信任人"这个柜子 | 旁加载自签包，微软给的标准做法就放这里（`受信任的根证书颁发机构` 是给 CA 根用的，别放） |
-
-私钥始终留在打包那台机器的当前用户证书库里，**不进包、不进仓库**（仓库的 `.gitignore` 挡着 `dbkey.hex` 与 `build\private\`）。
-
-### 5.2 第 [2/2] 步：把包交给系统的"应用部署服务"
-
-```powershell
-Add-AppxPackage -Path build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata.msix
-```
-
-- 它干的事：**校验签名 → 解包 → 把文件写进 `C:\Program Files\WindowsApps\...` → 注册开始菜单图标 + 注册命令别名**。
-- `-Path` 后面就是那个 891.6 MiB 的文件。
-- **这一步会慢**：891.6 MiB 要解开成 4.57 GiB。半分钟到几分钟都正常，`-withdata` 尤其别以为卡死。
-- 这里**不需要** `-Force`，也不需要 `-AllowUnsigned`（那是给未签名包的，见 `INSTALL_AND_USAGE.md` §1.4）。
-
-### 5.3 装完脚本会自己核对
-
-```powershell
-Get-AppxPackage -Name EtymologyRAG.Desktop
-```
-
-- `-Name` 用的是**包名** `EtymologyRAG.Desktop`（`build\windows\msix\identity.json` 里的 `"name"`），
-  不是开始菜单上显示的 `EtymologyRAG`。少写 `.Desktop` 就查不到，会误以为没装上。
-- 脚本拿到结果还会再判一次空，查不到直接报错 —— 所以它说「装好了」，就是真装上了。
-
----
-
-## 6. 装完怎么确认（三条命令 + 输出怎么读）
-
-### 6.1 装没装、什么版本、装在哪
+### 5.5 顺手确认一句
 
 ```powershell
 Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocation
@@ -270,24 +272,76 @@ Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocat
 
 | 这一段 | 是什么 |
 |---|---|
-| `Get-AppxPackage EtymologyRAG.Desktop` | 从"已安装应用"清单里挑出这个包 |
-| `\|`（竖线，管道） | 把左边**查到的结果**交给右边去处理 |
-| `Select-Object Name, Version, InstallLocation` | 只显示这三列，别的一堆噪音砍掉 |
+| `Get-AppxPackage EtymologyRAG.Desktop` | 从"已安装的应用"清单里挑出这个包。`EtymologyRAG.Desktop` 是**包名**（内部名字，不是开始菜单上显示的 `EtymologyRAG`）。少写 `.Desktop` 就查不到，会误以为没装上 |
+| `\|` | 竖线，把左边的**结果**交给右边处理 |
+| `Select-Object Name, Version, InstallLocation` | 只显示这三列，其它噪音砍掉 |
 
-期望看到（`InstallLocation` 那串每台机器不同，正常）：
+期望看到：
 
 ```
-Name              Version    InstallLocation
-----              -------    ---------------
-EtymologyRAG.Desktop 11.92.0.0 C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.92.0.0_x64__xxxxxxxx
+Name                  Version    InstallLocation
+----                  -------    ---------------
+EtymologyRAG.Desktop  11.92.0.0  C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.92.0.0_x64__xxxxxxxx
 ```
 
-### 6.2 `WindowsApps` 那个目录为什么"点不进去"
+`InstallLocation` 末尾那串字母是由发布者名字算出来的，每台机器都一样，不用管。
 
-你双击 `C:\Program Files\WindowsApps` 大概率会弹**「你当前无权访问该文件夹」**——**这不是装失败**。
-那个目录的属主是 `NT SERVICE\TrustedInstaller`，默认 ACL 不给普通账户浏览，这是系统的设计（防止程序被随手改掉，改了签名就废了）。
+---
 
-想看里面有什么，用**只读**命令看，别去改权限：
+## 6. 装完怎么用
+
+### 6.1 三种启动方式，效果一样
+
+1. **开始菜单**：按 `Win` 键 → 敲 `EtymologyRAG` → 点图标（最省事）。
+2. **任意窗口里敲名字**：
+
+   ```powershell
+   EtymologyRAG.exe
+   ```
+
+   为什么敲个名字就能跑：装包时清单里注册了"命令别名"，系统在
+   `%LOCALAPPDATA%\Microsoft\WindowsApps\` 放了一个 0 字节的"门牌"，那个目录本来就在系统的搜索路径里。
+
+   > 别用 `where EtymologyRAG.exe` 查——在 PowerShell 里 `where` 是另一个命令的别名，会报「缺少参数」。
+   > 要查就写 `Get-Command EtymologyRAG.exe`。
+
+3. **固定到任务栏**：开始菜单里右键图标 → 「固定到任务栏」。
+
+### 6.2 启动后会发生什么
+
+**默认浏览器自动打开** `http://127.0.0.1:5099/`（5099 被别的程序占了就依次试 5100、5101…）。
+
+浏览器没自动开？自己开浏览器，地址栏输入 `http://127.0.0.1:5099/` 回车，一样能用。
+已经开着一份时再点图标**不会起第二份**，而是把浏览器送到正跑着的那一份。
+
+想自己控制：`EtymologyRAG.exe --port 5200`（换端口）、`EtymologyRAG.exe --no-browser`（不自动开浏览器）。
+
+---
+
+## 7. 三个位置：程序、词库、你的数据
+
+### 7.1 程序与词库：`C:\Program Files\WindowsApps\...`（系统管的，**别进去**）
+
+```
+C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.92.0.0_x64__<一串字母>\
+├── AppxManifest.xml        ← 给 Windows 看的"身份证"
+├── AppxSignature.p7x       ← 签名（用 §4/§5 信任的那张证书签的）
+├── Assets\                 ← 开始菜单里那个图标
+└── EtymologyRAG\           ← 你要用的东西全在这一层
+    ├── EtymologyRAG.exe    ← 主程序（开始菜单点开的就是它）
+    ├── _internal\          ← Python 运行时 + 网页界面（114 个文件）
+    └── data\               ← 9 个词库（只有 -withdata 的包才有）
+        ├── DATA_VERSION.json          ← 词库清单：版本、字节数、校验值
+        ├── unified_db\vocabulary.db   ← 主库 4.23 GiB，238 万词条
+        ├── ecdict.db  oewn.db  cmudict.db  collocations.db
+        ├── degree_scale.db  polarity.db  word_family.db  wordfreq.db
+        └── ...
+```
+
+**双击 `C:\Program Files\WindowsApps` 会弹「你当前无权访问该文件夹」——这不是装失败。**
+那个目录归系统管、只读，是为了防止程序被随手改掉（改了就签名失效）。你不需要进去，也不需要改权限。
+
+真要只看一眼（只读，不改任何东西）：
 
 ```powershell
 Get-ChildItem "$((Get-AppxPackage EtymologyRAG.Desktop).InstallLocation)\EtymologyRAG"
@@ -295,205 +349,202 @@ Get-ChildItem "$((Get-AppxPackage EtymologyRAG.Desktop).InstallLocation)\Etymolo
 
 | 这一段 | 是什么 |
 |---|---|
-| `( ... )` | 先把括号里的命令跑完，得到一个"包对象" |
-| `.InstallLocation` | 取这个对象的 `InstallLocation` 属性（就是 §2.3 那个 `<InstallLocation>`） |
-| `"..."` 里的 `\EtymologyRAG` | 再往下走一层，进主程序那一层 |
+| `( ... )` | 先把括号里跑完，得到一个"包对象" |
+| `.InstallLocation` | 取它的安装位置（就是上面那串完整路径） |
+| 后面接 `\EtymologyRAG` | 再往下走一层，到主程序那一层 |
 
-应该看到三样：`EtymologyRAG.exe`、`_internal`、`data`（装的是 `-withdata` 才有 `data`）。
+应该看到三样：`EtymologyRAG.exe`、`_internal`、`data`。
 
-### 6.3 怎么启动
+### 7.2 你的数据：`%LOCALAPPDATA%` 下面
 
-三种，效果一样：
-
-1. **开始菜单**搜 `EtymologyRAG` → 点图标（最省事）。
-2. **任意终端**里敲：
-
-   ```powershell
-   EtymologyRAG.exe
-   ```
-
-   为什么敲个名字就能跑？装包时清单里注册了**命令别名**（`appExecutionAlias`），系统在
-   `%LOCALAPPDATA%\Microsoft\WindowsApps\` 放了一个 0 字节的"门牌"，那个目录默认在 `PATH` 上。
-   想知道门牌在哪：
-
-   ```powershell
-   Get-Command EtymologyRAG.exe
-   ```
-
-   > ⚠️ 别用 `where EtymologyRAG.exe`：在 PowerShell 里 `where` 是 `Where-Object` 的别名，
-   > 会报「缺少参数」。要用就写全 `where.exe EtymologyRAG.exe`。
-
-3. 开始菜单 → 右键图标 → **固定到任务栏**，以后一键开。
-
-启动后**默认浏览器自动打开** `http://127.0.0.1:5099/`（被别的程序占了就往 5100、5101 找，最多到 5199）。
-**已经开着一份时再点图标不会起第二份**，而是把浏览器送到已经跑着的那一份。
-
-想手动控制：`EtymologyRAG.exe --port 5100`、`EtymologyRAG.exe --no-browser`。
-
----
-
-## 7. 你的数据写在哪（MSIX 的"重定向"）
-
-### 7.1 一句话
-
-程序内部写的还是 `%LOCALAPPDATA%\EtymologyRAG\...`，但 **MSIX 打包的软件在"写"的时候，系统会把它换成包自己的目录**。
-所以：**读**的时候两边合在一起看，**写**的时候落进包的 `LocalCache`。程序自己感觉不到，功能不受影响。
+单词本、日志、AI 配置（`ai.json`）都在这里。**MSIX 打包的程序写文件时，系统会把落点换成包自己的目录**（这叫"写入重定向"，是 MSIX 的标准行为）：
 
 ```
-程序以为它在写：   %LOCALAPPDATA%\EtymologyRAG\logs\console.log
-                              │
-                              │  MSIX 打包应用的写入被系统替换
-                              ▼
-文件实际落在：     %LOCALAPPDATA%\Packages\EtymologyRAG.Desktop_<发布者哈希>\
-                     └── LocalCache\Local\EtymologyRAG\logs\console.log
+程序以为它在写：  %LOCALAPPDATA%\EtymologyRAG\logs\console.log
+                            │  系统替换写入位置
+                            ▼
+实际落在：        %LOCALAPPDATA%\Packages\EtymologyRAG.Desktop_<一串字母>\
+                    └── LocalCache\Local\EtymologyRAG\logs\console.log
 ```
 
-### 7.2 不用猜，一条命令问出包族名
+程序自己感觉不到差别，功能不受影响。**代价是**：MSIX 版和你以前用 exe 版装的，单词本不互通。
 
-```powershell
-$p = (Get-AppxPackage EtymologyRAG.Desktop).PackageFamilyName
-```
+**用资源管理器看它（不用命令行）**：地址栏输入 `%LOCALAPPDATA%` 回车 → 进 `Packages` → 进 `EtymologyRAG.Desktop_...` → `LocalCache` → `Local` → `EtymologyRAG`。
 
-`$p` 就是 `EtymologyRAG.Desktop_<发布者哈希>` 这一串（`$` 开头的是"起个名字存起来"，后面可以直接用）。
+> `%LOCALAPPDATA%` 是个"代字号"，不是真叫这个名字的文件夹。实际是 `C:\Users\<你的用户名>\AppData\Local`。
+> 为什么不用 `%APPDATA%`：那个是"漫游"目录，公司域账户会把它同步到服务器，几个 GB 的东西不该跟着同步。
 
-### 7.3 日志到底落在哪一个（两个候选各查一次）
-
-```powershell
-Test-Path "$env:LOCALAPPDATA\Packages\$p\LocalCache\Local\EtymologyRAG\logs\console.log"
-Test-Path "$env:LOCALAPPDATA\EtymologyRAG\logs\console.log"
-```
-
-哪一行回 `True`，日志就在那边。然后直接打开那个文件夹：
-
-```powershell
-explorer "$env:LOCALAPPDATA\Packages\$p\LocalCache\Local\EtymologyRAG\logs"
-```
-
-- `$env:LOCALAPPDATA` 就是"**变量版**的目录"，和 `%LOCALAPPDATA%` 是一回事，只是 PowerShell 里这么写。
-  想看它到底指哪：
-
-  ```powershell
-  $env:LOCALAPPDATA
-  ```
-
-- `Test-Path` = "这个路径存不存在"，回 `True` / `False`，不会改任何东西。
-
-### 7.4 最省事的办法：让程序自己说
+### 7.3 让程序自己汇报位置
 
 ```powershell
 EtymologyRAG.exe --selftest
 ```
 
-⚠️ 这是 **GUI 版（没有控制台）**，输出**不进终端**，它写进日志文件。所以顺序是：先按 §7.3 找到 `console.log`，再看里面这两行：
+⚠️ 这是**没有黑窗口的 GUI 版**，它打印的内容**不会出现在你敲命令的这个窗口里**，而是写进日志文件。
+所以顺序是：先按 §7.2 找到 `console.log` → 用记事本打开 → 看最后 40 行。里面这四行是验收标准：
 
 ```
-user_dir                   ...
-log_dir                    ...
+data_source        found
+data_candidates    <程序目录>\data | ...        ← 第一项必须是程序目录
+data_integrity     ok(9/9, 4.57 GB, data=2026.11)
+DATA_DIR_OK        OK
 ```
 
-这两行是程序**自己认为**的位置。注意：既然是"写入被系统替换"，`user_dir` 打印的可能仍是老路径（`%LOCALAPPDATA%\EtymologyRAG`），
-而文件物理上躺在 `LocalCache` 里——这正是"虚拟化对程序透明"的正常表现，不是 bug。
-
-### 7.5 `%LOCALAPPDATA%` 是什么
-
-- 它是**代字号**，不是一个真叫 `%LOCALAPPDATA%` 的文件夹。实际展开是 `C:\Users\<你的用户名>\AppData\Local`。
-- 为什么用它、不用 `%APPDATA%`：`%APPDATA%` 是"漫游"目录，域账户会把它同步到服务器——
-  4.5 GB 词库和日志不该跟着同步（`web_service/paths.py` 第 33–37 行写明了这个理由）。
-- 在资源管理器里看它：**地址栏直接输入 `%LOCALAPPDATA%` 回车**。`AppData` 默认是隐藏的，不要去"显示隐藏文件"里翻。
-
-### 7.6 这条**还没在真机上验证过**
-
-写入重定向是 MSIX 的标准行为，本项目也按这个形状做过模拟量测（`tests/measure_sandbox_paths.py`，10/0 全过），
-但**还没有在真正装好的包上跑过**。你装的时候如果发现落点跟 §7.1 不一样，请告诉我，我把这一节改成实测结论。
+> §7.2 这条"重定向"目前**还没在真机上装过验证**（本机没有管理员权限、也没开开发人员模式）。
+> 你装完如果发现落点跟这里写的不一样，告诉我，我改成实测结论。
 
 ---
 
-## 8. 卸载 / 撤销信任 / 彻底清干净
+## 8. 卸载 / 撤销信任 / 残留
 
-### 8.1 卸载
+### 8.1 卸载（图形界面最省事）
+
+**设置 → 应用 → 应用和功能**（Win11：设置 → 应用 → 已安装的应用）→ 找到 `EtymologyRAG` → 点它 / 点右侧「…」→ **「卸载」**。
+
+或者一句命令：
 
 ```powershell
 Get-AppxPackage EtymologyRAG.Desktop | Remove-AppxPackage
 ```
 
-| 这一段 | 是什么 |
-|---|---|
-| `Get-AppxPackage EtymologyRAG.Desktop` | 找到这个包 |
-| `\|` | 把包**对象**交给右边 |
-| `Remove-AppxPackage` | 卸载。它要的是"包对象"或"包全名"，直接给 `EtymologyRAG.Desktop` 会说不认识——所以要写成管道 |
+`-withdata` 卸载后**那 4.57 GiB 跟着一起消失**——这是"词库进包"换来的实际好处
+（旧的"程序进包、词库另装"装法，卸载会在用户目录里剩 4.57 GiB）。
 
-`-withdata` 卸载后，**那 4.57 GiB 词库跟着一起消失**（这是"词库进包"换来的实际好处：
-旧的"程序进包、词库另装"装法，卸载会剩 4.57 GiB 在用户目录）。
+⚠️ **§7.2 那个 `LocalCache` 也会一起删**，里面是你的单词本。
+**卸载前先导出**：右栏「单词本」→ 导出；或者把 `vocab_user.db` 整个拷到别处。
 
-⚠️ **但 §7.1 那个 `LocalCache` 也会跟着删**——里面是你的单词本和日志。
-**卸载前先导出单词本**：右栏「单词本」→ 导出；或者直接把 `vocab_user.db` 拷走。
-
-### 8.2 撤销信任（可选）
+### 8.2 撤销信任（平时不用管）
 
 ```powershell
-Get-ChildItem Cert:\LocalMachine\TrustedPeople |
-  Where-Object Subject -like '*EtymologyRAG*' | Remove-Item
+Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -like '*EtymologyRAG*' | Remove-Item
 ```
 
-- `Cert:` 又是那块"证书盘"；`Get-ChildItem` 列出"受信任人"里的所有证书；
-- `Where-Object Subject -like '*EtymologyRAG*'` 只挑主题里带 EtymologyRAG 的那一张；
-- `Remove-Item` 删掉。
+撤销后**已装好的程序照常能跑**，只是下次再装/升级之前要重新信任一次。所以别没事去删它。
 
-撤销之后**已装好的程序照常能跑**，只是下次装包/升级前得重新信任一次。
-
-### 8.3 可能剩下的残留
+### 8.3 可能剩下的东西
 
 | 残留 | 什么时候留下 | 怎么清 |
 |---|---|---|
-| `%LOCALAPPDATA%\EtymologyRAG\`（可能含 4.57 GiB 的 `data\`） | 装过**不含词库**的 `-x64.msix`，或装过 exe 版 | 确认没有 MSIX 正在用它之后手动删 |
-| `%LOCALAPPDATA%\Programs\EtymologyRAG\` | 装过 Inno 的两个 exe | 控制面板 → 卸载程序 |
-| `build\windows\_out\` 里的旧版 `.msix` | 每次重打包 | 可删，不影响运行 |
-| `build\windows\_work\msix\devcert\` | 打包时生成 | **别删**，删了下次升级要重新信任一次 |
+| `%LOCALAPPDATA%\EtymologyRAG\`（可能含 4.57 GiB 词库） | 装过 18.7 MiB 那个包，或装过 exe 版 | 确认没有程序在跑，手动删 |
+| `%LOCALAPPDATA%\Programs\EtymologyRAG\` | 装过 Inno 的那两个 exe | 控制面板 → 卸载程序 |
+| `D:\RAG` 里的安装包和 `.cer` | —— | 装完可以删，也可以留着备查 |
 
 ---
 
-## 9. 一页速查卡（照抄即可）
+## 9. 出了问题：按你会看到的原话查
+
+| 你会看到的 | 原因 | 怎么办 |
+|---|---|---|
+| 「此应用包未受信任」/ 错误码 `0x800B0109` | 证书没进"受信任人"；或进了"当前用户"的柜子；或信任的是**另一张同名证书** | 重做 §4 或 §5.3。还不行就用 §5.3 那句命令（它一定落在机器级柜子），别用向导 |
+| 双击 `.msix` 什么都没发生 | 这台机器的 `.msix` 关联被精简了（每个用户单独记，清理软件会动） | 走 §5 的两句命令；或右键看有没有「安装」 |
+| 「无法打开此应用包」/ `0x80073CF3` | 包与系统架构不符（32 位系统装 x64 包） | 确认是 64 位 Windows |
+| 提示要在「开发者选项」里启用**旁加载**或**开发人员模式** | 系统把旁加载关了 | Win10：设置 → 更新和安全 → 开发者选项；Win11：设置 → 系统 → 开发者选项 → 选「旁加载应用」（或「开发人员模式」）→ 再装一次 |
+| 「此产品已安装」 | 已经装过了 | 想重装先卸载（§8.1） |
+| 装完启动提示「词库未安装」 | 装的是 18.7 MiB 那个 `_x64.msix` | 卸载后改装 892 MiB 的 `-withdata` |
+| 装到一半说磁盘空间不足 | C 盘不够 | 需要 **≥ 6 GiB** 空闲（最终 4.57 GiB + 安装临时空间） |
+| 点图标没反应 / 浏览器没开 | 端口被占，或拉起浏览器失败 | 手动开浏览器访问 `http://127.0.0.1:5099/`；不行就 `EtymologyRAG.exe --port 5200` |
+| 弹「启动超时」，但浏览器里其实能用 | 已知瑕疵：拉起浏览器失败会被重试到 25 秒才报超时，服务其实早起来了 | 忽略它，浏览器能用就行。下一版修 |
+| 「无法加载文件 …install_dev.ps1，因为在此系统上禁止运行脚本」 | 你在跑仓库里那个打包机脚本，跟安装无关 | 你不用那个脚本，用 §5 的两句命令 |
+
+---
+
+## 10. 以后从商店装，会简单成什么样
+
+你说得对：**上了微软商店之后，用户点一下、什么都不用管**。原因不是"商店发证书给我们"，而是
+**商店用微软自己的证书替我们重签这个包**——而微软的根证书是每台 Windows 天生就信任的。
+
+| | 现在（自签证书） | 商店版 |
+|---|---|---|
+| 用户拿到什么 | 一个 `.msix` + 一个 `.cer` | 商店页面上的「获取」按钮 |
+| 要信任证书吗 | **要**（§4 六屏 / §5 一句） | **不要** |
+| 要碰命令行吗 | 图形界面路线可以完全不碰 | 完全不碰 |
+| 谁签名 | 我们的自签证书（Windows 不认识） | 微软（Windows 天生认识） |
+| 下载多大 | 892 MiB | 一样 892 MiB（词库在包里） |
+| 更新 | 手动下新包 | 商店自动更新 |
+| SmartScreen 警告 | 有 | 没有 |
+
+所以 §4 和 §5 这两条路，是**"还没上商店、也还没买代码签名证书"期间的一次性麻烦**，不是产品的最终形态。
+
+⚠️ 一句实话：**买代码签名证书也不等于有商店那种体验**。2024 年起 OV/EV 证书都不再有"装上就立刻放行"的待遇，
+SmartScreen 看的是"这个发布者被多少人装过"（声誉）。商店那层信任是微软自己给的，买不到。
+
+---
+
+## 11. 一页速查卡
+
+```
+① 看清手上有什么
+   D:\RAG\ 里是 .msix + .cer  → 自签包，先信任证书
+   D:\RAG\ 里只有 .msix       → 双击直接装
+   认准 892 MiB 的 -withdata
+
+② 图形界面路线（不碰命令行）
+   双击 .cer →「安装证书…」→ 本地计算机 → UAC 点「是」
+            → 将所有证书都放入下列存储 → 浏览 → 受信任人 → 完成
+   双击 .msix →「安装」→ 等 →「打开」
+
+③ 命令行路线（两句，不用 cd）
+   Win+X → 终端(管理员)
+   Import-Certificate -FilePath "D:\RAG\EtymologyRAG-dev.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+   Add-AppxPackage -Path "D:\RAG\EtymologyRAG_11.92.0.0_x64-withdata.msix"
+
+④ 确认
+   Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocation
+
+⑤ 启动
+   开始菜单搜 EtymologyRAG
+
+⑥ 卸载（卸载前先导出单词本）
+   设置 → 应用 → 应用和功能 → EtymologyRAG → 卸载
+```
+
+---
+
+## 12. 给"要准备这个文件夹的人"（打包 / 发货方）
+
+一个能直接发给别人的文件夹应该长这样（两个文件**必须配套**）：
+
+```
+D:\RAG\
+├── EtymologyRAG_11.92.0.0_x64-withdata.msix     934,924,470 B，sha256 c13c1afa…
+└── EtymologyRAG-dev.cer                         920 B，指纹 C297929C…
+```
+
+- `.msix` 取自 `build\windows\_out\msix\`（带 `-withdata` 的那个）；
+- `.cer` 现在由 `make_msix.py` **自动复制一份**到同一个产物目录，源头是
+  `build\windows\_work\msix\devcert\EtymologyRAG-dev.cer`。**只发公钥，私钥永远不出这台机器的用户证书库。**
+
+配套性怎么验（两行的输出必须**完全一样**）：
 
 ```powershell
-# ① 管理员窗口：Win+X → 「终端(管理员)」/「Windows PowerShell(管理员)」
-cd F:\etymology-rag
-powershell -ExecutionPolicy Bypass -File build\windows\msix\install_dev.ps1
-
-# ② 确认装上了
-Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocation
-
-# ③ 启动：开始菜单搜 EtymologyRAG；或在任意终端敲
-EtymologyRAG.exe
-
-# ④ 自检（输出进日志，不进终端）
-EtymologyRAG.exe --selftest
-$p = (Get-AppxPackage EtymologyRAG.Desktop).PackageFamilyName
-Get-Content "$env:LOCALAPPDATA\Packages\$p\LocalCache\Local\EtymologyRAG\logs\console.log" -Tail 40
-
-# ⑤ 卸载（卸载前先导出单词本）
-Get-AppxPackage EtymologyRAG.Desktop | Remove-AppxPackage
+(Get-AuthenticodeSignature "D:\RAG\EtymologyRAG_11.92.0.0_x64-withdata.msix").SignerCertificate.Thumbprint
+(New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 "D:\RAG\EtymologyRAG-dev.cer").Thumbprint
 ```
 
-自检那 40 行里，**这四行是验收标准**：
+本机两个都是 `C297929C6A6737454867DF53889308D18CA2D3B0`。不一样 = 发错证书，
+用户装不上、还看不出原因。
 
-```
-data_source                found
-data_candidates            <程序目录>\data | ...      ← 第一项必须是程序目录
-data_integrity             ok(9/9, 4.57 GB, data=2026.11)
-DATA_DIR_OK                OK
-```
+⚠️ 三个坑（都踩过）：
+
+1. **本机上存在两张同名证书**：`CN=EtymologyRAG contributors`，指纹分别是 `C297929C…` 与 `9DB597CA…`。
+   信任了错的那张，装的时候报 `0x800B0109`，而错误信息里"证书"两个字看着都对——极难定位。
+   所以发出去的 `.cer` 必须取**打这个包那次**导出的那张（`make_msix.py` 每次都会重导正确的那张）。
+2. **自签证书 2027-10-21 到期**。到期后新机器装不上（时间戳只对正式证书有意义）。
+   要长期给人用 → 走商店（§10）或买正式证书。
+3. **`install_dev.ps1` 只给打包机用**，它内部用 `$PSScriptRoot` 往上三层算仓库根，
+   拷到 `D:\RAG` 单独跑会直接抛错。别把它当安装器发出去——用户只需要 §5 那两句。
 
 ---
 
-## 10. 这些路径在代码里是哪一行（给维护者）
+## 13. 这些路径在代码里对应哪一行（给维护者）
 
-| 你在文档里看到的路径 | 谁决定的 | 代码位置 |
+| 文档里的路径 | 谁决定的 | 代码位置 |
 |---|---|---|
-| `<仓库>\` | 人（你 clone 在哪） | —— |
-| `_out\msix\`、`_work\msix\devcert\` | `make_msix.py` 的常量 | `build/windows/make_msix.py` 顶部 |
-| 包名 `EtymologyRAG.Desktop`、发布者 | `identity.json`（**唯一来源**） | `build/windows/msix/identity.json` |
-| 包内 `EtymologyRAG\` 这一层 | 清单里的 `Executable="EtymologyRAG\EtymologyRAG.exe"` | `build/windows/msix/AppxManifest.xml.in` |
-| 包内 `<exe 同层>\data\` | `stage()` 的 `app_prefix + DATA_HEAD` | `build/windows/make_msix.py` `stage()` |
-| **词库落在哪个目录**（候选 0/1/2） | `data_candidates()` | `web_service/launcher.py` 第 161–169 行 |
-| **用户数据**（日志 / 单词本 / ai.json） | `user_dir()` / `log_dir()` / `user_db()` | `web_service/paths.py` 第 144–204 行 |
+| 包名 `EtymologyRAG.Desktop`、发布者 | `identity.json`（唯一来源） | `build/windows/msix/identity.json` |
+| 包内 `EtymologyRAG\` 这一层 | 清单里 `Executable="EtymologyRAG\EtymologyRAG.exe"` | `build/windows/msix/AppxManifest.xml.in` |
+| 包内 `<exe 同层>\data\` | `stage()` 里的 `app_prefix + DATA_HEAD` | `build/windows/make_msix.py` `stage()` |
+| `_out\msix\EtymologyRAG-dev.cer` | 签名成功后顺手复制公钥 | `build/windows/make_msix.py` `main()` 尾部 |
+| 词库落点（候选 0/1/2） | `data_candidates()` | `web_service/launcher.py` |
+| 用户数据（日志 / 单词本 / ai.json） | `user_dir()` / `log_dir()` / `user_db()` | `web_service/paths.py` |
 | 只监听 `127.0.0.1` | Flask 启动参数 | `web_service/web_api.py` |
+| 「启动超时」那条已知瑕疵 | `open_browser_when_ready()` | `web_service/launcher.py` |

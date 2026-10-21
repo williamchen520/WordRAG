@@ -260,7 +260,8 @@ MSIX 与 Inno 的取舍只有一条：**包绑签名**——`Publisher` 与证�
 
 用户视角的安装步骤见 [`docs/INSTALL_AND_USAGE.md`](docs/INSTALL_AND_USAGE.md)；
 **没碰过命令行的人**看 [`docs/MSIX_INSTALL_WALKTHROUGH.md`](docs/MSIX_INSTALL_WALKTHROUGH.md)
-（目录分别是谁的、怎么开管理员窗口、每条命令逐字解释）；
+（假设你连命令行都没开过：以"包在 `D:\RAG`"为例，先讲路径/终端/证书三个词，
+再给**两条双击路线**和**两句命令**，每句逐字拆、每条报错按原话查）；
 安装/卸载脚本与九个踩过的坑见 `docs/MSIX_PACKAGING.md`。
 
 上架材料：[`docs/store/STORE_LISTING.md`](docs/store/STORE_LISTING.md)（商店文案，中英双语）·

@@ -896,6 +896,17 @@ def main(argv=None):
     else:
         print('[msix] ⚠️ %s —— 这个包**不能**发给别人（Windows 会拒装）' % note)
 
+    # 自签包**必须**配一张 .cer 才能装（用户要先让机器信任它）。把公钥一并放到
+    # 产物目录，别人拿到的是「同一层的两个文件」，不必再回仓库里找 _work\devcert\。
+    # ⚠️ 只拷公钥，私钥永远不出这台机器的用户证书库。
+    if signed and thumb:
+        src = os.path.join(DEVCERT, 'EtymologyRAG-dev.cer')
+        if os.path.isfile(src):
+            dst = os.path.join(args.out_dir, 'EtymologyRAG-dev.cer')
+            shutil.copy2(src, dst)
+            print('[msix] 配套证书 → %s（发给别人时把它和 .msix 放同一个文件夹）'
+                  % os.path.relpath(dst, ROOT))
+
     size = os.path.getsize(pkg)
     if size > MAX_PACKAGE_BYTES:
         raise SystemExit('[msix] 包 %s 超过 %d GB 上限'
