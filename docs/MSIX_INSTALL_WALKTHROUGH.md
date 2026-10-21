@@ -12,7 +12,7 @@
 
 ## 0. 三句话说完
 
-1. 你要装的是**一个文件**：`EtymologyRAG_11.91.0.0_x64-withdata.msix`（891.6 MiB）。词库在这个文件里面，装完就能用。
+1. 你要装的是**一个文件**：`EtymologyRAG_11.92.0.0_x64-withdata.msix`（891.6 MiB）。词库在这个文件里面，装完就能用。
 2. 装完**程序本体**落在 `C:\Program Files\WindowsApps\...`——那是**系统管的只读目录**，你不用进去，从开始菜单点图标就行。
 3. 你的**单词本 / 日志 / AI 配置**落在 `%LOCALAPPDATA%` 下——那是**你自己的目录**，卸载会一起清掉，所以卸载前要先导出单词本。
 
@@ -45,7 +45,7 @@ Windows 里的路径，就是"从哪儿开始、一层层往里走"。看懂下�
 | ① 仓库 | `F:\etymology-rag` | **你的**（你解压/克隆代码的地方） | 下载代码时 | 别删，删了要重下 |
 | ② 产物 | `<仓库>\build\windows\_out\msix\` | **打包脚本**产出的 | 打完包 | 可删，删了要重打 |
 | ③ 证书 | `<仓库>\build\windows\_work\msix\devcert\` | **打包脚本**产出的 | 打完包 | **别删**，删了已装的包下次升级要重新信任 |
-| ④ 安装目录 | `C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.91.0.0_x64__<一堆字母>\` | **Windows 的**（系统安装服务写进去，只读） | 装包成功之后 | 只能通过"卸载"删 |
+| ④ 安装目录 | `C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.92.0.0_x64__<一堆字母>\` | **Windows 的**（系统安装服务写进去，只读） | 装包成功之后 | 只能通过"卸载"删 |
 | ⑤ 用户数据 | `%LOCALAPPDATA%\EtymologyRAG\`，MSIX 下多半被转到 `...\Packages\<包族名>\LocalCache\Local\EtymologyRAG\` | **你自己的**（程序运行时写） | 第一次启动之后 | 可以删，但单词本会没 |
 
 > 你的仓库不一定在 `F:` 盘。要确认：打开那个文件夹，**点一下地址栏**，路径就变成可复制的文字（Ctrl+C）。
@@ -73,19 +73,19 @@ F:\etymology-rag\                     ← ① 仓库根，命令里的 cd 就是
 
 ```
 F:\etymology-rag\build\windows\_out\msix\
-├── EtymologyRAG_11.91.0.0_x64-withdata.msix   ← 891.6 MiB，**推荐装这个**（词库在包里）
-├── EtymologyRAG_11.91.0.0_x64.msix            ← 18.7 MiB，只有程序，词库要另装
+├── EtymologyRAG_11.92.0.0_x64-withdata.msix   ← 891.6 MiB，**推荐装这个**（词库在包里）
+├── EtymologyRAG_11.92.0.0_x64.msix            ← 18.7 MiB，只有程序，词库要另装
 └── EtymologyRAG_11.8x.0.0_x64.msix            ← 历史版本，可以不管
 ```
 
-文件名怎么读：`EtymologyRAG` 程序名 · `11.91.0.0` 版本 · `x64` 64 位 · `withdata` 带词库。
+文件名怎么读：`EtymologyRAG` 程序名 · `11.92.0.0` 版本 · `x64` 64 位 · `withdata` 带词库。
 
 ### 2.3 ④ 安装目录：装完之后里面是什么（**实测自包内结构**）
 
 装上之后，`Get-AppxPackage` 会告诉你一个 `InstallLocation`，它的结构是固定的：
 
 ```
-C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.91.0.0_x64__<发布者哈希>\
+C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.92.0.0_x64__<发布者哈希>\
 ├── AppxManifest.xml          ← 给 Windows 看的"身份证"（不是给你点的）
 ├── AppxBlockMap.xml          ← 每个文件的校验清单
 ├── AppxSignature.p7x         ← 签名，用自签那张证书签的
@@ -200,7 +200,7 @@ powershell -ExecutionPolicy Bypass -File "F:\etymology-rag\build\windows\msix\in
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build\windows\msix\install_dev.ps1 `
-  -Package build\windows\_out\msix\EtymologyRAG_11.91.0.0_x64-withdata.msix
+  -Package build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata.msix
 ```
 
 | 这一段 | 是什么 |
@@ -240,7 +240,7 @@ Import-Certificate -FilePath build\windows\_work\msix\devcert\EtymologyRAG-dev.c
 ### 5.2 第 [2/2] 步：把包交给系统的"应用部署服务"
 
 ```powershell
-Add-AppxPackage -Path build\windows\_out\msix\EtymologyRAG_11.91.0.0_x64-withdata.msix
+Add-AppxPackage -Path build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata.msix
 ```
 
 - 它干的事：**校验签名 → 解包 → 把文件写进 `C:\Program Files\WindowsApps\...` → 注册开始菜单图标 + 注册命令别名**。
@@ -279,7 +279,7 @@ Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocat
 ```
 Name              Version    InstallLocation
 ----              -------    ---------------
-EtymologyRAG.Desktop 11.91.0.0 C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.91.0.0_x64__xxxxxxxx
+EtymologyRAG.Desktop 11.92.0.0 C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.92.0.0_x64__xxxxxxxx
 ```
 
 ### 6.2 `WindowsApps` 那个目录为什么"点不进去"

@@ -1,8 +1,8 @@
-# 首次启动的「使用条款与免责声明」——弹窗文案（v1.1 提案）
+# 首次启动的「使用条款与免责声明」——弹窗文案（v1.1，已于 V11.92 落地）
 
-> **先说一件事**：这个弹窗**已经实现了**（V11.81 第 3/5 项，`DOC_VERSION = '1.0'`，6 段正文）。
-> 也就是说，这份文档不是"从零写一段"，而是**给你一份可以直接替换进去的 v1.1 文本**，
-> 以及替换它的代价（见 §4）。
+> **状态**：**已落地**。V11.81 先做了这个弹窗（6 段、`DOC_VERSION = '1.0'`）；
+> **V11.92 换成下面这份 8 段的 v1.1 文本**，`web_service/consent.py` 的 `DOC_VERSION`
+> 改成 `'1.1'`。本文是最终文本 + 落地代价的实测记录。
 >
 > 落地位置：`frontend/vue_latest/js/consent-module.js` 的 `SECTIONS` 数组；
 > 版本号在 `web_service/consent.py` 的 `DOC_VERSION`。
@@ -108,19 +108,21 @@ Brown / OANC 语料等公开数据源，经本地结构化处理。词源与形�
 
 ---
 
-## 4. 落地代价（改之前必须知道的四件事）
+## 4. 落地记录（V11.92 已完成，留给下次改的人）
 
-1. **要改两个文件**：`frontend/vue_latest/js/consent-module.js` 的 `SECTIONS`；
-   `web_service/consent.py` 的 `DOC_VERSION` 从 `'1.0'` 改成 `'1.1'`。
-   （`consent.py` 属于 `web_service/`，按仓库规矩**要动 `API_VERSION` 同步**，即一次版本号发布。）
+1. **改了两个文件**：`frontend/vue_latest/js/consent-module.js` 的 `SECTIONS`（6 段 → 8 段）；
+   `web_service/consent.py` 的 `DOC_VERSION` `'1.0'` → `'1.1'`。
+   `consent.py` 属于 `web_service/`，按仓库规矩动了 `API_VERSION` → 两套号**第五十五次同步到 V11.92**。
 2. **所有老用户会再弹一次**——包括已经同意过的。这是**故意的**：条款改了，
    就不能替老用户点头（`consent.py` 文件头写明这条判据）。
-3. **三个字面量不能丢**，否则前端状态机守卫会红（`tests/check_consent_gate.js` §10.3–§10.5）：
-   - `一对一技术支持`
-   - `API Key` 与 `费用`（同一段里都要有）
-   - `AGPL-3.0`
-4. **改完要跑**：`tests/check_defense.py`（§4 共 40 项，含遮罩/勾选/兜底按钮/写盘失败链路）、
-   `node tests/check_consent_gate.js`（30 项）、`tests/check_paths.py`。
+3. **五个字面量不能丢**，否则前端状态机守卫会红（`tests/check_consent_gate.js` §10.1–§10.5）：
+   - `gitee.com/williamsucas/etymology-rag`（§10.1）
+   - `一键安装`（§10.2）
+   - `一对一技术支持`（§10.3）
+   - `API Key` 与 `费用`（同一段里都要有，§10.4）
+   - `AGPL-3.0`（§10.5）
+4. **跑过什么**：`check_consent_gate.js` **30/0**、`check_defense.py` §4（含遮罩 / 勾选 /
+   兜底按钮 / 写盘失败链路，真子进程跑）、`check_version_sync.py`、`check_paths.py`。
    `consent.json` 里记的版本号会变成 `1.1`，这是预期。
 
 ---

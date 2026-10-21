@@ -13,11 +13,11 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **11.01 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
-  data_processing 12,114 / web_service 16,636 / tests 58,214 / morpheme_processing 1,954 /
-  tools 656 = **110,077**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.91 实测；**V11.91 之后 +343**，全部在 `tests`：`_falsify_build_app.py` **134 行**（冻结产物体检 11 项）+ `measure_sandbox_paths.py` **209 行**（用户目录重定向 / 词库只读 10 项）；配套的 `build/windows/build_app.py` **305 行**在 `build/` 口径外、不计入）
-  （2026-10-21 V11.91 实测；**V11.91 共 +424**：`web_service` **+5**（`launcher.py` 只改注释：词库进包后 `data\` 在包内、只读，候选 0 正好是它）、`tests` **+419**（`check_msix.py` **460 → 658**（新增 §4.15–§4.33 十九条，含假目录夹具）/ `_falsify_v1191.py` **214 行**，8 变异 / `check_version_sync.py` **+7**（§5.1 取「最新一次」之后的第一处，不再取末尾）），前端**只改一行版本号**）
+- **规模**：约 **11.01 万行**（frontend 20,530 = js 11,282 + css 6,275 + html 2,971 /
+  data_processing 12,114 / web_service 16,638 / tests 58,214 / morpheme_processing 1,954 /
+  tools 656 = **110,104**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-22 V11.92 实测；**V11.92 共 +27**：`web_service` **+2**（`consent.py` 的 `DOC_VERSION` 与两行注释）、前端 **+25**（`consent-module.js` 的 `SECTIONS` 从 6 段扩成 8 段），`tests` 一行未改 —— **这一版没有新代码路径，只换了文案与两套号**）
+  （再往前：**V11.91 共 +767**：`tests` **+343**（`_falsify_build_app.py` **134 行**（冻结产物体检 13 项）+ `measure_sandbox_paths.py` **209 行**（用户目录重定向 / 词库只读 10 项））；`web_service` **+5**（`launcher.py` 只改注释：词库进包后 `data\` 在包内、只读，候选 0 正好是它）、`tests` **+419**（`check_msix.py` **460 → 658**（新增 §4.15–§4.33 十九条，含假目录夹具）/ `_falsify_v1191.py` **214 行**，8 变异 / `check_version_sync.py` **+7**（§5.1 取「最新一次」之后的第一处，不再取末尾）），前端**只改一行版本号**；配套的 `build/windows/build_app.py` **305 行**在 `build/` 口径外、不计入）
   （再往前：**V11.90 共 +248**：`web_service` **+14**（`query_word_metadata()` 的 `sources` 改成每源列表）、`tests` **+234**（`check_word_payload.py` **+58**（新增 §6 五条）/ `_falsify_v1190.py` **176 行**），前端**只改一行版本号**）
   （再往前：**V11.89 共 +1,033**：`data_processing` **+314**（`backfill_relation_names.py` **304 新增** / `build_unified_index_v2.py` **+10**）、`tests` **+719**（`check_relation_names.py` **497 行**，7 节 53 项 / `_falsify_v1189.py` **222 行**，8 变异），`web_service` 与前端**一行未动**）
   （再往前：**V11.88 共 +637**：`tests` 新增 `check_version_sync.py` **412 行** + `_falsify_v1188.py` **225 行**（7 节 43 项 + 11 变异），`web_service` 与前端**一行未动**）（再往前：**V11.87 共 +750**：`web_service` **+14**（`ai_helper.py` 三条结构 + 注释）、`tests` **+736**（`measure_question_type_gaps3.py` 新增 / `_falsify_v1187.py` 新增 / `check_question_type.py` 扩一节））
@@ -1271,7 +1271,8 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
    `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
    （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
-**最新一次是 V11.91（自 V11.19 起第五十四次）**：**词库进 MSIX** —— `build/windows/make_msix.py` 新增 `--with-data` / `--data-dir`，进包清单只认 `data/DATA_VERSION.json`（9 个库 + 清单自身），落点 `<程序目录>\data`（与 exe 同层，`launcher` 候选 0 正好命中），同卷硬链接、跨卷复制；`precheck` 按声明分档（词库单文件上限 8 GiB / 程序文件 1 GiB），`verify_package` 改流式读（`zf.read` 4.534 GiB 会撑爆内存）。实测 4.570 GiB → 891.6 MiB（5.25:1 / 167 s），**4 GiB 单文件墙不存在**（`makeappx` 直接收下 4.234 GiB 的 `vocabulary.db`）。`APP_VERSION` = V11.91、`API_VERSION` 仍停在 **V11.90**（两套号第八次分开 —— `web_service/launcher.py` 只改注释，HTTP 接口没动）。
+**最新一次是 V11.92（自 V11.19 起第五十五次）**：**首启免责声明升 v1.1** —— 正文 6 段 → 8 段（AGPL 单列一段并明写「可逐行核对」；商店版的「省事」三件事补上**自动更新**；在线 AI 明确「请求由你的电脑直连你填的服务商，我们看不到也不保存」；数据段补具体路径 `%LOCALAPPDATA%\EtymologyRAG` 与「卸载会连数据一起删」；参考段把责任边界落到用途上 ——「不是考试答案 / 翻译定稿 / 医疗法律金融依据」）。`DOC_VERSION` 1.0 → 1.1：判据是 `accepted is True` **且**版本相同，所以**所有老用户会再弹一次**（故意的，不替老用户点头）。五个字面量保留（开源地址 / 一键安装 / 一对一技术支持 / API Key + 费用 / AGPL-3.0），由 `check_consent_gate.js` §10.1–§10.5 钉住。`APP_VERSION` = `API_VERSION` = V11.92（**第五十五次同步** —— `consent.py` 属于 `web_service/`，`/api/app/firstrun` 下发的 `doc_version` 取值跟着变了）。
+   那一次是 V11.91（第五十四次）：**词库进 MSIX** —— `build/windows/make_msix.py` 新增 `--with-data` / `--data-dir`，进包清单只认 `data/DATA_VERSION.json`（9 个库 + 清单自身），落点 `<程序目录>\data`（与 exe 同层，`launcher` 候选 0 正好命中），同卷硬链接、跨卷复制；`precheck` 按声明分档（词库单文件上限 8 GiB / 程序文件 1 GiB），`verify_package` 改流式读（`zf.read` 4.534 GiB 会撑爆内存）。实测 4.570 GiB → 891.6 MiB（5.25:1 / 167 s），**4 GiB 单文件墙不存在**（`makeappx` 直接收下 4.234 GiB 的 `vocabulary.db`）。`APP_VERSION` = V11.91、`API_VERSION` 仍停在 **V11.90**（两套号第八次分开 —— `web_service/launcher.py` 只改注释，HTTP 接口没动）。
    那一次是 V11.90（第五十三次）：`sources` 从「每源一行」改成「每源全部条目列表」—— 旧写法 `result['sources'][source] = metadata` 是**赋值不是追加**，同源多行互相覆盖，实测挡住 **144,884 行（6.09%）**（`bank` 13 行只有 4 行读得到）；新形状配了四条不变量（行数守恒 / 与 `entries` 同源 / 不串源 / 值必须是列表），由 `check_word_payload.py` §6 独立复算。两套号同步到 V11.90。⚠️ 这是一次**有意的破坏性变更**（对象 → 列表），仓库内 0 个读者。
    上一次（V11.89）也没有递增：`web_service/` 一行未动（只动 `data_processing/`、词库与 `tests/`）→ `APP_VERSION` = V11.89，`API_VERSION` 仍停在 **V11.87**。这是两套号**第七次分开**（前六次是 V11.46 / V11.48 / V11.67 / V11.79 / V11.80 / V11.88）。
    **那一次是 V11.89（第五十二次）**：kaikki 侧语义关系的分类槽从「英文字段名」改成中文 —— 生产者 `build_unified_index_v2.py` 改走唯一权威 `wordnet_fields.classify()`（原来直接把 `rel_type` 写进 `sub_category`），新增回填脚本 `data_processing/backfill_relation_names.py` 改写 **183,041 行**（干跑默认 / `--apply` 先备份 4.53 GB 再单事务 / 五项对账 / 幂等 0 行），新增守卫 `tests/check_relation_names.py`（7 节 53 项）。路由数不变（32 条），接口结构一行没变，只有分类槽的取值从英文变成中文。

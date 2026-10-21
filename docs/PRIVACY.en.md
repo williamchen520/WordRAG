@@ -1,6 +1,6 @@
 # Privacy Policy · Vocabulary Agent
 
-**Effective date:** 2026-10-21 · **Last updated:** 2026-10-21 · **Applies to:** V11.91 and later
+**Effective date:** 2026-10-21 · **Last updated:** 2026-10-22 · **Applies to:** V11.92 and later
 **Scope:** the Windows desktop app — the Microsoft Store version and builds made from the
 open-source repository behave identically.
 
@@ -207,8 +207,8 @@ be collected.
 
 - Questions and privacy requests: open an issue in the repository
   (`https://gitee.com/williamsucas/etymology-rag/issues`)
-- Email: `<your contact address here>` — **must be a real, monitored address before Store
-  submission**; review checks it.
+- Email: `chenwei-ucas@outlook.com` — used for Store review and privacy requests, and it is
+  actually monitored.
 
 ---
 

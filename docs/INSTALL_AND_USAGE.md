@@ -12,8 +12,8 @@
 
 | 路线 | 你要装的文件 | 体积 | 需要管理员 | 需要开发者模式 | 什么时候用 |
 |---|---|---|---|---|---|
-| **A. MSIX（词库进包）** | `EtymologyRAG_11.91.0.0_x64-withdata.msix` | **891.6 MiB** | 要（装自签证书那一步） | 不要 | **推荐 / 商店渠道同款**，一次装完就能用 |
-| B. Inno 两个 exe | `EtymologyRAG-Setup-11.91.0.0.exe` + `EtymologyRAG-Data-2026.11.exe` | 16.6 MiB + 832.9 MiB | 不要 | 不要 | 官网下载、公司电脑不给管理员 |
+| **A. MSIX（词库进包）** | `EtymologyRAG_11.92.0.0_x64-withdata.msix` | **891.6 MiB** | 要（装自签证书那一步） | 不要 | **推荐 / 商店渠道同款**，一次装完就能用 |
+| B. Inno 两个 exe | `EtymologyRAG-Setup-11.92.0.0.exe` + `EtymologyRAG-Data-2026.11.exe` | 16.6 MiB + 832.9 MiB | 不要 | 不要 | 官网下载、公司电脑不给管理员 |
 | C. 源码 | 仓库 + 自备词库 | 仓库 + 4.57 GiB 词库 | 不要 | 不要 | 开发 / 改代码 |
 
 三条路线**同一份程序、同一份词库**，功能完全一样，区别只在「装到哪、谁签名、怎么卸载」。
@@ -48,7 +48,7 @@ powershell -ExecutionPolicy Bypass -File build\windows\msix\install_dev.ps1
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build\windows\msix\install_dev.ps1 `
-  -Package build\windows\_out\msix\EtymologyRAG_11.91.0.0_x64-withdata.msix
+  -Package build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata.msix
 ```
 
 ⚠️ **别直接双击 `.msix`**。自签包双击只会得到「此应用包未受信任」——不是包坏了，
@@ -62,9 +62,9 @@ Import-Certificate -FilePath build\windows\_work\msix\devcert\EtymologyRAG-dev.c
   -CertStoreLocation Cert:\LocalMachine\TrustedPeople
 
 # ② 装包
-Add-AppxPackage -Path build\windows\_out\msix\EtymologyRAG_11.91.0.0_x64-withdata.msix
+Add-AppxPackage -Path build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata.msix
 
-# ③ 确认装上了（应该看到 Name / Version 11.91.0.0 / 一个 WindowsApps 下的路径）
+# ③ 确认装上了（应该看到 Name / Version 11.92.0.0 / 一个 WindowsApps 下的路径）
 Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocation
 ```
 
@@ -80,7 +80,7 @@ venv\Scripts\python.exe build\windows\make_msix.py --with-data --no-sign
 产物名会带 `-unsigned`（防止被当成可发布件），然后：
 
 ```powershell
-Add-AppxPackage -AllowUnsigned -Path build\windows\_out\msix\EtymologyRAG_11.91.0.0_x64-withdata-unsigned.msix
+Add-AppxPackage -AllowUnsigned -Path build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata-unsigned.msix
 ```
 
 开发人员模式是**机器级**开关，开它同样需要管理员。两条路二选一，别都做。
@@ -168,7 +168,7 @@ Get-ChildItem Cert:\LocalMachine\TrustedPeople |
 两个包**先装哪个都行**（词库包从 V11.85 起不再检查程序在不在，所以 MSIX 用户也能单独补词库）。
 
 ```text
-① EtymologyRAG-Setup-11.91.0.0.exe   →  程序，装到 %LOCALAPPDATA%\Programs\EtymologyRAG（不要管理员）
+① EtymologyRAG-Setup-11.92.0.0.exe   →  程序，装到 %LOCALAPPDATA%\Programs\EtymologyRAG（不要管理员）
 ② EtymologyRAG-Data-2026.11.exe      →  9 个库，固定装到 %LOCALAPPDATA%\EtymologyRAG\data
 ```
 
@@ -257,13 +257,13 @@ data_db_present    db_kind              db_key             build
 
 ---
 
-## 7. 产物清单（V11.91，`build\windows\_out\`）
+## 7. 产物清单（V11.92，`build\windows\_out\`）
 
 | 文件 | 大小 | sha256 前 8 位 | 用途 |
 |---|---|---|---|
-| `msix\EtymologyRAG_11.91.0.0_x64-withdata.msix` | 891.6 MiB（934,923,560 B，129 个文件） | `a201d537` | **推荐**：词库在包内，开箱即用 |
-| `msix\EtymologyRAG_11.91.0.0_x64.msix` | 18.7 MiB | `e346a2b0` | 只装程序，词库另装（体积敏感时用） |
-| `installer\EtymologyRAG-Setup-11.91.0.0.exe` | 16.6 MiB | `156bc2e3` | 路线 B 的程序包 |
+| `msix\EtymologyRAG_11.92.0.0_x64-withdata.msix` | 891.6 MiB（934,924,470 B，129 个文件） | `c13c1afa` | **推荐**：词库在包内，开箱即用 |
+| `msix\EtymologyRAG_11.92.0.0_x64.msix` | 18.7 MiB | `af250ebe` | 只装程序，词库另装（体积敏感时用） |
+| `installer\EtymologyRAG-Setup-11.92.0.0.exe` | 16.6 MiB | `9b5ecb38` | 路线 B 的程序包 |
 | `installer\EtymologyRAG-Data-2026.11.exe` | 832.9 MiB | — | 路线 B 的词库包（9 个库 → `%LOCALAPPDATA%\EtymologyRAG\data`） |
 
 词库本体：**9 个库 / 4.570 GiB**，主库 `unified_db\vocabulary.db` 4.234 GiB（238 万词条）。
