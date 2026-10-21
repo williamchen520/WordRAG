@@ -13,9 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.97 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
-  data_processing 12,114 / web_service 16,636 / tests 57,871 / morpheme_processing 1,954 /
-  tools 656 = **109,734**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+- **规模**：约 **11.01 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
+  data_processing 12,114 / web_service 16,636 / tests 58,214 / morpheme_processing 1,954 /
+  tools 656 = **110,077**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.91 实测；**V11.91 之后 +343**，全部在 `tests`：`_falsify_build_app.py` **134 行**（冻结产物体检 11 项）+ `measure_sandbox_paths.py` **209 行**（用户目录重定向 / 词库只读 10 项）；配套的 `build/windows/build_app.py` **305 行**在 `build/` 口径外、不计入）
   （2026-10-21 V11.91 实测；**V11.91 共 +424**：`web_service` **+5**（`launcher.py` 只改注释：词库进包后 `data\` 在包内、只读，候选 0 正好是它）、`tests` **+419**（`check_msix.py` **460 → 658**（新增 §4.15–§4.33 十九条，含假目录夹具）/ `_falsify_v1191.py` **214 行**，8 变异 / `check_version_sync.py` **+7**（§5.1 取「最新一次」之后的第一处，不再取末尾）），前端**只改一行版本号**）
   （再往前：**V11.90 共 +248**：`web_service` **+14**（`query_word_metadata()` 的 `sources` 改成每源列表）、`tests` **+234**（`check_word_payload.py` **+58**（新增 §6 五条）/ `_falsify_v1190.py` **176 行**），前端**只改一行版本号**）
   （再往前：**V11.89 共 +1,033**：`data_processing` **+314**（`backfill_relation_names.py` **304 新增** / `build_unified_index_v2.py` **+10**）、`tests` **+719**（`check_relation_names.py` **497 行**，7 节 53 项 / `_falsify_v1189.py` **222 行**，8 变异），`web_service` 与前端**一行未动**）

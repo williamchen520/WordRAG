@@ -4997,6 +4997,45 @@ MSIX 卸载**不清**它，会残留 4.57 GB）。
 `check_msix` 114/0、`check_version_sync` 43/0、`check_paths` 40/0、`check_defense` 114/0、
 `check_data_pack` 72/0 复核后仍全绿；版本号未动（无代码变更）。
 
+**附二（同日深夜，交付层工具化，产品代码零改动）**：
+
+① **`build/windows/build_app.py`（305 行）** —— 冻结阶段的**唯一出口**，把 V11.90 那次
+「包大 711 KB / 多 40 个文件」的两个成因都固化成代码：**剔 `PATH` 污染**、
+**旧产物先改名让位**（`COLLECT` 会被删目录守卫拦，日志却写 `Build complete`），
+打完**立刻体检**（mtime 必须是这次打的 / `_internal` 里不许有 `ucrtbase.dll` 或
+`api-ms-win-crt-*` / 前端资源必须在）。
+⚠️ **第一版自己就是 bug**：`find_poison()` 存 `PATH` 原始串，
+`sanitize_path()` 用 `normcase(abspath())` 查表 → 真实污染源
+`F:\Windows Performance Toolkit\`（**带尾随反斜杠**）对不上 → 打印「剔除 0 个」，
+而 PyInstaller 照样抓走 14 个转发器：**154 文件 / 37,120,324 B**。体检当场判红
+（这就是它存在的理由）。修法是两处共用同一个 `_norm_dir()`；修完 1 条被剔，
+产物回到 **114 文件 / 35,074,996 B**，与事故前的干净产物逐字节数一致。
+回归用例 `_falsify_build_app.py` §6.4/§6.5 专钉「带尾随分隔符」。
+
+② **`docs/MSIX_BUILD_GUIDE.md`（370 行）** —— Python + PyInstaller + MSIX 的完整流程：
+一次性环境（SDK 走注册表 `KitsRoot10`，本机在 `F:\`）、四阶段与各自唯一出口、
+**§3 `PATH` 决定产物**（两个 `ucrtbase.dll` 的 sha256 对照、为什么 `check_runtime_deps`
+两次都 16/0 抓不到）、八个坑、重打包 checklist、换证书改哪、§7 虚拟化与浏览器。
+
+③ **虚拟化核查（`tests/measure_sandbox_paths.py`，209 行，10/0）** ——
+把 `ETYMOLOGY_USER_DIR` 指成 `…\Packages\EtymologyRAG.Desktop_abc123\LocalCache\Local\EtymologyRAG`：
+服务 1.8 s 起、`/api/word/biology` 200、`/api/data-status` `ok(9/9, 4.57 GB, data=2026.11)`、
+日志与 `vocab_user.db`/`translation_tm.db` 全落在那个目录、**9 个库的 mtime 一次未变**、
+`netstat` 确认只绑 `127.0.0.1`。**全工程不用 `%APPDATA%`**（只有 `%LOCALAPPDATA%`）。
+⚠️ 顺带查出一处**未修的瑕疵**：`open_browser_when_ready()` 里 `webbrowser.open` 抛异常会被
+同一层 `except` 吞掉 → 重试到 25 s 后弹「启动超时」，而服务其实早就起来了。要改 `web_service/`
+（需一次版本号同步），留到下一版。
+
+④ **清理战场**：`_work/` 下 18 项（探针 `probe_withdata.msix`、PATH 污染版产物、
+`superseded-*`、七个历史冻结目录、`msix/stage|verify`）已删；**表观 10.34 GiB，
+真实约 2.0 GiB** —— 两个 staging 目录里 4.71 GiB 是**硬链接**，删了不释放空间。
+⚠️ 删除被系统送进**回收站**（`fsutil hardlink list` 暴露了 `$RECYCLE.BIN` 里那三条链接），
+所以空间要等清空回收站才真回来（当前占 1.79 GiB）。`data/` 9 个库删前删后逐库比对：**9/9 一致**。
+`_work/msix/devcert/` **保留**（自签证书要连续，否则用户手上那个包得重新信任）。
+
+规模 109,734 → **110,077**（`tests` +343 = 上面两个脚本；`build_app.py` 在 `build/` 口径外）。
+版本号未动：`APP_VERSION` = V11.91、`API_VERSION` = V11.90 —— **产品代码一行未改**。
+
 ## 6. 任务卡模板（复制用）
 
 ```
