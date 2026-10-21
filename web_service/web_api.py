@@ -103,6 +103,9 @@ import sysenv
 # 区间扫描是 `SEARCH ... (word>? AND word<?)`（中位 3.6 ms）。数字见
 # `tests/measure_search_prefix.py`，判据见 `tests/check_prefix_search.py`。
 import prefix_search
+# V11.86：词库完整性对账（`/api/data-status`）。纯 stdlib、只读、不建库连接 ——
+# 主库坏掉时它照样能回答，这正是它存在的理由。
+import datacheck
 # V11.81：首次启动的免责声明（记「同意过哪一版条款」）。条款**版本号只有这里一份**，
 # 前端界面上显示的版本也是后端给的 —— 前端再写一份就迟早出现「界面 1.0、记录 1.1」。
 import consent
@@ -149,7 +152,7 @@ from ai import config as ai_config
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.85'
+API_VERSION = 'V11.86'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -2412,6 +2415,46 @@ def api_sysinfo():
     # 「装了加密版但没拿到密钥」「密钥放错位置」「词库文件被杀毒删了」。
     data['db'] = opendb.describe(DB_PATH)
     return jsonify(data)
+
+
+@app.route('/api/data-status')
+def api_data_status():
+    """词库完整性（V11.86）：装进来的 9 个库到底对不对。
+
+    为什么要有这个接口：词库包 4.56 GB，装到一半中断是最现实的坏法，
+    而 SQLite 只会说 `database disk image is malformed`。有了这条，用户把
+    `http://127.0.0.1:5099/api/data-status?detail=1` 的返回贴过来，
+    「哪个库、应该是多少字节、实际多少」就直接在答案里了。
+
+    ⚠️ **只比字节数，刻意不做 sha256**：全量 sha256 要 96 秒（实测 49 MB/s），
+    放进 HTTP 路由等于让一次误点占住一个请求线程一分半。要验内容走
+    `EtymologyRAG.exe --selftest --deep`。
+
+    Query:
+        detail=1   附多行明细（默认只给一行结论）
+    """
+    rep = datacheck.verify(paths.data_root())
+    payload = {
+        'ok': bool(rep.get('ok')),
+        'summary': datacheck.summarize(rep),
+        'manifest': rep.get('manifest'),
+        'data_version': rep.get('data_version'),
+        'expected': rep.get('expected'),
+        'present': rep.get('present'),
+        'total_bytes': rep.get('total_bytes'),
+        'missing': rep.get('missing'),
+        'truncated': rep.get('truncated'),
+        'size_mismatch': rep.get('size_mismatch'),
+        'elapsed_ms': rep.get('elapsed_ms'),
+        'data_root': paths.data_root(),
+        'db_path': DB_PATH,
+        # 接口自证：这里**没有** hash_mismatch —— 没算 sha256 就不该有那个字段，
+        # 否则读的人会以为「内容验过了」。
+        'hash_verified': False,
+    }
+    if request.args.get('detail') in ('1', 'true', 'yes'):
+        payload['detail'] = datacheck.detail_lines(rep)
+    return jsonify(payload)
 
 
 @app.route('/api/app/open-folder', methods=['POST'])

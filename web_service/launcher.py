@@ -29,7 +29,9 @@
 ## 支持的命令行
 
     EtymologyRAG.exe                  正常启动
-    EtymologyRAG.exe --selftest       打印四根出口 + 主库是否可读，然后退出（打包后验路径用）
+    EtymologyRAG.exe --selftest       打印四根出口 + 主库是否可读 + 词库完整性，然后退出
+    EtymologyRAG.exe --selftest --deep
+                                      再做一遍 sha256（4.56 GB 约 96 秒），验内容而不只是字节数
     EtymologyRAG.exe --port 5100      指定端口（默认从 5099 起找空位）
     EtymologyRAG.exe --no-browser     起服务但不开浏览器（调试用）
     EtymologyRAG.exe --data-dir D:\\x  临时指定词库目录（覆盖 exe 旁边的 data\\）
@@ -54,6 +56,7 @@ import paths  # noqa: E402  （必须在 shim 之后，见文件头）
 import crashlog  # noqa: E402  （只依赖 paths，不碰业务）
 import sysenv  # noqa: E402    （V11.81：系统版本 / 物理内存）
 import watermark  # noqa: E402  （V11.82：作者签名；import 在这里 = 它一定会被收进产物）
+import datacheck  # noqa: E402  （V11.86：词库完整性对账；纯 stdlib，不碰数据库）
 
 PORT_START = 5099
 PORT_END = 5200          # 开区间上界：5099…5199
@@ -66,12 +69,17 @@ BROWSER_TIMEOUT = 60.0
 
 def _parse_cli(argv):
     opts = {'port': None, 'no_browser': False, 'selftest': False,
-            'data_dir': None, 'crash_test': False}
+            'data_dir': None, 'crash_test': False, 'deep': False}
     i = 0
     while i < len(argv):
         a = argv[i]
         if a == '--selftest':
             opts['selftest'] = True
+            i += 1
+        elif a == '--deep':
+            # V11.86：只给 `--selftest` 用。单独出现必须报错 ——
+            # 若让它隐式触发一份 96 秒的 sha256，等于在启动路径上埋一颗地雷。
+            opts['deep'] = True
             i += 1
         elif a == '--no-browser':
             opts['no_browser'] = True
@@ -95,6 +103,9 @@ def _parse_cli(argv):
         except ValueError:
             _alert('参数错误', '--port 必须是整数，收到 %r' % opts['port'])
             raise SystemExit(2)
+    if opts['deep'] and not opts['selftest']:
+        _alert('参数错误', '--deep 只能和 --selftest 一起用（它会算 96 秒 sha256）')
+        raise SystemExit(2)
     return opts
 
 
@@ -311,7 +322,7 @@ def open_browser_when_ready(port, timeout=BROWSER_TIMEOUT):
 # 自检（打包后验“数据到底在哪”）
 # ============================================================================
 
-def selftest():
+def selftest(deep=False):
     main_db = find_main_db()
     info = paths.describe()
     info['main_db'] = main_db
@@ -350,16 +361,43 @@ def selftest():
     info['data_source'] = DATA_RESOLVE.get('source') or 'unresolved'
     info['data_candidates'] = ' | '.join(DATA_RESOLVE.get('candidates')
                                          or data_candidates())
+    # V11.86：词库完整性对账。默认只比字节数（9 次 getsize，约 1 ms）；
+    # `--deep` 才逐库算 sha256（4.56 GB 约 96 秒，所以每算完一个打一行进度）。
+    # 判据是 `DATA_VERSION.json`（词库包带着它），没有清单时如实说「无法对账」。
+    rep = datacheck.verify(paths.data_root(), deep=deep,
+                           on_progress=(_deep_progress if deep else None))
+    info['data_version'] = rep.get('data_version') or '-'
+    info['data_integrity'] = datacheck.summarize(rep)
+    info['data_total_bytes'] = rep.get('total_bytes') or 0
+    info['data_db_present'] = '%d/%d' % (rep.get('present') or 0, rep.get('expected') or 0)
     for k in ('frozen', 'resource_root', 'data_root', 'user_dir', 'log_dir',
               'main_db', 'main_db_exists', 'main_db_bytes', 'data_root_inside_internal',
               'data_source', 'data_candidates',
+              'data_version', 'data_integrity', 'data_db_present', 'data_total_bytes',
               'crash_log', 'win_text', 'win_ok', 'mem_total_gb', 'local_ai_allowed',
               'build', 'db_kind', 'db_key', 'db_driver'):
         print('%-26s %s' % (k, info[k]))
+    # 明细只在有问题时打：正常安装不该看到 9 行噪声。
+    detail = datacheck.detail_lines(rep)
+    if detail:
+        print('%-26s' % 'data_detail')
+        for line in detail:
+            print('  - %s' % line)
     print('%-26s %s' % ('DATA_DIR_OK',
                         'OK' if info['main_db_exists'] and not info['data_root_inside_internal']
                         else 'FAIL'))
-    return 0 if info['main_db_exists'] else 4
+    if not info['main_db_exists']:
+        return 4
+    # 词库「在、但短了一截」是最像程序坏了的一种失败（SQLite 只说 malformed）。
+    # 退出码单独给一个，方便自动化区分「没装」与「装坏了」。
+    if rep.get('truncated') or rep.get('missing'):
+        return 6
+    return 0
+
+
+def _deep_progress(rel, done, total):
+    """`--deep` 的进度行。4.56 GB 要 96 秒，中途一句话都不出会被当成卡死。"""
+    print('  [%d/%d] sha256 %s' % (done, total, rel))
 
 
 # ============================================================================
@@ -385,7 +423,7 @@ def main(argv=None):
 
     if opts['selftest']:
         print('data_dir(env)              %s' % data_dir)
-        return selftest()
+        return selftest(deep=opts['deep'])
 
     main_db = find_main_db()
     if not os.path.isfile(main_db):
@@ -419,7 +457,7 @@ def main(argv=None):
 
 
 def _forward_argv(argv, port, main_db):
-    """构造传给 `web_api.main()` 的 argv（只去掉 launcher 自己的 5 个开关）。"""
+    """构造传给 `web_api.main()` 的 argv（只去掉 launcher 自己的 6 个开关）。"""
     passthrough = []
     skip_next = False
     for a in argv:
@@ -429,7 +467,7 @@ def _forward_argv(argv, port, main_db):
         if a in ('--port', '--data-dir'):
             skip_next = True
             continue
-        if a in ('--no-browser', '--selftest', '--crash-test'):
+        if a in ('--no-browser', '--selftest', '--crash-test', '--deep'):
             continue
         passthrough.append(a)
     return (['EtymologyRAG', '--db', main_db, '--port', str(port),

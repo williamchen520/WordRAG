@@ -1,4 +1,4 @@
-# MSIX 打包（V11.85）
+# MSIX 打包（V11.85 起；当前产物 11.86）
 
 > 一句话：**程序进 MSIX，词库不进。** 一条命令出包，签名是必需的，Publisher 必须等于证书 Subject。
 
@@ -57,8 +57,8 @@ venv\Scripts\python.exe build\windows\make_msix.py ^
 产物：
 
 ```
-build\windows\_out\msix\EtymologyRAG_11.85.0.0_x64.msix            ← 已签名
-build\windows\_out\msix\EtymologyRAG_11.85.0.0_x64-unsigned.msix   ← 未签名（名字就写了 -unsigned）
+build\windows\_out\msix\EtymologyRAG_11.86.0.0_x64.msix            ← 已签名
+build\windows\_out\msix\EtymologyRAG_11.86.0.0_x64-unsigned.msix   ← 未签名（名字就写了 -unsigned）
 build\windows\_work\msix\stage\                                    ← staging（下次覆盖）
 build\windows\_work\msix\devcert\EtymologyRAG-dev.cer              ← 自签公钥（装信用）
 ```
@@ -89,7 +89,7 @@ build\windows\_work\msix\devcert\EtymologyRAG-dev.cer              ← 自签公
 certutil -dump D:\cert.pfx -p 密码 | findstr /i "Subject"
 ```
 
-> 实测：自签证书 `CN=EtymologyRAG contributors` 签 `EtymologyRAG_11.85.0.0_x64.msix`
+> 实测：自签证书 `CN=EtymologyRAG contributors` 签 `EtymologyRAG_11.86.0.0_x64.msix`
 > → `Successfully signed`。**这一步成功就等于证明了清单的 Publisher 与证书 Subject 一致**
 > —— 不一致的话 signtool 根本不会给你这个「成功」。
 
@@ -155,12 +155,18 @@ MSIX 版不写这个键，等于把 MSIX 用户全挡在门外）。所以「先
 本机**没有管理员权限、开发人员模式是关的**，所以下面三件只能等有权限的机器做：
 
 1. **真正装一次**（`install_dev.ps1`）→ 开始菜单出现图标、点开能起服务、`EtymologyRAG.exe --selftest` 能跑。
+   装完最该看的是 V11.86 新增的那四行：
+   `data_version`（`2026.10`）/ `data_integrity`（应为 `ok(9/9, 4.56 GB, data=2026.10)`）/
+   `data_db_present`（`9/9`）/ `data_total_bytes`（`4893900800`）。
+   词库没装全时 `data_integrity` 会写 `truncated N: …` 或 `missing N: …`，
+   **退出码 6**（`4` 是「根本没装」，两者别混）。
 2. **词库落点**：MSIX 装法下 `%LOCALAPPDATA%` 是否被重定向
    （理论上 FullTrust 进程不做文件系统虚拟化，但这条要实测确认）。
-3. **升级**：装 11.85 再装 11.86，确认 `AppxManifest` 的版本单调递增能被识别成升级。
+3. **升级**：装 11.85 再装 11.86（两个包现在都在 `_out\msix\`），
+   确认 `AppxManifest` 的版本单调递增能被识别成升级，而不是并存两个。
 
 已经验证到的是：包的结构、清单语义（`makeappx` 会做**完整**的清单校验）、
-118 个文件的字节与 staging 一致、块映射覆盖齐全、签名成功（=Publisher 一致）、
+119 个文件的字节与 staging 一致、块映射覆盖齐全、签名成功（=Publisher 一致）、
 签名完整性可校验。
 
 ## 8. 踩过的坑（都钉在 `tests/check_msix.py` 里）

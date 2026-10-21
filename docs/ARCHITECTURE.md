@@ -13,17 +13,19 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.54 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
-  data_processing 11,800 / web_service 16,169 / tests 54,313 / morpheme_processing 1,954 /
-  tools 656 = **105,395**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.85 实测；**V11.85 共 +1,415**：`check_msix.py` **460** /
-  `_falsify_v1185.py` **237** / `check_data_pack.py` **424** /
-  `_falsify_data_pack.py` **226** / `launcher.py` **+66**（词库目录候选探测）/
-  `app.js` 版本注释 **+2**。⚠️ **口径不含 `build/` 与 `docs/`** ——
+- **规模**：约 **10.65 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
+  data_processing 11,800 / web_service 16,552 / tests 55,038 / morpheme_processing 1,954 /
+  tools 656 = **106,503**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.86 实测；**V11.86 共 +1,108**：`web_service` **+383**
+  （`datacheck.py` **302 新增** / `launcher.py` **+38**（`--deep` 与完整性四行）/
+  `web_api.py` **+43**（`/api/data-status`））、`tests` **+725**
+  （`check_datacheck.py` **485** / `_falsify_v1186.py` **238**）。
+  前端**零功能改动**，`app.js` 只改版本字符串、行数不变。
+  ⚠️ **口径不含 `build/` 与 `docs/`** ——
   `make_msix.py` **699** / `msix/gen_assets.py` **322** / `make_data_version.py` **234**
-  都在口径外，含打包脚本的实际新增 **约 2,670 行**。
-  **后端真改了（`launcher.py`），但无新模块、路由数不变（仍 31 条），
-  `API_VERSION` 同步到 V11.85。**）
+  都在口径外。
+  **后端真改了：新模块 1 个（`datacheck`），路由数 31 → 32 条，
+  `API_VERSION` 同步到 V11.86。**）
   （再往前：**两版合计 100,620 → 102,773（+2,153）** —— V11.82 + V11.83：
   V11.82 **+535**（`watermark.py` **41 新增** / `check_watermark.py` **260 新增** /
   `_falsify_v1182.py` **218 新增** / `launcher.py` 与 `web_api.py` 接线 / html +5）+
@@ -424,6 +426,9 @@
 │    watermark.py（作者签名，V11.82：只有 MARKER + ID，没有明文、没有编码器）
 │    prefix_search.py（**前缀搜索唯一出口**，V11.84：`LIKE 'p%'` → 开区间扫描，
 │         判据是 `p <= s < p[:-1]+chr(ord(p[-1])+1)`；上界算不出来时退回 LIKE）
+│    datacheck.py（**词库完整性对账唯一出口**，V11.86：读 `DATA_VERSION.json`
+│         比 9 个库的字节数，`--deep` 才算 sha256；纯 stdlib、不建库连接，
+│         所以主库坏掉时它照样能回答）
 │    ai/（**AI 后端唯一出口**：config.py 模式与优先级 / providers.py 三家后端 + 真探针
 │         / __init__.py 门面；**不碰数据库、不碰 prompt**，V11.78）
 │    console_io.py（输出编码安全化——**所有可执行入口模块必须在 import 阶段调一次**）
@@ -1261,7 +1266,12 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
    `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
    （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
-   **最新一次是 V11.85（自 V11.19 起第四十八次）**：**没有新模块、没有新路由**（仍 31 条），
+   **最新一次是 V11.86（自 V11.19 起第四十九次）**：新增 `web_service/datacheck.py`
+   （词库完整性对账唯一出口：读 `data/DATA_VERSION.json`，默认只比 9 个库的字节数，
+   `--deep` 才算 sha256），新增路由 `/api/data-status`（31 → **32** 条），
+   `--selftest` 多出 `data_version` / `data_integrity` / `data_db_present` /
+   `data_total_bytes` 四行，新增 `--deep` 开关。`API_VERSION` = V11.86。
+   上一次是 V11.85（第四十八次）：**没有新模块、没有新路由**（仍 31 条），
    改的是 `web_service/launcher.py` 的词库目录解析 —— 原来写死「exe 旁边的 `data`」，
    MSIX 版装进**只读**的 `WindowsApps` 之后那句永远指向不存在的目录；
    改成候选探测：`<exe>\data` → `%LOCALAPPDATA%\EtymologyRAG\data` →
@@ -1777,6 +1787,13 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     **且必须验「有主库 `unified_db/vocabulary.db` 才算数」**，不能见目录就接；
     `--data-dir` 与 `ETYMOLOGY_DATA_DIR` 是显式指定，压过候选探测。
     同一条规矩的推论：**主库（4.5 GB）永远不进安装包**（只读 + 每次升级重拷 + 用户换不了库）。
+57. **「词库完不完整」只许由 `web_service/datacheck.py` 判**（V11.86）。它是唯一读
+    `data/DATA_VERSION.json` 的地方：默认只比 9 个库的字节数（毫秒级），`--deep` 才算 sha256
+    （4.56 GB ≈ 96 秒）。**sha256 永远不进 HTTP 路由** —— 一个请求线程占住 96 秒等于把服务挂了，
+    所以 `/api/data-status` 只报字节数并显式返回 `hash_verified: false`。
+    两条口径别改：① **没有清单不算缺陷**（源码模式 / 自行重建词库本来就没有）；
+    ② **只有「实际 < 应有」才叫 truncated**，实际更大只是「装了更新一版库」，不是坏。
+    清单里的 `path` 当**数据**处理，绝对路径 / 盘符 / `..` 一律拒绝并判红。
     `LIKE` 默认大小写不敏感，用不上 BINARY 排序的索引 —— 实测整表扫 238 万行，
     中位 1,468 ms / p95 1,965 ms；区间扫描 5.6 / 6.6 ms。**别用 `PRAGMA
     case_sensitive_like=ON`「修」它**：那是连接级的，会把别的模块里 LIKE 的语义一起改掉
