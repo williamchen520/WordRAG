@@ -143,9 +143,14 @@ crashlog.install(notify=_alert)
 # V11.85：词库「可能在哪」的候选，按优先级排。第一个能让主库可读的就赢。
 # 为什么需要多个：三种装法的词库位置完全不同 ——
 #   · 便携版 / exe 安装版 → exe 旁边的 data\（原来就这一种）
-#   · MSIX 包 → 程序在 `WindowsApps`（**只读，且包里没有 data**），
-#     词库只能放在用户目录；`exe 旁边`那条永远不存在
+#   · MSIX 包（V11.91 起**词库进包**）→ 词库就在 `<程序目录>\data`，正好是候选 0，
+#     和 exe 安装版是同一条规则、同一段代码
+#   · MSIX 包（旧装法，词库不在包内）→ 程序在 `WindowsApps`（只读），
+#     词库只能放在用户目录；候选 0 永远不存在，命中的是候选 1
 #   · MSIX + 用户已经把词库包装在老的默认位置（%LOCALAPPDATA%\Programs\…）
+# ⚠️ 词库进包后 `data\` 是**只读**的（在 WindowsApps 里），所以可写的东西
+#    （单词本 / 日志 / ai.json / translation_tm.db）一个都不许放进去 ——
+#    `paths.user_db()` 的 legacy 分支指向 `data\`，那边不存在时才落到用户目录。
 DATA_SUBDIR = 'data'
 
 # 解析结果留在这里给 `--selftest` 用（不改变 `apply_data_dir()` 的返回值形状，

@@ -81,7 +81,12 @@ Write-Host ("  名称   " + $pkg.Name)
 Write-Host ("  版本   " + $pkg.Version)
 Write-Host ("  位置   " + $pkg.InstallLocation)
 Write-Host "`n从开始菜单点 EtymologyRAG，或在终端里敲 EtymologyRAG.exe 启动。" -ForegroundColor Green
-Write-Host "第一次启动如果提示「词库未安装」，说明词库还没放到位：" -ForegroundColor Yellow
-Write-Host "  把词库装到 %LOCALAPPDATA%\EtymologyRAG\data（或 %LOCALAPPDATA%\Programs\EtymologyRAG\data）"
+if ($Package -like '*withdata*') {
+    Write-Host "这个包（-withdata）里带着词库，开箱即用，不需要另外装词库包。" -ForegroundColor Green
+} else {
+    Write-Host "第一次启动如果提示「词库未安装」，说明词库还没放到位：" -ForegroundColor Yellow
+    Write-Host "  把词库装到 %LOCALAPPDATA%\EtymologyRAG\data（或 %LOCALAPPDATA%\Programs\EtymologyRAG\data）"
+    Write-Host "  想一步到位就用 -withdata 那个包重装：词库在包内，卸载时一起清掉。"
+}
 Write-Host "`n卸载：Get-AppxPackage EtymologyRAG.Desktop | Remove-AppxPackage" -ForegroundColor DarkGray
 Write-Host "撤销信任：Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -like '*EtymologyRAG*' | Remove-Item" -ForegroundColor DarkGray

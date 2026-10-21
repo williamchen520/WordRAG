@@ -13,12 +13,30 @@
     # 只想看包长什么样（产物名会带 -unsigned，防止被当成可发布件）
     venv\\Scripts\\python.exe build\\windows\\make_msix.py --no-sign
 
+## 词库打不打包：**两种都出**，靠 `--with-data` 选
+
+    venv\\Scripts\\python.exe build\\windows\\make_msix.py --dev-cert                # 18 MB，词库另装
+    venv\\Scripts\\python.exe build\\windows\\make_msix.py --dev-cert --with-data    # 约 900 MB，词库在包内
+
+为什么要两种：商店渠道下**词库包那条路走不通**（商店只收 MSIX，不收我们那个 830 MB
+的 `EtymologyRAG-Data-*.exe`；而且那个 exe 自己没签名，用户装它时会被 SmartScreen
+再拦一次）。词库进包以后，商店的签名把词库一起担保、卸载也能自动回收那 4.57 GB。
+
+实测（V11.90 那版做的探针）：9 个库 4,906,573,824 B → 包 934,920,748 B（891.6 MiB），
+5.25:1，`makeappx` 167 s。单文件 `vocabulary.db` 4.234 GiB **没有 4 GiB 墙**
+（这条墙在 MSIX 上不存在，只是本脚本自己的警戒线）。
+
+代价（写在这里免得以后又「发现」一次）：词库每变一次就要重发整个包；包内目录
+`WindowsApps\\…` 只读，用户换不了库（要用自己的库得显式 `--data-dir`）。
+
 ## 这个脚本**故意**不做的事
 
-· **不往包里放词库**。主库 4.5 GB，打进 `WindowsApps` 后用户换不了库、每次升级
-  重写一遍，而且那个目录是只读的。词库走词库包 → `%LOCALAPPDATA%\\EtymologyRAG\\data`
-  （`launcher.py` 按 `--data-dir` → `exe 旁边` → `用户目录` 的顺序找）。
-  `_precheck()` 里有一条硬闸：staging 里出现 `data/` 或 `*.db` 就直接失败。
+· **不按目录拷 `data/`**。那棵树里还有 `sources/` 5.6 G、`unified_index_v2/` 5.2 G、
+  `*.bak`、`vocab_user.db`、`translation_tm.db` —— 按目录拷会把 12 GB 打进包。
+  进包的清单**只认** `data/DATA_VERSION.json`（`make_data_version.py` 生成，
+  就是「运行时直接调的那 9 个库」的权威列表）。
+· **不放可写数据**。`vocab_user.db` / `translation_tm.db` / `dbkey.hex` 任何情况下
+  都不许进包，`precheck()` 里是硬闸（包内目录只读，装进去等于让用户单词本写不进去）。
 · **不自己造证书**（`--dev-cert` 走的是 Windows 自带的 `certreq`）。
   自签证书只用于本机验证，**分发给别人时对方仍然会看到「未知发布者」**，
   除非他们把那半个根证书装进「受信任的根」——那正是 ¥600 证书要解决的问题。
@@ -28,10 +46,14 @@
 
 ## 产物
 
-    build\\windows\\_out\\msix\\EtymologyRAG_11.85.0.0_x64.msix           ← 已签名
-    build\\windows\\_out\\msix\\EtymologyRAG_11.85.0.0_x64-unsigned.msix  ← 未签名
-    build\\windows\\_work\\msix\\stage\\                                   ← staging（可删）
-    build\\windows\\_work\\msix\\devcert\\EtymologyRAG-dev.cer            ← 自签证书公钥（装信用）
+    build\\windows\\_out\\msix\\EtymologyRAG_11.90.0.0_x64.msix                ← 已签名（词库另装）
+    build\\windows\\_out\\msix\\EtymologyRAG_11.90.0.0_x64-withdata.msix       ← 已签名 + 词库在包内
+    build\\windows\\_out\\msix\\EtymologyRAG_11.90.0.0_x64-unsigned.msix       ← 未签名
+    build\\windows\\_work\\msix\\stage\\                                      ← staging（可删）
+    build\\windows\\_work\\msix\\devcert\\EtymologyRAG-dev.cer                ← 自签证书公钥（装信用）
+
+`-withdata` 与 `-unsigned` 都是**内容标签**，必须能一眼看出这个包是什么：
+同一个版本号下两种包的体积差 50 倍，名字分不清早晚会发错货。
 
 `_out/` 与 `_work/` 都在 `.gitignore` 里 —— 包不进版本库。
 """
@@ -60,14 +82,18 @@ OUT = os.path.join(HERE, '_out', 'msix')
 
 APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 
-# 单文件 4 GiB / 整包 25 GB 是 Windows 侧的两条硬线（后者是商店上限）。
-# 4 GiB 那条这里只当**警戒线**用：超过它多半意味着有人把词库塞进来了。
-MAX_FILE_BYTES = 4 * 1024 ** 3
-MAX_PACKAGE_BYTES = 25 * 1000 ** 3
-SANITY_PACKAGE_BYTES = 300 * 1024 ** 2      # 超过 300 MB 就大声提醒
+# 词库源目录与清单：**清单是唯一来源**，不按目录遍历（那棵树 12 GB）。
+DATA_DIR = os.path.join(ROOT, 'data')
+DATA_MANIFEST = 'DATA_VERSION.json'
+DATA_HEAD = 'data'                          # staging 里的词库目录名
+MAX_FILE_BYTES = 8 * 1024 ** 3              # 词库单文件：实测 4.234 GiB 可打，8 GiB 是自设天花板
+MAX_FILE_BYTES_APP = 1024 ** 3              # 程序文件：超过 1 GiB 基本意味着打错了东西
+MAX_PACKAGE_BYTES = 25 * 1000 ** 3          # 商店上限
+SANITY_PACKAGE_BYTES = 300 * 1024 ** 2      # 词库不进包时，超过 300 MB 就大声提醒
+SANITY_PACKAGE_BYTES_WITH_DATA = 12 * 1000 ** 3   # 词库进包时，超过 12 GB 说明拷错树了
 
-# staging 里**绝对不许**出现的名字（词库 / 用户可写库）
-FORBIDDEN = ('data', 'vocab_user.db', 'translation_tm.db', 'dbkey.hex')
+# 任何情况下都不许进包（可写库 / 密钥）——词库本体靠 `with_data` 单独放行
+FORBIDDEN = ('vocab_user.db', 'translation_tm.db', 'dbkey.hex')
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +297,99 @@ def _sync_clean(root, keep):
     return removed
 
 
-def stage(exe_dir, identity, version, background, with_license=True):
+# ---------------------------------------------------------------------------
+# 词库载荷：只认 DATA_VERSION.json
+# ---------------------------------------------------------------------------
+
+def read_data_manifest(data_dir=DATA_DIR):
+    """→ (data_version, [(相对路径, 字节数), ...])。
+
+    清单由 `build/windows/make_data_version.py` 生成，里面就是运行时**直接调**的那
+    9 个库（外加它自己）。不在这里另写一份库名列表 —— 那会变成第二个真相，
+    下一个增删库的人只要忘了一处，包里的库和程序期望的库就对不上。
+    """
+    path = os.path.join(data_dir, DATA_MANIFEST)
+    if not os.path.isfile(path):
+        raise SystemExit('[msix] 缺 %s —— 先跑 build/windows/make_data_version.py'
+                         '（--with-data 的库清单只认它）' % path)
+    with open(path, encoding='utf-8') as fp:
+        try:
+            data = json.load(fp)
+        except ValueError as exc:
+            raise SystemExit('[msix] %s 不是合法 JSON：%s' % (path, exc))
+    dbs = data.get('databases') or []
+    if not dbs:
+        raise SystemExit('[msix] %s 里没有 databases —— 清单是空的，先重新生成' % path)
+    items = []
+    for entry in dbs:
+        rel = (entry.get('path') or '').replace('/', '\\')
+        size = entry.get('bytes') or 0
+        if not rel:
+            raise SystemExit('[msix] %s 里有条目缺 path：%r' % (path, entry))
+        if os.path.isabs(rel) or rel.startswith('..'):
+            raise SystemExit('[msix] %s 里的路径必须是 data/ 下的相对路径：%r'
+                             % (path, rel))
+        items.append((rel.replace('\\', '/'), int(size)))
+    return str(data.get('data_version') or '?'), items
+
+
+def data_files(data_dir=DATA_DIR):
+    """→ [(绝对路径, 'unified_db/vocabulary.db'), ...]，含清单自身。**逐个校验存在与大小**。
+
+    为什么校验大小：清单可能是旧的（词库改过、清单忘了重算）。这一步只花毫秒，
+    而打出一个「清单和库不一致」的包要在用户机器上、`--selftest` 那一刻才会发现。
+    sha256 不在这里算（全量 96 s）——那是 `make_data_version.py --check` 的活，
+    进包后 `verify_package()` 会拿**磁盘字节**和**包里字节**比，比清单更有意义。
+    """
+    _ver, items = read_data_manifest(data_dir)
+    out = []
+    problems = []
+    for rel, want_size in items:
+        full = os.path.join(data_dir, *rel.split('/'))
+        if not os.path.isfile(full):
+            problems.append('%s 不存在' % rel)
+            continue
+        got = os.path.getsize(full)
+        if want_size and got != want_size:
+            problems.append('%s 是 %s B，清单记的是 %s B（清单过期了？）'
+                            % (rel, format(got, ','), format(want_size, ',')))
+            continue
+        out.append((full, rel))
+    manifest = os.path.join(data_dir, DATA_MANIFEST)
+    if os.path.isfile(manifest):
+        out.append((manifest, DATA_MANIFEST))
+    if problems:
+        raise SystemExit('[msix] 词库与清单对不上：\n  - ' + '\n  - '.join(problems))
+    return out
+
+
+def _place(src, dst):
+    """把 `src` 摆到 `dst`：同卷**硬链接**（不占额外磁盘），跨卷才复制。→ 'link' / 'copy'。
+
+    为什么硬链接：4.57 GB 每次构建都拷一遍，既慢又容易把盘塞满。硬链接读起来
+    和原文件完全一样（`makeappx` 只读），而 staging 是构建产物、随时可删。
+    ⚠️ 删 staging 里的文件只删链接，`data/` 原库**不受影响**（inode 还有别处引用）。
+    """
+    if os.path.exists(dst):
+        try:
+            a, b = os.stat(src), os.stat(dst)
+            if (getattr(a, 'st_ino', 0) and a.st_ino == getattr(b, 'st_ino', None)
+                    and a.st_size == b.st_size):
+                return 'link'              # 上一轮已经链好了（增量重跑）
+        except OSError:
+            pass
+        shutil.copy2(src, dst)
+        return 'copy'
+    try:
+        os.link(src, dst)
+        return 'link'
+    except (OSError, AttributeError, NotImplementedError):
+        shutil.copy2(src, dst)
+        return 'copy'
+
+
+def stage(exe_dir, identity, version, background, with_license=True,
+          with_data=False, data_dir=DATA_DIR):
     """把「exe 目录 + 资产 + 清单 + 协议」摆成一个 MSIX 内容目录。
 
     **增量覆盖**而不是先清空再拷：目录已存在就逐文件覆盖，最后再按「应有清单」
@@ -292,6 +410,27 @@ def stage(exe_dir, identity, version, background, with_license=True):
             os.makedirs(parent)
         shutil.copy2(full, dest)
         want.add(('%s/%s' % (app_prefix.replace('\\', '/'), rel)).lower())
+
+    # 词库落在 `<app_prefix>\data`（**与 exe 同层**，不是 `_internal\data`）：
+    # `launcher.data_candidates()` 的第 0 条就是 `app_dir()/data`，而 `app_dir()` 是
+    # exe 所在目录。放错一层的后果很隐蔽 —— 打包、签名、安装全都成功，
+    # 用户点开却报「请装词库包」。
+    if with_data:
+        placed = {'link': 0, 'copy': 0}
+        data_total = 0
+        data_version, _items = read_data_manifest(data_dir)
+        for full, rel in data_files(data_dir):
+            dest = os.path.join(STAGE, app_prefix, DATA_HEAD, *rel.split('/'))
+            parent = os.path.dirname(dest)
+            if not os.path.isdir(parent):
+                os.makedirs(parent)
+            placed[_place(full, dest)] += 1
+            data_total += os.path.getsize(dest)
+            want.add(('%s/%s/%s' % (app_prefix.replace('\\', '/'), DATA_HEAD, rel)).lower())
+        print('    词库并入 staging（data %s）：%d 个文件，%.1f MB'
+              '（硬链接 %d / 复制 %d）'
+              % (data_version, len(data_files(data_dir)),
+                 data_total / 1024.0 ** 2, placed['link'], placed['copy']))
 
     assets_src = os.path.join(MSIX_DIR, 'assets')
     if not os.path.isdir(os.path.join(STAGE, 'Assets')):
@@ -319,37 +458,82 @@ def stage(exe_dir, identity, version, background, with_license=True):
     return STAGE
 
 
-def precheck(stage_dir):
-    """打包**之前**的硬闸。宁可在这里失败，也不要在用户机器上装不上。"""
+def precheck(stage_dir, with_data=False, app_prefix='EtymologyRAG'):
+    """打包**之前**的硬闸。宁可在这里失败，也不要在用户机器上装不上。
+
+    两种产物判据不同，所以 `with_data` 必须显式传进来 —— **不靠「看 staging 里有没有
+    data 目录」猜**：猜的话，一个本该干净却混进半份词库的包会被判成「带词库的包」，
+    正好把要防的那件事合法化。
+    """
     problems = []
     total = 0
     biggest = ('', 0)
+    data_total = 0
+    data_count = 0
+    app_bytes = 0
+    # 词库的相对前缀是 `<app_prefix>/data/` —— **不是** `data/`。
+    # 第一版就是照 `data/` 判的，结果 `EtymologyRAG/data/...` 一个都没认出来，
+    # 「没给 --with-data 却有 data/」这条闸门等于没有（探针当场抓到的）。
+    data_prefix = (app_prefix.replace('\\', '/').strip('/') + '/' + DATA_HEAD + '/').lower()
     for full, rel in _walk_files(stage_dir):
         size = os.path.getsize(full)
         total += size
         if size > biggest[1]:
             biggest = (rel, size)
-        head = rel.split('/')[0]
-        if head in FORBIDDEN or os.path.basename(rel) in FORBIDDEN:
-            problems.append('%s 不该进包（词库 / 用户数据 / 密钥归词库包与安装后生成）' % rel)
-        if size > MAX_FILE_BYTES:
-            problems.append('%s 有 %.1f GB，超过 MSIX 单文件 4 GiB 的警戒线'
-                            % (rel, size / 1024.0 ** 3))
+        in_data = rel.lower().startswith(data_prefix)
+        if in_data:
+            data_total += size
+            data_count += 1
+        else:
+            app_bytes += size
+        if os.path.basename(rel) in FORBIDDEN:
+            problems.append('%s 不该进包（用户可写库 / 密钥归安装后生成，包内目录只读）' % rel)
+        elif in_data and not with_data:
+            problems.append('%s 出现在包里，但这次没给 --with-data'
+                            '（不声明就把词库打进去，等于让包的体积和内容都不可预期）' % rel)
+        limit = MAX_FILE_BYTES if in_data else MAX_FILE_BYTES_APP
+
+        if size > limit:
+            problems.append('%s 有 %.2f GB，超过上限 %.0f GB'
+                            % (rel, size / 1024.0 ** 3, limit / 1024.0 ** 3))
     if os.path.isfile(os.path.join(stage_dir, 'AppxManifest.xml')) is False:
         problems.append('缺 AppxManifest.xml')
     for need in ('Assets\\Square150x150Logo.png', 'Assets\\Square44x44Logo.png',
                  'Assets\\StoreLogo.png'):
         if not os.path.isfile(os.path.join(stage_dir, *need.split('\\'))):
             problems.append('缺资产 %s' % need)
+
+    # 「声明的和实际的一致」：这两条是本次的核心不变量，缺一个方向都能悄悄发错货
+    if with_data:
+        main_db = os.path.join(stage_dir, app_prefix, DATA_HEAD, 'unified_db',
+                               'vocabulary.db')
+        if not os.path.isfile(main_db):
+            problems.append('给了 --with-data，但 %s 不在包里（词库没摆对层？）'
+                            % os.path.relpath(main_db, stage_dir))
+        if not os.path.isfile(os.path.join(stage_dir, app_prefix, DATA_HEAD,
+                                           DATA_MANIFEST)):
+            problems.append('给了 --with-data，但包里没有 data/%s（无法自证版本）'
+                            % DATA_MANIFEST)
+    else:
+        if data_count:
+            problems.append('没给 --with-data，却出现了 %d 个 data/ 文件（%.1f MB）'
+                            % (data_count, data_total / 1024.0 ** 2))
+
     if problems:
         raise SystemExit('[msix] staging 没通过检查：\n  - ' + '\n  - '.join(problems))
-    if total > SANITY_PACKAGE_BYTES:
-        print('    ⚠️ staging 有 %.0f MB —— 正常应该 ≈30 MB，确认没把词库打进来'
-              % (total / 1024.0 ** 2))
-    print('    staging %.1f MB / %d 个文件，最大 %s（%.1f MB）'
+    if with_data:
+        if total > SANITY_PACKAGE_BYTES_WITH_DATA:
+            print('    ⚠️ staging 有 %.0f MB —— 词库合计 4.6 GB 是正常的，超过 12 GB'
+                  '说明拷到了 data/ 整棵树（含 sources/ 与 unified_index_v2/）'
+                  % (total / 1024.0 ** 2))
+    elif total > SANITY_PACKAGE_BYTES:
+        print('    ⚠️ staging 有 %.0f MB —— 不带词库时正常应该 ≈30 MB' % (total / 1024.0 ** 2))
+    print('    staging %.1f MB / %d 个文件（程序侧 %.1f MB，词库侧 %d 个 / %.1f MB），最大 %s（%.1f MB）'
           % (total / 1024.0 ** 2, sum(1 for _ in _walk_files(stage_dir)),
+             app_bytes / 1024.0 ** 2, data_count, data_total / 1024.0 ** 2,
              biggest[0], biggest[1] / 1024.0 ** 2))
     return total
+
 
 
 # ---------------------------------------------------------------------------
@@ -386,16 +570,29 @@ def verify_package(pkg_path, stage_dir, official=False):
     # 另外 **MSIX 会把文件名做百分号编码**（`Lorem ipsum.txt` → `Lorem%20ipsum.txt`），
     # 读出来先 unquote 再比，否则会得到一堆「缺一个、多一个」的假差异
     # —— 第一次跑就是这么红的，而且看起来像 makeappx 吃掉了文件。
+    # 带词库时这一段要读两遍 4.5 GB（staging 一遍、包内解压一遍），几分钟不打印东西
+    # 很容易被当成挂死 —— 先在**动手之前**报一下总量（实测 891 MB → 约 3 分钟）。
+    payload = sum(os.path.getsize(f) for f, _r in _walk_files(stage_dir))
+    if payload > 300 * 1024 ** 2:
+        print('    回读校验开始：%.0f MB，需要几分钟…' % (payload / 1024.0 ** 2))
     want = {rel.lower(): _sha256(full) for full, rel in _walk_files(stage_dir)}
     got = {}
     with zipfile.ZipFile(pkg_path) as zf:
-        bad_crc = zf.testzip()
-        if bad_crc:
-            raise SystemExit('[msix] 包内有 CRC 错误的条目：%s' % bad_crc)
+        # ⚠️ **必须流式读**：词库进包后这里有 4.5 GB 的单个条目，`zf.read(name)`
+        # 会把它一次性读进内存（峰值 4.6 GB）。流式读还有第二个好处 ——
+        # 读到 EOF 时 zipfile 会自己校验 CRC，等于顺手替掉了原来那次
+        # `testzip()`（它对 900 MB 的包也是全量解压一遍，白跑）。
         names = [n for n in zf.namelist() if not n.endswith('/')]
         for name in names:
             rel = urllib.parse.unquote(name).replace('\\', '/').lower()
-            got[rel] = hashlib.sha256(zf.read(name)).hexdigest()
+            h = hashlib.sha256()
+            try:
+                with zf.open(name) as fp:
+                    for chunk in iter(lambda: fp.read(4 * 1024 * 1024), b''):
+                        h.update(chunk)
+            except zipfile.BadZipFile as exc:
+                raise SystemExit('[msix] 包内条目 CRC/结构损坏：%s（%s）' % (name, exc))
+            got[rel] = h.hexdigest()
         blockmap = zf.read('AppxBlockMap.xml').decode('utf-8', 'replace') \
             if 'AppxBlockMap.xml' in zf.namelist() else ''
         manifest = zf.read('AppxManifest.xml').decode('utf-8', 'replace')
@@ -624,10 +821,14 @@ def verify_signature(pkg_path, thumb=None, subject=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        description='把 PyInstaller 产物打成 MSIX（不含词库）')
+        description='把 PyInstaller 产物打成 MSIX（词库可选：--with-data）')
     ap.add_argument('--exe-dir', default=os.path.join(HERE, '_out', 'EtymologyRAG'),
                     help='PyInstaller onedir 产物目录（默认 build/windows/_out/EtymologyRAG）')
     ap.add_argument('--out-dir', default=OUT, help='包输出目录（默认 build/windows/_out/msix）')
+    ap.add_argument('--with-data', action='store_true',
+                    help='把词库打进包（只取 DATA_VERSION.json 里那 9 个库，落点 <程序目录>\\data）')
+    ap.add_argument('--data-dir', default=DATA_DIR,
+                    help='词库源目录（默认仓库根的 data/；只与 --with-data 有关）')
     ap.add_argument('--dev-cert', action='store_true',
                     help='用当前用户证书库里的自签证书签名（本机验证用，首次会自动签发）')
     ap.add_argument('--pfx', help='正式代码签名证书（.pfx）')
@@ -659,16 +860,25 @@ def main(argv=None):
 
     print('[msix] 版本 %s → MSIX %s（app.js 是唯一版本源）' % (version_str, msix_version))
     print('[msix] 身份 %s / %s' % (identity['name'], identity['publisher']))
-    stage_dir = stage(args.exe_dir, identity, msix_version, background)
+    if args.with_data:
+        print('[msix] 词库进包：%s（只取 DATA_VERSION.json 列出的库）'
+              % os.path.relpath(args.data_dir, ROOT))
+    else:
+        print('[msix] 词库不进包（用户另装词库包 → %%LOCALAPPDATA%%）')
+    stage_dir = stage(args.exe_dir, identity, msix_version, background,
+                      with_data=args.with_data, data_dir=args.data_dir)
     print('[msix] staging %s' % stage_dir)
-    precheck(stage_dir)
+    app_prefix = os.path.dirname(identity['executable']).replace('/', '\\')
+    precheck(stage_dir, with_data=args.with_data, app_prefix=app_prefix)
 
     if not os.path.isdir(args.out_dir):
         os.makedirs(args.out_dir)
-    suffix = '-unsigned' if args.no_sign else ''
+    # 内容标签**必须能区分**：同一版本号下 18 MB 和 900 MB 两个包的体积差 50 倍，
+    # 只差一个 `--with-data` 开关、文件名却一样，早晚会有人把干净的包发给用户。
+    tags = ('-withdata' if args.with_data else '') + ('-unsigned' if args.no_sign else '')
     pkg = os.path.join(args.out_dir, 'EtymologyRAG_%s_%s%s.msix'
-                       % (msix_version, identity['architecture'], suffix))
-    print('[msix] 打包 → %s' % pkg)
+                       % (msix_version, identity['architecture'], tags))
+    print('[msix] 打包 → %s' % os.path.basename(pkg))
     pack(stage_dir, pkg)
 
     if not args.skip_verify:

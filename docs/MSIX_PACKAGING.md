@@ -1,6 +1,6 @@
-# MSIX 打包（V11.85 起；当前产物 11.90）
+# MSIX 打包（V11.85 起；词库可选进包自 V11.91 起；当前产物 11.91）
 
-> 一句话：**程序进 MSIX，词库不进。** 一条命令出包。侧载分发签名是必需的（Publisher 必须等于证书 Subject）；**走商店发行则不需要我们自己的证书**（§9）。
+> 一句话：**两种包都出** —— 不带词库的 18 MB（词库另装），和 `--with-data` 的约 900 MB（词库在包内）。一条命令出包。侧载分发签名是必需的（Publisher 必须等于证书 Subject）；**走商店发行则不需要我们自己的证书**（§9）。
 
 ## 0. 为什么是 MSIX
 
@@ -15,8 +15,11 @@
 
 · **MSIX 必须签名才能装**，连旁加载也一样。自签证书要先把公钥装进「受信任人」（管理员一次）。
 · 安装目录 `C:\Program Files\WindowsApps` **只读**，程序不能往里写任何东西
-  —— 这一条直接决定了词库放哪（见 §5）。
-· 4.5 GB 主库**不能**打进包：每次升级都要重写一遍，用户还没法自己换库。
+  —— 这一条直接决定了**可写数据**放哪（见 §5）：单词本 / 日志 / `ai.json` 仍在
+  `%LOCALAPPDATA%\EtymologyRAG`。
+· 4.5 GB 主库**可以**进包（V11.91 实测 891.6 MiB），代价是**词库一变就要重发整包**，
+  而且用户没法自己换库。所以两种包都保留：`--with-data` 给商店渠道，
+  不带词库的给「用户自己装词库包」的场景。
 
 ## 1. 什么进包、什么不进
 
@@ -26,19 +29,24 @@
   Assets\Square44x44Logo.png / Square150x150Logo.png / StoreLogo.png
   EtymologyRAG\EtymologyRAG.exe + _internal\…      ← PyInstaller 的全部产物
   LICENSE.txt                                      ← AGPL-3.0 分发二进制必须带
+  EtymologyRAG\data\…                              ← 只在 --with-data 时出现（9 个库 + DATA_VERSION.json）
 ```
 
-**不进包**：`data\`（词库）、`vocab_user.db`、`translation_tm.db`、`dbkey.hex`。
-`make_msix.py` 的 `precheck()` 里有一条硬闸：staging 里出现这些名字就**拒绝打包**，
-不是「提醒一下」。理由：词库进了包，`data_root()` 就指向 WindowsApps 里的只读副本，
-换库要重打整个包，而且这些库本来就是「用户可写数据」。
+**永远不进包**：`vocab_user.db`、`translation_tm.db`、`dbkey.hex` —— 这些都是
+**可写数据 / 密钥**，包内目录只读，装进去等于让用户一存词就崩。`precheck()` 里是硬闸。
+
+**`data\` 是显式的**：只在给了 `--with-data` 时才进包，而且只取
+`data/DATA_VERSION.json` 列出的那 9 个库（**不按目录拷** —— `data/` 整棵树 12 GB，
+`sources/` 5.6 G、`unified_index_v2/` 5.2 G、各种 `.bak` 都在里面）。
+落点是 `<程序目录>\data`（**与 exe 同层**，不是 `_internal\data`）：
+`launcher.data_candidates()` 的第 0 条就是 `app_dir()/data`。放错这一层的现象是
+「打包、签名、安装全成功，用户点开报请装词库包」。
 
 > 关于体积上限的两条事实（`learn.microsoft.com` 官方页）：
 > **整包 25 GB**（`.msix` / `.msixbundle` 都是），**单文件 4 GiB** 那条限制
 > 只针对 **PE 文件签名**（exe/sys），不是 MSIX 内容限制。
-> 所以 4.5 GB 的词库**能**进包（2026-10-21 已实测：单个 **4.234 GiB** 的文件
-> `makeappx` 10.0.26100 直接收下，没有 4 GiB 墙，见 §9.6）—— 我们选择不进，
-> 理由如上，**不是**被限制卡住。
+> 4.5 GB 的词库**能**进包 —— 2026-10-21 实测：单个 **4.234 GiB** 的文件
+> `makeappx` 10.0.26100 直接收下，打完 891.6 MiB（5.25:1），见 §9.6。
 
 ## 2. 一条命令
 
@@ -51,22 +59,28 @@ venv\Scripts\python.exe -m PyInstaller --noconfirm ^
 :: 2) 打包 + 自签名（本机验证）
 venv\Scripts\python.exe build\windows\make_msix.py --dev-cert
 
+:: 2b) 带词库（商店渠道用这个；多一个开关，约 900 MB）
+venv\Scripts\python.exe build\windows\make_msix.py --dev-cert --with-data
+
 :: 3) 正式分发（¥600 代码签名证书）
 venv\Scripts\python.exe build\windows\make_msix.py ^
     --pfx D:\cert.pfx --pfx-password *** --timestamp http://timestamp.digicert.com
 ```
 
-产物：
+产物（`X.Y` = 当前版本）：
 
 ```
-build\windows\_out\msix\EtymologyRAG_11.87.0.0_x64.msix            ← 已签名
-build\windows\_out\msix\EtymologyRAG_11.87.0.0_x64-unsigned.msix   ← 未签名（名字就写了 -unsigned）
+build\windows\_out\msix\EtymologyRAG_X.Y.0.0_x64.msix              ← 已签名，词库另装
+build\windows\_out\msix\EtymologyRAG_X.Y.0.0_x64-withdata.msix     ← 已签名 + 词库在包内
+build\windows\_out\msix\EtymologyRAG_X.Y.0.0_x64-unsigned.msix     ← 未签名（名字就写了 -unsigned）
 build\windows\_work\msix\stage\                                    ← staging（下次覆盖）
 build\windows\_work\msix\devcert\EtymologyRAG-dev.cer              ← 自签公钥（装信用）
 ```
 
-**未签名的包文件名带 `-unsigned`**：不是美化，是防止有人把「试出来的包」当成分发件发出去。
-`install_dev.ps1` 挑包时也会跳过 `-unsigned`。
+**两个内容标签都写在文件名里**：`-unsigned` 防「试出来的包当分发件发出去」
+（`install_dev.ps1` 挑包时会跳过它）；`-withdata` 防「同一版本下 18 MB 和 900 MB
+两个包发错」—— 只差一个开关、体积差 50 倍，名字不分清早晚要出事。
+`check_msix.py` §5 就是**按名字判内容**：名字说带词库，包里就必须恰好是清单那 9 个库。
 
 ## 3. 签名：三选一，必须显式
 
@@ -255,7 +269,7 @@ OV 与 EV 一样要靠**声誉累积**，新证书前期照样会弹「此应用
 年龄分级问卷、隐私政策 URL、商店描述里写明 online 翻译需要联网。
 `runFullTrust` 属**受限能力**（清单里已有，桌面应用打包必需），提交时需说明用途。
 
-### 9.6 词库怎么办（商店渠道下最大的取舍）
+### 9.6 词库怎么办（商店渠道下最大的取舍）→ ✅ **已定：进包**
 
 商店只发 MSIX，**不收** `EtymologyRAG-Data-2026.11.exe` 这种额外安装包。三条路：
 
@@ -289,7 +303,24 @@ OV 与 EV 一样要靠**声誉累积**，新证书前期照样会弹「此应用
 · 词库进包后**卸载更干净**：现在词库在 `%LOCALAPPDATA%\EtymologyRAG\data`（包容器外），MSIX 卸载
   **不清**它，会残留 4.57 GB；进了包则随包删除。
 
-选哪条是产品决策，**尚未定**。
+**决定（2026-10-21）：走「词库进包」，V11.91 已落地。**
+
+理由不是「体积够」—— 体积只是不挡路。真正的原因是**商店渠道下另外两条都走不通**：
+
+1. 商店不收那个 830 MB 的词库安装包；而那个 exe 自己**没有签名**，用户装完程序再下它，
+   SmartScreen 会**再拦一次**，而且拦的是个大文件（比拦主程序更糟）；
+2. 「首启动下载」等于把「离线词典」改成「必须联网」，商店对这种应用的审查更严，
+   还要长期养带宽 —— 对一个不订阅、不连服务器的小工具，这是持续的负担。
+
+进包还白捡两条：商店的签名把词库**一起担保**（全程不弹窗），卸载**自动回收 4.57 GB**。
+
+落地方式是 `make_msix.py --with-data`（见 §1 / §2），不按目录拷、只认
+`data/DATA_VERSION.json`。代价如实写在这里：**词库每变一次就要重发约 900 MB 整包**
+（V11.89 那种 `related → 相关关系` 的散落改写，增量更新救不了多少），
+而且**用户不能自己换库**了（显式 `--data-dir` 仍可覆盖，留给高级用户）。
+
+⚠️ exe / Inno 渠道**仍然用词库包**（`EtymologyRAG-Data-2026.11.exe`）—— 那条路没有商店签名，
+词库进不了 Inno 安装包的语义，所以 `2026.11` 这个词库包**不废弃**。
 
 ### 9.7 还没验证的（诚实清单）
 
@@ -308,5 +339,6 @@ OV 与 EV 一样要靠**声誉累积**，新证书前期照样会弹「此应用
 | `build/windows/msix/gen_assets.py` | 从 `app.ico` 生成 PNG 资产（零依赖：自己解 ICO、自己写 PNG） |
 | `build/windows/msix/assets/` | 生成好的 PNG（提交进仓库，守卫逐像素比对 ico） |
 | `build/windows/msix/install_dev.ps1` | 自签证书的本机安装（管理员） |
-| `tests/check_msix.py` | 85 项守卫（7 段） |
+| `tests/check_msix.py` | 104 项守卫（7 段；§4 含「词库进包」的假目录夹具 9 条行为断言） |
 | `tests/_falsify_v1185.py` | 假绿检验（变异 → 必须变红） |
+| `tests/_falsify_v1191.py` | 词库进包的假绿检验（8 变异 8 命中） |

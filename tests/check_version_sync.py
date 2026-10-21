@@ -307,16 +307,23 @@ sect('§5 两套号分开本身合法，偷偷分开不合法')
 if API == APP:
     ok(True, '§5.1 这一版两套号相同（%s），不需要分开声明' % APP)
 else:
-    # 文档是追加式历史，老的分开记录也在文件里 → 取**最后一处**（最新那条）。
-    cands = list(re.finditer(r'`API_VERSION`\s*仍停在\s*\*{0,2}(V\d+\.\d+)', arch_src))
-    m_split = cands[-1] if cands else None
+    # 文档是追加式历史，老的分开记录也在文件里。**不能简单取最后一处** ——
+    # 次第段是新→旧倒序写的，取最后一处等于取「最老的那条分开记录」。
+    # V11.91 之前这个 bug 一直没暴露，纯粹因为最近两条分开记录的值恰好相同
+    # （V11.88 与 V11.89 都写 V11.87）—— 一旦新那条的 API 号跟老那条不同（V11.90 vs
+    # V11.87），取末尾就会读到老记录、把正确的文档判红。改成：先定位「最新一次是 Vx」，
+    # 再取**它之后的第一处**声明（那就是本条次第自己写的）。
+    m_latest = re.search(r'最新一次是 (V\d+\.\d+)', arch_src)
+    base = m_latest.end() if m_latest else 0
+    m_split = re.search(r'`API_VERSION`\s*仍停在\s*\*{0,2}(V\d+\.\d+)', arch_src[base:])
     ok(bool(m_split),
        '§5.1 两套号分开了（APP %s / API %s），架构文档必须写「`API_VERSION` 仍停在 Vx」'
        % (APP, API))
     if m_split:
         ok(m_split.group(1) == API,
            '§5.2 最新那条声明里的后端号 = 实际 %s（文档写的是 %s）' % (API, m_split.group(1)))
-        line_no = arch_src[:m_split.start()].count('\n') + 1
+        pos = base + m_split.start()
+        line_no = arch_src[:pos].count('\n') + 1
         window = '\n'.join(arch_src.split('\n')[max(0, line_no - 6):line_no + 2])
         ok(('`APP_VERSION` = %s' % APP) in window,
            '§5.3 同一段里点出了整体号 %s（分开必须成对出现，不许只写一个）' % APP)

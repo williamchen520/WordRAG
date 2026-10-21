@@ -240,8 +240,10 @@ def s4_script():
     sect('§4 打包脚本的硬约束')
     src = read('build/windows/make_msix.py')
 
-    ok("FORBIDDEN = ('data'" in src or "'data'" in src,
-       '§4.1 staging 检查里有 data 禁令（词库不进包）')
+    ok("FORBIDDEN = ('vocab_user.db'" in src,
+       '§4.1 FORBIDDEN 钉的是可写库与密钥（词库本体改由 --with-data 显式放行）')
+    ok('dbkey.hex' in src and 'translation_tm.db' in src,
+       '§4.1b 密钥与翻译记忆库同样永不进包')
     ok('def precheck' in src and '不该进包' in src,
        '§4.2 precheck 会在打包前失败，而不是打完才发现包胖了 100 倍')
     ok('MAX_FILE_BYTES' in src and 'MAX_PACKAGE_BYTES' in src,
@@ -275,9 +277,167 @@ def s4_script():
     ok('Publisher' in src and 'sign' in src,
        '§4.14 签名即发布者一致性检查（签名失败 = Publisher 与证书 Subject 不符）')
 
-    # 反面：不能出现「把词库打进包」的路径
-    for bad_pat in ("'data/'", 'data\\\\unified_db'):
-        ok(bad_pat not in src, '§4.15 源码里没有把 %s 加进包的写法' % bad_pat)
+    # ── V11.91：词库进包从「禁止项」变成「受约束的选项」──────────────────────
+    #    下面这些不是抄一遍源码，而是**每条都对应一种已经发生过或差一点发生的错**
+    ok("'--with-data'" in src and "'--data-dir'" in src,
+       '§4.15 词库进包必须显式声明（--with-data），没有别的路径能把它塞进去')
+    ok('DATA_MANIFEST' in src and "'DATA_VERSION.json'" in src,
+       '§4.16 进包清单只认 data/DATA_VERSION.json（按目录拷会把 sources/ 等 12 GB 打进去）')
+
+    tree = ast.parse(src)
+    # 反面：不许出现「walk(data_dir)」这种按目录遍历词库的写法。
+    #   按目录遍历是这条线唯一的失控方式 —— 它会连 *.bak、vocab_user.db 一起带走。
+    bad_walks = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == 'walk' and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == 'os' and node.args):
+            continue
+        first = node.args[0]
+        name = getattr(first, 'id', None) or getattr(first, 'attr', '')
+        if name in ('data_dir', 'DATA_DIR'):
+            bad_walks.append(getattr(node, 'lineno', 0))
+    ok(not bad_walks, '§4.17 打包脚本里没有 os.walk(词库目录)（清单是唯一来源，第 %s 行）'
+       % (bad_walks or '—'))
+
+    ok('_place' in src and 'os.link' in src,
+       '§4.18 词库用硬链接进 staging（4.57 GB 每次拷一遍太慢，且容易塞满盘）')
+    ok('return \'link\'' in src or "return 'link'" in src,
+       '§4.19 _place 会报告到底链了还是拷了（跨卷时静默复制 4.5 GB 是灾难）')
+
+    # 落点：`<app_prefix>\data`，与 exe **同层**。放到 `_internal\data` 会全绿但用户打不开
+    ok('app_prefix, DATA_HEAD' in src,
+       '§4.20 词库落在 <程序目录>\\data（与 exe 同层，launcher 候选 0 才拼得到）')
+    m_dp = re.search(r'data_prefix\s*=\s*([^\n\r]+)', src)
+    ok(bool(m_dp) and 'app_prefix' in m_dp.group(1) and 'DATA_HEAD' in m_dp.group(1)
+       and 'startswith(data_prefix)' in src,
+       '§4.21 precheck 判词库按 <app_prefix>/data 而不是裸 data/'
+       '（按裸 data/ 判，`EtymologyRAG/data/...` 一个都认不出来，闸门等于不存在）')
+    ok("'-withdata'" in src,
+       '§4.22 带词库的包文件名有 -withdata（同版本下 18 MB 与 900 MB 名字必须能区分）')
+
+    calls = {(getattr(n.func.value, 'id', ''), n.func.attr) for n in ast.walk(tree)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    ok(('zf', 'testzip') not in calls,
+       '§4.23 不再用 testzip 全量解压一遍（流式 sha256 读到 EOF 时 zipfile 自己校验 CRC）')
+    ok(('zf', 'open') in calls,
+       '§4.24 包内大条目走 zf.open 流式读（zf.read 4.534 GiB 会一次性进内存）')
+
+    s4b_withdata_fixture()
+
+
+def s4b_withdata_fixture():
+    """用**假目录**跑一遍 stage/precheck：真词库 4.5 GB，拿它当夹具跑不起。"""
+    import hashlib
+    import json as _json
+    import shutil
+    import tempfile
+
+    import make_msix
+
+    base = tempfile.mkdtemp(prefix='msix-fixture-')
+    old_stage = make_msix.STAGE
+    make_msix.STAGE = os.path.join(base, 'stage')
+    ident = {
+        'name': 'Fixture.App', 'publisher': 'CN=Fixture', 'publisher_display_name': 'F',
+        'display_name': 'F', 'description': 'F',
+        'executable': 'EtymologyRAG\\EtymologyRAG.exe', 'architecture': 'x64',
+        'min_version': '10.0.17763.0', 'max_version_tested': '10.0.22621.0',
+        'language': 'en-us',
+    }
+    try:
+        exe = os.path.join(base, 'exe')
+        data = os.path.join(base, 'data')
+        os.makedirs(os.path.join(exe, '_internal'))
+        os.makedirs(os.path.join(data, 'unified_db'))
+        with open(os.path.join(exe, 'EtymologyRAG.exe'), 'wb') as fp:
+            fp.write(b'MZ' + b'\0' * 200)
+        with open(os.path.join(exe, '_internal', 'python312.dll'), 'wb') as fp:
+            fp.write(b'\0' * 1024)
+        body = b'SQLite format 3\x00' + b'\x11' * 8192
+        with open(os.path.join(data, 'unified_db', 'vocabulary.db'), 'wb') as fp:
+            fp.write(body)
+        manifest = os.path.join(data, 'DATA_VERSION.json')
+        with open(manifest, 'w', encoding='utf-8') as fp:
+            _json.dump({'data_version': '2099.01',
+                        'databases': [{'path': 'unified_db/vocabulary.db',
+                                       'bytes': len(body),
+                                       'sha256': hashlib.sha256(body).hexdigest()}]}, fp)
+
+        stage = make_msix.stage(exe, ident, '99.99.0.0', '000000', with_license=False,
+                                with_data=True, data_dir=data)
+        main_db = os.path.join(stage, 'EtymologyRAG', 'data', 'unified_db', 'vocabulary.db')
+        ok(os.path.isfile(main_db), '§4.25 stage 把词库摆到 <app>\\data\\unified_db\\')
+        ok(os.path.isfile(os.path.join(stage, 'EtymologyRAG', 'data',
+                                       'DATA_VERSION.json')),
+           '§4.26 清单跟着进包（包里能自证数据版本）')
+        ok(os.stat(main_db).st_nlink > 1, '§4.27 同卷用硬链接（nlink=%d），不复制 4.57 GB'
+           % os.stat(main_db).st_nlink)
+        try:
+            total = make_msix.precheck(stage, with_data=True, app_prefix='EtymologyRAG')
+            passed = True
+        except SystemExit:
+            passed, total = False, 0
+        ok(passed and total > 0, '§4.28 声明与内容一致时 precheck 通过（%.0f KB）'
+           % (total / 1024.0))
+
+        # 反向 A：声明没给，staging 里却有词库 → 必须红
+        try:
+            make_msix.precheck(stage, with_data=False, app_prefix='EtymologyRAG')
+            red = False
+        except SystemExit as exc:
+            red = 'data/' in str(exc)
+        ok(red, '§4.29 没给 --with-data 却有词库 → precheck 必须红（否则包的内容不可预期）')
+
+        # 反向 B：声明给了，staging 里却没有词库 → 必须红
+        empty = os.path.join(base, 'empty')
+        os.makedirs(empty)
+        shutil.copyfile(os.path.join(exe, 'EtymologyRAG.exe'),
+                        os.path.join(empty, 'EtymologyRAG.exe'))
+        try:
+            make_msix.precheck(empty, with_data=True, app_prefix='EtymologyRAG')
+            red = False
+        except SystemExit as exc:
+            red = '--with-data' in str(exc)
+        ok(red, '§4.30 给了 --with-data 但包里没有词库 → precheck 必须红')
+
+        # 反向 C：可写库混进 data/ —— **故意绕过 stage 直接塞**，
+        #   因为 data_files() 只认清单，靠 stage 永远塞不进去（那样测等于没测）
+        shutil.copyfile(os.path.join(data, 'unified_db', 'vocabulary.db'),
+                        os.path.join(stage, 'EtymologyRAG', 'data', 'vocab_user.db'))
+        try:
+            make_msix.precheck(stage, with_data=True, app_prefix='EtymologyRAG')
+            red = False
+        except SystemExit as exc:
+            red = 'vocab_user.db' in str(exc)
+        ok(red, '§4.31 vocab_user.db 混进包 → 必须红（声明了 --with-data 也不行）')
+        os.remove(os.path.join(stage, 'EtymologyRAG', 'data', 'vocab_user.db'))
+
+        # 反向 D：清单与磁盘大小不符（清单过期）→ 拒绝打包
+        with open(manifest, 'w', encoding='utf-8') as fp:
+            _json.dump({'data_version': '2099.01',
+                        'databases': [{'path': 'unified_db/vocabulary.db',
+                                       'bytes': 123456789}]}, fp)
+        try:
+            make_msix.data_files(data)
+            red = False
+        except SystemExit as exc:
+            red = '清单' in str(exc)
+        ok(red, '§4.32 清单记的字节数与磁盘不符 → 拒绝（打出来的包会自证错误版本）')
+
+        # 反向 E：清单里出现 ../ → 拒绝（不然能借清单把任意文件打进包）
+        with open(manifest, 'w', encoding='utf-8') as fp:
+            _json.dump({'data_version': '2099.01',
+                        'databases': [{'path': '../exe/EtymologyRAG.exe', 'bytes': 202}]}, fp)
+        try:
+            make_msix.read_data_manifest(data)
+            red = False
+        except SystemExit:
+            red = True
+        ok(red, '§4.33 清单里出现 .. 路径 → 拒绝（清单不许指到 data/ 外面）')
+    finally:
+        make_msix.STAGE = old_stage
+        shutil.rmtree(base, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -297,39 +457,77 @@ def s5_artifact():
         skip('§5.* 目录里没有 .msix')
         return
 
-    signed = [p for p in pkgs if '-unsigned' not in p]
-    pool = signed or pkgs
-    pkg = max(pool, key=os.path.getmtime)
+    # V11.91：一个版本号下有**两族**产物（词库在包内 / 不在包内），
+    # 所以按族各取最新的一个来查。判据一律从**文件名**推：名字说什么，内容就必须是什么。
+    for family in ('withdata', 'plain'):
+        pool = [p for p in pkgs if ('-withdata' in os.path.basename(p)) == (family == 'withdata')]
+        signed = [p for p in pool if '-unsigned' not in p]
+        cand = signed or pool
+        if not cand:
+            skip('§5.* 还没有「%s」这一族的包' % family)
+            continue
+        pkg = max(cand, key=os.path.getmtime)
+        s5_one(pkg, msix_version, family, has_signed=bool(signed))
+
+
+def s5_one(pkg, msix_version, family, has_signed=True):
+    import make_msix
     name = os.path.basename(pkg)
-    ok(pkg.endswith('_%s_%s.msix' % (msix_version,
-                                     make_msix.load_identity()['architecture']))
-       or pkg.endswith('_%s_%s-unsigned.msix' % (msix_version,
-                                                 make_msix.load_identity()['architecture'])),
-       '§5.1 最新包的文件名带当前版本（%s）' % name)
-    ok(os.path.getsize(pkg) < 300 * 1024 * 1024,
-       '§5.2 包体积 %.1f MB < 300 MB（词库没被打进来）'
-       % (os.path.getsize(pkg) / 1024.0 ** 2))
+    arch = make_msix.load_identity()['architecture']
+    want_tags = ('-withdata' if family == 'withdata' else '') + \
+                ('' if '-unsigned' not in name else '-unsigned')
+    ok(pkg.endswith('_%s_%s%s.msix' % (msix_version, arch, want_tags)),
+       '§5.1 最新包的文件名带当前版本与内容标签（%s）' % name)
+
+    size = os.path.getsize(pkg)
+    if family == 'withdata':
+        ok(400 * 1024 ** 2 < size < 3 * 1024 ** 3,
+           '§5.2 带词库的包 %.0f MB 在 400 MB…3 GB 之间（实测 891 MB）' % (size / 1024.0 ** 2))
+    else:
+        ok(size < 300 * 1024 * 1024,
+           '§5.2 不带词库的包 %.1f MB < 300 MB（词库没被打进来）' % (size / 1024.0 ** 2))
+
+    ident = make_msix.load_identity()
+    app_dir = os.path.dirname(ident['executable']).replace('\\', '/')
+    _ver, items = make_msix.read_data_manifest()
+    want_data = {('%s/data/%s' % (app_dir, rel)).lower() for rel, _s in items}
+    want_data.add(('%s/data/DATA_VERSION.json' % app_dir).lower())
 
     with zipfile.ZipFile(pkg) as zf:
         names = [n.replace('\\', '/') for n in zf.namelist()]
+        low = [n.lower() for n in names]
         ok('AppxManifest.xml' in names, '§5.3 包内有 AppxManifest.xml')
         ok('AppxBlockMap.xml' in names, '§5.4 包内有 AppxBlockMap.xml（否则装到一半报损坏）')
         manifest = zf.read('AppxManifest.xml').decode('utf-8', 'replace')
         ok(('Version="%s"' % msix_version) in manifest,
            '§5.5 包内清单的版本是 %s' % msix_version)
-        bad = [n for n in names
-               if n.lower().startswith('data/') or n.lower().endswith('.db')
-               or 'vocab_user' in n.lower() or 'dbkey.hex' in n.lower()]
-        ok(not bad, '§5.6 包里没有词库 / 用户库 / 密钥（%s）' % (bad[:3] or '无'))
-        exe_rel = make_msix.load_identity()['executable'].replace('\\', '/')
-        ok(exe_rel in names, '§5.7 包内有 %s' % exe_rel)
+        data_names = [n for n in low if '/data/' in n or n.startswith('data/')]
+        writable = [n for n in low
+                    if 'vocab_user' in n or 'translation_tm' in n or 'dbkey.hex' in n]
+        ok(not writable, '§5.6 包里没有可写库 / 密钥（%s）' % (writable[:3] or '无'))
+        if family == 'withdata':
+            ok(set(data_names) == want_data,
+               '§5.7 带词库的包：data/ 下恰好是清单那 %d 个库 + 清单自身（多 %s / 少 %s）'
+               % (len(items),
+                  sorted(set(data_names) - want_data)[:3] or '无',
+                  sorted(want_data - set(data_names))[:3] or '无'))
+            sizes = {n.lower(): zf.getinfo(n).file_size for n in names}
+            total = sum(sizes.get(k, 0) for k in want_data)
+            ok(total == sum(s for _r, s in items) + os.path.getsize(
+                   os.path.join(ROOT, 'data', 'DATA_VERSION.json')),
+               '§5.8 包内词库原始字节 %.3f GiB，与清单合计一致' % (total / 1024.0 ** 3))
+        else:
+            ok(not data_names, '§5.7 不带词库的包里一个 data/ 文件都没有（%s）'
+               % (data_names[:3] or '无'))
+        exe_rel = ident['executable'].replace('\\', '/')
+        ok(exe_rel in names, '§5.9 包内有 %s' % exe_rel)
         has_sig = 'AppxSignature.p7x' in names
     if '-unsigned' in name:
-        ok(not has_sig, '§5.8 未签名包里没有 AppxSignature.p7x（名实相符）')
-    else:
-        ok(has_sig, '§5.9 已签名包里有 AppxSignature.p7x')
-    if not signed:
-        skip('§5.10 还没有已签名的包（只跑过 --no-sign）')
+        ok(not has_sig, '§5.10 未签名包里没有 AppxSignature.p7x（名实相符）')
+    elif '-unsigned' not in name:
+        ok(has_sig, '§5.11 已签名包里有 AppxSignature.p7x')
+    if not has_signed:
+        skip('§5.12 这一族还没有已签名的包（只跑过 --no-sign）')
 
 
 # ---------------------------------------------------------------------------
