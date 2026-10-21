@@ -606,8 +606,21 @@ DefaultDirName={localappdata}\Programs\EtymologyRAG
 
 | 包 | 内容 | 装到 | 未压缩 | 预计压缩后 | 什么时候重发 |
 |---|---|---|---|---|---|
-| `EtymologyRAG-Setup-x.y.z.exe` | exe + `_internal\`（Python/Flask/前端/rules） | `{app}` | **≈ 55 MB** | **≈ 25–30 MB** | 每次改代码（本项目的常态） |
-| `EtymologyRAG-Data-2026.10.exe` | **9 个词库**（+ 可选 `DATA_VERSION.json`） | `{app}\data` | **≈ 4.89 GB（4.56 GiB）** | **831 MiB（0.87 GB）** —— 2026-10-21 实测 | 只在数据变了 |
+| `EtymologyRAG-Setup-x.y.z.exe` | exe + `_internal\`（Python/Flask/前端/rules） | `{app}` = `%LOCALAPPDATA%\Programs\EtymologyRAG` | **≈ 34 MB** | **16.6 MB**（11.85 实测） | 每次改代码（本项目的常态） |
+| `EtymologyRAG-Data-2026.10.exe` | **9 个词库** + `DATA_VERSION.json` | `%LOCALAPPDATA%\EtymologyRAG\data` | **≈ 4.89 GB（4.56 GiB）** | **831 MiB（0.87 GB）** —— 2026-10-21 实测 | 只在数据变了 |
+
+**词库的落点为什么不是 `{app}\data`（V11.85 改动）**：`{app}` 是程序自己的安装目录，
+而 MSIX 版的程序在 `WindowsApps\` 下、那个目录**只读** —— 4.56 GB 根本写不进去。
+改成固定的 `%LOCALAPPDATA%\EtymologyRAG\data` 之后：
+
+- 它就是 `launcher.data_candidates()` 的**第 2 条**，Inno 版 / MSIX 版 / 便携版都从这里读；
+- 词库包不再需要「先找程序装在哪」，也就不会再把 MSIX 用户挡在门外
+  （那一版的做法是查 `Uninstall\{AppId}_is1` 的 `InstallLocation`，MSIX 不写这一项）；
+- 程序升级不碰这 4.56 GB；词库包升级也不碰程序；
+- 这个目录**已经**是用户可写数据目录（单词本/日志/`ai.json` 都在这），
+  所以卸载时只许删 `{app}\data` 这一个子目录，绝不能 `DelTree({app})`。
+
+代价是「便携版把 data 放 exe 旁边」仍然是**第 1 条**候选 —— 手动拷贝的便携用户不受影响。
 
 **为什么不是"一个包打天下"**：你以后一定会频繁改程序、但不会每周重建词库。
 单包方案下每次改一行前端都要重传 3 GB —— 这不合理。

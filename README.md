@@ -14,7 +14,7 @@
 | 后端 | Python 3 + Flask（37 个 `.py`（含 `ai/` 包 3 个）/ 31 个路由） |
 | 前端 | 23 个 `window.createXxxModule` 模块 + `app.js` + `api.js` / `constants.js` / `utils.js`，**无打包器** |
 | 前端依赖 | Vue **3.5.44** / Cytoscape **3.28.1**，**本地固定副本**（`frontend/vue_latest/vendor/`）—— 断网可用 |
-| 守卫脚本 | 40 个 `tests/check_*.py` + 3 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 守卫脚本 | 41 个 `tests/check_*.py` + 3 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
 | 交付加密 | 九个只读库可用 SQLCipher 页级加密（`build/windows/encrypt_data.py`），密钥**不在仓库** |
 
 ---
@@ -59,12 +59,21 @@ data\
 三条取数据的路：
 
 1. **拿现成的词库包**（推荐）：项目的 Release 里提供 `EtymologyRAG-Data-*.exe`
-   （Inno 安装包，**2026.10 版实测 831 MiB**，装的是 9 个库、不是整棵 `data\`）或 7z 压缩包，
-   装/解压到程序旁边的 `data\` 即可。
+   （Inno 安装包，**2026.10 版实测 831 MiB**，装的是 9 个库、不是整棵 `data\`）。
+   它**固定装到 `%LOCALAPPDATA%\EtymologyRAG\data`** —— 便携版（exe 旁边）、
+   Inno 版、MSIX 版三条路都从这个位置读库，所以先装程序还是先装词库都可以。
+   手动版也行：把这 9 个库按同样结构拷到那个目录即可。
 2. **自己重建**：`data_processing/` 下的脚本 + 原始语料（Brown / OANC / ECDICT /
    Open English WordNet 等，见 `docs/EXTERNAL_DATA_SOURCES.md`）。**需要几十 GB 磁盘
    与数小时算力**，普通使用者不要走这条。
 3. **只跑前端看界面**：没有词库时服务会以 503 回应查询接口，但页面本身能打开。
+
+> 程序如何找到词库：`launcher.py` 按 **① exe 旁边的 `data\` → ② `%LOCALAPPDATA%\EtymologyRAG\data`
+> → ③ `%LOCALAPPDATA%\Programs\EtymologyRAG\data`（老路径）** 依次探测，谁有主库接谁；
+> `--data-dir` / `ETYMOLOGY_DATA_DIR` 仍然优先。`--selftest` 会打出 `data_source` 与
+> `data_candidates` 两行，回答「我词库到底装哪了」。
+> 装了词库包的话，`data\DATA_VERSION.json` 记着 9 个库的字节数与 sha256 ——
+> 报障时先看它（`make_data_version.py --check` 可核对有没有被换过）。
 
 > ⚠️ **`data\vocab_user.db` 与 `data\translation_tm.db` 是「用户可写数据」**
 > （单词本、翻译记忆）。程序运行时会自动接管到 `%LOCALAPPDATA%\EtymologyRAG`。
@@ -190,10 +199,12 @@ DATA_DIR_OK                OK
 set ISCC="%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 :: set ISCC="%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 
-:: ① 程序包（实测 15.0 MB）：exe + _internal，装到 %LOCALAPPDATA%\Programs\EtymologyRAG
+:: ① 程序包（11.85 实测 16.6 MB）：exe + _internal，装到 %LOCALAPPDATA%\Programs\EtymologyRAG
 %ISCC% build\windows\etymology_rag.iss
 
-:: ② 词库包（2026.10 实测 831 MiB，编译约 11 分钟）：9 个库装到 {app}\data
+:: ② 词库包（2026.10 实测 831 MiB，编译约 11 分钟）：9 个库装到 %LOCALAPPDATA%\EtymologyRAG\data
+::    编译前先跑一次清单脚本（约 100 秒，4.56 GB 要算 sha256），否则包里没有 DATA_VERSION.json
+python build\windows\make_data_version.py
 %ISCC% build\windows\etymology_rag_data.iss
 ```
 
@@ -210,9 +221,11 @@ EtymologyRAG-Data-<数据版本>.exe
 |---|---|
 | 不要管理员权限 | `PrivilegesRequired=lowest`，装 `%LOCALAPPDATA%\Programs`（可写数据本来就在 `%LOCALAPPDATA%\EtymologyRAG`） |
 | 词库不进程序包 | 程序包 `[Files]` 带 `Excludes: "data\*"`；词库包按**白名单**列 9 个 `.db` |
-| 卸载不误删词库 | 程序包不写通配 `{app}` 的 `[UninstallDelete]`；词库包卸载时**询问**后再删 |
-| 装错顺序 | 词库包先查注册表找程序目录，找不到就提示"请先装程序"并退出 |
-| 4 GB 单文件上限 | 拆成两个包，最大那个 ≈3 GB，不碰上限；真超了再加 `DiskSpanning` |
+| 卸载不误删词库 | 程序包不写通配 `{app}` 的 `[UninstallDelete]`；词库包卸载时**询问**后再删，且只删 `{app}\data` |
+| 两条渠道同一份词库 | 词库包**固定**装到 `%LOCALAPPDATA%\EtymologyRAG\data`（= `launcher` 候选表第 2 条），Inno 版 / MSIX 版 / 便携版都从这读 |
+| 安装顺序 | 不检查程序是否已装：先装程序还是先装词库都成立。以前「查注册表找程序目录」那套会把 MSIX 用户直接拒掉 |
+| 4 GB 单文件上限 | 拆成两个包（16.6 MB + 831 MiB），两个都远低于上限；真超了再加 `DiskSpanning` |
+| 用户装的是哪版库 | `make_data_version.py` 写 `data\DATA_VERSION.json`（9 个库的字节数 + sha256），进词库包；`--check` 可核对有没有被换过 |
 | 词库要不要加密 | `python build\windows\encrypt_data.py --genkey` 生成 `build\private\dbkey.hex`（**先备份**），再 `--encrypt data`（4.53 GB ≈ 145 s）；产物进词库包，`dbkey.hex` 随程序包落到 `_internal\` |
 
 **没有代码签名证书**，所以首次运行会被 SmartScreen 拦一次
@@ -256,7 +269,7 @@ etymology-rag\
 ├─ morpheme_processing\      词素切分
 ├─ rules\                    词素变体规则（只读资源）
 ├─ build\windows\            .spec / .iss / app.ico / make_msix.py + msix\（第 4、5 节用）
-├─ tests\                    40 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
+├─ tests\                    41 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
 └─ docs\                     架构、版本历史、交接板、数据源说明
 ```
 

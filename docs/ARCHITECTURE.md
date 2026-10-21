@@ -13,14 +13,15 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.47 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
-  data_processing 11,800 / web_service 16,169 / tests 53,663 / morpheme_processing 1,954 /
-  tools 656 = **104,745**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.85 实测；**V11.85 +765**：`check_msix.py` **460 新增** /
-  `_falsify_v1185.py` **237** / `launcher.py` **+66**（词库目录候选探测）/
-  `app.js` 版本注释 **+2**。⚠️ **口径不含 `build/` 与 `docs/`** —— 本版最主要的新代码
-  `make_msix.py` **699** + `msix/gen_assets.py` **322** 不在合计里，含打包脚本的实际新增
-  **约 1,785 行**。
+- **规模**：约 **10.54 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
+  data_processing 11,800 / web_service 16,169 / tests 54,313 / morpheme_processing 1,954 /
+  tools 656 = **105,395**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.85 实测；**V11.85 共 +1,415**：`check_msix.py` **460** /
+  `_falsify_v1185.py` **237** / `check_data_pack.py` **424** /
+  `_falsify_data_pack.py` **226** / `launcher.py` **+66**（词库目录候选探测）/
+  `app.js` 版本注释 **+2**。⚠️ **口径不含 `build/` 与 `docs/`** ——
+  `make_msix.py` **699** / `msix/gen_assets.py` **322** / `make_data_version.py` **234**
+  都在口径外，含打包脚本的实际新增 **约 2,670 行**。
   **后端真改了（`launcher.py`），但无新模块、路由数不变（仍 31 条），
   `API_VERSION` 同步到 V11.85。**）
   （再往前：**两版合计 100,620 → 102,773（+2,153）** —— V11.82 + V11.83：

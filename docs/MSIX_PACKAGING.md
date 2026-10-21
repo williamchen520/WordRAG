@@ -123,17 +123,19 @@ MSIX 装到 `C:\Program Files\WindowsApps\…`（只读），`resource_root()/da
 
 | 顺序 | 位置 | 谁在用 |
 |---|---|---|
-| 1 | `<exe 目录>\data` | 便携版 / Inno 安装版（V11.80 以来的行为，不变） |
-| 2 | `%LOCALAPPDATA%\EtymologyRAG\data` | **MSIX 版**（推荐） |
-| 3 | `%LOCALAPPDATA%\Programs\EtymologyRAG\data` | 词库包装在默认位置、程序却是 MSIX 版 |
+| 1 | `<exe 目录>\data` | 便携版 / 手动把库放在 exe 旁边的 Inno 版 |
+| 2 | `%LOCALAPPDATA%\EtymologyRAG\data` | **词库包固定装到这里 —— MSIX 版与 Inno 版都靠它** |
+| 3 | `%LOCALAPPDATA%\Programs\EtymologyRAG\data` | 老路径（V11.85 之前词库包的落点），留着只为了不让老装机变砖 |
 
 `--data-dir` 与 `ETYMOLOGY_DATA_DIR` 仍然优先于这三条（显式指定永不探测）。
 
 一个都没有时：MSIX 装法把默认值给**用户目录**（`%LOCALAPPDATA%\EtymologyRAG\data`），
 并把三个候选一起写进弹窗 —— 不能把人指向 `WindowsApps`，那地方塞不进去。
 
-**词库怎么装到用户目录**：跑 `EtymologyRAG-Data` 词库包时，把安装目录改成
-`%LOCALAPPDATA%\EtymologyRAG`（词库包会在它下面建 `data\`）。
+**词库怎么装**：直接跑 `EtymologyRAG-Data-*.exe`，**不用改任何路径**。
+词库包从 V11.85 起把 `{app}` 固定在 `%LOCALAPPDATA%\EtymologyRAG`，也就是上面第 2 条；
+它也不再有「先装程序」的前置检查（那项检查查的是 Inno 的 `InstallLocation`，
+MSIX 版不写这个键，等于把 MSIX 用户全挡在门外）。所以「先装词库、后装程序」也成立。
 
 ## 6. 实测数字（2026-10-21，本机）
 
@@ -185,5 +187,5 @@ MSIX 装到 `C:\Program Files\WindowsApps\…`（只读），`resource_root()/da
 | `build/windows/msix/gen_assets.py` | 从 `app.ico` 生成 PNG 资产（零依赖：自己解 ICO、自己写 PNG） |
 | `build/windows/msix/assets/` | 生成好的 PNG（提交进仓库，守卫逐像素比对 ico） |
 | `build/windows/msix/install_dev.ps1` | 自签证书的本机安装（管理员） |
-| `tests/check_msix.py` | 83 项守卫 |
+| `tests/check_msix.py` | 85 项守卫（7 段） |
 | `tests/_falsify_v1185.py` | 假绿检验（变异 → 必须变红） |

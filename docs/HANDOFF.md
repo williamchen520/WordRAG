@@ -4718,6 +4718,38 @@ V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」�
 - **未做**：MSIX（缺 Windows SDK）、代码签名（证书未进证书库）、AI 中转服务器（独立项目）、
   前缀搜索改区间扫描（0.08 ms，要重跑搜索契约后再说）。
 
+### 2026-10-21 · WorkBuddy · 词库包首次构建 + 落点改到用户目录（V11.85 同日补记）
+
+- **词库包第一次真正构建出来**：`build\windows\_out\installer\EtymologyRAG-Data-2026.10.exe`
+  **831 MiB**，编译 **683 秒**。输入 4.89 GB（主库 4,323.8 MiB + 八小库 343.3 MiB），
+  整体压缩率 **5.62:1**。内容靠**数编译日志**核对：`Compressing:` 共 9 条，
+  `vocab_user|translation_tm|sources|unified_index|.bak` 命中 **0**。
+- **压缩档是被实测推翻过的**：`lzma2/max` 本机只有 2.88 MB/分钟输出 → 全量 **约 11 小时**
+  （跑一刻钟就砍掉）；换 `zip/9` 683 秒出包。表钉在 `etymology_rag_data.iss` 注释里。
+  顺带纠正旧文档的「压缩后 2.5–3 GB」—— 实测 **0.87 GB**（SQLite 页里重复/填充极多）。
+- **落点从 `{app}\data` 改成 `%LOCALAPPDATA%\EtymologyRAG\data`**，原因是 MSIX：
+  MSIX 版程序在 `WindowsApps\` 下（只读），而且不写 `Uninstall\{AppId}_is1\InstallLocation`
+  → 旧词库包的 `InitializeSetup` 会直接弹窗退出。新落点正好是
+  `launcher.data_candidates()` 的**第 2 条**，Inno / MSIX / 便携三条路都从这读，
+  于是 `InitializeSetup` 整段删掉（没有前置条件要查了）。**无迁移负担**：
+  这个词库包今天之前从没构建出实体。
+- **与用户数据同目录的代价**：`%LOCALAPPDATA%\EtymologyRAG` 里还有单词本 / 翻译记忆 /
+  日志 / `ai.json`，所以卸载只许 `DelTree({app}\data)`；写成 `{app}` 就是事故。
+- **`DATA_VERSION.json`**（新增 `build\windows\make_data_version.py`，234 行）：9 个库的
+  字节数 + sha256，版本号从 `.iss` 的 `#define DataVersion` 读（不另存一份），
+  `--check` 重算比对、`generated_at` 不参与比较。sha256 吞吐实测 **49 MB/s**（磁盘瓶颈），
+  全量 **104 秒**。
+- **顺带修掉一个一直存在的问题**：两个 `.iss` 都没写 `VersionInfoVersion`，Inno 只写
+  字符串字段，`VS_FIXEDFILEINFO` 是 `0.0.0.0`（11.79/11.80/11.81 实测全这样）→
+  资源管理器「属性 → 详细信息」里的 **File version 是空的**。补上后数值与字符串都对。
+- **程序包同步到 11.85**：`EtymologyRAG-Setup-11.85.0.0.exe` **16.6 MB**（74.8 s），
+  115 个载荷文件（114 + LICENSE），`data\` 与 `.db` 命中 0。
+- **守卫**：`tests/check_data_pack.py` **7 段**（白名单 / 落点 / `[Code]` / 清单 /
+  压缩档 / 产物 / 与程序包的配合）；`tests/_falsify_data_pack.py` **12 变异**。
+  落点那条是**真算**的：把 `.iss` 的 `DefaultDirName` 按 Inno 规则展开，再和
+  `paths.user_dir()` + `launcher.DATA_SUBDIR` 逐字符比 —— 改 `APP_DIR_NAME` 也会红。
+- **没验证**：词库包**没真装过**（本机非管理员 + 开发人员模式关）。
+
 ### 2026-10-21 · WorkBuddy · V11.85 MSIX 打包：程序进包、词库不进
 
 - **为什么做**：Inno 装的 exe 谁都能重打包改名成自己的；MSIX 包**必须签名**，

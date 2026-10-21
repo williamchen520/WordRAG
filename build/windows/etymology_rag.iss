@@ -40,6 +40,11 @@ AppId={{7E1C4B2A-5D3F-4A8B-9C21-8F0E6D4A1B77}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
+; V11.85：显式给出 VS_FIXEDFILEINFO 的数值版本。
+;   不写这一行时，Inno 只把 11.85.0.0 写进**字符串**字段，数值部分是 0.0.0.0
+;   —— 后果是资源管理器「属性 → 详细信息」里 **File version 一栏是空的**
+;   （11.79 / 11.80 / 11.81 三个包实测全是 0.0.0.0，这次才查出来）。
+VersionInfoVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppUrl}
 AppSupportURL={#MyAppUrl}

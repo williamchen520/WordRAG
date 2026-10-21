@@ -4369,13 +4369,41 @@ DATA_DIR_OK                OK
 #### 9. 规模与版本
 
 `APP_VERSION` = `API_VERSION` = **V11.85**（第四十八次同步）。
-规模 **103,980 → 104,745（+765）**：`tests` **+697**（`check_msix.py` 460 /
-`_falsify_v1185.py` 237）、`web_service` **+66**（`launcher.py` 词库候选）、
-前端 js **+2**（版本注释）。
+规模 **103,980 → 105,395（+1,415）**：`tests` **+1,347**（`check_msix.py` 460 /
+`_falsify_v1185.py` 237 / `check_data_pack.py` 424 / `_falsify_data_pack.py` 226）、
+`web_service` **+66**（`launcher.py` 词库候选）、前端 js **+2**（版本注释）。
 
 ⚠️ 量测口径**不含** `build/` 与 `docs/` —— 所以本版最主要的新代码
-（`make_msix.py` **699** + `gen_assets.py` **322**）没有计入合计。
-按「包含打包脚本」的口径，本版实际新增 **约 1,785 行**。
+（`make_msix.py` **699** + `gen_assets.py` **322** + `make_data_version.py` **234**）
+没有计入合计。按「包含打包脚本」的口径，本版实际新增 **约 2,670 行**。
+
+#### 10. 同日补记：词库包落地（这一条改的是**用户机器上的落点**）
+
+V11.85 当天先出了 MSIX，随后才把词库包真的构建出来，两件事中间发现一个
+**只有放到 MSIX 用户机器上才会暴露**的问题，修法值得单独记：
+
+- **词库包原来固定装到 `{app}\data`**（`{app}` = `%LOCALAPPDATA%\Programs\EtymologyRAG`），
+  并在 `InitializeSetup` 里查注册表 `Uninstall\{AppId}_is1\InstallLocation` 找程序目录。
+  MSIX 版的程序在 `WindowsApps\` 下、那个键根本不存在 → **词库包直接弹窗退出**；
+  就算放行，`WindowsApps` 也是只读的，4.56 GB 写不进去。
+- **修法是换落点，不是加分支**：词库包固定装到 `%LOCALAPPDATA%\EtymologyRAG\data`，
+  它正好是 `launcher.data_candidates()` 的**第 2 条**，Inno 版 / MSIX 版 / 便携版都从这里读。
+  于是 `InitializeSetup` 整段删掉（没有前置条件要检查），
+  `DisableDirPage=yes` 留着（改路径就落到候选表外面）。
+- **没有迁移负担**：这个词库包在今天之前**从没构建出实体**（`_out/installer/` 里
+  一个 `-Data-` 文件都没有），所以不存在「老用户装在旧位置」。
+- **新落点与用户数据同目录**：`%LOCALAPPDATA%\EtymologyRAG` 里还有单词本 / 翻译记忆 /
+  日志 / `ai.json`，所以卸载代码只许删 `{app}\data`；`DelTree({app})` 是事故。
+  `check_data_pack.py` §3.5/§3.6 钉住这条，变异 G 验证它真的会红。
+- **顺带修掉一个一直存在的版本资源问题**：两个 `.iss` 都没写 `VersionInfoVersion`，
+  Inno 只把版本写进**字符串**字段，`VS_FIXEDFILEINFO` 是 `0.0.0.0`
+  （11.79 / 11.80 / 11.81 三个包实测全是），后果是资源管理器
+  「属性 → 详细信息」里 **File version 是空的**。显式写上之后数值与字符串都对。
+
+`data/DATA_VERSION.json`（`build/windows/make_data_version.py`，234 行）也在这天补上：
+9 个库的字节数 + sha256，版本号从 `.iss` 的 `#define DataVersion` 读（**不另存一份**），
+`--check` 重算比对、`generated_at` 不参与比较。
+本机实测 sha256 吞吐只有 **49 MB/s**（瓶颈是磁盘），全量 4.56 GB 约 **104 秒**。
 
 ---
 

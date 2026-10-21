@@ -9,9 +9,10 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 10.47 万行（104,745），模块化单体**（不要因为规模考虑微服务）。
+**约 10.54 万行（105,395），模块化单体**（不要因为规模考虑微服务）。
 （2026-10-21 V11.85 实测，`tests/measure_code_size.py` 可复现；口径**不含**
-`build/` 与 `docs/`，所以 `make_msix.py` 699 + `msix/gen_assets.py` 322 不在合计里；
+`build/` 与 `docs/`，所以 `make_msix.py` 699 + `msix/gen_assets.py` 322 +
+`make_data_version.py` 234 不在合计里；
 2026-10-16 清理前是 4.0 万，归档了 `static_old/` / `query_engine/` / 旧入口 `app.py`；
 精确数字与统计口径见 `docs/ARCHITECTURE.md` 第 1 节 / `docs/VERSION_HISTORY.md` 版本统计）
 
