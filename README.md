@@ -60,8 +60,11 @@ data\
 
 1. **拿现成的词库包**（推荐）：项目的 Release 里提供 `EtymologyRAG-Data-*.exe`
    （Inno 安装包，**2026.11 版实测 833 MiB**，装的是 9 个库、不是整棵 `data\`）。
-   它**固定装到 `%LOCALAPPDATA%\EtymologyRAG\data`** —— 便携版（exe 旁边）、
+   它**默认装到 `%LOCALAPPDATA%\EtymologyRAG\data`** —— 便携版（exe 旁边）、
    Inno 版、MSIX 版三条路都从这个位置读库，所以先装程序还是先装词库都可以。
+   例外：如果程序是用 Inno 包**装到自定义目录**的（比如为了省 C 盘选 `D:\RAG`），
+   词库包会跟随过去，装成 `<程序目录>\data`（`launcher` 的候选第 1 条）；
+   老位置已有词库时**不会搬**，避免一份 4.57 GB 变两份。
    手动版也行：把这 9 个库按同样结构拷到那个目录即可。
 2. **自己重建**：`data_processing/` 下的脚本 + 原始语料（Brown / OANC / ECDICT /
    Open English WordNet 等，见 `docs/EXTERNAL_DATA_SOURCES.md`）。**需要几十 GB 磁盘

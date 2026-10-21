@@ -139,8 +139,8 @@ MSIX 装到 `C:\Program Files\WindowsApps\…`（只读），`resource_root()/da
 
 | 顺序 | 位置 | 谁在用 |
 |---|---|---|
-| 1 | `<exe 目录>\data` | 便携版 / 手动把库放在 exe 旁边的 Inno 版 |
-| 2 | `%LOCALAPPDATA%\EtymologyRAG\data` | **词库包固定装到这里 —— MSIX 版与 Inno 版都靠它** |
+| 1 | `<exe 目录>\data` | 便携版 / 手动把库放在 exe 旁边的 Inno 版；**2026-10-22 起词库包在「程序装在自定义目录」时也装到这里** |
+| 2 | `%LOCALAPPDATA%\EtymologyRAG\data` | **词库包的默认落点 —— MSIX 版与 Inno 版都靠它**（程序装在默认 `…\Programs\` 下、或还没装程序时走这条） |
 | 3 | `%LOCALAPPDATA%\Programs\EtymologyRAG\data` | 老路径（V11.85 之前词库包的落点），留着只为了不让老装机变砖 |
 
 `--data-dir` 与 `ETYMOLOGY_DATA_DIR` 仍然优先于这三条（显式指定永不探测）。

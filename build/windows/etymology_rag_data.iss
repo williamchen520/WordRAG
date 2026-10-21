@@ -9,10 +9,13 @@
 ; 程序本体由 etymology_rag.iss（Inno 版）或 msix\（MSIX 版）安装；
 ; 两条渠道都从上面那个位置读词库 —— 它就是 launcher.data_candidates() 的第 2 条。
 ;
-; 为什么固定装到 %LOCALAPPDATA%\EtymologyRAG\data，而不是「装到程序旁边」：
-;   MSIX 版的程序在 WindowsApps\ 下，那个目录**只读**，4.56 GB 放不进去；
-;   装到程序旁边 = MSIX 用户永远拿不到词库。
-;   而 %LOCALAPPDATA%\EtymologyRAG 两条渠道都可写、都在候选表里，
+; 落点规则（2026-10-22 起，见 [Code] 的 GetDataDir；**程序本体未改动，两个版本号都不动**）：
+;   ① 程序装在**自定义**目录（用户为省 C 盘选了 D:\RAG）→ 词库装到 <程序目录>\data，
+;      即候选表第 1 条。C 盘一个字节都不放，词的解析仍能立刻找到库。
+;   ② 其余情况（默认装法 / 程序还没装 / MSIX 版）→ %LOCALAPPDATA%\EtymologyRAG\data，
+;      与以前完全一致。**已经在 ② 的用户升级时不会被搬到别处**（判据 = 那个位置已有主库）。
+;   为什么默认仍是 ②：MSIX 版的程序在 WindowsApps\ 下，那个目录**只读**，4.56 GB
+;   放不进去；而 %LOCALAPPDATA%\EtymologyRAG 两条渠道都可写、都在候选表里，
 ;   程序升级也不会重写这 4.56 GB。
 ;   （V11.85 之前固定装到 %LOCALAPPDATA%\Programs\EtymologyRAG\data，且
 ;     安装前强制检查程序是否已装 —— 前者对 MSIX 版不可写，后者直接拒绝运行。）
@@ -22,14 +25,19 @@
 ;      data\vocab_user.db（开发者自己的单词本）和 translation_tm.db（翻译记忆）
 ;      一起发给所有用户。这是隐私事故，而且在开发机上永远看不出来。
 ;   2. **不要求程序已经装好**：词库先装、程序后装是合法顺序；更要紧的是
-;      MSIX 版不在注册表里写 InstallLocation，任何「先查程序在哪」的做法
-;      都会把 MSIX 用户挡在门外。
+;      MSIX 版不在注册表里写 InstallLocation —— 现在读它只用来算落点，
+;      读不到就退回 ②，任何情况下都不 Abort、不弹窗拒绝。
 ;   3. 卸载时默认**不删**词库（4.56 GB 重新下载很贵），只弹一次询问。
 ; ============================================================================
 
 #define MyAppName "EtymologyRAG"
 #define MyAppPublisher "EtymologyRAG contributors"
 #define MyAppUrl "https://gitee.com/williamsucas/etymology-rag"
+
+; **程序包**（etymology_rag.iss）的 AppId —— 不是本包的。
+; 只用来读它的 InstallLocation 以便「词库跟着程序走」；tests/check_data_pack.py §3.9
+; 会拿它跟 etymology_rag.iss 里的 AppId 逐字符比对，改一边不改另一边会红。
+#define ProgAppId "{7E1C4B2A-5D3F-4A8B-9C21-8F0E6D4A1B77}"
 
 ; 词库版本：只在数据重建时改这一行（推荐格式 年.月）
 ; 这是版本号的**唯一出处**：build/windows/make_data_version.py 也从这里读，
@@ -53,10 +61,13 @@ AppVerName={#MyAppName} 词库 {#DataVersion}
 VersionInfoVersion={#DataVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppUrl}
-; 目录**固定**、不显示目录页：launcher 只在几个固定候选里找词库，
-; 允许改路径就等于允许「装完却找不到」。{app} = %LOCALAPPDATA%\EtymologyRAG，
-; 所以 [Files] 里的 DestDir: "{app}\data" 最终落在候选表的第 2 条上。
-DefaultDirName={localappdata}\{#MyAppName}
+; 目录**不显示目录页**（改路径就等于允许「装完却找不到」），但也不再写死：
+; 由 [Code] 的 GetDataDir 算出来，只有两个可能值，且都在 launcher 的候选表里 ——
+;   · 程序装在自定义目录（例如用户为省 C 盘选了 D:\RAG）→ {app} = 程序目录，
+;     词库落到 <程序目录>\data，即候选表第 1 条；
+;   · 其余一切情况（默认装法 / 程序还没装 / MSIX 版）→ {app} = %LOCALAPPDATA%\EtymologyRAG，
+;     即候选表第 2 条，与 V11.92 之前完全一致。
+DefaultDirName={code:GetDataDir}
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -109,12 +120,68 @@ Source: "{#DataSrc}\DATA_VERSION.json"; DestDir: "{app}\data"; \
 [Code]
 // 这里**故意没有** InitializeSetup：以前它强制要求「程序已装、且能在注册表里
 // 找到 InstallLocation」，结果 MSIX 版（程序在 WindowsApps 下、注册表里没有这一项）
-// 一运行就被弹窗拒绝。词库的落点现在由 DefaultDirName 固定，和程序装在哪无关，
-// 所以没有任何前置条件需要检查 —— 先说「什么都没检查」比假装检查更诚实。
+// 一运行就被弹窗拒绝。现在读 InstallLocation 只是为了**算落点**，读不到就退回
+// %LOCALAPPDATA%\EtymologyRAG —— 任何情况下都不 Abort、不弹窗、不拒绝安装。
+// 判据固化在 tests/check_data_pack.py §3.1–§3.3。
+
+const
+  // 程序包的卸载项键名。Inno 把 AppId 存成 <AppId>_is1；PrivilegesRequired=lowest
+  // 的安装写在 HKCU，加高权限安装的写在 HKLM，两个都要看。
+  ProgUninstKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#ProgAppId}_is1';
+
+function IsUnder(const Dir, Root: String): Boolean;
+var
+  D, R: String;
+begin
+  D := AddBackslash(Lowercase(Dir));
+  R := AddBackslash(Lowercase(Root));
+  Result := (Length(D) > Length(R)) and (Copy(D, 1, Length(R)) = R);
+end;
+
+// 「这个目录里已经有可用的词库了吗」—— 与 launcher._has_main_db() 同一个判据。
+function HasMainDb(const Dir: String): Boolean;
+begin
+  Result := FileExists(AddBackslash(Dir) + 'data\unified_db\vocabulary.db');
+end;
+
+function ProgramInstallDir: String;
+var
+  V: String;
+begin
+  Result := '';
+  if RegQueryStringValue(HKCU, ProgUninstKey, 'InstallLocation', V) and (V <> '') then
+    Result := V
+  else if RegQueryStringValue(HKLM, ProgUninstKey, 'InstallLocation', V) and (V <> '') then
+    Result := V;
+end;
+
+// DefaultDirName={code:GetDataDir} —— 只返回两个值之一，两个都在 launcher 候选表里。
+function GetDataDir(Param: String): String;
+var
+  Fallback, Prog: String;
+begin
+  Fallback := ExpandConstant('{localappdata}\{#MyAppName}');
+  Result := Fallback;
+
+  // ① 老位置已经有词库 → 原地升级。**不**因为程序换了盘就再拷一份 4.57 GB：
+  //    那会同时占两个盘，而且两套库从此各自变旧、各自被打开。
+  if HasMainDb(Fallback) then
+    exit;
+
+  // ② 程序装在**自定义**目录（用户为了省 C 盘选了 D:\RAG 之类）→ 词库跟着走。
+  //    判据是「不落在 ...\Programs\ 下」，所以默认装法、以及「先装词库后装程序」
+  //    （那时还没有注册表项）都退回 Fallback，行为与以前完全一致。
+  Prog := ProgramInstallDir;
+  if (Prog = '') or IsUnder(Prog, ExpandConstant('{localappdata}\Programs')) then
+    exit;
+
+  Result := Prog;
+end;
 
 // 卸载：默认保留词库（重新下载 4.56 GB 很贵），问一次再决定。
-// ⚠️ 只许删 {app}\data。{app} 是 %LOCALAPPDATA%\EtymologyRAG，同一个目录下
-//   还有用户的单词本 / 翻译记忆 / 日志 / ai.json —— 写成 DelTree({app}) 就是事故。
+// ⚠️ 只许删 {app}\data。{app} 可能是程序目录（词库跟随程序时），也可能仍是
+//   %LOCALAPPDATA%\EtymologyRAG —— 两种情况下 {app} 里都还有别的东西
+//   （用户数据或程序本体），写成 DelTree({app}) 就是事故。
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then

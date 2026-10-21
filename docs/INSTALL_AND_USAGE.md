@@ -20,6 +20,10 @@
 三条路线**同一份程序、同一份词库**，功能完全一样，区别只在「装到哪、谁签名、怎么卸载」。
 装完都是**本机起一个只监听 127.0.0.1 的服务 + 自动开浏览器**，不联网也能用。
 
+> **C 盘放不下？只有 B 能做到。** MSIX 的安装位置由 Windows 决定（`C:\Program Files\WindowsApps\`），
+> 包清单里没有「选择目录」这种选项，开发者改不了；所以 A 的 4.57 GB 一定落在 C 盘。
+> 走 B，把程序装到 `D:\RAG`，词库会自动跟着装到 `D:\RAG\data`（详见 §2 第一条）。
+
 ---
 
 ## 1. 路线 A：MSIX（推荐）
@@ -169,15 +173,23 @@ Get-ChildItem Cert:\LocalMachine\TrustedPeople |
 两个包**先装哪个都行**（词库包从 V11.85 起不再检查程序在不在，所以 MSIX 用户也能单独补词库）。
 
 ```text
-① EtymologyRAG-Setup-11.92.0.0.exe   →  程序，装到 %LOCALAPPDATA%\Programs\EtymologyRAG（不要管理员）
-② EtymologyRAG-Data-2026.11.exe      →  9 个库，固定装到 %LOCALAPPDATA%\EtymologyRAG\data
+① EtymologyRAG-Setup-11.92.0.0.exe   →  程序，默认 %LOCALAPPDATA%\Programs\EtymologyRAG（不要管理员）
+                                         有「浏览」按钮，可以改成 D:\RAG 等任意目录
+② EtymologyRAG-Data-2026.11.exe      →  9 个库，默认 %LOCALAPPDATA%\EtymologyRAG\data
+                                         若①装在自定义目录，词库会自动跟着装到 <程序目录>\data
 ```
 
+- **不想占 C 盘**：① 的安装向导第二步能选目录，选 `D:\RAG`；接着跑②，它会读①装在哪，
+  把 4.57 GB 词库也放到 `D:\RAG\data`。这样 C 盘只剩几十 MB 的配置与日志。
+  两个前提：**先装①再装②**（② 要读①的安装位置），以及①选的**不是**默认的
+  `%LOCALAPPDATA%\Programs\` 下（默认装法保持老行为，免得老用户升级时被搬走 4.57 GB）。
+- **已经在旧位置装过词库的用户**：② 发现 `%LOCALAPPDATA%\EtymologyRAG\data` 里已有主库就**原地升级**、
+  不会复制第二份。真想搬盘，先卸词库包（选「删除词库」）→ 再按上面的顺序重装。
 - **没有代码签名** → 首次运行会被 SmartScreen 拦一次：点「更多信息 → 仍要运行」。这是现实，不是 bug。
-- 启动：开始菜单 **EtymologyRAG**，或
-  `%LOCALAPPDATA%\Programs\EtymologyRAG\EtymologyRAG.exe`。
+- 启动：开始菜单 **EtymologyRAG**，或安装时选的那个目录下的 `EtymologyRAG.exe`。
 - 自检同 §1.6，把命令换成上面那个完整路径（也可以先 `cd` 到那个目录再敲 `EtymologyRAG.exe --selftest`）。
-- 卸载：程序包**不碰**词库；词库包卸载时**会问你**，只删 `{app}\data`。
+- 卸载：程序包**不碰**词库；词库包卸载时**会问你**，只删 `{app}\data`
+  （`{app}` 就是②装到的那个目录）。
   想彻底删干净：卸程序 → 卸词库包 → 手动删 `%LOCALAPPDATA%\EtymologyRAG`（单词本、日志、AI 配置都在这）。
 
 ---

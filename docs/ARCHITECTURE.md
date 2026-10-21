@@ -13,9 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **11.01 万行**（frontend 20,530 = js 11,282 + css 6,275 + html 2,971 /
-  data_processing 12,114 / web_service 16,638 / tests 58,214 / morpheme_processing 1,954 /
-  tools 656 = **110,104**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+- **规模**：约 **11.04 万行**（frontend 20,530 = js 11,282 + css 6,275 + html 2,971 /
+  data_processing 12,114 / web_service 16,638 / tests 58,510 / morpheme_processing 1,954 /
+  tools 656 = **110,400**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-22 V11.92 实测，含「词库包落点改造」**+296**：`tests` **+296** —— `measure_data_landing.py` **233 行**（把 `.iss` 的 `[Code]` 原样抽出来，塞进 1 KB 探针安装包，用 Inno 运行时真跑四个场景）+ `check_data_pack.py` **+45**（§2 从「路径字符串展开」改成「两个分支都必须落在候选表里」、§3.9 的 AppId 对账）+ `_falsify_data_pack.py` **+18**（变异 12 → 15）；`build/windows/etymology_rag_data.iss` 在 `build/` 口径外，不计入）
   （2026-10-22 V11.92 实测；**V11.92 共 +27**：`web_service` **+2**（`consent.py` 的 `DOC_VERSION` 与两行注释）、前端 **+25**（`consent-module.js` 的 `SECTIONS` 从 6 段扩成 8 段），`tests` 一行未改 —— **这一版没有新代码路径，只换了文案与两套号**）
   （再往前：**V11.91 共 +767**：`tests` **+343**（`_falsify_build_app.py` **134 行**（冻结产物体检 13 项）+ `measure_sandbox_paths.py` **209 行**（用户目录重定向 / 词库只读 10 项））；`web_service` **+5**（`launcher.py` 只改注释：词库进包后 `data\` 在包内、只读，候选 0 正好是它）、`tests` **+419**（`check_msix.py` **460 → 658**（新增 §4.15–§4.33 十九条，含假目录夹具）/ `_falsify_v1191.py` **214 行**，8 变异 / `check_version_sync.py` **+7**（§5.1 取「最新一次」之后的第一处，不再取末尾）），前端**只改一行版本号**；配套的 `build/windows/build_app.py` **305 行**在 `build/` 口径外、不计入）
   （再往前：**V11.90 共 +248**：`web_service` **+14**（`query_word_metadata()` 的 `sources` 改成每源列表）、`tests` **+234**（`check_word_payload.py` **+58**（新增 §6 五条）/ `_falsify_v1190.py` **176 行**），前端**只改一行版本号**）

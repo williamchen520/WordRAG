@@ -52,7 +52,9 @@
 商店版与开源仓库是同一份程序，我们额外提供的只有：一键安装、自动更新，
 以及预先放好的完整词库（4.57 GB，9 个库）—— 这些你也可以自行构建。
 
-**系统要求**：Windows 10 1809 或更高 / Windows 11（x64）。安装后约占用 4.6 GB 磁盘。
+**系统要求**：Windows 10 1809 或更高 / Windows 11（x64）。安装后约占用 4.6 GB 磁盘，
+**安装在系统盘**（商店版由 Windows 决定安装位置，无法改到其他盘；磁盘紧张请用官网的 exe 安装包，
+它支持把程序与词库一起装到 D 盘等任意目录）。
 
 **实测 656 字符 / 446 个汉字**（去掉空白与 Markdown 标记）。按"汉字数"算在 500 字附近；
 如果你要按"字符数"卡到 500 以内，删掉上面最后那行「系统要求」、再把「给谁用」的三个括号注释缩短，
@@ -128,6 +130,9 @@ repository; what we add is one-click installation, automatic updates, and a pre-
 full lexicon (4.57 GB across 9 databases) that you are also free to build yourself.
 
 **Requirements:** Windows 10 1809+ / Windows 11 (x64). About 4.6 GB of disk after install.
+The Store build installs **on the system drive** — Windows chooses the package location and it cannot be
+redirected. If your system drive is tight, use the standalone installer from our website, which can
+place both the app and the 4.57 GB lexicon on any drive you choose.
 
 ---
 

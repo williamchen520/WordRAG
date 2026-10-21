@@ -178,6 +178,17 @@ def s1_whitelist():
 # §2 落点：.iss 展开后必须正好是 launcher 候选表里的那一条
 # ---------------------------------------------------------------------------
 
+def _expand_local(s):
+    """把 `{localappdata}` 展开成本机真实路径。
+
+    用 lambda 而不是字符串替换：Windows 路径里的 `\\U` / `\\P` 在 re.sub 的
+    替换串里是转义序列，会抛 "bad escape \\U"（第一次跑就踩到了）。
+    """
+    local = os.environ.get('LOCALAPPDATA') or os.path.join(
+        os.path.expanduser('~'), 'AppData', 'Local')
+    return re.sub(r'\{localappdata\}', lambda _m: local, s, flags=re.I)
+
+
 def s2_landing():
     sect('§2 词库落点 == launcher 候选（真算，不拼字符串）')
     text = read(DATA_ISS)
@@ -187,58 +198,75 @@ def s2_landing():
     ok(bool(m), '§2.1 .iss 有 DefaultDirName')
     if not m:
         return
-    raw = m.group(1)
+    raw = m.group(1).strip()
+    ok(raw.lower() == '{code:getdatadir}',
+       '§2.2 DefaultDirName 交给 {code:GetDataDir} 算（实际 %r）' % raw)
+    ok('function GetDataDir' in code,
+       '§2.3 [Code] 里定义了 GetDataDir')
+
     app_name = define(text, 'MyAppName')
-    ok(app_name is not None, '§2.2 能读到 #define MyAppName')
-    local = os.environ.get('LOCALAPPDATA') or os.path.join(
-        os.path.expanduser('~'), 'AppData', 'Local')
-    expanded = raw.replace('{#MyAppName}', app_name or '')
-    # 用 lambda 而不是字符串替换：Windows 路径里的 `\U` / `\P` 在 re.sub 的
-    # 替换串里是转义序列，会抛 "bad escape \U"（第一次跑就踩到了）。
-    expanded = re.sub(r'\{localappdata\}', lambda m: local, expanded, flags=re.I)
+    ok(app_name is not None, '§2.4 能读到 #define MyAppName')
+    fb_src = "ExpandConstant('{localappdata}\\{#MyAppName}')"
+    ok(fb_src in code, '§2.5 兜底分支写的就是 %s' % fb_src)
+
+    expanded = _expand_local('{localappdata}\\' + (app_name or ''))
 
     import paths
     import launcher
     want = os.path.join(paths.user_dir(), launcher.DATA_SUBDIR)
     ok(os.path.normcase(expanded) == os.path.normcase(paths.user_dir()),
-       '§2.3 {app} 展开 == paths.user_dir()（%s）' % expanded)
-    data_landing = os.path.join(expanded, 'data')
-    ok(os.path.normcase(data_landing) == os.path.normcase(want),
-       '§2.4 词库最终落在 %s' % data_landing)
+       '§2.6 兜底 {app} 展开 == paths.user_dir()（%s）' % expanded)
 
     cands = launcher.data_candidates()
-    key = os.path.normcase(want)
-    ok(any(os.path.normcase(c) == key for c in cands),
-       '§2.5 这个位置在 launcher.data_candidates() 里（共 %d 条）' % len(cands))
-    ok([os.path.normcase(c) for c in cands][1] == key,
-       '§2.6 它正好是候选表的第 2 条（MSIX 版第 1 条必然落空，靠这条兜底）')
+    keys = [os.path.normcase(c) for c in cands]
+
+    ok(os.path.normcase(want) in keys,
+       '§2.7 兜底落点在 launcher.data_candidates() 里（共 %d 条）' % len(cands))
+    ok(keys[1] == os.path.normcase(want),
+       '§2.8 它正好是候选表第 2 条（MSIX 版第 1 条必然落空，靠这条兜底）')
+
+    ok(keys[0] == os.path.normcase(os.path.join(paths.app_dir(),
+                                                 launcher.DATA_SUBDIR)),
+       '§2.9 候选表第 1 条必须是 <程序目录>\\%s（跟随分支靠它命中）'
+       % launcher.DATA_SUBDIR)
+    gd = code[code.index('function GetDataDir'):]
+    body = gd[:gd.index('\nend;')]
+    assigns = [a.strip() for a in re.findall(r'Result\s*:=\s*([^;]+);', body)]
+    ok(assigns == ['Fallback', 'Prog'],
+       '§2.10 落点只可能是两个值：Fallback / Prog（实际 %s）'
+       ' —— 多一个分支就多一个候选表外的位置' % assigns)
+    ok('HasMainDb(Fallback)' in code,
+       '§2.11 老位置已有词库就不再搬 —— 防一份 4.57 GB 变两份')
+    ok('IsUnder(Prog' in code and '{localappdata}\\Programs' in code,
+       '§2.12 只有「非默认目录」才跟随（默认装法行为不变）')
 
     # 每个 .db 的 DestDir 只能是 {app}\data 或 {app}\data\unified_db
     dests = set(re.findall(r'^\s*Source:\s*"[^"]*\.db"\s*;\s*DestDir:\s*"([^"]*)"',
                            code, re.M))
     ok(dests <= {'{app}\\data', '{app}\\data\\unified_db'},
-       '§2.7 所有 .db 的 DestDir 只有两种（%s）' % sorted(dests))
+       '§2.13 所有 .db 的 DestDir 只有两种（%s）' % sorted(dests))
     ok(any(d.lower().startswith('{app}\\data') for d in dests),
-       '§2.8 DestDir 以 {app}\\data 开头')
+       '§2.14 DestDir 以 {app}\\data 开头')
 
     ok('DisableDirPage=yes' in code,
-       '§2.9 不允许改安装路径（改了就落到候选表外面，装完找不到）')
+       '§2.15 仍然不显示目录页（自由选路径 = 落到候选表外面）')
 
     # 两个包**不能**共用一个安装目录，否则卸载互相牵连
     app_iss = read(APP_ISS)
     app_code = strip_inno_comments(app_iss)
     m2 = re.search(r'^\s*DefaultDirName=(.+?)\s*$', app_code, re.M)
-    ok(bool(m2) and os.path.normcase(m2.group(1)) != os.path.normcase(raw),
-       '§2.10 程序包与词库包不共用安装目录（%s）'
-       % (m2.group(1) if m2 else '缺失'))
+    app_dir = _expand_local((m2.group(1) if m2 else '').replace(
+        '{#MyAppName}', app_name or ''))
+    ok(bool(m2) and os.path.normcase(app_dir) != os.path.normcase(expanded),
+       '§2.16 词库兜底目录 ≠ 程序默认目录（%s）' % app_dir)
     if m2:
         ok('Programs' in m2.group(1),
-           '§2.11 程序仍装在 %LOCALAPPDATA%\\Programs 下（不是词库目录）')
+           '§2.17 程序仍装在 %LOCALAPPDATA%\\Programs 下（不是词库目录）')
 
     a1 = re.search(r'^\s*AppId=(\S+)', code, re.M)
     a2 = re.search(r'^\s*AppId=(\S+)', app_code, re.M)
     ok(bool(a1) and bool(a2) and a1.group(1) != a2.group(1),
-       '§2.12 两个 AppId 不同（两个独立卸载项）')
+       '§2.18 两个 AppId 不同（两个独立卸载项）')
 
 
 # ---------------------------------------------------------------------------
@@ -253,9 +281,11 @@ def s3_code():
     ok('InitializeSetup' not in code,
        '§3.1 没有 InitializeSetup（有它就会把 MSIX 用户挡在门外）')
     ok('ResolveProgramDir' not in code,
-       '§3.2 没有「去注册表找程序装在哪」的残留')
-    ok('InstallLocation' not in code,
-       '§3.3 没有依赖 InstallLocation（MSIX 版不写这一项）')
+       '§3.2 没有「找不到程序就返回空、让后面崩」的残留')
+    ok('InstallLocation' in code,
+       '§3.3 会读 InstallLocation（唯一用途：算「词库跟不跟着程序走」）')
+    ok('Abort' not in code,
+       '§3.3b 读不到 InstallLocation 也不 Abort —— MSIX/未装程序都必须能继续')
 
     dts = [ln.strip() for ln in code.split('\n') if 'DelTree' in ln]
     ok(len(dts) == 1, '§3.4 DelTree 只有一处（%d）' % len(dts))
@@ -268,6 +298,15 @@ def s3_code():
     ok('CurUninstallStepChanged' in code, '§3.7 卸载钩子还在（要问一次才删）')
     ok('MB_DEFBUTTON2' in code,
        '§3.8 默认按钮是「否」（误按回车不该删 4.56 GB）')
+
+    # 「词库跟着程序走」全靠注册表里那个 InstallLocation。键名写错了不会报错，
+    # 只会静静地永远走兜底分支 —— 用户以为装到 D 盘了，4.57 GB 还在 C 盘。
+    prog_id = define(text, 'ProgAppId')
+    app_code = strip_inno_comments(read(APP_ISS))
+    m2 = re.search(r'^\s*AppId=(.+?)\s*$', app_code, re.M)
+    want_id = (m2.group(1).strip().replace('{{', '{') if m2 else '')
+    ok(bool(prog_id) and prog_id == want_id,
+       '§3.9 ProgAppId（%s）== 程序包的 AppId（%s）' % (prog_id, want_id))
 
 
 # ---------------------------------------------------------------------------
