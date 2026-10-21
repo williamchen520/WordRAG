@@ -67,6 +67,13 @@ def call(word):
         conn.close()
 
 
+def _as_list(v):
+    """V11.90：`sources[src]` 是列表；这个垫片让断言对两种形状都不崩（红在别处说明）。"""
+    if isinstance(v, list):
+        return v
+    return [v] if isinstance(v, dict) else []
+
+
 def main():
     print('=' * 68)
     print('词条详情响应载荷守卫（V11.62 / V11.63）')
@@ -77,7 +84,9 @@ def main():
     results = {w: call(w) for w in SAMPLE}
     for w, r in results.items():
         srcs = r.get('sources') or {}
-        has = [s for s, m in srcs.items() if 'etymology_detail' in m]
+        # V11.90 起 sources 的值是**列表**（该源全部条目）
+        has = [s for s, ms in srcs.items()
+               if any('etymology_detail' in (m or {}) for m in _as_list(ms))]
         ok(not has, '§1.1 %s 仍在 sources 里下发 etymology_detail（%s）' % (w, has))
     ok(any((r.get('sources') or {}) for r in results.values()),
        '§1.2 样本至少有一个词有 sources（否则本节空转）')
@@ -85,10 +94,11 @@ def main():
     # ─────────────────────────────── §2 该在的一个都没少
     sec('§2 别的字段一个都不许少（防「顺手删多了」）')
     for w, r in results.items():
-        for src, m in (r.get('sources') or {}).items():
-            for k in ('source', 'word', 'pos_list', 'pronunciation', 'definitions',
-                      'examples', 'etymology_text', 'morphemes', 'cognates'):
-                ok(k in m, '§2.1 %s/%s 少了字段 %s' % (w, src, k))
+        for src, ms in (r.get('sources') or {}).items():
+            for m in _as_list(ms):
+                for k in ('source', 'word', 'pos_list', 'pronunciation', 'definitions',
+                          'examples', 'etymology_text', 'morphemes', 'cognates'):
+                    ok(k in m, '§2.1 %s/%s 少了字段 %s' % (w, src, k))
     for w, r in results.items():
         for k in ('merged', 'entries', 'definition_tags', 'tag_stats'):
             ok(k in r, '§2.2 %s 顶层少了 %s' % (w, k))
@@ -191,6 +201,54 @@ def main():
     # 判据自检：中文标签映射本身得真的在起作用（不是整表空转）
     ok(pos_norm.pos_label('noun') == '名词' and pos_norm.pos_label('adj') == '形容词',
        '§5.7 判据自检失败：pos_label() 连 noun/adj 都译不出来')
+
+    # ─────────────────────────────── §6 sources 形状（V11.90）
+    # 旧的 `result['sources'][source] = metadata` 是**赋值不是追加** —— 同一个源的
+    # 多行互相覆盖。实测挡住 144,884 行（6.09%）：`bank` 13 行里只有 4 行能读到，
+    # 另外 9 行的例句 / 词源 / 词素 / 同源词在响应里根本没有。
+    # 现在的形状是「源 → 列表」，本节钉四条不变量 + 一条「旧形状确实会丢」的自检。
+    sec('§6 `sources` 是「源 → 全部条目列表」（V11.90 的形状变更）')
+    conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    try:
+        for w, r in results.items():
+            srcs = r.get('sources') or {}
+            n_rows = conn.execute(
+                'SELECT COUNT(*) FROM words WHERE word = ?', (w,)).fetchone()[0]
+            db_srcs = {row[0] for row in conn.execute(
+                'SELECT DISTINCT source FROM words WHERE word = ?', (w,))}
+
+            not_list = [s for s, v in srcs.items() if not isinstance(v, list)]
+            ok(not not_list,
+               '§6.1 %s 的 sources 值不是列表（退回「每源一行」= 会丢行）：%s' % (w, not_list))
+
+            total = sum(len(v) for v in srcs.values() if isinstance(v, list))
+            ok(total == n_rows,
+               '§6.2 %s 行数不守恒：sources 里 %d 条 / words 表 %d 行（独立 SQL 复算）'
+               % (w, total, n_rows))
+            ok(total == len(r.get('entries') or []),
+               '§6.3 %s 两个视图不同源：sources %d 条 / entries %d 条'
+               % (w, total, len(r.get('entries') or [])))
+
+            wrong = [(s, (m or {}).get('source')) for s, v in srcs.items()
+                     if isinstance(v, list) for m in v if (m or {}).get('source') != s]
+            ok(not wrong, '§6.4 %s 有条目串源（键 vs 条目里的 source）：%s' % (w, wrong[:3]))
+
+            ok(set(srcs) == db_srcs,
+               '§6.5 %s 的源键与库里不一致：响应 %s / 库 %s'
+               % (w, sorted(srcs), sorted(db_srcs)))
+    finally:
+        conn.close()
+
+    # 6.6 自检：证明「旧形状确实会丢行」不是一句空话（样本必须真有多行同源）
+    b = results.get('bank') or {}
+    b_rows = sum(len(v) for v in (b.get('sources') or {}).values() if isinstance(v, list))
+    b_keys = len(b.get('sources') or {})
+    ok(b_rows > b_keys,
+       '§6.6 判据自检失败：bank 每源只有一行（旧形状也不会丢），本节等于空转'
+       '（%d 行 / %d 源）' % (b_rows, b_keys))
+    print('   参考：bank 共 %d 行、%d 个源 —— 旧形状下只能读到 %d 行，**丢 %d 行（%.0f%%）**'
+          % (b_rows, b_keys, b_keys, b_rows - b_keys,
+             100.0 * (b_rows - b_keys) / max(b_rows, 1)))
 
     print('\n' + '=' * 68)
     if FAIL:

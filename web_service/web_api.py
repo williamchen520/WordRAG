@@ -152,7 +152,7 @@ from ai import config as ai_config
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.87'
+API_VERSION = 'V11.90'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1224,8 +1224,14 @@ def query_word_metadata(conn, word):
     `entries[i]['def_indices']` 指向 `merged['definitions']` 的下标，
     所以释义文本在响应里**只有一份**（不复制），前端按索引分组即可。
 
-    注意 `sources` 仍是「每个数据源一个对象」的老形状：**同源多行会互相覆盖**
-    （实测挡住 144,884 行 = 6.09%）。对外兼容保留，需要完整条目视图请读 `entries`。
+    注意 `sources` 的形状（**V11.90 变了**）：
+      · 以前是 `sources[source] = metadata` —— 赋值不是追加，同一个源的多行互相覆盖，
+        实测挡住 **144,884 行（6.09%）**；
+      · 现在是 `sources[source] = [metadata, ...]`，**该源的全部条目按行序**都在里面。
+        不变量：`sum(len(v) for v in sources.values()) == len(entries) == words 表里该词的行数`
+        （由 `tests/check_word_payload.py` §6 独立复算）。
+        ⚠️ 这是一次**破坏性变更**（对象 → 列表），仓库内 0 处读者；外部若有消费者读
+        `sources[x]['definitions']`，改成 `sources[x][0]['definitions']` 即可。
     """
     result = {
         'word': word,
@@ -1301,7 +1307,15 @@ def query_word_metadata(conn, word):
             'cognates': json.loads(row['cognates']) if row['cognates'] else [],
         }
 
-        result['sources'][source] = metadata
+        # V11.90：`sources[source]` 是**该源全部条目**的列表。
+        # 以前这里是 `result['sources'][source] = metadata`（赋值不是追加）→ 同一个源
+        # 的多行互相覆盖，实测**挡住 144,884 行（6.09%）**：`bank` 有 13 行，
+        # 而 `sources` 里只有 4 个源各一行，另外 9 行的例句 / 词源 / 词素 / 同源词
+        # 在响应里根本读不到（`entries` 只有行级的 pos 与 def_indices，不带正文）。
+        # 形状因此从「源 → 对象」变成「源 → 列表」——**这是一次有意的破坏性变更**，
+        # 仓库内没有读者（前端只读 `merged` / `entries`），并配了
+        # `check_word_payload.py` §6 的四条不变量（行数守恒 / 与 entries 同源 / 不串源）。
+        result['sources'].setdefault(source, []).append(metadata)
 
         # V11.34：逐条目视图（行序 = id 升序，与上面这条 SELECT 一致）
         pos_norm = normalize_pos_list(metadata['pos_list'])

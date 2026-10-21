@@ -13,10 +13,11 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.91 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
-  data_processing 12,114 / web_service 16,617 / tests 57,218 / morpheme_processing 1,954 /
-  tools 656 = **109,062**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.89 实测；**V11.89 共 +1,033**：`data_processing` **+314**（`backfill_relation_names.py` **304 新增** / `build_unified_index_v2.py` **+10**）、`tests` **+719**（`check_relation_names.py` **497 行**，7 节 53 项 / `_falsify_v1189.py` **222 行**，8 变异），`web_service` 与前端**一行未动**）
+- **规模**：约 **10.93 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
+  data_processing 12,114 / web_service 16,631 / tests 57,452 / morpheme_processing 1,954 /
+  tools 656 = **109,310**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.90 实测；**V11.90 共 +248**：`web_service` **+14**（`query_word_metadata()` 的 `sources` 改成每源列表）、`tests` **+234**（`check_word_payload.py` **+58**（新增 §6 五条）/ `_falsify_v1190.py` **176 行**），前端**只改一行版本号**）
+  （再往前：**V11.89 共 +1,033**：`data_processing` **+314**（`backfill_relation_names.py` **304 新增** / `build_unified_index_v2.py` **+10**）、`tests` **+719**（`check_relation_names.py` **497 行**，7 节 53 项 / `_falsify_v1189.py` **222 行**，8 变异），`web_service` 与前端**一行未动**）
   （再往前：**V11.88 共 +637**：`tests` 新增 `check_version_sync.py` **412 行** + `_falsify_v1188.py` **225 行**（7 节 43 项 + 11 变异），`web_service` 与前端**一行未动**）（再往前：**V11.87 共 +750**：`web_service` **+14**（`ai_helper.py` 三条结构 + 注释）、`tests` **+736**（`measure_question_type_gaps3.py` 新增 / `_falsify_v1187.py` 新增 / `check_question_type.py` 扩一节））
   （再往前：**V11.86 共 +1,247**：`web_service` **+434**
   （`datacheck.py` **302 新增** / `launcher.py` **+38**（`--deep` 与完整性四行）/
@@ -1268,8 +1269,9 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
    `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
    （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
-⚠️ **V11.89 也没有递增**：`web_service/` 一行未动（只动 `data_processing/`、词库与 `tests/`）→ `APP_VERSION` = V11.89，`API_VERSION` 仍停在 **V11.87**。这是两套号**第七次分开**（前六次是 V11.46 / V11.48 / V11.67 / V11.79 / V11.80 / V11.88）。
-   **最新一次是 V11.89（自 V11.19 起第五十二次）**：kaikki 侧语义关系的分类槽从「英文字段名」改成中文 —— 生产者 `build_unified_index_v2.py` 改走唯一权威 `wordnet_fields.classify()`（原来直接把 `rel_type` 写进 `sub_category`），新增回填脚本 `data_processing/backfill_relation_names.py` 改写 **183,041 行**（干跑默认 / `--apply` 先备份 4.53 GB 再单事务 / 五项对账 / 幂等 0 行），新增守卫 `tests/check_relation_names.py`（7 节 53 项）。路由数不变（32 条），接口结构一行没变，只有分类槽的取值从英文变成中文。
+**最新一次是 V11.90（自 V11.19 起第五十三次）**：`sources` 从「每源一行」改成「每源全部条目列表」—— 旧写法 `result['sources'][source] = metadata` 是**赋值不是追加**，同源多行互相覆盖，实测挡住 **144,884 行（6.09%）**（`bank` 13 行只有 4 行读得到）；新形状配了四条不变量（行数守恒 / 与 `entries` 同源 / 不串源 / 值必须是列表），由 `check_word_payload.py` §6 独立复算。两套号同步到 V11.90。⚠️ 这是一次**有意的破坏性变更**（对象 → 列表），仓库内 0 个读者。
+   上一次（V11.89）也没有递增：`web_service/` 一行未动（只动 `data_processing/`、词库与 `tests/`）→ `APP_VERSION` = V11.89，`API_VERSION` 仍停在 **V11.87**。这是两套号**第七次分开**（前六次是 V11.46 / V11.48 / V11.67 / V11.79 / V11.80 / V11.88）。
+   **那一次是 V11.89（第五十二次）**：kaikki 侧语义关系的分类槽从「英文字段名」改成中文 —— 生产者 `build_unified_index_v2.py` 改走唯一权威 `wordnet_fields.classify()`（原来直接把 `rel_type` 写进 `sub_category`），新增回填脚本 `data_processing/backfill_relation_names.py` 改写 **183,041 行**（干跑默认 / `--apply` 先备份 4.53 GB 再单事务 / 五项对账 / 幂等 0 行），新增守卫 `tests/check_relation_names.py`（7 节 53 项）。路由数不变（32 条），接口结构一行没变，只有分类槽的取值从英文变成中文。
    上一次（V11.88）也没有递增：只动 `tests/`（新增版本号同步守卫）→ `APP_VERSION` = V11.88，
    `API_VERSION` 仍停在 **V11.87**。这是两套号**第六次分开**
    （前五次是 V11.46 / V11.48 / V11.67 / V11.79 / V11.80）。
