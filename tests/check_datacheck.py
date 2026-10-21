@@ -462,6 +462,82 @@ def s8_exit_codes():
     ok('--selftest' in (err + out), '§8.8 报错信息里说明了该怎么用')
 
 
+def s9_console_encoding():
+    """§9 诊断输出不能因为编码把自己搞崩。
+
+    V11.86 实跑冻结 exe 时抓到的**真缺陷**：windowed 构建把 stdout 重定向到文件后，
+    `sys.stdout` 是按系统区域打开的 `TextIOWrapper`（本机 cp1252），
+    于是 `print('sha256 9 个')` 抛 `UnicodeEncodeError` —— 恰好炸在
+    `--selftest --deep` 要给出结论的那一行。用户拿到的是一堆崩溃日志，
+    而诊断工具本来的用途正是「告诉我哪儿坏了」。
+    """
+    sect('§9 诊断输出的编码加固')
+    shim_path = os.path.join(SERVICE, '_stream_shim.py')
+    src = read(shim_path)
+    ok('def _harden(' in src, '§9.1 `_stream_shim` 有 _harden()')
+    m = re.search(r'def ensure_streams\(\):(.*)', src, re.S)
+    body = m.group(1) if m else ''
+    ok('_harden(' in body,
+       '§9.2 ensure_streams() 对**已有**的流也加固（不只是替换 None）')
+
+    import _stream_shim
+
+    # ① 非终端（重定向）：编码应被改成 UTF-8，中文不再抛
+    #    ⚠️ 这一段里 `sys.stdout` 是假的，所以**结论必须在还原之后再打**
+    #    （否则 PASS 行会写进 BytesIO，守卫看起来像少跑了断言）。
+    saved_out = sys.stdout
+    raw = io.BytesIO()
+    fake = io.TextIOWrapper(raw, encoding='cp1252', newline='')
+    changed = False
+    enc = ''
+    crashed = None
+    try:
+        sys.stdout = fake
+        changed = _stream_shim.ensure_streams()
+        enc = (getattr(sys.stdout, 'encoding', '') or '').lower().replace('-', '')
+        try:
+            print('sha256 9 个')
+            crashed = False
+        except UnicodeEncodeError:
+            crashed = True
+    finally:
+        sys.stdout = saved_out
+        try:
+            fake.close()
+        except Exception:                       # noqa: BLE001
+            pass
+
+    ok(changed and enc in ('utf8', 'utf8mb4'),
+       '§9.3 重定向出去的流被加固成 UTF-8（实际 %r）' % enc)
+    ok(crashed is False, '§9.4 加固后 print 中文不再抛 UnicodeEncodeError')
+
+    # ② 终端：保留原编码，只换错误处理器（否则 cp936 下中文会变成 ?）
+    class _Tty(object):
+        encoding = 'cp936'
+
+        def __init__(self):
+            self.calls = []
+
+        def isatty(self):
+            return True
+
+        def reconfigure(self, **kw):
+            self.calls.append(kw)
+            if 'encoding' in kw:
+                self.encoding = kw['encoding']
+
+    tty = _Tty()
+    _stream_shim._harden(tty)
+    ok(len(tty.calls) == 1 and 'encoding' not in tty.calls[0]
+       and tty.calls[0].get('errors') == 'replace',
+       '§9.5 终端只换 errors=replace，不改编码（%r）' % (tty.calls,))
+
+    utf8_stream = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+    ok(_stream_shim._harden(utf8_stream) is False,
+       '§9.6 已经是 UTF-8 的流动都不动（幂等）')
+    utf8_stream.close()
+
+
 def main():
     global TMP
     base = os.environ.get('ETYMOLOGY_TEST_TMP') or tempfile.gettempdir()
@@ -477,6 +553,7 @@ def main():
     s6_real_data()
     s7_wiring()
     s8_exit_codes()
+    s9_console_encoding()
     print('\nPASS %d / FAIL %d' % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
 

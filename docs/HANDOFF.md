@@ -4773,8 +4773,8 @@ V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」�
 - **sha256 刻意不进路由**：96 秒 × 一个请求线程；用户手滑刷新两次就是两个 96 秒，
   还会拖住别的请求。所以路由只报字节数，并显式返回 `hash_verified: false`
   —— 没验内容就不许暗示验过。
-- **守卫**：`tests/check_datacheck.py` **67 项 / 8 段**；`tests/_falsify_v1186.py`
-  **13 变异 13 命中**。
+- **守卫**：`tests/check_datacheck.py` **73 项 / 9 段**；`tests/_falsify_v1186.py`
+  **14 变异 14 命中**。
 - **一个必须记下来的环境坑**：第一版守卫把夹具建在 `tests/_tmp_datacheck/` 且用例之间
   先擦后写，结果 **67 项跑了 3 分 52 秒**，还自己撞上 `safe-delete ... state lock timeout`
   （这台机器每次 `os.remove` 都要过一层删除守卫，连 `rm -f` 都会被拦）。
@@ -4785,16 +4785,22 @@ V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」�
   而这条路由的注释里**就在解释**为什么不调 `sha256_file`。改成看 AST
   （只找 `Call(sha256_file)` 与 `verify(deep=…)`）。
 - **版本号**：`APP_VERSION` = `API_VERSION` = **V11.86**（第四十九次）；
-  规模 105,395 → **106,503（+1,108）**。
+  规模 105,395 → **106,642（+1,247）**。
 - **没验证的**：两个包都没在这台机器上真装过（非管理员 + 开发人员模式关），
   所以「装完落点正确 → `--selftest` 出 `ok(9/9)` → 真坏一台出 6」这条链是**推出来的**；
   `truncated` 只在夹具上验过，没做过一次「4.56 GB 拷到一半」的实机失败。
 - **交付层已重打到 11.86**（不改 `launcher.py` / `web_api.py` 就必须重打，否则用户
   装到的还是 11.85、`--selftest` 里没有 `data_integrity`）：
-  冻结 exe **11.86.0.0**（2 分 48 秒，产物实跑确认四行都在）→ 程序包
-  `EtymologyRAG-Setup-11.86.0.0.exe` **16.6 MB** / 36.3 s（115 条 Compressing）→
-  MSIX `EtymologyRAG_11.86.0.0_x64.msix` **18.7 MB**（119 文件回读一致，自签）。
+  冻结 exe **11.86.0.0**（2 分 53 秒，产物实跑确认四行都在）→ 程序包
+  `EtymologyRAG-Setup-11.86.0.0.exe` **16.6 MB** / 80.9 s（115 条 Compressing）→
+  MSIX `EtymologyRAG_11.86.0.0_x64.msix` **18.7 MB** / 65 s（119 文件回读一致，自签）。
   **词库包 `2026.10` 不需要重打** —— 数据版本与程序版本无关。
+- **重打了第二遍，因为实跑产物抓到一个真崩溃**：GUI 版（`console=False`）把输出
+  **重定向到文件**时，`sys.stdout` 不是 `None`，而是系统区域设置编码的 `TextIOWrapper`
+  （本机 cp1252），`print('sha256 9 个')` 直接抛 `UnicodeEncodeError` —— 而用户按售后
+  指引做的第一件事就是 `--selftest > 自检.txt`。修在 `_stream_shim._harden()`：
+  非 tty 改成 UTF-8，tty 只换 `errors='replace'`（不动用户控制台的代码页）。
+  守卫 §9 六项 + 变异 N。**这条只有跑冻结产物才会暴露，venv 里永远是 UTF-8。**
 - **下一步**：用户自己装机验一遍（程序包 11.86 + 词库包 2026.10，跑 `--selftest` 看
   `data_integrity` 是不是 `ok(9/9, …)`，退出码 0；缺库/截断时应为 6）；
   真证书到手后补 `--pfx` 实测与 `identity.json` 的 Publisher 对齐。

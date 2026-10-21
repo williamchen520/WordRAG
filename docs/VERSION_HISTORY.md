@@ -4303,15 +4303,15 @@ FAIL(data=2026.10) truncated 1: unified_db/vocabulary.db; missing 1: cmudict.db
 | 项 | 值 |
 |---|---|
 | 新增模块 | `web_service/datacheck.py` **302** 行 |
-| 守卫 | `tests/check_datacheck.py` **485** 行 / **67 项** / 8 段 |
-| 假绿检验 | `tests/_falsify_v1186.py` **238** 行 / **13 变异 / 13 命中** |
+| 守卫 | `tests/check_datacheck.py` **562** 行 / **73 项** / 9 段 |
+| 假绿检验 | `tests/_falsify_v1186.py` **251** 行 / **14 变异 / 14 命中** |
 | 真实 `data/` 对账 | `ok(9/9, 4.56 GB, data=2026.10)`，**2 ms** |
 | 守卫耗时 | **15.6 s**（重写前 3 分 52 秒，见 §6） |
 | 路由 | **31 → 32** 条（`/api/data-status`） |
-| 规模 | 105,395 → **106,503（+1,108）** |
-| 冻结 exe | **11.86.0.0**（`PyInstaller` 2 分 48 秒）；**产物实测**打出 `data_integrity ok(9/9, 4.56 GB, data=2026.10)` |
-| 程序包 | `EtymologyRAG-Setup-11.86.0.0.exe` **16.6 MB** / 36.3 s（115 条 `Compressing:` = 114 载荷 + LICENSE） |
-| MSIX | `EtymologyRAG_11.86.0.0_x64.msix` **18.7 MB**，119 文件回读 sha256 一致，已自签 |
+| 规模 | 105,395 → **106,642（+1,247）** |
+| 冻结 exe | **11.86.0.0**（`PyInstaller` 2 分 53 秒）；**产物实测**打出 `data_integrity ok(9/9, 4.56 GB, data=2026.10)`，`--deep` 加上 `sha256 9 个`，退出码 0（1 分 45 秒） |
+| 程序包 | `EtymologyRAG-Setup-11.86.0.0.exe` **16.6 MB** / 80.9 s（115 条 `Compressing:` = 114 载荷 + LICENSE；首次 36.3 s，重打时前一步刚扫完 4.56 GB，文件缓存被冲掉） |
+| MSIX | `EtymologyRAG_11.86.0.0_x64.msix` **18.7 MB**（sha256 `dc230b03…`），119 文件回读 sha256 一致，已自签 |
 | 词库包 | `EtymologyRAG-Data-2026.10.exe` **830.8 MB**，**不需要重打** —— 数据版本与程序版本无关 |
 
 > 为什么要重打：这一版改了 `launcher.py`（新增四行自检）和 `web_api.py`（新路由）。
@@ -4319,6 +4319,12 @@ FAIL(data=2026.10) truncated 1: unified_db/vocabulary.db; missing 1: cmudict.db
 > 「装完自己测一遍」就测不到本版的东西。冻结产物已用 `--selftest` 实跑确认：
 > `data_version 2026.10` / `data_integrity ok(9/9, 4.56 GB, data=2026.10)` /
 > `data_db_present 9/9` / `data_total_bytes 4893900800`。
+>
+> 这是**第二次**重打的产物。第一次打完后实跑 `--deep` 抓到编码崩溃（见 §9），
+> 修的是 `_stream_shim.py` —— 它同样在冻结产物里，所以整条链又走了一遍：
+> PyInstaller 2 分 53 秒 / ISCC 80.9 s / MSIX 65 s。
+> 教训是「改了哪个文件，就按它会不会进包来算重打范围」：
+> 打包层之外的改动可以不重打，`web_service/*.py` 里的每一行不行。
 
 #### 6. 一个必须记下来的环境坑：夹具不能删
 
@@ -4358,12 +4364,55 @@ FAIL(data=2026.10) truncated 1: unified_db/vocabulary.db; missing 1: cmudict.db
 
 `APP_VERSION` = `API_VERSION` = **V11.86**（第四十九次同步）。
 
-规模 **105,395 → 106,503（+1,108）**：`web_service` **+383**
-（`datacheck.py` 302 / `launcher.py` +38 / `web_api.py` +43）、
-`tests` **+725**（`check_datacheck.py` 485 / `_falsify_v1186.py` 238 / 2）。
+规模 **105,395 → 106,642（+1,247）**：`web_service` **+434**
+（`datacheck.py` 302 / `launcher.py` +38 / `web_api.py` +43 / `_stream_shim.py` +51）、
+`tests` **+813**（`check_datacheck.py` 562 / `_falsify_v1186.py` 238→251）。
 前端零功能改动，`app.js` 只改版本字符串。
 
-#### 9. 没验证的（诚实声明）
+#### 9. 实跑冻结产物抓到的真缺陷：窗口模式下 stdout 的编码
+
+本版四个出口全是「给人看的字符串」，而**只有真跑冻结产物**才暴露的一个必崩点：
+打包成 GUI 版（`console=False`）之后，用户按售后指引把自检结果**重定向到文件**，
+程序当场崩溃。
+
+`_stream_shim` 早就处理了「没有控制台」的情况（`sys.stdout is None` → 挂一个 UTF-8 的
+内存流），漏掉的是**重定向**：这时 `sys.stdout` 不是 `None`，而是 Python 自带的
+`TextIOWrapper`，编码取系统区域设置 —— 这台机器上是 **cp1252**：
+
+```
+ETYMOLOGY_NO_DIALOG=1 EtymologyRAG.exe --selftest --deep > 自检.txt
+→  File "launcher.py", line 379, in selftest
+   File "encodings\cp1252.py", line 19, in encode
+   UnicodeEncodeError: 'charmap' codec can't encode character '\u4e2a' in position 67
+```
+
+`\u4e2a` 就是 `sha256 9 个` 里那个「个」。后果比崩溃本身更糟：崩之前打印的行都在，
+崩之后的**全没了** —— 而最关键的正是后面那几行 `data_integrity`。
+
+`tests/` 里的守卫永远发现不了这件事：在 venv 里管道运行就是 UTF-8。所以补丁与守卫一起加：
+
+- `_stream_shim._harden(stream)`：**已经存在的流**也要加固。非 tty →
+  `reconfigure(encoding='utf-8', errors='replace')`；tty → **只**改 `errors='replace'`，
+  不动编码（控制台的代码页/字体是用户的，我们无权把它变成 UTF-8 再打出一堆方框）。
+- 幂等：编码已经是 utf-8 就返回 `False`，不折腾。
+- `check_datacheck.py` §9 六项：换掉 `sys.stdout`，用一个真正是 cp1252 的 `TextIOWrapper`
+  造出「重定向」现场；假绿检验变异 **N** 去掉 `_harden` 调用 → §9.3 / §9.4 必红。
+
+修完再跑同一条命令（同样重定向到文件）：
+
+```
+  [1/9] sha256 unified_db/vocabulary.db
+  …
+  [9/9] sha256 wordfreq.db
+data_integrity             ok(9/9, 4.56 GB, data=2026.10, sha256 9 个)
+→ rc=0，1 分 45 秒（sha256 96 秒 + 启动退出）
+```
+
+> 教训：**「守卫全绿」不覆盖「产物能跑」**。本版新增的四行自检，前面有三节都是靠
+> `check_datacheck.py` 断言的；真把产物跑起来，一分钟内就崩了。
+> 凡新增「用户会直接看到或保存」的输出，**跑一次冻结产物 + 重定向**才算验过。
+
+#### 10. 没验证的（诚实声明）
 
 - **两个包都没在这台机器上真装过**：非管理员、开发人员模式关。
   「装完落在 `%LOCALAPPDATA%\EtymologyRAG\data`、启动接上、`--selftest` 出 6」这条链

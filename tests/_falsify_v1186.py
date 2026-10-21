@@ -36,6 +36,7 @@ GUARD = os.path.join(ROOT, 'tests', 'check_datacheck.py')
 DK = os.path.join(ROOT, 'web_service', 'datacheck.py')
 LAUNCHER = os.path.join(ROOT, 'web_service', 'launcher.py')
 WEBAPI = os.path.join(ROOT, 'web_service', 'web_api.py')
+SHIM = os.path.join(ROOT, 'web_service', '_stream_shim.py')
 
 _BACKUP = {}
 HITS = []
@@ -167,6 +168,15 @@ def mut_m():
     replace_text(WEBAPI, "        'hash_verified': False,", "        'hash_verified': True,")
 
 
+def mut_n():
+    """去掉「已有流」的编码加固 —— 重定向时中文结论会抛 UnicodeEncodeError。
+
+    这是实跑冻结 exe 时抓到的真缺陷（cp1252 + `sha256 9 个`）。
+    """
+    replace_text(SHIM, '        changed = _harden(sys.stdout)',
+                 '        changed = False')
+
+
 MUTATIONS = [
     ('A', '截断判据反向', mut_a, ('§3.3', '§3.8')),
     ('B', 'deep 不算 sha256', mut_b, ('§3.11',)),
@@ -183,6 +193,7 @@ MUTATIONS = [
     ('K', 'selftest 不打印完整性', mut_k, ('§7.2', '§8.2')),
     ('L', '对账模块读 __file__', mut_l, ('§1.1',)),
     ('M', 'hash_verified 谎报', mut_m, ('§7.10',)),
+    ('N', '去掉输出编码加固', mut_n, ('§9.2', '§9.3')),
 ]
 
 

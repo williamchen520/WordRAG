@@ -13,13 +13,13 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.65 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
-  data_processing 11,800 / web_service 16,552 / tests 55,038 / morpheme_processing 1,954 /
-  tools 656 = **106,503**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.86 实测；**V11.86 共 +1,108**：`web_service` **+383**
+- **规模**：约 **10.66 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
+  data_processing 11,800 / web_service 16,603 / tests 55,126 / morpheme_processing 1,954 /
+  tools 656 = **106,642**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.86 实测；**V11.86 共 +1,247**：`web_service` **+434**
   （`datacheck.py` **302 新增** / `launcher.py` **+38**（`--deep` 与完整性四行）/
-  `web_api.py` **+43**（`/api/data-status`））、`tests` **+725**
-  （`check_datacheck.py` **485** / `_falsify_v1186.py` **238**）。
+  `web_api.py` **+43**（`/api/data-status`）/ `_stream_shim.py` **+51**（已有流的编码加固））、
+  `tests` **+813**（`check_datacheck.py` **562** / `_falsify_v1186.py` **251**）。
   前端**零功能改动**，`app.js` 只改版本字符串、行数不变。
   ⚠️ **口径不含 `build/` 与 `docs/`** ——
   `make_msix.py` **699** / `msix/gen_assets.py` **322** / `make_data_version.py` **234**
