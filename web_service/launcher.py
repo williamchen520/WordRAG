@@ -9,9 +9,12 @@
 1. `_stream_shim.ensure_streams()` —— windowed 下 `sys.stdout is None`，必须最先修；
 2. `crashlog.install()` —— V11.81：接上全局异常钩子。**必须在 `import web_api` 之前**，
    否则启动期（最容易死的那一段）的异常一条都留不下；
-3. `os.environ['ETYMOLOGY_DATA_DIR'] = <exe目录>\\data` —— **必须在 import 任何
+3. `os.environ['ETYMOLOGY_DATA_DIR'] = <找到的词库目录>` —— **必须在 import 任何
    `web_service` 业务模块之前**。设晚了不会崩，但所有词库都会 404，
-   是打包版最像“程序坏了”的一种失败（见 docs/WINDOWS_PACKAGING_PLAN.md §8.1-1）；
+   是打包版最像“程序坏了”的一种失败（见 docs/WINDOWS_PACKAGING_PLAN.md §8.1-1）。
+   V11.85 起不再是写死「exe 旁边」：`data_candidates()` 依次试
+   `exe 旁边` → `用户目录` → 老词库包的默认位置，谁有主库就接谁
+   （MSIX 版程序目录只读且包里没有词库，只能落在用户目录）；
 4. 检查主库在不在 —— 只装了程序包、没装词库包时给人话，而不是闪退；
 5. 选端口（5099 起扫；端口上如果是**我们自己**，直接开浏览器并退出 = 单实例）；
 6. 起守护线程轮询 `/`，就绪后开默认浏览器（不用固定 sleep）；
@@ -126,17 +129,69 @@ crashlog.install(notify=_alert)
 # 环境
 # ============================================================================
 
+# V11.85：词库「可能在哪」的候选，按优先级排。第一个能让主库可读的就赢。
+# 为什么需要多个：三种装法的词库位置完全不同 ——
+#   · 便携版 / exe 安装版 → exe 旁边的 data\（原来就这一种）
+#   · MSIX 包 → 程序在 `WindowsApps`（**只读，且包里没有 data**），
+#     词库只能放在用户目录；`exe 旁边`那条永远不存在
+#   · MSIX + 用户已经把词库包装在老的默认位置（%LOCALAPPDATA%\Programs\…）
+DATA_SUBDIR = 'data'
+
+# 解析结果留在这里给 `--selftest` 用（不改变 `apply_data_dir()` 的返回值形状，
+# 因为 `tests/check_defense.py` 按那一行原文定位「数据目录在哪一步定下来」）。
+DATA_RESOLVE = {'source': None, 'candidates': []}
+
+
+def data_candidates():
+    """→ 候选词库目录列表（先去重、保持优先级）。"""
+    cands = [os.path.join(paths.app_dir(), DATA_SUBDIR),
+             os.path.join(paths.user_dir(), DATA_SUBDIR)]
+    local = os.environ.get('LOCALAPPDATA')
+    if local:
+        legacy = os.path.join(local, 'Programs', paths.APP_DIR_NAME, DATA_SUBDIR)
+        if all(os.path.normcase(legacy) != os.path.normcase(c) for c in cands):
+            cands.append(legacy)
+    return cands
+
+
+def _has_main_db(root):
+    return os.path.isfile(os.path.join(root, 'unified_db', 'vocabulary.db'))
+
+
 def apply_data_dir(override=None):
-    """把 `data_root()` 接到 exe 旁边的 `data\\`（用户在环境里显式设过就不动）。"""
+    """把 `data_root()` 接到**真实存在**的那个词库目录上。
+
+    优先级（命令行 > 环境变量 > 逐个探测候选 > 默认位置）：
+    1. `--data-dir`：用户明确指定，必须绝对路径，**不再探测**（他要的就是这个）；
+    2. 环境里已有 `ETYMOLOGY_DATA_DIR`（开发者手动改道 / 测试）：尊重它；
+    3. 候选里第一个含主库的目录；
+    4. 一个都没有：MSIX 装法给用户目录（错误提示指向正确的地方），
+       其余给 `exe 旁边`（保持 V11.80 以来的行为，提示「请装词库包」）。
+    """
     if override:
         if not os.path.isabs(override):
             _alert('参数错误', '--data-dir 必须是绝对路径，收到 %r' % override)
             raise SystemExit(2)
         target = os.path.normpath(override)
+        DATA_RESOLVE.update(source='cli', candidates=[target])
+    elif os.environ.get(paths.ENV_DATA_DIR):
+        target = os.environ[paths.ENV_DATA_DIR]      # 开发者手动改道，尊重它
+        DATA_RESOLVE.update(source='env', candidates=[target])
     else:
-        if os.environ.get(paths.ENV_DATA_DIR):
-            return os.environ[paths.ENV_DATA_DIR]     # 开发者手动改道，尊重它
-        target = os.path.join(paths.app_dir(), 'data')
+        cands = data_candidates()
+        DATA_RESOLVE.update(candidates=cands)
+        target = None
+        for cand in cands:
+            if _has_main_db(cand):
+                target = cand
+                DATA_RESOLVE['source'] = 'found'
+                break
+        if target is None:
+            # 没找到：报错里给「最可能是用户想装的地方」。
+            # MSIX 下程序目录只读，提示指向那里等于让人往墙里塞东西。
+            packaged = os.path.normcase(paths.app_dir()).find('windowsapps') >= 0
+            target = cands[1] if packaged else cands[0]
+            DATA_RESOLVE['source'] = 'default-packaged' if packaged else 'default'
     os.environ[paths.ENV_DATA_DIR] = target
     return target
 
@@ -290,8 +345,14 @@ def selftest():
         info['db_driver'] = (opendb.describe().get('sqlcipher') or 'none')
     except Exception as e:                      # noqa: BLE001
         info['db_kind'] = 'error: %s' % e
+    # V11.85：词库目录是怎么定下来的（哪一条候选命中 / 都没命中时给了谁）。
+    # 售后最常问的一句就是「词库找不到」——这三行能直接回答「你车上到底装了没」。
+    info['data_source'] = DATA_RESOLVE.get('source') or 'unresolved'
+    info['data_candidates'] = ' | '.join(DATA_RESOLVE.get('candidates')
+                                         or data_candidates())
     for k in ('frozen', 'resource_root', 'data_root', 'user_dir', 'log_dir',
               'main_db', 'main_db_exists', 'main_db_bytes', 'data_root_inside_internal',
+              'data_source', 'data_candidates',
               'crash_log', 'win_text', 'win_ok', 'mem_total_gb', 'local_ai_allowed',
               'build', 'db_kind', 'db_key', 'db_driver'):
         print('%-26s %s' % (k, info[k]))
@@ -328,9 +389,14 @@ def main(argv=None):
 
     main_db = find_main_db()
     if not os.path.isfile(main_db):
+        # 提示里带上**所有**候选：MSIX 装法下程序目录在 WindowsApps（只读），
+        # 只说「放到程序旁边的 data」会把人指到一个装不进去的地方。
+        cands = DATA_RESOLVE.get('candidates') or data_candidates()
         _alert('词库未安装',
-               '找不到词库：\n%s\n\n请先安装 EtymologyRAG-Data（词库包），\n'
-               '或把词库目录放到程序旁边的 data 文件夹。' % main_db)
+               '找不到词库。下列位置都没有 unified_db\\vocabulary.db：\n\n  %s\n\n'
+               '请先安装 EtymologyRAG-Data（词库包），'
+               '或把词库目录放到上面任意一个位置的 data 文件夹。'
+               % '\n  '.join(cands))
         return 4
 
     port, already = pick_port(opts.get('port'))

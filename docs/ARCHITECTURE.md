@@ -13,15 +13,16 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.40 万行**（frontend 20,501 = js 11,255 + css 6,275 + html 2,971 /
-  data_processing 11,800 / web_service 16,103 / tests 52,966 / morpheme_processing 1,954 /
-  tools 656 = **103,980**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.84 实测；**V11.84 +1,207**：`prefix_search.py` **140 新增** /
-  `check_prefix_search.py` **556** / `measure_search_prefix.py` **284** /
-  `_falsify_v1184.py` **215** / `web_api.py` **+14** / `ai_helper.py` **−3** /
-  `app.js` 版本注释 **+1**。
-  **后端真改了：新模块 1 个（`prefix_search`），路由数不变（仍 31 条），
-  `API_VERSION` 同步到 V11.84。**）
+- **规模**：约 **10.47 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
+  data_processing 11,800 / web_service 16,169 / tests 53,663 / morpheme_processing 1,954 /
+  tools 656 = **104,745**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.85 实测；**V11.85 +765**：`check_msix.py` **460 新增** /
+  `_falsify_v1185.py` **237** / `launcher.py` **+66**（词库目录候选探测）/
+  `app.js` 版本注释 **+2**。⚠️ **口径不含 `build/` 与 `docs/`** —— 本版最主要的新代码
+  `make_msix.py` **699** + `msix/gen_assets.py` **322** 不在合计里，含打包脚本的实际新增
+  **约 1,785 行**。
+  **后端真改了（`launcher.py`），但无新模块、路由数不变（仍 31 条），
+  `API_VERSION` 同步到 V11.85。**）
   （再往前：**两版合计 100,620 → 102,773（+2,153）** —— V11.82 + V11.83：
   V11.82 **+535**（`watermark.py` **41 新增** / `check_watermark.py` **260 新增** /
   `_falsify_v1182.py` **218 新增** / `launcher.py` 与 `web_api.py` 接线 / html +5）+
@@ -1259,10 +1260,17 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
    `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
    （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
-   **最新一次是 V11.84（自 V11.19 起第四十七次）**：新增 `web_service/prefix_search.py`
+   **最新一次是 V11.85（自 V11.19 起第四十八次）**：**没有新模块、没有新路由**（仍 31 条），
+   改的是 `web_service/launcher.py` 的词库目录解析 —— 原来写死「exe 旁边的 `data`」，
+   MSIX 版装进**只读**的 `WindowsApps` 之后那句永远指向不存在的目录；
+   改成候选探测：`<exe>\data` → `%LOCALAPPDATA%\EtymologyRAG\data` →
+   `%LOCALAPPDATA%\Programs\EtymologyRAG\data`，**谁有主库接谁**；
+   `--data-dir` 与 `ETYMOLOGY_DATA_DIR` 仍然压过探测。`--selftest` 多出
+   `data_source` / `data_candidates` 两行。`API_VERSION` = V11.85。
+   上一次是 V11.84（第四十七次）：新增 `web_service/prefix_search.py`
    （前缀搜索唯一出口），`/api/search` 与 `ai_helper` 的前缀分支都改走区间扫描；
    **没有新模块以外的东西**（路由数不变），`API_VERSION` = V11.84。
-   上一次是 V11.83（第四十六次；V11.82 与 V11.83 一起同步）：
+   再上一次是 V11.83（第四十六次；V11.82 与 V11.83 一起同步）：
    新增 `web_service/opendb.py`（SQLite 打开唯一出口：按文件头判明文/密文，
    收口 19 处 connect / 15 处 except / 6 处 row_factory）+ `web_service/dbkey.py`
    （密钥三级查找，只出 raw key）+ `web_service/watermark.py`（作者签名，V11.82）；
@@ -1270,7 +1278,7 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    两块，`--selftest` 多出 `build` / `db_kind` / `db_key` / `db_driver` 四行。
    ⚠️ **无密钥启动是退出码 2**，不是空库降级；两种病因（加密库 vs 文件损坏）分两条写，
    因为头 16 字节不是魔数时**这两种可能无法区分**，不许猜一个。
-   上一次是 V11.81（第四十五次）：新增 `crashlog.py` / `sysenv.py` / `consent.py` 三个模块
+   更早是 V11.81（第四十五次）：新增 `crashlog.py` / `sysenv.py` / `consent.py` 三个模块
    + 四条路由（`/api/sysinfo`、`/api/app/open-folder`、`/api/app/firstrun`、`/api/app/consent`）。
    再上一次是 V11.78（第四十四次）：新增 `web_service/ai/` 包
    （`config.py` 模式与优先级 / `providers.py` 三家后端 + 真探针 / `__init__.py` 门面）
@@ -1761,6 +1769,13 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
     不用 `PRAGMA query_only`（一条 `=0` 就关了）。守卫 `tests/check_dbkey.py` §4 钉住。
 54. **密钥只许从 `dbkey.py` 的三级查找拿，永远不进版本库**（V11.83）。需要读密钥的只有 `opendb._apply_key`，别处一律不碰。
 55. **前缀查询只许走 `web_service/prefix_search.py`，不许自己拼 `LIKE 'p%'`**（V11.84）。
+56. **词库目录不许写死「exe 旁边」**（V11.85）。MSIX 版程序装在只读的
+    `C:\Program Files\WindowsApps`，包里也没有 `data/`；任何「`os.path.dirname(sys.executable)` + `data`」
+    的写法在那里都指向不存在的目录。落点只许走 `launcher.data_candidates()` 的三条候选
+    （`<exe>\data` → `%LOCALAPPDATA%\EtymologyRAG\data` → `%LOCALAPPDATA%\Programs\EtymologyRAG\data`），
+    **且必须验「有主库 `unified_db/vocabulary.db` 才算数」**，不能见目录就接；
+    `--data-dir` 与 `ETYMOLOGY_DATA_DIR` 是显式指定，压过候选探测。
+    同一条规矩的推论：**主库（4.5 GB）永远不进安装包**（只读 + 每次升级重拷 + 用户换不了库）。
     `LIKE` 默认大小写不敏感，用不上 BINARY 排序的索引 —— 实测整表扫 238 万行，
     中位 1,468 ms / p95 1,965 ms；区间扫描 5.6 / 6.6 ms。**别用 `PRAGMA
     case_sensitive_like=ON`「修」它**：那是连接级的，会把别的模块里 LIKE 的语义一起改掉

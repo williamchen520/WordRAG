@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  EtymologyRAG 的 MSIX 包清单（**模板**，不要直接拿去打包）。
+
+  `{{...}}` 由 `build/windows/make_msix.py` 从 `identity.json` + `app.js` 的
+  `APP_VERSION` 填好，产物落在 `build/windows/_work/msix/stage/AppxManifest.xml`。
+  手改这里的占位符名字 = make_msix 会直接报「有未替换的占位符」。
+
+  三条不能改的硬约束（改之前先读 docs/MSIX_PACKAGING.md）：
+
+  1. **`EntryPoint="Windows.FullTrustApplication"`** —— 我们是个 PyInstaller 出来的
+     Win32 程序（内部起 Flask + 开浏览器），不是 UWP。写成别的入口点，装完点图标
+     什么都不会发生。与之配套的 `rescap:runFullTrust` 受限能力也必须在
+     Capabilities 里，否则安装阶段就被拒。
+
+  2. **包内**不含词库**。** `data/`（4.5 GB 主库）由词库包装到
+     `%LOCALAPPDATA%\EtymologyRAG\data`，`launcher.py` 按「命令行 data-dir 开关 →
+     exe 旁边 → 用户目录」的顺序找。把词库打进 MSIX 的后果：每次升级都要
+     重写 4.5 GB 到 `WindowsApps`（用户没法自己换库），而这个目录还是只读的。
+     （注意这段注释里**不能**出现两个连续的短横线：XML 注释里那是非法字符，
+     `makeappx` 会报 C00CEE23 并指到这一行。`tests/check_msix.py` §2.4 钉住了它。）
+
+  3. **Publisher 必须与签名证书 Subject 逐字符相同**。这里写的是 `{{PUBLISHER}}`，
+     值来自 `identity.json` 的 `publisher` —— 换证书时改那一处，别改这里。
+-->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+    xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+    IgnorableNamespaces="uap uap5 desktop rescap">
+
+  <Identity
+      Name="{{NAME}}"
+      Publisher="{{PUBLISHER}}"
+      Version="{{VERSION}}"
+      ProcessorArchitecture="{{ARCH}}" />
+
+  <Properties>
+    <DisplayName>{{DISPLAY_NAME}}</DisplayName>
+    <PublisherDisplayName>{{PUBLISHER_DISPLAY}}</PublisherDisplayName>
+    <Description>{{DESCRIPTION}}</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily
+        Name="Windows.Desktop"
+        MinVersion="{{MIN_VERSION}}"
+        MaxVersionTested="{{MAX_VERSION_TESTED}}" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="{{LANGUAGE}}" />
+  </Resources>
+
+  <Applications>
+    <Application Id="EtymologyRAG" Executable="{{EXE}}"
+                 EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+          DisplayName="{{DISPLAY_NAME}}"
+          Description="{{DESCRIPTION}}"
+          BackgroundColor="{{BG}}"
+          Square150x150Logo="Assets\Square150x150Logo.png"
+          Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- 命令别名：装完之后在 cmd / PowerShell 里敲 EtymologyRAG 就能起。
+             没有它，用户只能从开始菜单点；出问题时也没法在终端里跑 selftest
+             （注意：本段注释里同样不能出现两个连续短横线，见文件头第 2 条说明）。 -->
+        <uap5:Extension Category="windows.appExecutionAlias"
+                       Executable="{{EXE}}"
+                       EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="EtymologyRAG.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- 受限能力：把一个 Win32 进程以「打包应用」的身份跑起来。
+         旁加载允许；上架商店需要微软单独审批（FullTrust 类应用要填表）。 -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

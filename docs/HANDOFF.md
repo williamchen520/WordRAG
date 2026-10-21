@@ -4718,6 +4718,33 @@ V11.60 的守卫注释里写过「不然它会去开一个叫 off 的文件」�
 - **未做**：MSIX（缺 Windows SDK）、代码签名（证书未进证书库）、AI 中转服务器（独立项目）、
   前缀搜索改区间扫描（0.08 ms，要重跑搜索契约后再说）。
 
+### 2026-10-21 · WorkBuddy · V11.85 MSIX 打包：程序进包、词库不进
+
+- **为什么做**：Inno 装的 exe 谁都能重打包改名成自己的；MSIX 包**必须签名**，
+  Publisher 与证书绑定，改一个字节签名就失效。代价是「安装目录只读」+「包里不能有词库」。
+- **一条命令**：`venv_rag\Scripts\python.exe build\windows\make_msix.py --dev-cert`
+  → `build\windows\_out\msix\EtymologyRAG_11.85.0.0_x64.msix`（18.7 MB，含回读校验 ≈18 s）。
+  正式分发换 `--pfx cert.pfx --pfx-password *** --timestamp http://timestamp.digicert.com`。
+  未签名产物文件名带 `-unsigned`（防「试出来的包」被当分发件）。
+- **包内只有四样**：`AppxManifest.xml` / `Assets\*.png`（44、150、50）/ `EtymologyRAG\`
+  （PyInstaller 全部产物）/ `LICENSE.txt`。`precheck()` 是**硬闸**：
+  出现 `data/`、`vocab_user.db`、`translation_tm.db`、`dbkey.hex` → 直接拒绝打包。
+- **`Publisher` 必须与证书 `Subject` 逐字符相同**，否则 `signtool sign` 失败
+  （AppxPackaging `0x8007000B` / 事件 150）。所以「签名成功」本身就是这条一致性的证明。
+  自签证书 `CN=EtymologyRAG contributors`（SHA1 `C297929C…D18CA2D3B0`，1 年）。
+- **后端真改了**：`launcher.py` 词库落点从「写死 exe 旁边」改成候选探测
+  （`<exe>\data` → `%LOCALAPPDATA%\EtymologyRAG\data` → `%LOCALAPPDATA%\Programs\EtymologyRAG\data`，
+  有主库才接），`--data-dir` / `ETYMOLOGY_DATA_DIR` 仍压过探测；`--selftest` 多出
+  `data_source` / `data_candidates` 两行 —— 售后第一问「我词库装了没」看这两行就答完。
+- **守卫**：`tests/check_msix.py` **85 项 / 7 段**；`tests/_falsify_v1185.py`
+  **11 变异 11 HIT**。新的三条硬判据：XML 注释里不许有 `--`（`C00CEE23` 踩过）、
+  清单引用的图标集合必须等于生成器清单、回读包内容逐文件比 sha256 + 块映射覆盖。
+- **版本号**：`APP_VERSION` = `API_VERSION` = **V11.85**（第四十八次）。
+- **没验证的三件事**（本机非管理员、开发人员模式关）：`install_dev.ps1` 真装、
+  MSIX 下 `%LOCALAPPDATA%` 是否被重定向、11.85→11.86 的原地升级。
+- **下一步**：管理员机上装一次；换真证书（`--pfx` 路径**尚未实测**）；
+  4.5 GB 词库单独做一个「词库包」，装到 `%LOCALAPPDATA%\EtymologyRAG\data`。
+
 ### 2026-10-21 12:45 · WorkBuddy · V11.84 前缀搜索：`LIKE` → 区间扫描
 
 - **量测**（`tests/measure_search_prefix.py`，产物 `tests/report_search_prefix.json`，不进库）：

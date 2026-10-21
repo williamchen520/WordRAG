@@ -3,7 +3,7 @@
 **输入一个英文单词，把它的词源链、同源词族、语义关系、搭配与真实语料一起摊开。**
 后端是一个只读的 SQLite 词库 + Flask API，前端是一份不需要构建的静态页面。
 
-> 当前版本：**V11.84**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
+> 当前版本：**V11.85**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
 > 许可：**AGPL-3.0-or-later** —— 见 [LICENSE](LICENSE)
 
 | | |
@@ -14,7 +14,7 @@
 | 后端 | Python 3 + Flask（37 个 `.py`（含 `ai/` 包 3 个）/ 31 个路由） |
 | 前端 | 23 个 `window.createXxxModule` 模块 + `app.js` + `api.js` / `constants.js` / `utils.js`，**无打包器** |
 | 前端依赖 | Vue **3.5.44** / Cytoscape **3.28.1**，**本地固定副本**（`frontend/vue_latest/vendor/`）—— 断网可用 |
-| 守卫脚本 | 39 个 `tests/check_*.py` + 3 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 守卫脚本 | 40 个 `tests/check_*.py` + 3 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
 | 交付加密 | 九个只读库可用 SQLCipher 页级加密（`build/windows/encrypt_data.py`），密钥**不在仓库** |
 
 ---
@@ -217,6 +217,25 @@ EtymologyRAG-Data-<数据版本>.exe
 **没有代码签名证书**，所以首次运行会被 SmartScreen 拦一次
 （"更多信息 → 仍要运行"）。这是现实，不是 bug。
 
+### 5.1 另一个选择：MSIX（V11.85 起，**必须签名**）
+
+```bat
+:: 本机验证：自签证书（需管理员装一次公钥到「受信任人」）
+venv\Scripts\python.exe build\windows\make_msix.py --dev-cert
+
+:: 正式分发：真证书 + 时间戳
+venv\Scripts\python.exe build\windows\make_msix.py --pfx cert.pfx --pfx-password *** --timestamp http://timestamp.digicert.com
+```
+
+产物 `build\windows\_out\msix\EtymologyRAG_<ver>_x64.msix`（实测 **18.7 MB**，含回读校验 ≈18 s）。
+
+MSIX 与 Inno 的取舍只有一条：**包绑签名**——`Publisher` 与证书 `Subject` 必须逐字符相同，
+改一个字节签名就失效，所以「改个名当成自己的」这条路被堵住。代价是安装目录
+`C:\Program Files\WindowsApps` **只读**、且**必须签名才能装**（旁加载也一样）。
+因此**主库（4.5 GB）永远不进包**：装到 `%LOCALAPPDATA%\EtymologyRAG\data`，
+启动时由 `launcher.data_candidates()` 按候选探测（有 `unified_db\vocabulary.db` 才算数）。
+安装/卸载脚本与九个踩过的坑见 `docs/MSIX_PACKAGING.md`。
+
 ---
 
 ## 6. 目录结构
@@ -235,8 +254,8 @@ etymology-rag\
 ├─ data_processing\          建库脚本（需要原始语料，普通使用者不需要）
 ├─ morpheme_processing\      词素切分
 ├─ rules\                    词素变体规则（只读资源）
-├─ build\windows\            .spec / .iss / app.ico（第 4、5 节用）
-├─ tests\                    39 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
+├─ build\windows\            .spec / .iss / app.ico / make_msix.py + msix\（第 4、5 节用）
+├─ tests\                    40 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
 └─ docs\                     架构、版本历史、交接板、数据源说明
 ```
 

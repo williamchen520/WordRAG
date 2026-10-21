@@ -1,0 +1,19 @@
+{
+  "_comment": [
+    "MSIX 包的身份信息 —— **唯一来源**。AppxManifest.xml.in 里的 {{...}} 由 make_msix.py 从这里填。",
+    "⚠️ publisher 必须与签名证书的 Subject **逐字符相同**（含空格与逗号顺序），",
+    "   否则 signtool 签名会失败（AppxPackaging 报 0x8007000B / 事件 150），",
+    "   签名能过但装的时候一样会失败。换成商店证书时**只改这一行**。",
+    "name 只能含字母/数字/点/短横，≤50 字符；一旦发布就不能改（Windows 按它识别同一个应用）。"
+  ],
+  "name": "EtymologyRAG.Desktop",
+  "publisher": "CN=EtymologyRAG contributors",
+  "publisher_display_name": "EtymologyRAG contributors",
+  "display_name": "EtymologyRAG",
+  "description": "Offline English etymology and vocabulary reading assistant",
+  "executable": "EtymologyRAG\\EtymologyRAG.exe",
+  "architecture": "x64",
+  "min_version": "10.0.17763.0",
+  "max_version_tested": "10.0.22621.0",
+  "language": "en-us"
+}

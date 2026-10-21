@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.84
+> 最新版本：V11.85
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -4225,6 +4225,160 @@ V11.82 与 V11.83 后端都真改了：新增 `watermark.py` / `dbkey.py` / `ope
 
 ---
 
+### 📦 V11.85 - MSIX 打包：**程序进包、词库不进**（词库落点改成候选探测）
+
+> 上一版把搜索从 1,468 ms 压到 5.6 ms；这一版换的是**分发方式**。
+> 所有数字来自本机实测（`docs/MSIX_PACKAGING.md` §6 有完整清单，可复现）。
+
+#### 1. 为什么是 MSIX，以及为什么词库**不**进包
+
+| 目的 | MSIX | Inno 安装包 |
+|---|---|---|
+| 防「改个名当成自己的」 | 包**必须签名**，Publisher 与证书绑定，改一个字节签名就失效 | exe 谁都能重打包 |
+| 干净卸载 | `Remove-AppxPackage` 连文件/注册表/开始菜单一起收 | 靠 `[UninstallDelete]` 手工维护 |
+| 升级 | 包身份 + 版本单调递增，系统认「同一个应用的下一版」 | 只能靠 AppId 猜 |
+| 商店上架 | 唯一支持格式（`.msixupload`） | 需要另做 |
+
+代价三条，都得认：
+· **MSIX 必须签名才能装**，旁加载也一样（自签要先把公钥装进「受信任人」，管理员一次）；
+· 安装目录 `C:\Program Files\WindowsApps` **只读**；
+· 4.5 GB 主库不能进包 —— 每次升级重写一遍，用户还没法自己换库。
+
+> 顺带纠正一个流传的说法：**25 GB** 才是整包上限，**单文件 4 GiB** 那条限制
+> 只针对 **PE 文件签名**（exe/sys），不是 MSIX 内容。所以词库不是「装不进」，
+> 是「装进去就废了」（只读 + 每次升级重拷 + 用户换不了库）。
+
+#### 2. 一条命令
+
+```bat
+venv\Scripts\python.exe build\windows\make_msix.py --dev-cert        :: 本机验证
+venv\Scripts\python.exe build\windows\make_msix.py --pfx cert.pfx --pfx-password *** --timestamp http://timestamp.digicert.com
+```
+
+产物 `build\windows\_out\msix\EtymologyRAG_11.85.0.0_x64.msix`（**18.7 MB**）。
+未签名时文件名带 `-unsigned` —— 不是美化，是防止「试出来的包」被当成分发件。
+
+包内只有四样：`AppxManifest.xml` + `Assets\*.png`（44/150/50 三种尺寸）+
+`EtymologyRAG\`（PyInstaller 全部产物）+ `LICENSE.txt`（AGPL 分发必须带）。
+
+`precheck()` 里有一条**硬闸**：staging 出现 `data/`、`vocab_user.db`、
+`translation_tm.db`、`dbkey.hex` → 拒绝打包。不是提醒，是失败。
+
+#### 3. 签名 = 发布者一致性检查（实测）
+
+`Publisher` 必须与证书 `Subject` **逐字符相同** —— 这是 Windows 的规矩，
+不一致时 `signtool sign` 直接失败（AppxPackaging `0x8007000B` / 事件 150）。
+
+实测：自签证书 `CN=EtymologyRAG contributors`
+（SHA1 `C297929C6A6737454867DF53889308D18CA2D3B0`，1 年有效）签 11.85 包
+→ `Successfully signed`。**这一步成功就等于证明了清单的 Publisher 与证书一致**
+—— 不一致根本拿不到这个「成功」。
+
+`signtool verify /pa` 的结果是「**签名完整，但根证书未受信**」。这不是包坏了：
+自签证书的根不在系统信任列表里，`install_dev.ps1` 才会把它（只装**公钥**）
+放进 `LocalMachine\TrustedPeople`。两种结果在脚本里分开判：
+`ok` / `untrusted_root`，第三种（签名真的坏了）才报错。
+
+#### 4. 词库落点：从「写死 exe 旁边」改成候选探测（**后端真改了**）
+
+MSIX 版程序在 `WindowsApps`（只读，包里也没有词库），原来那句
+`os.environ[...] = <exe 目录>\data` 于是指向一个永远不存在的地方 ——
+装完第一次启动就是「词库未安装」，而用户明明装了。
+
+`launcher.data_candidates()` 按顺序探测，谁有主库就接谁：
+
+| 顺序 | 位置 | 谁在用 |
+|---|---|---|
+| 1 | `<exe 目录>\data` | 便携版 / Inno 安装版（V11.80 以来的行为，**不变**） |
+| 2 | `%LOCALAPPDATA%\EtymologyRAG\data` | MSIX 版（推荐） |
+| 3 | `%LOCALAPPDATA%\Programs\EtymologyRAG\data` | 词库包装在默认位置、程序却是 MSIX 版 |
+
+`--data-dir` 与 `ETYMOLOGY_DATA_DIR` 仍然**压过**这三条（显式指定永不探测）。
+一个都没有时：MSIX 装法把默认值给用户目录，弹窗里三个候选一起列出来
+—— 不能把人指向 `WindowsApps`，那地方塞不进去。
+
+`--selftest` 多两行 `data_source` / `data_candidates`：售后第一问「我词库装了没」
+看这两行就答完。
+
+实测（冻结后的 exe，把 `ETYMOLOGY_USER_DIR` 指到一个带词库的临时目录）：
+
+```
+data_dir(env)              …\Temp\tmp.uNtEkd0myG\data
+main_db_exists             True
+data_source                found
+DATA_DIR_OK                OK
+```
+
+#### 5. 守卫与假绿检验
+
+`tests/check_msix.py` **85 项**，七段：身份与版本 / 清单 / 资产 / 打包脚本纪律 /
+产物（有才跑）/ 词库落点 / 安装脚本。
+`tests/_falsify_v1185.py` **11 变异 11 HIT**（每个变异都打中该红的那一条）。
+
+最有价值的三条判据：
+· §2.2 **XML 注释里不许出现 `--`** —— 我们第一版就在注释里写了 `--selftest`，
+  `makeappx` 报 `C00CEE23` 指到那一行；
+· §2.18 **清单引用的图标集合 == 生成器清单**（多一个白打、少一个装不上）；
+· §5 **回读包内容逐文件比 sha256**（119 个文件），并核对 `AppxBlockMap.xml`
+  确实点到每一个载荷文件。
+
+#### 6. 实测数字
+
+| 项 | 值 |
+|---|---|
+| Windows | 10.0.19045.6466，当前会话**非管理员**，开发人员模式**关** |
+| SDK | `KitsRoot10 = F:\`（不在默认的 `C:\Program Files (x86)\Windows Kits\10`），makeappx **10.0.26100.9457** |
+| staging | **33.5 MB / 119 个文件**（V11.83 之后多出 `sqlcipher3` 的 DLL） |
+| 包 | **18.7 MB**，打包（含回读校验）**≈18 s** |
+| 图标 | 44×44 6,054 B / 150×150 58,096 B / 50×50 7,692 B |
+
+#### 7. **没验证**的三件事（诚实清单）
+
+本机没有管理员权限、开发人员模式是关的，所以「装一次」这件事做不了：
+
+1. `install_dev.ps1` 真装 → 开始菜单出图标、点开能起服务、`--selftest` 能跑；
+2. MSIX 装法下 `%LOCALAPPDATA%` 是否被重定向（理论上 FullTrust 不做文件虚拟化，要实测）；
+3. 装 11.85 再装 11.86，确认版本单调递增被识别成升级。
+
+已验证到的是：包结构、清单语义（`makeappx` 做**完整**校验）、119 个文件字节一致、
+块映射覆盖齐全、签名成功（=Publisher 一致）、签名完整性可校验、冻结版 exe 的词库探测。
+
+#### 8. 踩过的坑（全部钉进 `check_msix.py`）
+
+| 坑 | 症状 |
+|---|---|
+| XML **注释**里出现 `--` | `C00CEE23`，报错行是注释里那行 |
+| `windows.appExecutionAlias` 放 `uap` / `uap10` | `C00CE169`：那两个命名空间的枚举里都没有它，必须 **uap5** |
+| MSIX **百分号编码**文件名 | 包里是 `Lorem%20ipsum.txt`，直接比名字会「缺一个多一个」 |
+| 块映射用**反斜杠** | `Name="EtymologyRAG\…"`，用 `/` 比会全判「没覆盖」 |
+| `makeappx unpack` 解到**已存在**目录 | 挂死：6 分钟无输出、进程不退出、RSS 不动。改用 `zipfile` 直读 + 一律 `timeout` |
+| `certreq` 输出的 PEM 标签 | 写的是 `NEW CERTIFICATE REQUEST`，**内容却是证书**；按标签判断会以为失败 |
+| `certutil` 不覆盖导出文件 | `0x80070050`（`ERROR_FILE_EXISTS`），重跑必踩 → 先导临时名再 `os.replace` |
+| `certutil -store My "<主题名>" out.cer` | `0x80070057`：certid 只接受索引/序列号/哈希，**不接受主题名** |
+| `signtool verify /r <文件>` | `/r` 接的是**主题名**不是路径 |
+
+另外两条是这个仓库的老朋友，这版又各踩一次：
+· **判据读到自己的说明文字**（第 9 次）：`'rmtree' not in src` 被
+  「为什么不 `shutil.rmtree()`」这句注释判红；`'__file__' not in src` 被
+  docstring 里「本文件零 `__file__`」判红。两处都改成 **AST 数真的调用**。
+· **假绿检验的变异本身是失效的**：变异 A 把 Publisher 写死成**同一个** CN
+  （等于没变，守卫当然绿）；变异 J 只改了 2/3 处 `TrustedPeople`，
+  提示行漏网；变异 B/F 用 `\r\n` 锚点去匹配 LF 文件（命中 0 次）。
+  这三个「未命中」都不是守卫的功劳，是变异写错了 —— 修完 11/11。
+
+#### 9. 规模与版本
+
+`APP_VERSION` = `API_VERSION` = **V11.85**（第四十八次同步）。
+规模 **103,980 → 104,745（+765）**：`tests` **+697**（`check_msix.py` 460 /
+`_falsify_v1185.py` 237）、`web_service` **+66**（`launcher.py` 词库候选）、
+前端 js **+2**（版本注释）。
+
+⚠️ 量测口径**不含** `build/` 与 `docs/` —— 所以本版最主要的新代码
+（`make_msix.py` **699** + `gen_assets.py` **322**）没有计入合计。
+按「包含打包脚本」的口径，本版实际新增 **约 1,785 行**。
+
+---
+
 ### ⚡ V11.84 - 前缀搜索：`LIKE 'p%'` 换成区间扫描（**262 倍**）
 
 **问题不是「LIKE 慢」，是 LIKE 用不上索引。**
@@ -7967,14 +8121,15 @@ V11.48 只改前端，所以 API 号**跳过 V11.48**，不是漏号），`APP_V
 
 ## 📅 版本统计
 
-- **版本数量**（2026-10-21 V11.84 实测，**每条命令都可直接复现**）：
-  - 全文出现过的**唯一版本号 149 个**（V10.1 ～ V11.84）：
+- **版本数量**（2026-10-21 V11.85 实测，**每条命令都可直接复现**）：
+  - 全文出现过的**唯一版本号 150 个**（V10.1 ～ V11.85）：
     `grep -oE 'V[0-9]+\.[0-9]+(\.[0-9]+)?' docs/VERSION_HISTORY.md | sort -u | wc -l`
-  - 其中**带独立 `###` 章节的 V11.x 有 85 个**（V11.0 ～ V11.84，每个都有）：
+  - 其中**带独立 `###` 章节的 V11.x 有 86 个**（V11.0 ～ V11.85，每个都有）：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
-  - 若换成「**含 V11 的 `###` 标题行数**」则是 **86 行**：
+  - 若换成「**含 V11 的 `###` 标题行数**」则是 **87 行**：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -c 'V11'`
-  > 本版（V11.84）三个数 **149 / 85 / 86**，都是刚跑出来的；V11.83 当时是 **148 / 84 / 85**，
+  > 本版（V11.85）三个数 **150 / 86 / 87**，都是刚跑出来的；V11.84 当时是 **149 / 85 / 86**，
+  > V11.83 当时是 **148 / 84 / 85**，
   > V11.81 当时是 **146 / 82 / 83**，
   > V11.80 当时是 **145 / 81 / 82**，
 > V11.79 当时是 **144 / 80 / 81**，
