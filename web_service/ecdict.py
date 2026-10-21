@@ -25,6 +25,7 @@
 import os
 import paths   # V11.77：路径唯一出口
 import sqlite3
+import opendb
 from db_switch import DbPath, reason as _db_reason
 
 # V11.60：三态（未设置 / **关闭** / 指定）—— 唯一实现在 `db_switch.py`。
@@ -85,19 +86,19 @@ def is_ready(path=None):
     if not p or not os.path.exists(p):
         return False
     try:
-        conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+        conn = opendb.connect_ro(p)
         try:
             return conn.execute('SELECT COUNT(*) FROM entries').fetchone()[0] > 0
         finally:
             conn.close()
-    except sqlite3.Error:
+    except opendb.Error:
         return False
 
 
 def read_meta(conn):
     try:
         return dict(conn.execute('SELECT key, value FROM meta').fetchall())
-    except sqlite3.Error:
+    except opendb.Error:
         return {}
 
 
@@ -227,14 +228,14 @@ def lookup_translation(text, path=None):
     if not p or not os.path.exists(p):
         return None, _db_reason(p)
     try:
-        conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+        conn = opendb.connect_ro(p)
         try:
             row = conn.execute(
                 'SELECT word, translation FROM entries WHERE word = ? LIMIT 1',
                 (key,)).fetchone()
         finally:
             conn.close()
-    except sqlite3.Error:
+    except opendb.Error:
         return None, 'db-broken'
     if not row:
         return None, 'no-key'
@@ -263,7 +264,7 @@ def get_reference(word, path=None):
     if not p or not os.path.exists(p):
         return _empty(w, _db_reason(p))
 
-    conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+    conn = opendb.connect_ro(p)
     try:
         meta = read_meta(conn)
         row = conn.execute(
@@ -275,7 +276,7 @@ def get_reference(word, path=None):
         as_form = conn.execute(
             'SELECT lemma, kind FROM inflections WHERE form = ? '
             'ORDER BY lemma, kind', (w,)).fetchall()
-    except sqlite3.Error:
+    except opendb.Error:
         return _empty(w, 'db-broken')
     finally:
         conn.close()

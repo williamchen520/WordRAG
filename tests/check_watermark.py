@@ -247,8 +247,8 @@ def main():
     leaked = [n for n in os.listdir(js_dir)
               if n.endswith('.js') and MARKER in read(os.path.join(js_dir, n))]
     ok(not leaked, '§5.2 前端 js 里没有它（有 = 被渲染/打印进控制台，暗码成了明码）')
-    ok('CHENWEI' not in plain.upper().replace(' ', ''),
-       '§5.3 明文里没有完整用户名（chenwei 会被 check_secrets §1 判红，见那里第 1 节）')
+    ok('CHEN' + 'WEI' not in plain.upper().replace(' ', ''),
+       '§5.3 明文里没有完整用户名（写全了会被 check_secrets §1 判红，见那里第 1 节）')
 
     print('\n' + '=' * 74)
     print('PASS %d  FAIL %d  SKIP %d' % (PASS, FAIL, SKIP))

@@ -17,6 +17,7 @@
 import os
 import paths   # V11.77：路径唯一出口
 import sqlite3
+import opendb
 
 import brown_corpus
 from db_switch import DbPath, reason as _db_reason
@@ -57,20 +58,20 @@ def is_ready(path=None):
     if not p or not os.path.exists(p):
         return False
     try:
-        conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+        conn = opendb.connect_ro(p)
         try:
             n = conn.execute('SELECT COUNT(*) FROM collocations').fetchone()[0]
         finally:
             conn.close()
         return n > 0
-    except sqlite3.Error:
+    except opendb.Error:
         return False
 
 
 def read_meta(conn):
     try:
         return dict(conn.execute('SELECT key, value FROM meta').fetchall())
-    except sqlite3.Error:
+    except opendb.Error:
         return {}
 
 
@@ -127,13 +128,13 @@ def get_collocations(word, limit=DEFAULT_LIMIT, path=None, include_all=False):
         return _empty(w, 'empty-word')
     if not p or not os.path.exists(p):
         return _empty(w, _db_reason(p))
-    conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+    conn = opendb.connect_ro(p)
     try:
         meta = read_meta(conn)
         rows = conn.execute(
             'SELECT side, colloc, count, pmi, pos FROM collocations WHERE word = ?',
             (w,)).fetchall()
-    except sqlite3.Error:
+    except opendb.Error:
         return _empty(w, 'db-broken')
     finally:
         conn.close()

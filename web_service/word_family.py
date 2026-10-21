@@ -45,6 +45,7 @@ import os
 import paths   # V11.77：路径唯一出口
 import re
 import sqlite3
+import opendb
 import sys
 import time
 import unicodedata
@@ -363,18 +364,14 @@ def _main_conn():
     p = _MAIN_DB.path()
     if not p or not os.path.exists(p):
         raise RuntimeError('主库未配置或不存在：%s' % p)
-    conn = sqlite3.connect(p)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return opendb.connect_ro(p, row=True)
 
 
 def _family_conn():
     p = _FAMILY_DB.path()
     if not p:
         raise RuntimeError('词族库未配置或已关闭（--family-db off）')
-    conn = sqlite3.connect(p)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return opendb.connect_ro(p, row=True)
 
 
 # ---------------------------------------------------------------- 建索引
@@ -644,7 +641,7 @@ def _freq_map(words):
             try:
                 cur = conn.execute('SELECT word, freq FROM word_freq WHERE word IN (%s)' % marks,
                                    chunk)
-            except sqlite3.OperationalError:
+            except opendb.OperationalError:
                 return {}          # 表不存在 = 索引是旧版建的，降级
             for r in cur.fetchall():
                 out[r['word']] = r['freq']
@@ -825,7 +822,7 @@ def _has_freq_table():
     try:
         conn.execute('SELECT 1 FROM word_freq LIMIT 1').fetchone()
         return True
-    except sqlite3.OperationalError:
+    except opendb.OperationalError:
         return False
     finally:
         conn.close()
@@ -1057,7 +1054,7 @@ def api_family_status():
             try:
                 n = conn.execute('SELECT COUNT(*) FROM word_freq').fetchone()[0]
                 info['freq_words'] = n
-            except sqlite3.OperationalError:
+            except opendb.OperationalError:
                 n = 0
                 info['freq_words'] = 0
             z = bool(info.get('zipf_available'))

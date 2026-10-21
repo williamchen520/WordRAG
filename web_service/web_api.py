@@ -104,6 +104,10 @@ import consent
 # V11.82：作者签名（暗码）。这里**只取 ID 报给 /api/sysinfo**，不做任何判断 ——
 # 它的作用是「这份二进制出自本工程」，删掉它程序照跑，所以别把它写成启动闸门。
 import watermark
+# V11.83：词库的唯一打开入口（按文件头选 sqlite3 / sqlcipher3）。
+# 本模块只经 `db_guard` 打主库，但 `/api/sysinfo` 要报「词库是明文还是密文」，
+# 所以这里 import 的是**诊断函数**，不是连接函数。
+import opendb
 # V11.68：受控翻译第 ③ 层（翻译记忆）。**唯一会写库的一层** —— 译文落成一行，
 # 下次原样返回，不再经过模型（`docs/TRANSLATION_PLAN.md` §0「受控」的字面含义）。
 # 独立小库 `data/translation_tm.db`（主库只读，不往里写），`--tm-db off` 能真关掉。
@@ -1140,7 +1144,7 @@ def _fetch_sense_tags(conn, word_ids):
            'WHERE word_id IN (%s)' % ','.join('?' * len(word_ids)))
     try:
         rows = conn.execute(sql, list(word_ids)).fetchall()
-    except sqlite3.OperationalError:
+    except opendb.OperationalError:
         return {}, False
 
     raw = {}
@@ -2389,6 +2393,10 @@ def api_sysinfo():
     # V11.82：签名 ID（不是判定，只是「这一份是谁打的包」）。原始暗码**不上网** ——
     # ID 是它的 sha256 前 12 位，够售后对数，也不把签名摊在接口上。
     data['build'] = {'watermark': watermark.ID}
+    # V11.83：词库形态（明文/密文）+ 驱动 + **密钥来自哪里**（不报值）。
+    # 售后最常碰到的一句话是「我的词库打不开」—— 这一行能直接区分
+    # 「装了加密版但没拿到密钥」「密钥放错位置」「词库文件被杀毒删了」。
+    data['db'] = opendb.describe(DB_PATH)
     return jsonify(data)
 
 

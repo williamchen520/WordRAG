@@ -34,6 +34,7 @@ CMUdict 源生是**美式 ARPAbet**（`D IH1 K SH AH0 N EH2 R IY0`），必须�
 import os
 import paths   # V11.77：路径唯一出口
 import sqlite3
+import opendb
 from db_switch import DbPath, reason as _db_reason
 
 # V11.60：三态（未设置 / **关闭** / 指定）—— 唯一实现在 `db_switch.py`。
@@ -119,19 +120,19 @@ def is_ready(path=None):
     if not p or not os.path.exists(p):
         return False
     try:
-        conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+        conn = opendb.connect_ro(p)
         try:
             return conn.execute('SELECT COUNT(*) FROM pron').fetchone()[0] > 0
         finally:
             conn.close()
-    except sqlite3.Error:
+    except opendb.Error:
         return False
 
 
 def read_meta(conn):
     try:
         return dict(conn.execute('SELECT key, value FROM meta').fetchall())
-    except sqlite3.Error:
+    except opendb.Error:
         return {}
 
 
@@ -246,13 +247,13 @@ def get_word(word, path=None):
     if not p or not os.path.exists(p):
         return _empty(w, _db_reason(p))
 
-    conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+    conn = opendb.connect_ro(p)
     try:
         meta = read_meta(conn)
         rows = conn.execute(
             'SELECT variant, arpabet FROM pron WHERE word = ? ORDER BY variant',
             (w,)).fetchall()
-    except sqlite3.Error:
+    except opendb.Error:
         return _empty(w, 'db-broken')
     finally:
         conn.close()
@@ -304,13 +305,13 @@ def get_status(path=None):
         return out
     try:
         out['size'] = os.path.getsize(p)
-        conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
+        conn = opendb.connect_ro(p)
         try:
             meta = read_meta(conn)
             n = conn.execute('SELECT COUNT(*) FROM pron').fetchone()[0]
         finally:
             conn.close()
-    except sqlite3.Error:
+    except opendb.Error:
         return out
     out.update({
         'available': n > 0,

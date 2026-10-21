@@ -62,6 +62,7 @@
 import os
 import paths   # V11.77：路径唯一出口
 import sqlite3
+import opendb
 from datetime import datetime, timezone
 
 from db_switch import DbPath, reason as _db_reason
@@ -131,7 +132,7 @@ def _connect(path=None, create=False):
     if not create and not os.path.exists(p):
         return None, _db_reason(p)
     try:
-        conn = sqlite3.connect(p, timeout=3.0)
+        conn = opendb.connect_rw(p, timeout=3.0)
         conn.execute('PRAGMA busy_timeout=3000')
         # WAL：Flask 是 threaded=True，读和写会撞在同一个库上。
         # 每次 PRAGMA 都写一次也无妨（journal_mode 已 WAL 时是空操作）。
@@ -154,7 +155,7 @@ def ensure_schema(path=None):
         conn.execute(SCHEMA)
         conn.commit()
         return True, ''
-    except sqlite3.Error:
+    except opendb.Error:
         return False, 'db-broken'
     finally:
         conn.close()
@@ -168,7 +169,7 @@ def is_ready(path=None):
     try:
         conn.execute('SELECT 1 FROM %s LIMIT 1' % TABLE)
         return True
-    except sqlite3.Error:
+    except opendb.Error:
         return False
     finally:
         conn.close()
@@ -207,9 +208,9 @@ def lookup(text, path=None):
                     'UPDATE %s SET hits = hits + 1, last_hit_at = ? WHERE key = ?' % TABLE,
                     (_now(), key))
                 conn.commit()
-            except sqlite3.Error:
+            except opendb.Error:
                 pass
-    except sqlite3.Error:
+    except opendb.Error:
         _STATS['lookup_failed'] += 1
         return None, 'db-broken'
     finally:
@@ -257,7 +258,7 @@ def remember(text, translation, source, model=None, glossary_term=None, path=Non
             return False, 'exists'
         _STATS['written'] += 1
         return True, ''
-    except sqlite3.Error as e:
+    except opendb.Error as e:
         _STATS['write_failed'] += 1
         _STATS['last_write_error'] = '%s: %s' % (type(e).__name__, e)
         return False, 'db-broken'
@@ -294,7 +295,7 @@ def stats(path=None):
             'SELECT MIN(created_at), MAX(created_at) FROM %s' % TABLE).fetchone()
         out['oldest'], out['newest'] = row[0], row[1]
         out['available'] = True
-    except sqlite3.Error:
+    except opendb.Error:
         out['reason'] = 'db-broken'
     finally:
         conn.close()

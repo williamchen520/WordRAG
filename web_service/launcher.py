@@ -280,10 +280,20 @@ def selftest():
     # V11.82：签名 ID —— 售后拿到用户贴的这一行，就能判断「这是不是我们的包」。
     # 只报 ID（sha256 前 12 位），暗码本身不打印：打印出来就等于把它写进每一张截图。
     info['build'] = watermark.ID
+    # V11.83：词库形态与密钥来源。售后三连问（「装的是加密版吗 / 密钥在哪 /
+    # 找到没有」）看这两行就答完了。**只报来源，不报密钥本身。**
+    try:
+        import opendb
+        info['db_kind'] = opendb.file_kind(main_db)
+        key = opendb.dbkey.describe()
+        info['db_key'] = key.get('source') or ('missing' if not key.get('present') else '?')
+        info['db_driver'] = (opendb.describe().get('sqlcipher') or 'none')
+    except Exception as e:                      # noqa: BLE001
+        info['db_kind'] = 'error: %s' % e
     for k in ('frozen', 'resource_root', 'data_root', 'user_dir', 'log_dir',
               'main_db', 'main_db_exists', 'main_db_bytes', 'data_root_inside_internal',
               'crash_log', 'win_text', 'win_ok', 'mem_total_gb', 'local_ai_allowed',
-              'build'):
+              'build', 'db_kind', 'db_key', 'db_driver'):
         print('%-26s %s' % (k, info[k]))
     print('%-26s %s' % ('DATA_DIR_OK',
                         'OK' if info['main_db_exists'] and not info['data_root_inside_internal']

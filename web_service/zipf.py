@@ -27,6 +27,7 @@
 import os
 import paths   # V11.77：路径唯一出口
 import sqlite3
+import opendb
 from db_switch import DbPath, is_down as _db_is_down, reason as _db_reason
 
 # V11.60：三态（未设置 / **关闭** / 指定）—— 唯一实现在 `db_switch.py`。
@@ -58,7 +59,7 @@ def is_ready(path=None):
 def read_meta(conn):
     try:
         return {k: v for k, v in conn.execute('SELECT key, value FROM meta')}
-    except sqlite3.DatabaseError:
+    except opendb.DatabaseError:
         return {}
 
 
@@ -188,10 +189,10 @@ def _open(path):
     p = path or db_path()
     if not p or not os.path.exists(p):
         return None, None, _db_reason(p)
-    conn = sqlite3.connect(p)
+    conn = opendb.connect_ro(p)
     try:
         meta = read_meta(conn)
-    except sqlite3.DatabaseError:
+    except opendb.DatabaseError:
         return conn, {}, 'db-broken'
     if bands(meta) is None:
         return conn, meta, 'meta-broken:band_edges/band_labels'
@@ -206,7 +207,7 @@ def get_word(word, path=None):
             return _empty(word, err, meta, available=(not _db_is_down(err)))
         try:
             rows = _batch_rows(conn, [word])
-        except sqlite3.DatabaseError:
+        except opendb.DatabaseError:
             return _empty(word, 'db-broken', meta, available=True)
     finally:
         if conn:
@@ -228,7 +229,7 @@ def get_words(words, path=None):
             return {k: _empty(k, err, meta, available=(not _db_is_down(err))) for k in keys}
         try:
             rows = _batch_rows(conn, keys)
-        except sqlite3.DatabaseError:
+        except opendb.DatabaseError:
             return {k: _empty(k, 'db-broken', meta, available=True) for k in keys}
     finally:
         if conn:

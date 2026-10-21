@@ -38,6 +38,7 @@
 import os
 import paths   # V11.77：路径唯一出口
 import sqlite3
+import opendb
 
 from db_switch import DbPath, reason as _db_reason
 
@@ -83,15 +84,13 @@ def is_ready(path=None):
 
 def _connect(path=None):
     p = (path or db_path() or '').replace('\\', '/')
-    conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return opendb.connect_ro(p, row=True)
 
 
 def read_meta(conn):
     try:
         return {r['key']: r['value'] for r in conn.execute('SELECT key, value FROM meta')}
-    except sqlite3.DatabaseError:
+    except opendb.DatabaseError:
         return {}
 
 
@@ -217,7 +216,7 @@ def status():
         meta = read_meta(conn)
         per_src = {r[0]: r[1] for r in conn.execute(
             'SELECT source, count(*) FROM scales GROUP BY source ORDER BY source')}
-    except sqlite3.DatabaseError as e:
+    except opendb.DatabaseError as e:
         base['reason'] = 'db-broken'
         base['error'] = str(e)[:200]
         return base

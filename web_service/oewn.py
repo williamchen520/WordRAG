@@ -33,6 +33,7 @@ import json
 import os
 import paths   # V11.77：路径唯一出口
 import sqlite3
+import opendb
 
 from pos_norm import pos_label
 from db_switch import DbPath, is_down as _db_is_down, reason as _db_reason
@@ -75,7 +76,7 @@ def is_ready(path=None):
 def read_meta(conn):
     try:
         return {k: v for k, v in conn.execute('SELECT key, value FROM meta')}
-    except sqlite3.DatabaseError:
+    except opendb.DatabaseError:
         return {}
 
 
@@ -140,11 +141,10 @@ def _open(path):
     p = path or db_path()
     if not p or not os.path.exists(p):
         return None, None, _db_reason(p)
-    conn = sqlite3.connect(p)
-    conn.row_factory = sqlite3.Row
+    conn = opendb.connect_ro(p, row=True)
     try:
         meta = read_meta(conn)
-    except sqlite3.DatabaseError:
+    except opendb.DatabaseError:
         return conn, {}, 'db-broken'
     if not meta.get('lemmas'):
         return conn, meta, 'meta-broken:lemmas'

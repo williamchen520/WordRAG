@@ -39,11 +39,20 @@ outputs/
 #   17 MB 的 profile 不会被 `git add -A` 顺手带进版本库（V11.81 真发生过）。
 #   开头带 `/` 只锚定仓库根，不牵连 `build/windows/_out/`（那条在下面单独管）。
 /_out/
+# 词库密钥（V11.83）—— **这条是整个仓库最重要的一行**
+#   词库是唯一不公开的资产，交付时做页级加密；密钥只存在于构建机与用户机器上。
+#   它一旦进版本库，加密就等于没做（`git log` 里翻一下就拿到了）。
+#   · dbkey.hex：环境变量/用户目录/程序目录三处任一，见 web_service/dbkey.py
+#   · build/private/：构建机上放密钥与私钥的目录，任何文件都不许提交
+dbkey.hex
+build/private/
 # 打包产物（V11.80 起，见 docs/WINDOWS_PACKAGING_PLAN.md §0.2）
 #   纪律：代码进分支，数据与安装包只跟安装包走，一个字节都不进仓库。
 #   注意 data/ 与 logs/ 早在上面第 33/34 行就忽略了 —— 这里只补仓库里会新建的产物目录。
 build/windows/_work/
 build/windows/_out/
+# 加密后的词库副本（V11.83 `encrypt_data.py` 产出）—— 与 data/ 同性质：不进仓库
+build/windows/_data_enc/
 *.exe
 *.msi
 *.7z

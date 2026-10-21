@@ -39,6 +39,7 @@
 
 import os
 import sqlite3
+import opendb
 from pathlib import Path
 
 # 主库必须有的表。只有 `words` 是硬要求：`relations` / `word_sense_tags` /
@@ -55,17 +56,24 @@ def ro_uri(path):
 
     `Path.as_uri()` 会做百分号编码，所以**含空格或中文的路径**也不会把 URI 撑坏
     （手写 `file:%s?mode=ro` 在 `D:/我的 文档/x.db` 上会失效）。
+
+    V11.83 起实现搬到了 `opendb.ro_uri`（密文库也要用它），这里留一个薄壳：
+    本模块的 `connect_ro` 是主库的入口，历史调用方（含 `tests/` 里的守卫）
+    认的是这个名字，改名只会制造无谓的 diff。
     """
-    return Path(os.path.abspath(path)).as_uri() + '?mode=ro'
+    return opendb.ro_uri(path)
 
 
 def connect_ro(path):
-    """只读连接。路径不存在会**抛错**，绝不会造出空库。"""
+    """只读连接。路径不存在会**抛错**，绝不会造出空库。
+
+    V11.83：真正建连接的是 `opendb.connect_ro` —— 它按**文件头**决定用
+    `sqlite3` 还是 `sqlcipher3`（交付给用户的词库是加密的）。本函数只负责
+    主库这一层的约定：路径非空、只读、`row_factory = Row`。
+    """
     if not path:
         raise ValueError('数据库路径为空（--db 必填）')
-    conn = sqlite3.connect(ro_uri(path), uri=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return opendb.connect_ro(path, row=True)
 
 
 def validate(path):
@@ -90,14 +98,18 @@ def validate(path):
 
     try:
         conn = connect_ro(path)
-    except sqlite3.Error as e:
+    except opendb.KeyMissing as e:
+        # 加密词库 + 没有密钥。这条必须单独说清楚：库是好的，缺的是环境。
+        # 混进「不是有效的 SQLite 文件」里，用户会去重装词库（没用）。
+        return False, str(e)
+    except opendb.Error as e:
         return False, '无法以只读方式打开：%s' % e
 
     try:
         try:
             tables = {r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
-        except sqlite3.DatabaseError as e:
+        except opendb.DatabaseError as e:
             return False, '不是有效的 SQLite 文件（%s）：%s' % (e, path)
 
         if REQUIRED_TABLE not in tables:

@@ -30,6 +30,7 @@ import os
 import paths   # V11.77：路径唯一出口
 import secrets
 import sqlite3
+import opendb
 import time
 from datetime import datetime
 
@@ -82,8 +83,7 @@ def _conn():
         # 走不到这里才对：所有路由入口都先过 `_require_db()`。
         # 留着是为了「万一漏了一个入口」时报一句人话，而不是 TypeError。
         raise RuntimeError('单词本后端已关闭（--user-db off），没有可连的库')
-    conn = sqlite3.connect(p)
-    conn.row_factory = sqlite3.Row
+    conn = opendb.connect_rw(p, row=True)
     return conn
 
 

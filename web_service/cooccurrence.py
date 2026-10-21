@@ -35,6 +35,7 @@
 """
 import os
 import sqlite3
+import opendb
 
 import brown_corpus
 import collocation
@@ -104,8 +105,8 @@ def get_cooccurrence(word, max_nodes=DEFAULT_MAX_NODES,
         return _empty(w, db_switch.reason(p))
 
     try:
-        conn = sqlite3.connect('file:%s?mode=ro' % p, uri=True)
-    except sqlite3.Error:
+        conn = opendb.connect_ro(p)
+    except opendb.Error:
         return _empty(w, 'db-broken')
     try:
         meta = collocation.read_meta(conn)
@@ -147,7 +148,7 @@ def get_cooccurrence(word, max_nodes=DEFAULT_MAX_NODES,
             'SELECT word, colloc, count, colloc_freq FROM collocations '
             'WHERE word IN (%s) AND colloc IN (%s)' % (ph, ph),
             node_words + node_words).fetchall()
-    except sqlite3.Error:
+    except opendb.Error:
         return _empty(w, 'db-broken', meta)
     finally:
         conn.close()
