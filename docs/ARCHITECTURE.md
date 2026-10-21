@@ -13,10 +13,11 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **10.80 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
-  data_processing 11,800 / web_service 16,617 / tests 56,499 / morpheme_processing 1,954 /
-  tools 656 = **108,029**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-21 V11.88 实测；**V11.88 共 +637**：`tests` 新增 `check_version_sync.py` **412 行** + `_falsify_v1188.py` **225 行**（7 节 43 项 + 11 变异），`web_service` 与前端**一行未动**）（再往前：**V11.87 共 +750**：`web_service` **+14**（`ai_helper.py` 三条结构 + 注释）、`tests` **+736**（`measure_question_type_gaps3.py` 新增 / `_falsify_v1187.py` 新增 / `check_question_type.py` 扩一节））
+- **规模**：约 **10.91 万行**（frontend 20,503 = js 11,257 + css 6,275 + html 2,971 /
+  data_processing 12,114 / web_service 16,617 / tests 57,218 / morpheme_processing 1,954 /
+  tools 656 = **109,062**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-21 V11.89 实测；**V11.89 共 +1,033**：`data_processing` **+314**（`backfill_relation_names.py` **304 新增** / `build_unified_index_v2.py` **+10**）、`tests` **+719**（`check_relation_names.py` **497 行**，7 节 53 项 / `_falsify_v1189.py` **222 行**，8 变异），`web_service` 与前端**一行未动**）
+  （再往前：**V11.88 共 +637**：`tests` 新增 `check_version_sync.py` **412 行** + `_falsify_v1188.py` **225 行**（7 节 43 项 + 11 变异），`web_service` 与前端**一行未动**）（再往前：**V11.87 共 +750**：`web_service` **+14**（`ai_helper.py` 三条结构 + 注释）、`tests` **+736**（`measure_question_type_gaps3.py` 新增 / `_falsify_v1187.py` 新增 / `check_question_type.py` 扩一节））
   （再往前：**V11.86 共 +1,247**：`web_service` **+434**
   （`datacheck.py` **302 新增** / `launcher.py` **+38**（`--deep` 与完整性四行）/
   `web_api.py` **+43**（`/api/data-status`）/ `_stream_shim.py` **+51**（已有流的编码加固））、
@@ -1267,10 +1268,12 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
    `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
    （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
-⚠️ **V11.88 也没有递增**：只动 `tests/`（新增版本号同步守卫）→ `APP_VERSION` = V11.88，
+⚠️ **V11.89 也没有递增**：`web_service/` 一行未动（只动 `data_processing/`、词库与 `tests/`）→ `APP_VERSION` = V11.89，`API_VERSION` 仍停在 **V11.87**。这是两套号**第七次分开**（前六次是 V11.46 / V11.48 / V11.67 / V11.79 / V11.80 / V11.88）。
+   **最新一次是 V11.89（自 V11.19 起第五十二次）**：kaikki 侧语义关系的分类槽从「英文字段名」改成中文 —— 生产者 `build_unified_index_v2.py` 改走唯一权威 `wordnet_fields.classify()`（原来直接把 `rel_type` 写进 `sub_category`），新增回填脚本 `data_processing/backfill_relation_names.py` 改写 **183,041 行**（干跑默认 / `--apply` 先备份 4.53 GB 再单事务 / 五项对账 / 幂等 0 行），新增守卫 `tests/check_relation_names.py`（7 节 53 项）。路由数不变（32 条），接口结构一行没变，只有分类槽的取值从英文变成中文。
+   上一次（V11.88）也没有递增：只动 `tests/`（新增版本号同步守卫）→ `APP_VERSION` = V11.88，
    `API_VERSION` 仍停在 **V11.87**。这是两套号**第六次分开**
    （前五次是 V11.46 / V11.48 / V11.67 / V11.79 / V11.80）。
-   **最新一次是 V11.88（自 V11.19 起第五十一次）**：新增 `tests/check_version_sync.py`，把「改一次版本号六处一起走」变成可判的（7 节 43 项 + 内建自测）；`web_service/` 一行未动，路由数不变（32 条），`API_VERSION` = V11.87。
+   **那一次是 V11.88（第五十一次）**：新增 `tests/check_version_sync.py`，把「改一次版本号六处一起走」变成可判的（7 节 43 项 + 内建自测）；`web_service/` 一行未动，路由数不变（32 条），`API_VERSION` = V11.87。
    上一次是 V11.87（第五十次）：`ai_helper.question_types` 补最后三条结构（关键词 92 → **95**，全是结构、没有一条裸词），把 `check_question_type.py` §7 里钉了两版的三个已知缺口清零：`是从哪来的`（带主语约束 —— 不带时`这个例句是从哪来的` 会被判成词源）/ `在上下文里(指|表示|是)` / `\bmean\s+here\b`。新增量测 `tests/measure_question_type_gaps3.py`（4 节）与假绿检验 `tests/_falsify_v1187.py`（8 变异 8 命中）。路由数不变（32 条），`API_VERSION` = V11.87。
    上一次是 V11.86（第四十九次）：新增 `web_service/datacheck.py`
    （词库完整性对账唯一出口：读 `data/DATA_VERSION.json`，默认只比 9 个库的字节数，

@@ -3,7 +3,7 @@
 **输入一个英文单词，把它的词源链、同源词族、语义关系、搭配与真实语料一起摊开。**
 后端是一个只读的 SQLite 词库 + Flask API，前端是一份不需要构建的静态页面。
 
-> 当前版本：**V11.88**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
+> 当前版本：**V11.89**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
 > 许可：**AGPL-3.0-or-later** —— 见 [LICENSE](LICENSE)
 
 | | |
@@ -270,7 +270,7 @@ etymology-rag\
 ├─ morpheme_processing\      词素切分
 ├─ rules\                    词素变体规则（只读资源）
 ├─ build\windows\            .spec / .iss / app.ico / make_msix.py + msix\（第 4、5 节用）
-├─ tests\                    43 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
+├─ tests\                    44 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
 └─ docs\                     架构、版本历史、交接板、数据源说明
 ```
 

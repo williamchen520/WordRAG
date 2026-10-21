@@ -422,6 +422,11 @@ class UnifiedIndexBuilder:
                                         )
                     
                     # 4. 语义关系
+                    # kaikki 的字段名和 wordnet 不完全一样（`related` 对 `related_words`、
+                    # `coordinate_terms` 对无），所以这张「字段 → 类型」小表只能留在这里；
+                    # 但右边的**类型**必须都是 `wordnet_fields.RELATION_CATEGORIES` 的键 ——
+                    # 否则分类会落到「语义关系 / 其他」，前端按大类分组时会进「其他」。
+                    # 这条由 tests/check_relation_names.py §1 守着。
                     semantic_fields = {
                         'synonyms': 'synonym',
                         'antonyms': 'antonym',
@@ -442,8 +447,13 @@ class UnifiedIndexBuilder:
                             else:
                                 continue
                             if target_word and target_word != word:
-                                # kaikki 的语义关系也用形态学分类（简单标记）
-                                categories = {'category': '语义关系', 'sub_category': rel_type, 'detail_category': field}
+                                # 分类槽走唯一权威 `wordnet_fields.classify()`（V11.89）。
+                                # 原来这里是 `{'category': '语义关系', 'sub_category': rel_type,
+                                # 'detail_category': field}` —— 直接把**英文字段名**写进分类槽，
+                                # 于是同一个界面里 kaikki 是 `related`、wordnet 是「相关关系」，
+                                # 两套口径并存（库里 183,041 行）。V11.33 只回填了反义那一种，
+                                # 生产者没改，等于重建一次索引就会把反义的中文也打回英文。
+                                categories = wordnet_classify(rel_type)
                                 self._add_relation(
                                     word, target_word, rel_type, 'kaikki',
                                     {'line_num': line_num},

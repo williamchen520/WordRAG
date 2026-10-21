@@ -670,6 +670,8 @@ rowid 全在末尾，**系统性排在截断线之外**。
 
 **没在本项内修**，理由：那是纯展示命名缺陷，与反义清洗无关；混在同一次提交里
 会让「只有反义行变了」这个验证结论变浑。**单独一项、十分钟的活**，已记入待办。
+> ✅ **V11.89 已修**：6 种全部归一为中文（`related` → 相关关系 / `synonym` → 同义关系 / `hyponym`、`hypernym` → 上下位关系 / `coordinate` → 并列关系 / `meronym` → 部分整体关系），**183,041 行**。修了两处而不是一处：① 回填脚本 `data_processing/backfill_relation_names.py`；② **生产者** `build_unified_index_v2.py` 改成走 `wordnet_fields.classify()` —— 不改生产者的话，重建一次索引这些英文名会原样回来（V11.33 的反义中文也会一起丢）。判据只认「`sub_category` 恰好等于某个 `relation_type` 键名」，表外 ASCII 一律不改只报数。
+
 
 ---
 
