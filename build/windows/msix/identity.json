@@ -9,7 +9,7 @@
   "name": "EtymologyRAG.Desktop",
   "publisher": "CN=EtymologyRAG contributors",
   "publisher_display_name": "EtymologyRAG contributors",
-  "display_name": "EtymologyRAG",
+  "display_name": "EngNet",
   "description": "Offline English etymology and vocabulary reading assistant",
   "executable": "EtymologyRAG\\EtymologyRAG.exe",
   "architecture": "x64",

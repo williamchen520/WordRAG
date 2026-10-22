@@ -19,7 +19,7 @@
 ;      所以只要不写 "{app}" 通配的 [UninstallDelete]，词库就是安全的。
 ; ============================================================================
 
-#define MyAppName "EtymologyRAG"
+#define MyAppName "EngNet"
 #define MyAppExeName "EtymologyRAG.exe"
 #define MyAppPublisher "EtymologyRAG contributors"
 #define MyAppUrl "https://gitee.com/williamsucas/etymology-rag"

@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.92
+> 最新版本：V11.93
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -4222,6 +4222,29 @@ V11.82 与 V11.83 后端都真改了：新增 `watermark.py` / `dbkey.py` / `ope
 把 `api.js` / `constants.js` / `utils.js` 三个库文件也算成模块（会打印「26 个模块 + app.js」）；
 现在按内容数 `window.createXxxModule =`，实测 **23 个模块 + app.js + 3 个库文件 = 27**，
 与 README 的表述一致。
+
+---
+
+### 🧾 V11.93 - 品牌更名 EngNet + 新图标（可见名与内部标识分离）
+
+**改的是什么**
+
+只改**用户看得见的名字**，内部标识一个没动：
+
+- `build/windows/msix/identity.json` → `display_name` = `EngNet`（开始菜单 / 磁贴 / 商店里显示这个）
+- `build/windows/etymology_rag.iss` → `MyAppName` = `EngNet`（快捷方式、卸载项；新装默认落
+  `%LOCALAPPDATA%\Programs\EngNet`，已装过的由 Inno 的 `UsePreviousAppDir` 带回原目录）
+- `frontend/vue_latest/index.html` → `<title>EngNet - 词源智能 RAG</title>`
+- 图标：`build/windows/app.ico` 换成 EngNet 四叶徽记（7 帧 16…256）
+
+**为什么不动内部标识**
+
+MSIX 的 `name`（`EtymologyRAG.Desktop`）一旦发布就不可改；`publisher` 必须与证书 Subject 逐字符相同；
+`%LOCALAPPDATA%\EtymologyRAG` 是数据目录（单词本 / 日志 / `ai.json`），改了等于让老用户数据"消失"。
+所以词库包的 `MyAppName` **故意保留** `EtymologyRAG`（它同时用来算兜底落点），只把显示串换成
+`{#MyAppDisplay}`。**改名不能连带改路径 —— 这是"改名即丢数据"的分界线。**
+
+**两套号第九次分开**：`APP_VERSION` = **V11.93**、`API_VERSION` 仍为 **V11.92**（`web_service/` 一行未改）。
 
 ---
 
@@ -8804,7 +8827,7 @@ V11.48 只改前端，所以 API 号**跳过 V11.48**，不是漏号），`APP_V
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
   - 若换成「**含 V11 的 `###` 标题行数**」则是 **89 行**：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -c 'V11'`
-  > 本版（V11.92）三个数 **157 / 93 / 94**，都是刚跑出来的；V11.91 当时是 **156 / 92 / 93**；V11.90 当时是 **155 / 91 / 92**；V11.89 当时是 **154 / 90 / 91**；V11.88 当时是 **153 / 89 / 90**；V11.87 当时是 **152 / 88 / 89**，V11.86 当时是 **151 / 87 / 88**，V11.85 当时是 **150 / 86 / 87**，V11.84 当时是 **149 / 85 / 86**，
+  > 本版（V11.93）三个数 **158 / 94 / 95**，都是刚跑出来的；V11.91 当时是 **156 / 92 / 93**；V11.90 当时是 **155 / 91 / 92**；V11.89 当时是 **154 / 90 / 91**；V11.88 当时是 **153 / 89 / 90**；V11.87 当时是 **152 / 88 / 89**，V11.86 当时是 **151 / 87 / 88**，V11.85 当时是 **150 / 86 / 87**，V11.84 当时是 **149 / 85 / 86**，
   > V11.83 当时是 **148 / 84 / 85**，
   > V11.81 当时是 **146 / 82 / 83**，
   > V11.80 当时是 **145 / 81 / 82**，

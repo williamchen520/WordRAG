@@ -1,6 +1,8 @@
-# EtymologyRAG 安装与使用教程
+# EngNet 安装与使用教程
 
-> 适用版本 **V11.92**（2026-10-22）· 目标系统 **Windows 10 1809+ / 11 x64**
+> **产品名已改为 EngNet**（V11.93 起）。但**安装包与程序文件名仍是 `EtymologyRAG-*`** —— 那是内部标识，改了会让老用户的数据目录失联，所以刻意不动。看到 `EtymologyRAG` 字样不用疑惑。
+
+> 适用版本 **V11.93**（2026-10-22）· 目标系统 **Windows 10 1809+ / 11 x64**
 > 本文是**用户向**教程：从拿到文件到第一次查词，再到出问题怎么自救。
 > 打包/签名/商店发行的细节在 `docs/MSIX_PACKAGING.md`，源码与开发流程在 `README.md`。
 > **完全没碰过命令行**、或者要一步一步教别人装 → 看 [`MSIX_INSTALL_WALKTHROUGH.md`](MSIX_INSTALL_WALKTHROUGH.md)：
@@ -13,8 +15,8 @@
 
 | 路线 | 你要装的文件 | 体积 | 需要管理员 | 需要开发者模式 | 什么时候用 |
 |---|---|---|---|---|---|
-| **A. MSIX（词库进包）** | `EtymologyRAG_11.92.0.0_x64-withdata.msix` | **891.6 MiB** | 要（装自签证书那一步） | 不要 | **推荐 / 商店渠道同款**，一次装完就能用 |
-| B. Inno 两个 exe | `EtymologyRAG-Setup-11.92.0.0.exe` + `EtymologyRAG-Data-2026.11.exe` | 16.6 MiB + 832.9 MiB | 不要 | 不要 | 官网下载、公司电脑不给管理员 |
+| **A. MSIX（词库进包）** | `EtymologyRAG_11.93.0.0_x64-withdata.msix` | **891.6 MiB** | 要（装自签证书那一步） | 不要 | **推荐 / 商店渠道同款**，一次装完就能用 |
+| B. Inno 两个 exe | `EtymologyRAG-Setup-11.93.0.0.exe` + `EtymologyRAG-Data-2026.11.exe` | 16.6 MiB + 832.9 MiB | 不要 | 不要 | 官网下载、公司电脑不给管理员 |
 | C. 源码 | 仓库 + 自备词库 | 仓库 + 4.57 GiB 词库 | 不要 | 不要 | 开发 / 改代码 |
 
 三条路线**同一份程序、同一份词库**，功能完全一样，区别只在「装到哪、谁签名、怎么卸载」。
@@ -53,7 +55,7 @@ powershell -ExecutionPolicy Bypass -File build\windows\msix\install_dev.ps1
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build\windows\msix\install_dev.ps1 `
-  -Package build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata.msix
+  -Package build\windows\_out\msix\EtymologyRAG_11.93.0.0_x64-withdata.msix
 ```
 
 ⚠️ **别直接双击 `.msix`**。自签包双击只会得到「此应用包未受信任」——不是包坏了，
@@ -67,9 +69,9 @@ Import-Certificate -FilePath build\windows\_work\msix\devcert\EtymologyRAG-dev.c
   -CertStoreLocation Cert:\LocalMachine\TrustedPeople
 
 # ② 装包
-Add-AppxPackage -Path build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata.msix
+Add-AppxPackage -Path build\windows\_out\msix\EtymologyRAG_11.93.0.0_x64-withdata.msix
 
-# ③ 确认装上了（应该看到 Name / Version 11.92.0.0 / 一个 WindowsApps 下的路径）
+# ③ 确认装上了（应该看到 Name / Version 11.93.0.0 / 一个 WindowsApps 下的路径）
 Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocation
 ```
 
@@ -85,7 +87,7 @@ venv\Scripts\python.exe build\windows\make_msix.py --with-data --no-sign
 产物名会带 `-unsigned`（防止被当成可发布件），然后：
 
 ```powershell
-Add-AppxPackage -AllowUnsigned -Path build\windows\_out\msix\EtymologyRAG_11.92.0.0_x64-withdata-unsigned.msix
+Add-AppxPackage -AllowUnsigned -Path build\windows\_out\msix\EtymologyRAG_11.93.0.0_x64-withdata-unsigned.msix
 ```
 
 开发人员模式是**机器级**开关，开它同样需要管理员。两条路二选一，别都做。
@@ -173,7 +175,7 @@ Get-ChildItem Cert:\LocalMachine\TrustedPeople |
 两个包**先装哪个都行**（词库包从 V11.85 起不再检查程序在不在，所以 MSIX 用户也能单独补词库）。
 
 ```text
-① EtymologyRAG-Setup-11.92.0.0.exe   →  程序，默认 %LOCALAPPDATA%\Programs\EtymologyRAG（不要管理员）
+① EtymologyRAG-Setup-11.93.0.0.exe   →  程序，默认 %LOCALAPPDATA%\Programs\EtymologyRAG（不要管理员）
                                          有「浏览」按钮，可以改成 D:\RAG 等任意目录
 ② EtymologyRAG-Data-2026.11.exe      →  9 个库，默认 %LOCALAPPDATA%\EtymologyRAG\data
                                          若①装在自定义目录，词库会自动跟着装到 <程序目录>\data
@@ -270,13 +272,13 @@ data_db_present    db_kind              db_key             build
 
 ---
 
-## 7. 产物清单（V11.92，`build\windows\_out\`）
+## 7. 产物清单（V11.93，`build\windows\_out\`）
 
 | 文件 | 大小 | sha256 前 8 位 | 用途 |
 |---|---|---|---|
-| `msix\EtymologyRAG_11.92.0.0_x64-withdata.msix` | 891.6 MiB（934,924,470 B，129 个文件） | `c13c1afa` | **推荐**：词库在包内，开箱即用 |
-| `msix\EtymologyRAG_11.92.0.0_x64.msix` | 18.7 MiB | `af250ebe` | 只装程序，词库另装（体积敏感时用） |
-| `installer\EtymologyRAG-Setup-11.92.0.0.exe` | 16.6 MiB | `9b5ecb38` | 路线 B 的程序包 |
+| `msix\EtymologyRAG_11.93.0.0_x64-withdata.msix` | 891.6 MiB（934,924,470 B，129 个文件） | `c13c1afa` | **推荐**：词库在包内，开箱即用 |
+| `msix\EtymologyRAG_11.93.0.0_x64.msix` | 18.7 MiB | `af250ebe` | 只装程序，词库另装（体积敏感时用） |
+| `installer\EtymologyRAG-Setup-11.93.0.0.exe` | 16.6 MiB | `9b5ecb38` | 路线 B 的程序包 |
 | `installer\EtymologyRAG-Data-2026.11.exe` | 832.9 MiB | — | 路线 B 的词库包（9 个库 → `%LOCALAPPDATA%\EtymologyRAG\data`） |
 
 词库本体：**9 个库 / 4.570 GiB**，主库 `unified_db\vocabulary.db` 4.234 GiB（238 万词条）。

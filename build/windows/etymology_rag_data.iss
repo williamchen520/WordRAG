@@ -31,6 +31,10 @@
 ; ============================================================================
 
 #define MyAppName "EtymologyRAG"
+; 显示名与落点目录**故意分开**：品牌叫 EngNet，但词库兜底目录必须仍是
+; %LOCALAPPDATA%\EtymologyRAG（paths.py 里的常量、老用户数据都在这儿）。
+; 混成一个 define 就会「改名即丢数据」。
+#define MyAppDisplay "EngNet"
 #define MyAppPublisher "EtymologyRAG contributors"
 #define MyAppUrl "https://gitee.com/williamsucas/etymology-rag"
 
@@ -53,9 +57,9 @@
 [Setup]
 ; 与程序包**不同的** AppId：两个独立卸载项，卸载程序不会连带删词库
 AppId={{7E1C4B2A-5D3F-4A8B-9C21-8F0E6D4A1B78}
-AppName={#MyAppName} 词库
+AppName={#MyAppDisplay} 词库
 AppVersion={#DataVersion}
-AppVerName={#MyAppName} 词库 {#DataVersion}
+AppVerName={#MyAppDisplay} 词库 {#DataVersion}
 ; V11.85：显式给出 VS_FIXEDFILEINFO 的数值版本（理由同 etymology_rag.iss）。
 ;   数据版本是「年.月」两段，Inno 会补成 2026.10.0.0。
 VersionInfoVersion={#DataVersion}
