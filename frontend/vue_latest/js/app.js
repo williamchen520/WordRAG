@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.103';
+var APP_VERSION = 'V11.104';
 
 // ==================== 图谱配置常量 ====================
 
@@ -203,6 +203,10 @@ createApp({
         var maxDepth = ref(GRAPH_CONFIG.maxDepth); // 当前最大深度
         var filterRelationType = ref('all');   // 关系类型筛选（兼容旧版，单选）
         var selectedRelationTypes = ref([]);    // 多选关系类型筛选（空数组=全部显示）
+        // V11.104：多选面板的类型清单**从当前图现算**（graph-module 在 updateGraphStats 里写）。
+        // 之前手抄了 15 条：其中 8 条库里根本不存在，又漏掉 14 种真实类型（含全库最大的
+        // etymology_relation = 31%），结果 43.4% 的关系选不到、一勾选就被全藏掉。
+        var graphRelationTypes = ref([]);
         var showRelationFilter = ref(false);     // 是否显示关系筛选面板
         var graphStats = reactive({             // 图谱统计
             nodes: 0,                           // V11.48：只数**画出来的**节点
@@ -1186,6 +1190,38 @@ createApp({
             return NODE_COLORS[type] || NODE_COLORS.default;
         };
 
+        // V11.104（B 方案）：多选面板按**5 个语义组**分组展示「图上真实出现的类型」。
+        // 组顺序 / 组名 / 组色与画布（V11.99 的 typeGroup + NODE_GROUP_COLORS）同源 ——
+        // 面板与画布不再各说各话（之前面板用旧的逐类色，同义词蓝、下位词紫，画布却是语义组蓝）。
+        var RELATION_GROUP_ORDER = ['etymology', 'morphology', 'semantic', 'related'];
+        var RELATION_GROUP_LABELS = {
+            etymology: '词源链', morphology: '构词', semantic: '语义', related: '其他 / 短语成分'
+        };
+        var relationGroupOptions = computed(function() {
+            var byGroup = {};
+            var list = graphRelationTypes.value || [];
+            for (var i = 0; i < list.length; i++) {
+                var t = list[i];
+                var g = typeGroup(t);
+                if (RELATION_GROUP_ORDER.indexOf(g) === -1) g = 'related';
+                (byGroup[g] = byGroup[g] || []).push({ value: t, name: relationTypeName(t) });
+            }
+            var out = [];
+            for (var k = 0; k < RELATION_GROUP_ORDER.length; k++) {
+                var key = RELATION_GROUP_ORDER[k];
+                var types = byGroup[key];
+                if (!types || !types.length) continue;
+                types.sort(function(a, b) { return String(a.name).localeCompare(String(b.name)); });
+                out.push({
+                    key: key,
+                    label: RELATION_GROUP_LABELS[key],
+                    color: (typeof NODE_GROUP_COLORS !== 'undefined' && NODE_GROUP_COLORS[key]) || '#888780',
+                    types: types
+                });
+            }
+            return out;
+        });
+
         // 切换关系类型展开
         var toggleRelationType = function(type) {
             expandedRelations[type] = !expandedRelations[type];
@@ -1904,6 +1940,8 @@ createApp({
             relationItems: relationItems,
             relationTypeName: relationTypeName,
             relationTypeOptions: relationTypeOptions,
+            graphRelationTypes: graphRelationTypes,
+            relationGroupOptions: relationGroupOptions,
             relationsByCategory: relationsByCategory,
             relationsBySourceView: relationsBySourceView,
             relationsByType: relationsByType,
@@ -2448,6 +2486,8 @@ createApp({
             maxDepth: maxDepth,
             filterRelationType: filterRelationType,
             relationTypeOptions: relationTypeOptions,
+            graphRelationTypes: graphRelationTypes,
+            relationGroupOptions: relationGroupOptions,
             graphStats: graphStats,
             // 节点简要信息框
             nodeInfoVisible: nodeInfoVisible,

@@ -1404,6 +1404,15 @@ window.createGraphModule = function(ctx) {
                 if (d > maxD) maxD = d;
             });
             ctx.graphStats.depth = maxD;
+
+            // V11.104：把「图上真实出现的关系类型」写回响应式 ref（多选面板据此列选项）。
+            // 用**全部边**（含被筛选 hidden 的），否则一筛就把没选中的类型从清单里抹掉、再也勾不回来。
+            var tset = {};
+            ctx.cy.edges().forEach(function(e) {
+                var r = e.data('relation');
+                if (r) tset[r] = 1;
+            });
+            if (ctx.graphRelationTypes) ctx.graphRelationTypes.value = Object.keys(tset);
         };
         var zoomIn = function() {
             if (!ctx.cy) return;
@@ -1625,11 +1634,25 @@ window.createGraphModule = function(ctx) {
             applyMultiRelationFilter();
         };
         var selectAllRelations = function() {
-            selectedRelationTypes.value = [
-                'derivation', 'synonym', 'antonym', 'etymology',
-                'hypernym', 'hyponym', 'inflection', 'part', 'morph', 'related',
-                'root', 'prefix', 'suffix', 'morpheme', 'affix'
-            ];
+            // V11.104：全选 = 当前图上**所有**真实类型（此前手抄 15 条，其中 8 条库里根本不存在，
+            // 又漏掉 etymology_relation / meronym / morphophonology 等 → 「全选」之后词源链反而消失）
+            var all = (ctx.graphRelationTypes && ctx.graphRelationTypes.value) || [];
+            selectedRelationTypes.value = all.slice();
+            applyMultiRelationFilter();
+        };
+        // V11.104：点组标题 → 整组在「全选 / 全不选」之间切换
+        var toggleGroupFilter = function(types) {
+            var list = (types || []).slice();
+            if (!list.length) return;
+            var cur = selectedRelationTypes.value;
+            var allIn = list.every(function(t) { return cur.indexOf(t) !== -1; });
+            if (allIn) {
+                selectedRelationTypes.value = cur.filter(function(t) { return list.indexOf(t) === -1; });
+            } else {
+                var next = cur.slice();
+                list.forEach(function(t) { if (next.indexOf(t) === -1) next.push(t); });
+                selectedRelationTypes.value = next;
+            }
             applyMultiRelationFilter();
         };
         var clearAllRelations = function() {
@@ -1833,6 +1856,7 @@ window.createGraphModule = function(ctx) {
         filterByRelation: filterByRelation,
         isRelationSelected: isRelationSelected,
         toggleRelationFilter: toggleRelationFilter,
+        toggleGroupFilter: toggleGroupFilter,
         selectAllRelations: selectAllRelations,
         clearAllRelations: clearAllRelations,
         applyMultiRelationFilter: applyMultiRelationFilter,

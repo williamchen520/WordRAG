@@ -2554,15 +2554,29 @@
                                 <button @click="showRelationFilter = false" class="filter-close-btn">×</button>
                             </div>
                             <div class="filter-panel-body">
-                                <div
-                                    v-for="opt in relationTypeOptions.filter(function(o) { return o.value !== 'all'; })"
-                                    :key="opt.value"
-                                    @click="toggleRelationFilter(opt.value)"
-                                    :class="['filter-option', { selected: isRelationSelected(opt.value) }]"
-                                >
-                                    <span class="filter-checkbox">{{ isRelationSelected(opt.value) ? '☑' : '☐' }}</span>
-                                    <span class="filter-color-dot" :style="{ background: getRelationColor(opt.value) }"></span>
-                                    <span class="filter-option-name">{{ opt.name }}</span>
+                                <div v-if="relationGroupOptions.length === 0" class="filter-empty">
+                                    图上还没有关系数据 —— 先搜一个词
+                                </div>
+                                <!-- V11.104：按 5 个语义组分组；组色/组名与画布同源 -->
+                                <div v-for="g in relationGroupOptions" :key="g.key" class="filter-group">
+                                    <div
+                                        class="filter-group-header"
+                                        @click="toggleGroupFilter(g.types.map(function(t) { return t.value; }))"
+                                        title="点一下整组全选 / 全不选"
+                                    >
+                                        <span class="filter-color-dot" :style="{ background: g.color }"></span>
+                                        <span class="filter-group-name">{{ g.label }}</span>
+                                        <span class="filter-group-count">{{ g.types.length }}</span>
+                                    </div>
+                                    <div
+                                        v-for="t in g.types"
+                                        :key="t.value"
+                                        @click="toggleRelationFilter(t.value)"
+                                        :class="['filter-option', { selected: isRelationSelected(t.value) }]"
+                                    >
+                                        <span class="filter-checkbox">{{ isRelationSelected(t.value) ? '☑' : '☐' }}</span>
+                                        <span class="filter-option-name">{{ t.name }}</span>
+                                    </div>
                                 </div>
                             </div>
                             <div class="filter-panel-footer">
@@ -2570,7 +2584,7 @@
                                 <button @click="clearAllRelations" class="filter-action-btn">清空</button>
                             </div>
                             <div class="filter-panel-tip">
-                                {{ selectedRelationTypes.length === 0 ? '当前显示全部关系类型' : '已选择 ' + selectedRelationTypes.length + ' 种关系类型' }}
+                                {{ selectedRelationTypes.length === 0 ? '当前显示全部关系类型' : '已选择 ' + selectedRelationTypes.length + ' / ' + graphRelationTypes.length + ' 种' }}
                             </div>
                         </div>
                     </div>
