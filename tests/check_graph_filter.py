@@ -118,6 +118,12 @@ def main():
     ok('filterActive ? ' in html, '模板的筛选徽标按 filterActive 显示')
     ok("!filterActive ? '当前显示全部关系类型'" in html, '模板提示按 filterActive 区分文案')
 
+    sect('§7 没勾选的类型：节点必须直接消失（V11.107）')
+    ok("if (selectedTypes.indexOf(nodeType) === -1) {\n                    node.addClass('hidden');" in g,
+       '按节点 type 直接隐藏（中心词除外）')
+    ok('hasVisibleEdge' not in g,
+       '旧的「有可见边就留着」例外已删除 —— 否则未勾选的节点会赖在图上')
+
     print('\n结论：' + ('PASS' if ok_all else 'FAIL'))
     return 0 if ok_all else 1
 

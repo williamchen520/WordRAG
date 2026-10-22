@@ -88,6 +88,13 @@ def main():
         'var toggleRelationFilter = function(type) {\n            materializeFilter();',
         'var toggleRelationFilter = function(type) {'))
 
+    # G. 节点退回「有可见边就留着」（未勾选的节点会赖在图上）
+    results.append(mutate(
+        'G 节点退回有边就留',
+        GRAPH,
+        "if (selectedTypes.indexOf(nodeType) === -1) {\n                    node.addClass('hidden');",
+        "if (selectedTypes.indexOf(nodeType) === -1 && node.connectedEdges().filter(function(e) { return !e.hasClass('hidden'); }).length === 0) {\n                    node.addClass('hidden');"))
+
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))
     return 0 if hits == len(results) else 1

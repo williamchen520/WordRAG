@@ -1601,24 +1601,13 @@ window.createGraphModule = function(ctx) {
                 }
             });
 
-            // 隐藏没有匹配边的节点（中心词和已展开节点除外）
+            // V11.107：没勾选的类型 → 节点直接隐藏（中心词除外），与多选面板同一套判据。
             ctx.cy.nodes().forEach(function(node) {
                 var nodeType = node.data('type') || 'default';
-                // 中心词和当前筛选类型的节点保持显示
                 if (nodeType === 'center' || nodeType === relationType) {
                     return;
                 }
-                // 检查该节点是否有匹配的边
-                var connectedEdges = node.connectedEdges();
-                var hasVisibleEdge = false;
-                connectedEdges.forEach(function(edge) {
-                    if (!edge.hasClass('hidden')) {
-                        hasVisibleEdge = true;
-                    }
-                });
-                if (!hasVisibleEdge) {
-                    node.addClass('hidden');
-                }
+                node.addClass('hidden');
             });
 
             console.log('筛选关系类型：' + relationType);
@@ -1696,26 +1685,16 @@ window.createGraphModule = function(ctx) {
                 }
             });
 
-            // 隐藏没有匹配边的节点（中心词除外）
+            // V11.107：没勾选的类型 → **节点直接隐藏**（中心词除外）。
+            // 之前的判据是「没有可见边才藏」，于是「类型没勾选、但还连着一条已选类型的边」的节点
+            // 会留在图上 —— 用户看到的就是「取消勾选了一类，它的节点还在」。
+            // 现在只看节点自己的 type：不在选中列表里就藏（边跟着端点一起不渲染）。
             ctx.cy.nodes().forEach(function(node) {
                 var nodeType = node.data('type') || 'default';
-                // 中心词始终显示
                 if (nodeType === 'center') {
-                    return;
+                    return;   // 中心词始终显示
                 }
-                // 如果节点类型在选中列表中，保持显示
-                if (selectedTypes.indexOf(nodeType) !== -1) {
-                    return;
-                }
-                // 检查该节点是否有匹配的边
-                var connectedEdges = node.connectedEdges();
-                var hasVisibleEdge = false;
-                connectedEdges.forEach(function(edge) {
-                    if (!edge.hasClass('hidden')) {
-                        hasVisibleEdge = true;
-                    }
-                });
-                if (!hasVisibleEdge) {
+                if (selectedTypes.indexOf(nodeType) === -1) {
                     node.addClass('hidden');
                 }
             });
