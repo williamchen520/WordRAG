@@ -15,7 +15,7 @@
 
 - **规模**：约 **11.04 万行**（frontend 20,530 = js 11,282 + css 6,275 + html 2,971 /
   data_processing 12,114 / web_service 16,638 / tests 58,510 / morpheme_processing 1,954 /
-  tools 656 = **110,400**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  tools 656 = **110,430**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
   （2026-10-22 V11.93 实测：**110,400 不变** —— 只改品牌名与网页 `<title>`，代码行数 0 变化）
   （2026-10-22 V11.92 实测，含「词库包落点改造」**+296**：`tests` **+296** —— `measure_data_landing.py` **233 行**（把 `.iss` 的 `[Code]` 原样抽出来，塞进 1 KB 探针安装包，用 Inno 运行时真跑四个场景）+ `check_data_pack.py` **+45**（§2 从「路径字符串展开」改成「两个分支都必须落在候选表里」、§3.9 的 AppId 对账）+ `_falsify_data_pack.py` **+18**（变异 12 → 15）；`build/windows/etymology_rag_data.iss` 在 `build/` 口径外，不计入）
   （2026-10-22 V11.92 实测；**V11.92 共 +27**：`web_service` **+2**（`consent.py` 的 `DOC_VERSION` 与两行注释）、前端 **+25**（`consent-module.js` 的 `SECTIONS` 从 6 段扩成 8 段），`tests` 一行未改 —— **这一版没有新代码路径，只换了文案与两套号**）

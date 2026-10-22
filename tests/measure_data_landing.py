@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import winreg
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -125,20 +126,49 @@ def set_prog_location(loc):
         winreg.SetValueEx(h, 'InstallLocation', 0, winreg.REG_SZ, loc)
 
 
+# ── 别让探针的崩溃弹窗打断测量 ─────────────────────────────────────────
+# Inno 的卸载程序会把自身复制成 %TEMP%\_iuXXXX.tmp 再运行；它被超时杀掉或
+# 目录被提前删掉时，Windows 会弹「…已停止工作 → 发送错误报告给 Microsoft」。
+# 那是发给微软的诊断请求，和我们无关，但会卡住无人值守的测量。SetErrorMode
+# 只影响本进程派生的子进程：崩溃直接返回错误码，不再弹框。
+if os.name == 'nt':
+    import ctypes
+    SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX = 0x0001, 0x0002
+    ctypes.windll.kernel32.SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX)
+
+
 def run(cmd, timeout=180):
-    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          timeout=timeout)
+    """跑子进程；超时**显式终止并报出来**，不留孤儿进程（孤儿会被 WER 抓去弹窗）。"""
+    try:
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        print('    ！超时 %ss：%s —— 已放弃这一步，结果可能不完整' % (timeout, cmd[0]))
+        raise e
 
 
 def uninstall(directory):
     un = os.path.join(directory, 'unins000.exe')
     if os.path.isfile(un):
-        run([un, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'])
-    if os.path.isdir(directory):
         try:
-            shutil.rmtree(directory)
-        except OSError as e:
-            print('    （清理 %s 失败：%s）' % (directory, e))
+            run([un, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'])
+        except subprocess.TimeoutExpired:
+            # 卸载卡住时**不要**直接删目录：会把还在跑的 _iu*.tmp 惹崩并弹窗。
+            # 留目录、留记录，人能看到是哪一档出的问题。
+            print('    （卸载超时，保留 %s 供排查）' % directory)
+            return
+    if os.path.isdir(directory):
+        for attempt in range(3):
+            if not os.path.isdir(directory):      # 上一轮已经删干净
+                return
+            try:
+                shutil.rmtree(directory)
+                return
+            except OSError as e:
+                if attempt == 2:
+                    print('    （清理 %s 失败：%s）' % (directory, e))
+                else:
+                    time.sleep(0.5)
 
 
 def main():
