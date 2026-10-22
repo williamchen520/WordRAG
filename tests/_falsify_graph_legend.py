@@ -13,6 +13,7 @@ NODE = os.environ.get('NODE_BIN') or shutil.which('node') or 'node'
 CONSTANTS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'constants.js')
 HTML = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 GRAPH_MOD = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'graph-module.js')
+APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 
 
 def read(p):
@@ -74,6 +75,13 @@ def main():
         GRAPH_MOD,
         "=== 'etymology' ? 2.5 : 1.2",
         "=== 'etymology' ? 1.2 : 1.2"))
+
+    # E. 侧栏退回逐类色（与画布不一致）
+    results.append(mutate(
+        'E 侧栏退回逐类色',
+        APP_JS,
+        'var g = NODE_GROUP_COLORS[typeGroup(type)];',
+        'var g = NODE_COLORS[type];'))
 
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))

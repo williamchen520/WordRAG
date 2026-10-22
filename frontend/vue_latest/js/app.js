@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.104';
+var APP_VERSION = 'V11.105';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1187,6 +1187,12 @@ createApp({
 
         // 获取关系类型对应的节点颜色
         var getRelationColor = function(type) {
+            // V11.105：与画布同源 —— 走 5 组色（typeGroup + NODE_GROUP_COLORS），
+            // 不再用旧的逐类 NODE_COLORS（否则侧栏「下位词」是紫、画布上是语义组蓝）。
+            if (typeof NODE_GROUP_COLORS !== 'undefined' && typeof typeGroup === 'function') {
+                var g = NODE_GROUP_COLORS[typeGroup(type)];
+                if (g) return g;
+            }
             return NODE_COLORS[type] || NODE_COLORS.default;
         };
 
