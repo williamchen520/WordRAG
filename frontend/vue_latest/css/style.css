@@ -1700,6 +1700,15 @@ body {
     border-radius: 3px;
 }
 
+/* V11.99：常驻图例 —— 贴在图谱容器上方，画布渲染后仍可见（空状态那份是「教学」用） */
+.graph-legend-persistent {
+    margin: 8px 0 0 0;
+    justify-content: flex-start;
+    max-width: none;
+    padding: 0 4px;
+    gap: 14px;
+}
+
 /* ==================== 节点简要信息框（单击节点弹出） ==================== */
 .node-info-popup {
     position: absolute;

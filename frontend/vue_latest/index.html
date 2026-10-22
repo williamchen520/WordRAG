@@ -2624,6 +2624,15 @@
                     :class="{ error: graphExportErr }"
                 >{{ graphExportMsg }}</div>
 
+                <!-- V11.99：常驻图例（画布渲染后也可见，颜色与 NODE_GROUP_COLORS 一致） -->
+                <div v-if="graphReady" class="graph-legend graph-legend-persistent">
+                    <div class="legend-item"><span class="legend-color" style="background: #e24b4a"></span>中心词</div>
+                    <div class="legend-item"><span class="legend-color" style="background: #27ae60"></span>词源链（从哪来）</div>
+                    <div class="legend-item"><span class="legend-color" style="background: #e67e22"></span>构词</div>
+                    <div class="legend-item"><span class="legend-color" style="background: #378add"></span>语义</div>
+                    <div class="legend-item"><span class="legend-color" style="background: #888780"></span>其他</div>
+                </div>
+
                 <!-- 图谱容器 -->
                 <div id="cy-graph" class="graph-container"></div>
 
@@ -2634,14 +2643,11 @@
                     <p>搜索一个单词，图谱会自动展开</p>
                     <p class="empty-tip">单击节点查看简介，双击节点展开下一级</p>
                     <div class="graph-legend">
-                        <div class="legend-item"><span class="legend-color" style="background: #ff8c42"></span>中心词</div>
-                        <div class="legend-item"><span class="legend-color" style="background: #ffb3ba"></span>派生词</div>
-                        <div class="legend-item"><span class="legend-color" style="background: #bae1ff"></span>同义词</div>
-                        <div class="legend-item"><span class="legend-color" style="background: #ff6b6b"></span>反义词</div>
-                        <div class="legend-item"><span class="legend-color" style="background: #baffc9"></span>词源关系</div>
-                        <div class="legend-item"><span class="legend-color" style="background: #87ceeb"></span>词根</div>
-                        <div class="legend-item"><span class="legend-color" style="background: #dda0dd"></span>后缀</div>
-                        <div class="legend-item"><span class="legend-color" style="background: #e0bbff"></span>其他</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #e24b4a"></span>中心词</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #27ae60"></span>词源链（从哪来）</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #e67e22"></span>构词（派生 / 词素）</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #378add"></span>语义（同义 / 反义 / 上下位）</div>
+                        <div class="legend-item"><span class="legend-color" style="background: #888780"></span>其他 / 短语成分</div>
                     </div>
                 </div>
 

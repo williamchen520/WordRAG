@@ -142,11 +142,13 @@ window.createGraphModule = function(ctx) {
                             'text-opacity': 0.1
                         }
                     },
-                    // 边样式（默认淡化，减少视觉干扰）
+                    // 边样式（默认淡化；词源链 = 主链，加粗提亮，一眼看出「从哪来」）
                     {
                         selector: 'edge',
                         style: {
-                            'width': 1.2,
+                            'width': function(ele) {
+                                return typeGroup(ele.data('relation') || 'default') === 'etymology' ? 2.5 : 1.2;
+                            },
                             'line-color': function(ele) {
                                 return getEdgeColor(ele.data('relation') || 'default');
                             },
@@ -155,7 +157,9 @@ window.createGraphModule = function(ctx) {
                             },
                             'target-arrow-shape': 'triangle',
                             'curve-style': 'bezier',
-                            'opacity': 0.35
+                            'opacity': function(ele) {
+                                return typeGroup(ele.data('relation') || 'default') === 'etymology' ? 0.85 : 0.3;
+                            }
                             // V11.31：同上，'tooltip' 已删（关系类型的提示走 initGraph 的悬停实现）
                         }
                     },

@@ -1,0 +1,82 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""_falsify_graph_legend.py —— 假绿检验：证明 check_graph_legend.js 会红。"""
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GUARD = os.path.join(ROOT, 'tests', 'check_graph_legend.js')
+NODE = r'C:\Users\chenwei\.workbuddy\binaries\node\versions\22.22.2-6\node.exe'
+CONSTANTS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'constants.js')
+HTML = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
+GRAPH_MOD = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'graph-module.js')
+
+
+def read(p):
+    with open(p, 'r', encoding='utf-8') as fh:
+        return fh.read()
+
+
+def write(p, s):
+    with open(p, 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(s)
+
+
+def run():
+    return subprocess.run([NODE, GUARD], capture_output=True, text=True, encoding='utf-8')
+
+
+def mutate(name, path, old, new):
+    s = read(path)
+    if old not in s:
+        print('  [skip] 锚点没命中：%s' % name)
+        return False
+    write(path, s.replace(old, new, 1))
+    r = run()
+    write(path, s)  # 还原
+    hit = ('FAIL' in r.stdout)
+    ok = (r.returncode != 0) and hit
+    print('  %s %s  rc=%d' % ('HIT ' if ok else 'MISS', name, r.returncode))
+    return ok
+
+
+def main():
+    print('=== 假绿检验：check_graph_legend.js 会不会红 ===')
+    results = []
+
+    # A. 词源链绿被改成别的色（主链不再可辨 / 图例漂移）
+    results.append(mutate(
+        'A 词源链色改成灰',
+        CONSTANTS,
+        "etymology:  '#27ae60',  // 词源链（主链）：绿",
+        "etymology:  '#888780',  // 词源链（主链）：绿"))
+
+    # B. 删掉一条分组映射（antonym 成孤儿，静默落灰）
+    results.append(mutate(
+        'B 删掉 antonym 映射',
+        CONSTANTS,
+        "synonym: 'semantic', antonym: 'semantic',",
+        "synonym: 'semantic',"))
+
+    # C. 摘掉常驻图例的标记（渲染后图例消失）
+    results.append(mutate(
+        'C 摘掉常驻图例',
+        HTML,
+        'class="graph-legend graph-legend-persistent"',
+        'class="graph-legend"'))
+
+    # D. 主链边不再加粗
+    results.append(mutate(
+        'D 词源链边宽 2.5 → 1.2',
+        GRAPH_MOD,
+        "=== 'etymology' ? 2.5 : 1.2",
+        "=== 'etymology' ? 1.2 : 1.2"))
+
+    hits = sum(1 for r in results if r)
+    print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))
+    return 0 if hits == len(results) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

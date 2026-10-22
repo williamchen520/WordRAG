@@ -94,6 +94,46 @@ var EDGE_COLORS = {
     default:    '#6c5ce7'
 };
 
+// V11.99：图谱颜色收敛 —— 30+ 种关系类型 → 5 个语义组。
+// 之前每类一色、三条红线肉眼分不开（center/antonym/inflection/cause 全是红系），
+// 而且没有「谁来自谁」的方向感。收敛成 5 组后：词源链=绿（主链，一眼看出从哪来）、
+// 构词=橙、语义=蓝、其他=灰，中心词=红。
+// 这是**图谱画布**的着色唯一来源（getNodeColor/getEdgeColor 走这里）；
+// 关系列表面板（app.js getRelationColor）仍用上面的 NODE_COLORS 逐类色块 —— 那是逐条列表，需要区分度。
+var RELATION_GROUPS = {
+    center: 'center',
+    // 词源链（主链）：跨语言 PIE 链 + 词根 + 同源
+    etymology: 'etymology', etymology_relation: 'etymology', root: 'etymology',
+    pie_root: 'etymology', cognate: 'etymology',
+    // 构词：派生 / 屈折 / 词素 / 词缀
+    derivation: 'morphology', inflection: 'morphology', morph: 'morphology',
+    morphophonology: 'morphology', morpheme: 'morphology', prefix: 'morphology',
+    suffix: 'morphology', affix: 'morphology',
+    // 语义关系：同义 / 反义 / 上下位 / 部分整体 / 并列 / 域
+    synonym: 'semantic', antonym: 'semantic', hypernym: 'semantic', hyponym: 'semantic',
+    meronym: 'semantic', holonym: 'semantic', coordinate: 'semantic', similar_to: 'semantic',
+    also_see: 'semantic', entailment: 'semantic', cause: 'semantic', verb_group: 'semantic',
+    attribute: 'semantic', domain_topic: 'semantic', domain_region: 'semantic', domain_usage: 'semantic',
+    // 其他 / 短语成分
+    part: 'related', phrase_part: 'related', related: 'related', default: 'related'
+};
+
+var NODE_GROUP_COLORS = {
+    center:     '#e24b4a',  // 中心词：红
+    etymology:  '#27ae60',  // 词源链（主链）：绿
+    morphology: '#e67e22',  // 构词：橙
+    semantic:   '#378add',  // 语义关系：蓝
+    related:    '#888780'   // 其他 / 短语成分：灰
+};
+
+var EDGE_GROUP_COLORS = {
+    center:     '#e24b4a',
+    etymology:  '#27ae60',
+    morphology: '#e67e22',
+    semantic:   '#378add',
+    related:    '#888780'
+};
+
         var REVIEW_INTERVALS = [1, 2, 4, 7, 15, 30];
 
         // V11.26：学习设置的默认值。

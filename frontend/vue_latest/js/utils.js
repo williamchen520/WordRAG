@@ -37,16 +37,20 @@
             return 'related';
         };
 
+        var typeGroup = function(type) {
+            return (RELATION_GROUPS && RELATION_GROUPS[type]) || 'related';
+        };
+
         var getNodeColor = function(type) {
-            return NODE_COLORS[type] || NODE_COLORS.default;
+            return (NODE_GROUP_COLORS && NODE_GROUP_COLORS[typeGroup(type)]) || NODE_COLORS.default;
         };
 
         var getNodeBorderColor = function(type) {
-            return EDGE_COLORS[type] || EDGE_COLORS.default;
+            return (EDGE_GROUP_COLORS && EDGE_GROUP_COLORS[typeGroup(type)]) || EDGE_COLORS.default;
         };
 
         var getEdgeColor = function(type) {
-            return EDGE_COLORS[type] || EDGE_COLORS.default;
+            return (EDGE_GROUP_COLORS && EDGE_GROUP_COLORS[typeGroup(type)]) || EDGE_COLORS.default;
         };
 
         var getNodeWidth = function(label) {
