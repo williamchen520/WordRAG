@@ -103,6 +103,21 @@ def main():
     ok('typeGroup(t)' in a, '分组走 typeGroup()（与画布同源）')
     ok('NODE_GROUP_COLORS[key]' in a, '组色取 NODE_GROUP_COLORS（与画布同源）')
 
+    sect('§6 勾选语义（V11.106）：勾上=显示、取消=隐藏，空≠全显示')
+    ok('var filterActive = ref(false)' in a, 'filterActive 是 ref（区分「没筛过」与「显式选 0 个」）')
+    ok('if (!filterActive || !filterActive.value) return true;' in g,
+       'isRelationSelected 走 filterActive，不再用 length===0 判全显示')
+    ok('var materializeFilter = function()' in g,
+       '有 materializeFilter：第一次改筛选时把「全显示」物化成显式列表')
+    ok('var toggleRelationFilter = function(type) {\n            materializeFilter();' in g,
+       'toggle 先物化、再对该项取反（否则第一次取消勾选会把其余全藏掉）')
+    ok('if (cur.indexOf(type) === -1) {' in g, 'toggle 是「加 = 显示 / 减 = 隐藏」')
+    ok('if (!filterActive || !filterActive.value) {' in g,
+       'applyMultiRelationFilter 按 filterActive 早退 —— 空列表 = 全隐藏（不是全显示）')
+    ok('filterActive.value = false;' in g, '换词时复位 filterActive（新词从「全显示」开始）')
+    ok('filterActive ? ' in html, '模板的筛选徽标按 filterActive 显示')
+    ok("!filterActive ? '当前显示全部关系类型'" in html, '模板提示按 filterActive 区分文案')
+
     print('\n结论：' + ('PASS' if ok_all else 'FAIL'))
     return 0 if ok_all else 1
 

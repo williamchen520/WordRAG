@@ -14,7 +14,8 @@ CONSTANTS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'constants.js')
 
 
 def read(p):
-    with open(p, 'r', encoding='utf-8', newline='') as fh:
+    # 按通用换行读（统一成 \n）：checkout 后工作区是 CRLF，带 \n 的多行锚点会静默失配。
+    with open(p, 'r', encoding='utf-8') as fh:
         return fh.read()
 
 
@@ -72,6 +73,20 @@ def main():
         CONSTANTS,
         "meronym: 'semantic',",
         ""))
+
+    # E. 勾选语义退回「空 = 全显示」（取消勾选会变成只剩这一项）
+    results.append(mutate(
+        'E 语义退回空=全显示',
+        GRAPH,
+        'if (!filterActive || !filterActive.value) return true;',
+        'if (selectedRelationTypes.value.length === 0) return true;'))
+
+    # F. 不再物化「全显示」（第一次取消勾选会把其余全藏掉）
+    results.append(mutate(
+        'F 去掉物化调用',
+        GRAPH,
+        'var toggleRelationFilter = function(type) {\n            materializeFilter();',
+        'var toggleRelationFilter = function(type) {'))
 
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))

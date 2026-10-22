@@ -2542,10 +2542,10 @@
                     <div class="toolbar-group relation-filter-wrapper">
                         <button
                             @click="showRelationFilter = !showRelationFilter"
-                            :class="['tool-btn', { active: selectedRelationTypes.length > 0 }]"
+                            :class="['tool-btn', { active: filterActive }]"
                             title="多选关系类型筛选"
                         >
-                            🔍 多选筛选 {{ selectedRelationTypes.length > 0 ? '(' + selectedRelationTypes.length + ')' : '' }}
+                            🔍 多选筛选 {{ filterActive ? '(' + selectedRelationTypes.length + '/' + graphRelationTypes.length + ')' : '' }}
                         </button>
                         <!-- 多选筛选面板 -->
                         <div v-if="showRelationFilter" class="relation-filter-panel" @click.stop>
@@ -2584,7 +2584,7 @@
                                 <button @click="clearAllRelations" class="filter-action-btn">清空</button>
                             </div>
                             <div class="filter-panel-tip">
-                                {{ selectedRelationTypes.length === 0 ? '当前显示全部关系类型' : '已选择 ' + selectedRelationTypes.length + ' / ' + graphRelationTypes.length + ' 种' }}
+                                {{ !filterActive ? '当前显示全部关系类型' : (selectedRelationTypes.length === 0 ? '已全部隐藏 —— 点「全选」恢复' : '已选 ' + selectedRelationTypes.length + ' / ' + graphRelationTypes.length + ' 种') }}
                             </div>
                         </div>
                     </div>

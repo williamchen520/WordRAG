@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.105';
+var APP_VERSION = 'V11.106';
 
 // ==================== 图谱配置常量 ====================
 
@@ -202,7 +202,11 @@ createApp({
         var physicsEnabled = ref(true);        // 物理碰撞开关
         var maxDepth = ref(GRAPH_CONFIG.maxDepth); // 当前最大深度
         var filterRelationType = ref('all');   // 关系类型筛选（兼容旧版，单选）
-        var selectedRelationTypes = ref([]);    // 多选关系类型筛选（空数组=全部显示）
+        var selectedRelationTypes = ref([]);    // 多选关系类型筛选（filterActive 为 true 时才是「显式选择」）
+        // V11.106：区分「还没筛过（全显示）」与「显式选了 0 个（全隐藏）」。
+        // 之前靠 `selectedRelationTypes.length === 0` 判「全显示」→ 面板上全是 ☑，
+        // 用户取消勾选一项时反而把它 push 进去、变成「只显示这一项」，其余全消失（语义反了）。
+        var filterActive = ref(false);
         // V11.104：多选面板的类型清单**从当前图现算**（graph-module 在 updateGraphStats 里写）。
         // 之前手抄了 15 条：其中 8 条库里根本不存在，又漏掉 14 种真实类型（含全库最大的
         // etymology_relation = 31%），结果 43.4% 的关系选不到、一勾选就被全藏掉。
@@ -1948,6 +1952,7 @@ createApp({
             relationTypeOptions: relationTypeOptions,
             graphRelationTypes: graphRelationTypes,
             relationGroupOptions: relationGroupOptions,
+            filterActive: filterActive,
             relationsByCategory: relationsByCategory,
             relationsBySourceView: relationsBySourceView,
             relationsByType: relationsByType,
@@ -2494,6 +2499,7 @@ createApp({
             relationTypeOptions: relationTypeOptions,
             graphRelationTypes: graphRelationTypes,
             relationGroupOptions: relationGroupOptions,
+            filterActive: filterActive,
             graphStats: graphStats,
             // 节点简要信息框
             nodeInfoVisible: nodeInfoVisible,

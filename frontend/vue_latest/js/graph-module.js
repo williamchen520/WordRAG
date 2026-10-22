@@ -21,6 +21,7 @@ window.createGraphModule = function(ctx) {
     var physicsEnabled = ctx.physicsEnabled;
     var searchWord = ctx.searchWord;           // V11.20：导出文件名用当前搜索词
     var selectedRelationTypes = ctx.selectedRelationTypes;
+    var filterActive = ctx.filterActive;   // V11.106：false = 还没筛（全显示）；true = 按选中项筛
     var wordInfo = ctx.wordInfo;
 
     // V11.31：图谱悬停提示的 DOM 元素。
@@ -543,6 +544,9 @@ window.createGraphModule = function(ctx) {
             ctx.expandedNodeSet.clear();
             ctx.nodeDepthMap = {};
             resetVariants();
+            // V11.106：换词 = 全新视图，筛选状态一并复位（否则上一词的勾选会盖住新词）
+            selectedRelationTypes.value = [];
+            if (filterActive) filterActive.value = false;
             ctx.currentCenterWord = word;
 
             // 添加中心词节点
@@ -1619,17 +1623,25 @@ window.createGraphModule = function(ctx) {
 
             console.log('筛选关系类型：' + relationType);
         };
+        // V11.106：把「全显示」物化成显式列表 —— 第一次改动筛选时才调用。
+        // 不物化的话，「取消勾选 A」会被当成「只选 A」，其余全消失（语义反了）。
+        var materializeFilter = function() {
+            if (filterActive && filterActive.value) return;
+            selectedRelationTypes.value = ((ctx.graphRelationTypes && ctx.graphRelationTypes.value) || []).slice();
+            if (filterActive) filterActive.value = true;
+        };
         var isRelationSelected = function(type) {
-            // 如果没有选中任何类型，默认全部显示
-            if (selectedRelationTypes.value.length === 0) return true;
+            // V11.106：没筛过 = 全显示（面板全勾）；筛过 = 只看显式选中的
+            if (!filterActive || !filterActive.value) return true;
             return selectedRelationTypes.value.indexOf(type) !== -1;
         };
         var toggleRelationFilter = function(type) {
-            var idx = selectedRelationTypes.value.indexOf(type);
-            if (idx === -1) {
-                selectedRelationTypes.value.push(type);
+            materializeFilter();
+            var cur = selectedRelationTypes.value;
+            if (cur.indexOf(type) === -1) {
+                selectedRelationTypes.value = cur.concat([type]);   // 勾上 = 显示
             } else {
-                selectedRelationTypes.value.splice(idx, 1);
+                selectedRelationTypes.value = cur.filter(function(t) { return t !== type; });  // 取消 = 隐藏
             }
             applyMultiRelationFilter();
         };
@@ -1638,12 +1650,14 @@ window.createGraphModule = function(ctx) {
             // 又漏掉 etymology_relation / meronym / morphophonology 等 → 「全选」之后词源链反而消失）
             var all = (ctx.graphRelationTypes && ctx.graphRelationTypes.value) || [];
             selectedRelationTypes.value = all.slice();
+            if (filterActive) filterActive.value = true;   // V11.106：显式「全选」= 筛过，但显示全部
             applyMultiRelationFilter();
         };
         // V11.104：点组标题 → 整组在「全选 / 全不选」之间切换
         var toggleGroupFilter = function(types) {
             var list = (types || []).slice();
             if (!list.length) return;
+            materializeFilter();
             var cur = selectedRelationTypes.value;
             var allIn = list.every(function(t) { return cur.indexOf(t) !== -1; });
             if (allIn) {
@@ -1656,7 +1670,9 @@ window.createGraphModule = function(ctx) {
             applyMultiRelationFilter();
         };
         var clearAllRelations = function() {
+            // V11.106：「清空」= 显式全隐藏（不是恢复到全显示）；要恢复全显示点「全选」
             selectedRelationTypes.value = [];
+            if (filterActive) filterActive.value = true;
             applyMultiRelationFilter();
         };
         var applyMultiRelationFilter = function() {
@@ -1665,8 +1681,8 @@ window.createGraphModule = function(ctx) {
             // 先显示所有元素
             ctx.cy.elements().removeClass('hidden');
 
-            // 如果没有选中任何类型，默认全部显示
-            if (selectedRelationTypes.value.length === 0) {
+            // V11.106：没筛过 → 全显示；筛过且一个都没选 → 全隐藏（不再是「空=全显示」）
+            if (!filterActive || !filterActive.value) {
                 return;
             }
 
