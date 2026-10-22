@@ -78,6 +78,50 @@ MAX_KEY_CHARS = 6000
 #: 表名/列名只此一处（守卫按列名对账，别再抄第二份）。
 TABLE = 'translation_memory'
 
+#: 复读（runaway）判据的四个常数 —— **唯一实现**，调用点与守卫都从这里取。
+#:
+#: 2026-10-22 实测（`biology` 一次真实事故）：qwen2.5 偶发采样循环，把 1,048 字符的
+#: 词源文本翻成 2,557 字符、`原始印欧语` 重复 **180** 次；修好后同一个词只出 439–472
+#: 字符、7–8 次（与原文 7 次吻合）。库里 18 行正常译文的中/英长度比值是 **0.17–0.41**，
+#: 而那条坏行是 **2.44** —— 所以「比值」这一条就足以分辨，窗口重复是第二道保险。
+#:
+#: 为什么必须在**入库前**拦：TM 的纪律「已有的行不覆盖」会把一次事故变成永久事故
+#: （之后每次访问都 `source=tm` 命中坏行，永远不再重试）。这是那次事故的真正根因。
+RUNAWAY_RATIO = 1.8          # 译文长度 / 原文长度 的容忍上限
+RUNAWAY_ABS = 60             # 比值判据的绝对余量（短句的中文偶尔会更长）
+RUNAWAY_MIN_LEN = 200        # 译文短于这个长度不做绝对值判（避免误伤短句）
+RUNAWAY_WIN = 24             # 滑动窗口宽度（字符）
+RUNAWAY_WIN_HITS = 4         # 同一个窗口出现 > 4 次即判复读
+
+
+def looks_runaway(translation, source):
+    """译文像不像模型陷入复读。返回 `True` 表示**不可信、不该入库**。
+
+    两条独立的判据，任一条命中即判：
+      1. **长度比值**：`len(dst) > max(RUNAWAY_MIN_LEN, 1.8*len(src) + 60)`。
+         en→zh 正常是变短（实测 0.17–0.41），变长近一倍只可能是复读或跑题。
+      2. **窗口重复**：同一个 24 字符窗口出现 > 4 次。复读的典型形状是
+         「原始印欧语 *-i-eh₂ 原始印欧语 *-i-eh₂ …」，窗口法对它最敏感。
+         原文太短时窗口法会自己失效（窗口数不够），所以两条要一起用。
+
+    ⚠️ **不做「判出来就丢」的处理在调用方**：本函数只回答「像不像」，
+    重试 / 丢弃 / 是否返回 503 由调用点决定（`web_api.api_translate`）。
+    """
+    if not isinstance(translation, str) or not translation:
+        return False
+    src_len = len(source) if isinstance(source, str) else 0
+    if len(translation) > max(RUNAWAY_MIN_LEN, int(RUNAWAY_RATIO * src_len) + RUNAWAY_ABS):
+        return True
+    if len(translation) >= RUNAWAY_WIN * (RUNAWAY_WIN_HITS + 1):
+        seen = {}
+        for i in range(0, len(translation) - RUNAWAY_WIN + 1):
+            w = translation[i:i + RUNAWAY_WIN]
+            c = seen.get(w, 0) + 1
+            if c > RUNAWAY_WIN_HITS:
+                return True
+            seen[w] = c
+    return False
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS translation_memory (
     key          TEXT PRIMARY KEY,     -- 归一化后的原文（去首尾空白 + 折叠空白，不小写）
@@ -93,8 +137,8 @@ CREATE TABLE IF NOT EXISTS translation_memory (
 
 #: 运行期计数器（不落库，重启清零）—— 只用于「今天到底存了几条」这种观察。
 _STATS = {'written': 0, 'skipped_long': 0, 'skipped_empty': 0, 'duplicate': 0,
-          'write_failed': 0, 'hit': 0, 'miss': 0, 'lookup_failed': 0,
-          'last_write_error': None}
+          'skipped_runaway': 0, 'write_failed': 0, 'hit': 0, 'miss': 0,
+          'lookup_failed': 0, 'last_write_error': None}
 
 
 def normalize_key(text):
@@ -226,11 +270,13 @@ def remember(text, translation, source, model=None, glossary_term=None, path=Non
     """写回一条。返回 `(written, reason)`。
 
     `written=True` 才是真写进去了；`False` 的 reason 说清为什么：
-        'empty' / 'too-long' / 'no-translation' / 'db-off' / 'db-missing' /
-        'db-broken' / 'exists'（已有行，**按纪律不覆盖**）
+        'empty' / 'too-long' / 'no-translation' / 'runaway'（译文像复读，**不入库**）/
+        'db-off' / 'db-missing' / 'db-broken' / 'exists'（已有行，**按纪律不覆盖**）
 
-    ⚠️ 只有 `source='ai_qwen'` 的调用点是**对**的（模块头纪律 1）。函数本身不拦，
-    因为守卫要能直接调它造数据；拦在调用点，那条判断才看得见。
+    ⚠️ 只有 `source='ai_qwen'` 的调用点是**对**的（模块头纪律 1）。
+    **复读保护例外地放在本函数里**（V11.95）：它是唯一写入口，判在这里才不会漏；
+    其余判断（模板/词条直查是否该赢、降级该不该写）仍留在调用点 ——
+    那些需要调用点的上下文，本函数看不到。守卫仍可造「语义错但长度正常」的数据。
     """
     key = normalize_key(text)
     zh = normalize_key(translation) if isinstance(translation, str) else ''
@@ -242,6 +288,11 @@ def remember(text, translation, source, model=None, glossary_term=None, path=Non
         return False, 'too-long'
     if not zh:
         return False, 'no-translation'
+    # V11.95：复读的译文**不许进库**。TM 的「已有行不覆盖」会把一次事故变成永久事故
+    # （2026-10-22 biology 实测）。拦在这里而不是调用点，是因为 remember() 是唯一写入口。
+    if looks_runaway(zh, key):
+        _STATS['skipped_runaway'] += 1
+        return False, 'runaway'
     conn, why = _connect(path, create=False)
     if conn is None:
         _STATS['write_failed'] += 1

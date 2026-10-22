@@ -152,7 +152,7 @@ from ai import config as ai_config
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.92'
+API_VERSION = 'V11.95'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -816,6 +816,11 @@ def api_translate():
     5 成功后**必须写回 4**（V11.68）——否则「受控」无从谈起：同一句今天一个说法、
     明天另一个说法，错了也没地方改。反过来，6 的兜底**不写回**：降级不许固化成永久。
 
+    5 的输出**先过复读判据**（V11.95，`tm_store.looks_runaway`）：像复读就重试一次，
+    仍复读就按失败返回、且**绝不写回 4**。理由是 TM 的「已有行不覆盖」会把一次
+    采样事故变成永久事故 —— 2026-10-22 `biology` 实测：双语料翻出的复读译文入库后，
+    之后每次访问都命中坏行，模型再也没机会翻对。
+
     V11.19 修复用户报的「英文翻译不出中文」：
         旧实现在 AI 翻译失败时（最常见的是 Ollama 冷启动超时）会静默退回一个
         只有 33 个词条的迷你词典，词典没命中就把**英文原文当翻译返回**，
@@ -974,14 +979,33 @@ def api_translate():
             else:
                 # 术语表命中时送 MT 的是**去掉标签**的英文（滤镜），不是原文
                 mt_input = gplan['masked'] if gplan is not None else text
+                # V11.95：模型偶发**复读**（采样循环）—— 判据与实测记录在
+                # `tm_store.RUNAWAY_*`（biology：1,048 字符翻成 2,557 字符、同一句重复 180 次）。
+                # 最多试 2 次：第一次像复读就重试一次（换一次采样通常就正常），
+                # 第二次还像复读就**当失败**处理 —— 宁可显示「翻译失败」，
+                # 也不把几百次重复的中文铺满屏幕，更不许它进翻译记忆。
                 # 计时用 try/finally：抛异常也要记 —— 超时/报错是**真实占用**，
                 # 只统计「成功的调用」会让账本上的 MT 耗时永远好看，那是假数据。
-                _mt_t0 = time.time()
-                try:
-                    translation = AI_HELPER.translate(
-                        mt_input, source_lang=source_lang, target_lang=target_lang)
-                finally:
-                    translate_ledger.note_mt((time.time() - _mt_t0) * 1000)
+                translation = None
+                for _attempt in (1, 2):
+                    _mt_t0 = time.time()
+                    try:
+                        translation = AI_HELPER.translate(
+                            mt_input, source_lang=source_lang, target_lang=target_lang)
+                    finally:
+                        translate_ledger.note_mt((time.time() - _mt_t0) * 1000)
+                    if not translation or translation.startswith('⚠️'):
+                        break
+                    if not tm_store.looks_runaway(translation, mt_input):
+                        break
+                    app.logger.warning(
+                        'MT 输出疑似复读（第 %d 次）：译文 %d 字符 / 原文 %d 字符 —— %r'
+                        % (_attempt, len(translation), len(mt_input), translation[:40]))
+                    if _attempt == 2:
+                        ai_error = ('模型输出出现复读循环（译文 %d 字符 / 原文 %d 字符），'
+                                    '已丢弃，未写入翻译记忆'
+                                    % (len(translation), len(mt_input)))
+                        translation = None
             # 如果翻译结果不是错误提示，就返回AI翻译结果
             if translation and not translation.startswith('⚠️'):
                 # 受控层拼装**只做一次**，写回与响应共用同一个值 —— 否则「库里存的」
