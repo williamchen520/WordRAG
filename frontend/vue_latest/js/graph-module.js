@@ -1366,7 +1366,7 @@ window.createGraphModule = function(ctx) {
             }, GRAPH_CONFIG.fullNetworkTimeout);
 
             // 请求全图数据，后端也限制节点数
-            fetch('/api/word/' + encodeURIComponent(wordInfo.value.word) + '/full_network?max_nodes=' + GRAPH_CONFIG.maxFullNetworkNodes)
+            fetch('/api/word/' + encodeURIComponent(wordInfo.value.word) + '/full_network?max_nodes=' + GRAPH_CONFIG.maxFullNetworkNodes + '&max_depth=' + GRAPH_CONFIG.fullNetworkMaxDepth)
                 .then(function(res) {
                     clearTimeout(timeoutId);
                     return res.json();

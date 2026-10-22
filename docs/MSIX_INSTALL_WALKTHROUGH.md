@@ -15,7 +15,7 @@
 ## 0. 装完会发生什么：一张图
 
 ```
-你现在有：  D:\RAG\EtymologyRAG_11.97.0.0_x64-withdata.msix    ← 892 MiB 的一个文件
+你现在有：  D:\RAG\EtymologyRAG_11.98.0.0_x64-withdata.msix    ← 892 MiB 的一个文件
                         │
                         │  双击 → 点「安装」   （或者两句命令，见 §5）
                         ▼
@@ -30,7 +30,7 @@
 
 1. **装完占的是 C 盘 4.57 GiB，不是 D 盘。** 包放在 D 盘只是"从哪儿拿的"，装进去的位置由 Windows 决定（`C:\Program Files\WindowsApps`）。**C 盘请留出至少 6 GiB**（装的过程中还要临时空间）。
    MSIX 没有"选择安装目录"这一步——清单里根本没有这个选项，谁做的包都改不了。
-   **C 盘实在放不下，就换 exe 那条路**：`EtymologyRAG-Setup-11.97.0.0.exe` 的向导第二步能选
+   **C 盘实在放不下，就换 exe 那条路**：`EtymologyRAG-Setup-11.98.0.0.exe` 的向导第二步能选
    `D:\RAG`，随后的词库包会读这个位置，把 4.57 GB 也放到 `D:\RAG\data`。
    两条路功能一样，区别只在"谁签名、装到哪"（见 `INSTALL_AND_USAGE.md` §0、§2）。
 2. **装完不用进任何系统目录**。日常操作就是开始菜单点图标。
@@ -44,14 +44,14 @@
 
 路径 = 从哪块盘开始、一层一层走进去、最后到哪个文件。跟说快递地址一个道理：`中国 → 北京 → 海淀区 → XX 路 3 号`。
 
-`D:\RAG\EtymologyRAG_11.97.0.0_x64-withdata.msix` 一段一段读：
+`D:\RAG\EtymologyRAG_11.98.0.0_x64-withdata.msix` 一段一段读：
 
 | 这一段 | 叫什么 | 意思 |
 |---|---|---|
 | `D:` | 盘符 | 你的 D 盘（第二块硬盘 / 第二个分区） |
 | `\` | 分隔符 | 往里走一层 |
 | `RAG` | 文件夹名 | D 盘里一个叫 RAG 的文件夹 |
-| `\EtymologyRAG_11.97.0.0_x64-withdata.msix` | 文件名 | 安装包本身。最后那段 `.msix` 是**扩展名**，表示"这是一个应用安装包" |
+| `\EtymologyRAG_11.98.0.0_x64-withdata.msix` | 文件名 | 安装包本身。最后那段 `.msix` 是**扩展名**，表示"这是一个应用安装包" |
 
 三种"位置"最容易混，一次分清：
 
@@ -107,7 +107,7 @@ MSIX 包上有一道**签名**，用来回答 Windows 的两个问题："这包�
 
 ```
 D:\RAG\
-└── EtymologyRAG_11.97.0.0_x64-withdata.msix      ← 892 MiB
+└── EtymologyRAG_11.98.0.0_x64-withdata.msix      ← 892 MiB
 ```
 
 说明它有正式签名（商店下载的，或以后用买来的证书签的）。**直接看 §3，双击就行。**
@@ -116,7 +116,7 @@ D:\RAG\
 
 ```
 D:\RAG\
-├── EtymologyRAG_11.97.0.0_x64-withdata.msix      ← 892 MiB，程序 + 词库
+├── EtymologyRAG_11.98.0.0_x64-withdata.msix      ← 892 MiB，程序 + 词库
 └── EtymologyRAG-dev.cer                          ← 不到 1 KB，证书
 ```
 
@@ -140,7 +140,7 @@ D:\RAG\
 ## 3. 路线甲：双击，一路点下去（情况 A 专用）
 
 1. **双击**那个 `.msix`。
-2. Windows 弹出 **「应用安装程序」** 窗口（本机已确认装了它，版本 1.29）。窗口里会写：应用名称 `EtymologyRAG`、发行者 `EtymologyRAG contributors`、版本 `11.97.0.0`。
+2. Windows 弹出 **「应用安装程序」** 窗口（本机已确认装了它，版本 1.29）。窗口里会写：应用名称 `EtymologyRAG`、发行者 `EtymologyRAG contributors`、版本 `11.98.0.0`。
 3. 点蓝色 **「安装」**。
 4. 等它转圈。892 MiB 要解开成 4.57 GiB，**几分钟都正常**，别关窗口。
 5. 出现 **「此产品已安装」** 和蓝色 **「打开」** → 点「打开」→ 浏览器自动打开查词页面。
@@ -253,14 +253,14 @@ C297929C6A6737454867DF53889308D18CA2D3B0  CN=EtymologyRAG contributors
 ### 5.4 第二句：装
 
 ```powershell
-Add-AppxPackage -Path "D:\RAG\EtymologyRAG_11.97.0.0_x64-withdata.msix"
+Add-AppxPackage -Path "D:\RAG\EtymologyRAG_11.98.0.0_x64-withdata.msix"
 ```
 
 | 这一段 | 是什么 |
 |---|---|
 | `Add-AppxPackage` | **安装一个应用包**（Windows 自带命令，跟我们程序无关） |
 | `-Path` | 参数名：要装哪个文件 |
-| `"D:\RAG\EtymologyRAG_11.97.0.0_x64-withdata.msix"` | **安装包的完整路径**。养成加引号的习惯——路径里万一有空格（`D:\我的 项目\`）也不会断成两截 |
+| `"D:\RAG\EtymologyRAG_11.98.0.0_x64-withdata.msix"` | **安装包的完整路径**。养成加引号的习惯——路径里万一有空格（`D:\我的 项目\`）也不会断成两截 |
 
 回车后：**没有进度条，光标就停在那儿**，这是正常的。它背后在干四件事：校验签名 → 解包 → 把 4.57 GiB 写进 `C:\Program Files\WindowsApps\...` → 注册开始菜单图标。
 
@@ -287,7 +287,7 @@ Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocat
 ```
 Name                  Version    InstallLocation
 ----                  -------    ---------------
-EtymologyRAG.Desktop  11.97.0.0  C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.97.0.0_x64__xxxxxxxx
+EtymologyRAG.Desktop  11.98.0.0  C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.98.0.0_x64__xxxxxxxx
 ```
 
 `InstallLocation` 末尾那串字母是由发布者名字算出来的，每台机器都一样，不用管。
@@ -329,7 +329,7 @@ EtymologyRAG.Desktop  11.97.0.0  C:\Program Files\WindowsApps\EtymologyRAG.Deskt
 ### 7.1 程序与词库：`C:\Program Files\WindowsApps\...`（系统管的，**别进去**）
 
 ```
-C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.97.0.0_x64__<一串字母>\
+C:\Program Files\WindowsApps\EtymologyRAG.Desktop_11.98.0.0_x64__<一串字母>\
 ├── AppxManifest.xml        ← 给 Windows 看的"身份证"
 ├── AppxSignature.p7x       ← 签名（用 §4/§5 信任的那张证书签的）
 ├── Assets\                 ← 开始菜单里那个图标
@@ -492,7 +492,7 @@ SmartScreen 看的是"这个发布者被多少人装过"（声誉）。商店那
 ③ 命令行路线（两句，不用 cd）
    Win+X → 终端(管理员)
    Import-Certificate -FilePath "D:\RAG\EtymologyRAG-dev.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
-   Add-AppxPackage -Path "D:\RAG\EtymologyRAG_11.97.0.0_x64-withdata.msix"
+   Add-AppxPackage -Path "D:\RAG\EtymologyRAG_11.98.0.0_x64-withdata.msix"
 
 ④ 确认
    Get-AppxPackage EtymologyRAG.Desktop | Select-Object Name, Version, InstallLocation
@@ -512,7 +512,7 @@ SmartScreen 看的是"这个发布者被多少人装过"（声誉）。商店那
 
 ```
 D:\RAG\
-├── EtymologyRAG_11.97.0.0_x64-withdata.msix     934,924,470 B，sha256 c13c1afa…
+├── EtymologyRAG_11.98.0.0_x64-withdata.msix     934,733,489 B，sha256 3160b9a8…
 └── EtymologyRAG-dev.cer                         920 B，指纹 C297929C…
 ```
 
@@ -523,7 +523,7 @@ D:\RAG\
 配套性怎么验（两行的输出必须**完全一样**）：
 
 ```powershell
-(Get-AuthenticodeSignature "D:\RAG\EtymologyRAG_11.97.0.0_x64-withdata.msix").SignerCertificate.Thumbprint
+(Get-AuthenticodeSignature "D:\RAG\EtymologyRAG_11.98.0.0_x64-withdata.msix").SignerCertificate.Thumbprint
 (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 "D:\RAG\EtymologyRAG-dev.cer").Thumbprint
 ```
 

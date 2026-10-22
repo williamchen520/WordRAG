@@ -9,6 +9,7 @@ var GRAPH_CONFIG = {
     maxNodesPerExpand: 50, // 单次展开最大节点数（三级熔断2）
     maxTotalNodes: 2000,   // 全局最大节点数（三级熔断3）
     maxFullNetworkNodes: 500, // 全图模式最大节点数（防止卡死）
+    fullNetworkMaxDepth: 2,    // V11.98 全图模式 BFS 默认深度（3 → 2：第3层=69%的毛球，见 measure_graph_hub.py）
     fullNetworkTimeout: 15000, // 全图模式加载超时（毫秒）
     nodeHeight: 32,        // 节点高度（固定，减少高度让字体占比更大）
     nodeMinWidth: 60,      // 节点最小宽度
