@@ -97,12 +97,46 @@ def extract_ctx_literal(src):
     return top_level_keys(_brace_block(src, src.index('{', m.start())))
 
 
-def extract_last_return(src):
-    """取最后一个顶层 `return {` ... `};` 的键（模块工厂的导出面）。"""
+def last_return_block(src):
+    """取最后一个顶层 `return {` ... `}` 的**块文本**（模块工厂的导出面）。"""
     idx = src.rfind('return {')
     if idx < 0:
-        return set()
-    return top_level_keys(_brace_block(src, src.index('{', idx)))
+        return ''
+    return _brace_block(src, src.index('{', idx))
+
+
+def extract_last_return(src):
+    """取最后一个顶层 `return {` ... `};` 的键（模块工厂的导出面）。"""
+    return top_level_keys(last_return_block(src))
+
+
+# V11.97：接线三连 —— 建出来 / 合进 ctx / 摊进 setup 的 return。
+# 真实事故：`etymologyTreeModule` 三步只做了前两步，模块逻辑全对、ctx 上也有键，
+# 可模板只看 setup 的 return —— 界面上**什么都没发生**，并且不报错、不白屏。
+# 这是比「没接进 ctx」更静默的一种失效，必须能被静态看出来。
+CREATE_RE = re.compile(r'var\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*window\.create[A-Za-z0-9_$]*Module\s*\(\s*ctx\s*\)')
+MERGE_RE = re.compile(
+    r'for\s*\(\s*var\s+[A-Za-z_$][A-Za-z0-9_$]*\s+in\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\)\s*\{\s*ctx\[')
+SPREAD_RE = re.compile(r'\.\.\.([A-Za-z_$][A-Za-z0-9_$]*)\s*,')
+
+
+def wiring():
+    """app.js 里每个模块工厂的接线状态：建了没 / 进 ctx 没 / 进 return 没。"""
+    src = strip_noise(read_file(os.path.join(JS, 'app.js')))
+    created, seen = [], set()
+    for nm in CREATE_RE.findall(src):
+        if nm not in seen:
+            seen.add(nm)
+            created.append(nm)
+    merged = set(MERGE_RE.findall(src))
+    spread = set(SPREAD_RE.findall(last_return_block(src)))
+    return {
+        'created': created,
+        'merged': sorted(merged & set(created)),
+        'spread': sorted(spread & set(created)),
+        'not_merged': [n for n in created if n not in merged],
+        'not_spread': [n for n in created if n in merged and n not in spread],
+    }
 
 
 def analyze():

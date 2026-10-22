@@ -442,7 +442,15 @@
                                  但注记本身是有内容的（不许因为散文为空就整块不显示）。 -->
                             <div v-if="etymologyText || originHasContent" class="section">
                                 <h3>🌱 词源</h3>
-                                <p v-if="etymologyText" class="etymology-text">{{ etymologyText }}</p>
+                                <!-- V11.97：词源散文里可能压着一棵「Etymology tree」（全库 9.8%，
+                                     集中在 dictionary / free 这类高频词）。有树时：散文正常显示，
+                                     树收进折叠块；**切不出来就退回原样**（hasEtymologyTree 为假时
+                                     etymologyDisplayText 就是原来的 etymologyText）。 -->
+                                <details v-if="hasEtymologyTree" class="etymology-tree">
+                                    <summary>🌳 原始词源树（{{ etymologyTreeLines }} 行结构化数据，点开查看）</summary>
+                                    <pre class="etymology-tree-body">{{ etymologyTreeText }}</pre>
+                                </details>
+                                <p v-if="etymologyDisplayText" class="etymology-text">{{ etymologyDisplayText }}</p>
                                 <!-- V11.71：两行来自库里的词源模板（后端已拼好句子，这里只管显示） -->
                                 <p v-if="originDirectText" class="origin-line">{{ originDirectText }}</p>
                                 <p v-if="originCognateText" class="origin-line origin-cognate">{{ originCognateText }}</p>
@@ -2962,6 +2970,8 @@
     <script src="js/uspron-module.js"></script>
     <!-- V11.71：跨语言来源（「借自 / 同源」两行；句子由后端拼好，本模块只取字段） -->
     <script src="js/origin-module.js"></script>
+    <!-- V11.97：词源树折叠（把压平的 Etymology tree 收起来） -->
+    <script src="js/etymology-tree-module.js"></script>
     <!-- V11.73：程度级阶（只读 ctx.wordInfo.metadata.degree_scale） -->
     <script src="js/degree-scale-module.js"></script>
     <!-- V11.79：AI 设置弹窗（只打 /api/ai/*；依赖 api.js 的 AIConfigAPI） -->

@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.96';
+var APP_VERSION = 'V11.97';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1654,10 +1654,15 @@ createApp({
             // 翻译例句（按需：折叠时只翻可见的 2 条）
             allPromises = allPromises.concat(translateVisibleExamples());
 
-            // 翻译词源
-            if (etymologyText.value && !translatedEtymology.value) {
+            // 翻译词源。V11.97：送进模型的**只该是散文**，不是压平的那棵词源树 ——
+            // 树是「Proto-Indo-European *deyḱ- …」这种逐行结构，既没有语法可翻，
+            // 又特别容易把模型带进复读（V11.95 的 `biology` 事故就是它触发的）。
+            // 有散文用散文，切不出来就还是整段原文（与改版前完全一致，降级不许更差）。
+            var etySource = (ctx.etymologyTranslationSource && ctx.etymologyTranslationSource.value)
+                || etymologyText.value;
+            if (etySource && !translatedEtymology.value) {
                 allPromises.push(
-                    WordAPI.translate(etymologyText.value)
+                    WordAPI.translate(etySource)
                         .then(function(result) {
                             translatedEtymology.value = result;
                         })
@@ -2113,6 +2118,10 @@ createApp({
         // ctx.wordInfo.metadata.degree_scale，不建 ref、不额外发请求。
         var degreeScaleModule = window.createDegreeScaleModule(ctx);
         for (var k5 in degreeScaleModule) { ctx[k5] = degreeScaleModule[k5]; }
+        // V11.97：词源树折叠。只读 metadata.merged.etymology_tree / etymology_prose，
+        // 不建 ref、不额外发请求；切不出来时退回原样（降级不许更差）。
+        var etymologyTreeModule = window.createEtymologyTreeModule(ctx);
+        for (var k6 in etymologyTreeModule) { ctx[k6] = etymologyTreeModule[k6]; }
         // V11.79：AI 设置弹窗。只读写 ctx.aiSettings + 打 /api/ai/*，不新建 ref；
         // 排在 aiModule 之后 —— 它用 ctx.checkAIStatus 让聊天页的状态跟上真实情况。
         var aiSettingsModule = window.createAISettingsModule(ctx);
@@ -2378,6 +2387,7 @@ createApp({
         ...usPronModule,        // V11.41：美式读音（CMUdict → IPA，与英式并列）
         ...originModule,        // V11.71：跨语言来源（借自 / 同源，句子由后端拼）
         ...degreeScaleModule,   // V11.73：程度级阶（链与档位说明由后端给）
+        ...etymologyTreeModule, // V11.97：词源树折叠（树进 <details>，正文只留散文）
         ...aiSettingsModule,    // V11.79：AI 设置（模式/预设/测试/保存；key 只写不读）
         ...consentModule,       // V11.81：首次启动的免责声明（没同意过就压住整页）
         ...helpModule,          // V11.81：帮助与常见问题（路径全部来自 /api/sysinfo）

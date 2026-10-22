@@ -17,6 +17,7 @@
       "clozeRejectReason": "anki-module.js",
       "createDeck": "vocab-module-v2.js",
       "describeVocabFile": "anki-module.js",
+      "etymologyTranslationSource": "etymology-tree-module.js",
       "getDailyQuota": "vocab-module-v2.js",
       "getForgettingCurve": "vocab-module-v2.js",
       "getWordProgressList": "vocab-module-v2.js",
@@ -75,6 +76,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 182,
+  "hub_baseline": 184,
   "dangling_must_be_empty": true
 }

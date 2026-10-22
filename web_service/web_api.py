@@ -129,6 +129,10 @@ import translate_ledger
 # 模板支 77,227 词 / 语言字段支 66,914 词，并集 154,729，能展示 125,704 = 81.24%）。
 # 本模块只做「解析 + 合成一句中文」，纯函数；**关系标签与语言中文名都在这里**（铁律 12）。
 import etymology_origin
+# V11.97：把词源散文里压平的「Etymology tree」切出来（全库 98,699 条 / 9.8%，
+# 集中在高频词）。**只在响应里多给两个字段，原文一个字都不改** ——
+# AI 上下文、翻译记忆的键、模板层都挂在 `etymology_text` 上。
+import etymology_split
 
 # 导入 AI 助手
 try:
@@ -152,7 +156,7 @@ from ai import config as ai_config
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.96'
+API_VERSION = 'V11.97'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1392,6 +1396,15 @@ def query_word_metadata(conn, word):
 
         if not result['merged']['etymology_text'] and metadata['etymology_text']:
             result['merged']['etymology_text'] = metadata['etymology_text']
+
+    # V11.97：词源散文里可能压着一棵树（首行 `Etymology tree`，后面每行是「语言 + 词形」）。
+    # 直接当散文渲染 = 用户看到一团「Proto-Indo-European *deyḱ- Proto-Italic *deikō …」。
+    # 这里**不改 `etymology_text`**，只额外下发切好的两段，让前端把树收进折叠块。
+    # 切不出来就都是空串，前端退回「原样显示」——**降级不许比原来更差**。
+    _ety = result['merged'].get('etymology_text') or ''
+    _tree, _prose = etymology_split.split_tree(_ety)
+    result['merged']['etymology_tree'] = _tree
+    result['merged']['etymology_prose'] = _prose
 
     # V11.63：词性中文标签（与 pos_list 同序）。`pos_label()` 对没把握的值**原样返回**，
     # 所以前端拿到的可能是 'encl' 这种码 —— 那是「宁可不译，不许猜」，不是漏配。

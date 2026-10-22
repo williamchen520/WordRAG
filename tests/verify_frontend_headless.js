@@ -4910,6 +4910,85 @@ async function checkAISettings() {
     global.fetch = realFetch;
 }
 
+
+// ── 36) 词源树折叠（V11.97）：树进折叠块、正文只显散文、**翻译只送散文** ──
+// 单独配套：tests/check_etymology_tree_module.js（模块隔离跑）与
+// tests/check_etymology_split.py（后端切分 + 真库数字）。本节补的是第三条：
+// **app.js 里到底接没接上** —— 模块写对了却没接，界面上什么都不会变。
+async function checkEtymologyTree() {
+    say('\n=== 36) 词源树折叠（V11.97）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    const RAW = 'Etymology tree\nProto-Italic *deiko\nLatin dico\nEnglish dictionary\n'
+        + 'From Middle English dixionare, a learned borrowing from Medieval Latin dictionarium.';
+    const TREE = 'Proto-Italic *deiko\nLatin dico\nEnglish dictionary';
+    const PROSE = 'From Middle English dixionare, a learned borrowing from Medieval Latin dictionarium.';
+
+    if (!ex.hasEtymologyTree || !ex.etymologyDisplayText || !ex.etymologyTranslationSource) {
+        say('  FAIL ctx 里没有词源树那三个键（模块没接进 app.js → 界面不会有任何变化）');
+        ok = false;
+        return;
+    }
+
+    // ---- 36.1 有树：折叠出现、行数 = 树行数、正文只显散文 ----
+    ex.wordInfo.value = { word: 'dictionary', metadata: { merged: {
+        etymology_text: RAW, etymology_tree: TREE, etymology_prose: PROSE } } };
+    if (ex.hasEtymologyTree.value !== true || ex.etymologyTreeLines.value !== 3
+        || ex.etymologyDisplayText.value !== PROSE) {
+        say('  FAIL 有树时形状不对：' + JSON.stringify([ex.hasEtymologyTree.value,
+            ex.etymologyTreeLines.value, ex.etymologyDisplayText.value]));
+        ok = false;
+    } else {
+        say('  OK   有树 → 折叠出现、标题 3 行、正文只显散文');
+    }
+
+    // ---- 36.2 切不出来（两字段空串）→ 退回原文，与改版前一模一样 ----
+    ex.wordInfo.value = { word: 'water', metadata: { merged: {
+        etymology_text: RAW, etymology_tree: '', etymology_prose: '' } } };
+    if (ex.hasEtymologyTree.value !== false || ex.etymologyDisplayText.value !== RAW) {
+        say('  FAIL 切不出来时没退回原文：' + JSON.stringify([ex.hasEtymologyTree.value,
+            ex.etymologyDisplayText.value]));
+        ok = false;
+    } else {
+        say('  OK   切不出来 → 折叠不出现、正文 = 原文（降级不许更差）');
+    }
+
+    // ---- 36.3 真正送进 /api/translate 的必须是散文，不是整棵树 ----
+    // （V11.95 的 biology 复读事故就是整棵树进模型触发的）
+    const bodies = [];
+    const realFetch = global.fetch;
+    global.fetch = (url, opts) => {
+        const body = opts && opts.body ? JSON.parse(opts.body) : {};
+        if (String(url).indexOf('/api/translate') !== -1) bodies.push(String(body.text || ''));
+        return Promise.resolve({ ok: true, status: 200,
+            json: () => Promise.resolve({ translation: 'zh', success: true }) });
+    };
+    ex.wordInfo.value = { word: 'dictionary', metadata: { merged: {
+        etymology_text: RAW, etymology_tree: TREE, etymology_prose: PROSE } } };
+    ex.translatedEtymology.value = '';
+    ex.translateMode.value = 'always';
+    try {
+        await ex.translateDetailContent();
+    } catch (e) {
+        say('  FAIL translateDetailContent 抛错：' + e.message); ok = false;
+    }
+    global.fetch = realFetch;
+
+    const dirty = bodies.filter(function (t) {
+        return t.indexOf('Etymology tree') !== -1 || t.indexOf('Proto-Italic *deiko') !== -1;
+    });
+    if (!bodies.length) {
+        say('  FAIL 一条 /api/translate 都没发出（本节没验到东西）'); ok = false;
+    } else if (dirty.length) {
+        say('  FAIL 有 ' + dirty.length + ' 条请求把词源树送进了模型：'
+            + JSON.stringify(dirty[0].slice(0, 60)));
+        ok = false;
+    } else {
+        say('  OK   ' + bodies.length + ' 条翻译请求里 0 条带树行（散文才进模型）');
+    }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -4930,6 +5009,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkOriginLine)
     .then(checkDegreeScale)
     .then(checkAISettings)
+    .then(checkEtymologyTree)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

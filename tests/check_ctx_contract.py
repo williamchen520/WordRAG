@@ -77,6 +77,26 @@ def main():
     else:
         say('  OK   无悬空读')
 
+    # V11.97：接线三连。真实事故 —— etymologyTreeModule 只做了前两步，
+    # 模块逻辑全对、ctx 上也有键，可**模板只看 setup 的 return**，
+    # 于是界面上什么都没发生：不报错、不白屏，只有第 36 节那类专门写的断言才照得出来。
+    say('\n=== ctx 契约：模块接线三连（建出来 → 合进 ctx → 摊进 setup return） ===')
+    w = M.wiring()
+    if not w['created']:
+        ok = False
+        say('  FAIL 没从 app.js 里解析出任何模块工厂（写法变了？守卫已瞎）')
+    elif w['not_merged']:
+        ok = False
+        for n in w['not_merged']:
+            say('  FAIL %s 建了但没合进 ctx（别的模块读不到它）' % n)
+    elif w['not_spread']:
+        ok = False
+        for n in w['not_spread']:
+            say('  FAIL %s 合进了 ctx 却没摊进 setup 的 return（模板看不见 → 界面静默无变化）' % n)
+    else:
+        say('  OK   %d 个工厂三步齐全（进 ctx %d / 进 return %d）' % (
+            len(w['created']), len(w['merged']), len(w['spread'])))
+
     say('\n=== ctx 契约：hub 依赖规模（不设阈值，只报数，防止悄悄膨胀） ===')
     hub_pts = sum(len(res['hub'][f]) for f in res['files'])
     hub_mods = len([f for f in res['files'] if res['hub'][f]])
