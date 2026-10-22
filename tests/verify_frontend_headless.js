@@ -4989,6 +4989,55 @@ async function checkEtymologyTree() {
     }
 }
 
+function checkGraphLayers() {
+    say('\n=== 37) 图谱分层布局（V11.99，depth=时间轴）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return false; }
+    if (typeof ex.computeLayeredLayout !== 'function') {
+        say('  FAIL 没暴露 computeLayeredLayout —— 分层判定不可复算，只能在浏览器里肉眼看'); ok = false;
+        return false;
+    }
+
+    const nodes = [
+        { id: 'c', depth: 0, width: 120 },
+        { id: 'a1', depth: 1, width: 90 }, { id: 'a2', depth: 1, width: 140 },
+        { id: 'b1', depth: 2, width: 80 }, { id: 'b2', depth: 2, width: 100 },
+        { id: 'b3', depth: 2, width: 130 }
+    ];
+    const r = ex.computeLayeredLayout({ nodes: nodes });
+    const pos = {};
+    for (let i = 0; i < r.positions.length; i++) pos[r.positions[i].id] = r.positions[i];
+
+    // 37.1 每个节点都归到自己的 depth 列（同 depth 同 X）
+    const colX = { 0: pos.c.x, 1: pos.a1.x, 2: pos.b1.x };
+    const sameCol = pos.a2.x === colX[1] && pos.b2.x === colX[2] && pos.b3.x === colX[2];
+    if (!sameCol) { say('  FAIL 同 depth 的节点没有落在同一列 X'); ok = false; }
+    else say('  OK   同 depth 落同一列');
+
+    // 37.2 时间轴：左=老（depth 大）、右=新（depth 0）
+    if (!(colX[2] < colX[1] && colX[1] < colX[0])) {
+        say('  FAIL 时间轴方向反了：X(d2)=' + colX[2] + ' X(d1)=' + colX[1] + ' X(d0)=' + colX[0]
+            + '（应 X(d2) < X(d1) < X(d0)）'); ok = false;
+    } else say('  OK   左老右新：depth 2 在左、depth 0 在右');
+
+    // 37.3 同列垂直不重叠（Y 间距 >= nodeH + rowGap）
+    const nodeH = (typeof GRAPH_CONFIG !== 'undefined' && GRAPH_CONFIG.nodeHeight) || 32;
+    const rowGap = (typeof GRAPH_CONFIG !== 'undefined' && GRAPH_CONFIG.layerRowGap) || 14;
+    const ys = [pos.b1.y, pos.b2.y, pos.b3.y].sort((p, q) => p - q);
+    let overlap = false;
+    for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] < nodeH + rowGap) overlap = true;
+    if (overlap) { say('  FAIL depth 2 列的三个节点垂直重叠了'); ok = false; }
+    else say('  OK   同列垂直不重叠');
+
+    // 37.4 确定性：同一输入跑两遍结果逐位一致
+    const r2 = ex.computeLayeredLayout({ nodes: nodes });
+    const same = r.positions.length === r2.positions.length
+        && r.positions.every((pp, i) => pp.x === r2.positions[i].x && pp.y === r2.positions[i].y
+            && pp.id === r2.positions[i].id);
+    if (!same) { say('  FAIL 同一输入两次结果不一致（布局不应该是随机的）'); ok = false; }
+    else say('  OK   确定性：两次结果逐位一致');
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -5010,6 +5059,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkDegreeScale)
     .then(checkAISettings)
     .then(checkEtymologyTree)
+    .then(checkGraphLayers)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

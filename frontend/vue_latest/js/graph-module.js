@@ -820,6 +820,87 @@ window.createGraphModule = function(ctx) {
             };
         };
 
+        // ===== V11.99+（C 第一刀）：分层布局 —— depth 当「时间轴」 =====
+        //
+        // 词源边方向是「现代 → 祖先」（depth 越大越老），力导向（cose）把这条方向揉掉了，
+        // 用户读不出「谁来自谁」。所以非星形图改成**确定性分层**：每个 depth 一列，
+        // 左 = 老（depth 大，PIE 重建形）、右 = 新（depth 0，中心词）；同列节点垂直堆叠、居中。
+        //
+        // 为什么不用 cytoscape 自带的 breadthfirst：它一样是黑盒、无头测不了「列对不对、
+        // 重不重叠」，而本项目「布局判定必须能复算」（见 computeRingLayout 的教训）。纯几何，
+        // 无头可直接调它断言「每个节点落在自己 depth 的列、同列不重叠」。
+        var computeLayeredLayout = function(spec) {
+            spec = spec || {};
+            var nodes = spec.nodes || [];
+            var colGap = (typeof spec.colGap === 'number') ? spec.colGap : GRAPH_CONFIG.layerColGap;
+            var rowGap = (typeof spec.rowGap === 'number') ? spec.rowGap : GRAPH_CONFIG.layerRowGap;
+            var nodeH = (typeof spec.nodeHeight === 'number') ? spec.nodeHeight : GRAPH_CONFIG.nodeHeight;
+
+            var byDepth = {};
+            var maxDepth = 0;
+            for (var i = 0; i < nodes.length; i++) {
+                var d = nodes[i].depth || 0;
+                if (d > maxDepth) maxDepth = d;
+                (byDepth[d] = byDepth[d] || []).push(nodes[i]);
+            }
+
+            // 每列宽 = 该列最宽节点
+            var colW = {};
+            for (var d = 0; d <= maxDepth; d++) {
+                var w = 0;
+                var col = byDepth[d] || [];
+                for (var j = 0; j < col.length; j++) {
+                    if ((col[j].width || 0) > w) w = col[j].width;
+                }
+                colW[d] = w;
+            }
+
+            // 时间轴：左老右新。先算总宽，再从右往左放列。
+            var totalW = 0;
+            for (var d = 0; d <= maxDepth; d++) totalW += colW[d] + colGap;
+            totalW -= colGap;
+            var colLeft = {};
+            var xCursor = totalW;
+            for (var d = 0; d <= maxDepth; d++) {
+                colLeft[d] = xCursor - colW[d];
+                xCursor = colLeft[d] - colGap;
+            }
+
+            var positions = [];
+            var maxH = 0;
+            for (var d = 0; d <= maxDepth; d++) {
+                var col = byDepth[d] || [];
+                var colH = col.length ? (col.length - 1) * (nodeH + rowGap) + nodeH : 0;
+                var y0 = -colH / 2;
+                for (var j = 0; j < col.length; j++) {
+                    positions.push({ id: col[j].id, x: colLeft[d], y: y0 + j * (nodeH + rowGap) });
+                }
+                if (colH > maxH) maxH = colH;
+            }
+
+            return { positions: positions, width: totalW, height: maxH };
+        };
+
+        // 把 computeLayeredLayout 的坐标落到图上，并 fit。
+        var applyLayeredLayout = function() {
+            if (!ctx.cy) return false;
+            var specNodes = [];
+            ctx.cy.nodes().forEach(function(n) {
+                specNodes.push({ id: n.id(), depth: n.data('depth') || 0, width: n.width() });
+            });
+            var res = computeLayeredLayout({ nodes: specNodes });
+            var posMap = {};
+            for (var i = 0; i < res.positions.length; i++) {
+                posMap[res.positions[i].id] = res.positions[i];
+            }
+            ctx.cy.nodes().forEach(function(n) {
+                var p = posMap[n.id()];
+                if (p) n.position({ x: p.x, y: p.y });
+            });
+            ctx.cy.fit(ctx.cy.elements(), GRAPH_CONFIG.layoutPadding);
+            return true;
+        };
+
         // 星形图判定：必须恰好一个 type=center，且其它每个节点都只连到它（度 1、邻居就是它）。
         // 展开过第二层、或过滤后出现孤立点 → 不是星形，交回 cose（那条路径没被这次改动碰过）。
         var starHubId = function() {
@@ -892,6 +973,10 @@ window.createGraphModule = function(ctx) {
             var hubId = starHubId();
             if (hubId && applyStarRingLayout(hubId)) return;
 
+            // V11.99+（C 第一刀）：非星形图走分层布局（depth = 时间轴，左老右新），
+            // 不再交给力导向 —— 力导向把「谁来自谁」的方向揉掉了。
+            if (applyLayeredLayout()) return;
+
             var layout = ctx.cy.layout({
                 name: 'cose',
                 padding: GRAPH_CONFIG.layoutPadding,
@@ -917,49 +1002,27 @@ window.createGraphModule = function(ctx) {
             ctx.cy.nodes().style('display', 'element');
             if (ctx.graphStats) ctx.graphStats.ringHidden = 0;
 
-            // 记录所有已有节点的位置（布局前）
-            var oldPositions = {};
-            ctx.cy.nodes().forEach(function(node) {
-                oldPositions[node.id()] = {
-                    x: node.position().x,
-                    y: node.position().y
-                };
-            });
+            // V11.99+（C）：展开后非星形 → 也走分层布局（确定性、一致的方向感），
+            // 不再用 cose + 恢复旧坐标那套 —— 分层布局本身是确定性的，整图重排不漂。
+            if (applyLayeredLayout()) return;
 
-            // 运行布局（参数更温和，避免大幅移动）
+            // 兜底：万一分层布局没成（例如 cy 不存在），退回 cose。
             var layout = ctx.cy.layout({
                 name: 'cose',
                 padding: GRAPH_CONFIG.layoutPadding,
-                idealEdgeLength: 100,              // 新节点边更短，靠近父节点
-                nodeRepulsion: 6000,               // 斥力适中
-                gravity: 0.03,                      // 重力很弱，不影响旧节点
+                idealEdgeLength: 100,
+                nodeRepulsion: 6000,
+                gravity: 0.03,
                 animate: true,
                 animationDuration: 500,
                 randomize: false,
-                fit: false,                          // 不自动fit，保持当前视图
+                fit: false,
                 componentSpacing: 80,
-                nodeOverlap: 30,                     // 重叠惩罚大
+                nodeOverlap: 30,
                 edgeElasticity: 60,
                 nestingFactor: 5,
-                numIter: 500                         // 迭代次数适中
+                numIter: 500
             });
-
-            layout.on('layoutstop', function() {
-                // 布局完成后，恢复旧节点的位置
-                ctx.cy.nodes().forEach(function(node) {
-                    if (oldPositions[node.id()]) {
-                        node.position(oldPositions[node.id()]);
-                    }
-                });
-
-                // 对所有节点运行完整碰撞检测，避免重叠（层数多了也能弹开）
-                setTimeout(function() {
-                    if (physicsEnabled.value) {
-                        runCollisionFull();
-                    }
-                }, 100);
-            });
-
             layout.run();
         };
         var runCollisionLight = function() {
@@ -1707,6 +1770,7 @@ window.createGraphModule = function(ctx) {
         expandNode: expandNode,
         runLayout: runLayout,
         computeRingLayout: computeRingLayout,
+        computeLayeredLayout: computeLayeredLayout,
         starHubId: starHubId,
         runIncrementalLayout: runIncrementalLayout,
         runCollisionLight: runCollisionLight,

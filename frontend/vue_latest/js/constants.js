@@ -20,7 +20,9 @@ var GRAPH_CONFIG = {
     ringInset: 0.08,       // V11.48 椭圆环半径按容器尺寸的比例内缩（按比例才能保持长宽比）
     idealEdgeLength: 120,   // 边的理想长度
     nodeRepulsion: 8000,    // 节点斥力
-    gravity: 0.08           // 重力
+    gravity: 0.08,          // 重力
+    layerColGap: 28,        // V11.99+ 分层布局：相邻「时代列」之间至少留这么多像素
+    layerRowGap: 14         // V11.99+ 分层布局：同列相邻节点之间至少留这么多像素
 };
 
 var NODE_COLORS = {
