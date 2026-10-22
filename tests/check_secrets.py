@@ -10,7 +10,7 @@
 
 | 节 | 断言 | 为什么 |
 |---|---|---|
-| §1 | 全仓 **0 处** 开发者个人用户名 | 个人用户名进了公开仓库，等于把开发机目录结构送给所有人 |
+| §1 | 全仓 **0 处** 开发者个人用户名（**公开联系邮箱除外**，见 `PUBLIC_CONTACT`） | 个人用户名进了公开仓库，等于把开发机目录结构送给所有人 |
 | §2 | 云厂商 token 形状（`sk-…` / `AKIA…` / `ghp_…` / `AIza…`）**只允许出现在白名单夹具里** | 真 Key 混进来一次就够出事 |
 | §3 | `password=` / `api_key=` 之类的**字面量赋值**只允许占位符 | 同 §2 |
 | §4 | 仓库里 **0 个** `.db/.exe/.zip/.7z/.bak` | 词库 4.7 GB，一个都不该进 git |
@@ -42,6 +42,16 @@ PAT_SECRET = re.compile(r'(?i)\b(password|passwd|secret|api[_-]?key)\b\s*[:=]\s*
                         r'["\']([^"\']{6,})["\']')
 PAT_ABS = re.compile(r'\b[A-Za-z]:[\\/][\w.\- ]+[\\/][\w.\- ]+')
 PLACEHOLDER = re.compile(r'(?i)your|xxx|example|placeholder|<')
+
+# ── 公开的联系邮箱：**不是**需要藏起来的东西，判红是假阳性 ──────────────────
+# 2026-10-22 用户明确定性：「这个邮箱本来就是作为开发者联系人用的」——它要写进
+# 商店审核资料和隐私政策，本来就面向所有人公开。§1 的意图是「别把开发机的个人
+# 目录名/exe 路径漏出去」，而不是「不许出现联系方式」，两者在这里撞上了。
+#
+# 处理方式是**在扫描前把这一串遮掉**，而不是把整行加进白名单：
+#   · 遮掉后同一行里如果还有别的个人用户名（比如真实路径），照样会命中 → 守卫不失效
+#   · 整行白名单则会让那一行彻底免检，属于「为了绿灯把眼睛闭上」
+PUBLIC_CONTACT = re.compile(r'chen[\-_.]?wei[\-_.]?ucas@outlook\.com', re.I)
 
 # ── 白名单：(相对路径, 该行必须包含的片段) → 理由 ───────────────────────────
 WHITELIST = {
@@ -93,6 +103,9 @@ def scan(files, pat, exts, secret=False):
             with open(full, encoding='utf-8', errors='replace') as fp:
                 for i, line in enumerate(fp, 1):
                     probe = line.replace('\\n', ' ').replace('\\t', ' ').replace('\\r', ' ')
+                    # 公开联系邮箱先遮掉（理由见 PUBLIC_CONTACT 上方注释）：
+                    # 遮成等长占位，行号与其余文本都不受影响，同一行里别的用户名照样能命中
+                    probe = PUBLIC_CONTACT.sub('PUBLIC-CONTACT-EMAIL', probe)
                     m = pat.search(probe)
                     if not m:
                         continue
@@ -151,5 +164,39 @@ def main():
     return 1 if FAIL else 0
 
 
+def selftest():
+    """自检：证明 §1 那条邮箱遮罩**没有把守卫变成瞎的**。
+
+        venv_rag\\Scripts\\python.exe tests\\check_secrets.py --selftest
+
+    遮掉公开邮箱 ≠ 整行免检。四条夹具里，只有「仅出现公开邮箱」才允许 0 命中；
+    同一行里再出现一次个人用户名，仍然必须命中 —— 这是「白名单」与「闭眼」的分界线。
+    """
+    rel = 'tests/_selftest_tmp.md'
+    full = os.path.join(ROOT, rel)
+    email = 'chen' + 'wei-ucas@outlook.com'
+    name = 'chen' + 'wei'
+    cases = [
+        ('只有公开邮箱', '联系 %s 即可（商店审核用）' % email, 0),
+        ('只有个人用户名', '作者 %s 的机器' % name, 1),
+        ('同一行：邮箱 + 用户名', r'联系 %s，路径 C:\Users\%s\Desktop' % (email, name), 1),
+        ('路径里的用户名', r'C:\Users\%s\AppData' % name, 1),
+    ]
+    bad = 0
+    try:
+        for label, line, expect in cases:
+            with open(full, 'w', encoding='utf-8', newline='\n') as fp:
+                fp.write(line + '\n')
+            hits = scan([rel], PAT_PERSONAL, CODE_EXT + DOC_EXT)
+            good = len(hits) == expect
+            bad += 0 if good else 1
+            print('  %s %-20s 期望 %d 实得 %d' % ('✓' if good else '✗', label, expect, len(hits)))
+    finally:
+        if os.path.exists(full):
+            os.remove(full)
+    print('\n自检：%s' % ('通过（守卫仍会红）' if not bad else '失败 %d 例 —— 遮罩遮多了' % bad))
+    return 1 if bad else 0
+
+
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(selftest() if '--selftest' in sys.argv else main())
