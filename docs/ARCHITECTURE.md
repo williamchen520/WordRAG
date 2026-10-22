@@ -14,8 +14,8 @@
 ## 1. 基本盘
 
 - **规模**：约 **11.04 万行**（frontend 20,535 = js 11,282 + css 6,275 + html 2,978 /
-  data_processing 12,114 / web_service 16,795 / tests 59,361 / morpheme_processing 1,954 /
-  tools 656 = **111,415**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  data_processing 12,114 / web_service 16,795 / tests 59,381 / morpheme_processing 1,954 /
+  tools 656 = **111,435**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
   （2026-10-22 V11.96 实测：**111,415** —— +404：`web_service` **+82**（`variant_slot_stats` / `_render_variant_slots`）、`tests` **+322**（`check_morph_rules` / `_falsify_morph_rules`））
   （2026-10-22 V11.95 实测：**111,011** —— +527：`web_service` **+75**（`looks_runaway` 与两道闸）、`tests` **+452**（`check_tm_runaway` / `_falsify_tm_runaway` / `purge_tm_runaway`））
   （2026-10-22 V11.94 实测：**110,437** —— 只加 favicon：`index.html` **+7 行**，其余 0）

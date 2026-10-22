@@ -254,6 +254,26 @@ for tag, path, pattern, norm, label in ANCHORS:
 ok(len(doc_src[MSIXDOC]) > 0 and '<' not in (doc_src[MSIXDOC].split('\n')[0] or ''),
    '§2.5 MSIX 文档标题能读出行首（H1 没被写坏）')
 
+# ─────────────────────────────────────────── §2.6 用户文档里的「产物指针」
+# V11.96 加的：**一天里漂移了两次**。11.94 / 11.95 / 11.96 升完号，
+# `INSTALL_AND_USAGE.md` 与 `MSIX_INSTALL_WALKTHROUGH.md` 仍写着
+# `Setup-11.94.0.0.exe` / `..._11.94.0.0_x64-withdata.msix`，而 `_out` 里那几个文件
+# 早被移进 `_work/superseded-*` 了 —— 用户照文档找文件会扑空，
+# 而这两份恰恰是**给不懂命令行的人看的**（他们没法自己猜「大概是新版本吧」）。
+#
+# 只查**版本号一致性**，不查文件是否存在：`_out` 不在 git 里，新克隆的仓库上
+# 「产物不存在」是正常态（存在性由 `check_msix` 负责，它有自己的跳过规则）。
+USER_DOCS = [os.path.join(ROOT, 'docs', 'INSTALL_AND_USAGE.md'),
+             os.path.join(ROOT, 'docs', 'MSIX_INSTALL_WALKTHROUGH.md')]
+ART_PATTERNS = [re.compile(r'Setup-(\d+\.\d+)\.0\.0'),
+                re.compile(r'_(\d+\.\d+)\.0\.0_x64')]
+for _p in USER_DOCS:
+    _text = read(_p)
+    _found = sorted({v for _pat in ART_PATTERNS for v in _pat.findall(_text)})
+    ok(bool(_found) and all('V' + _v == APP for _v in _found),
+       '§2.6 %s 里的产物文件名版本 = %s（文档写的是 %s）'
+       % (os.path.basename(_p), APP, _found or '没找到任何产物文件名'))
+
 # ══════════════════════════════════════════════════════════════ §3 版本历史结构
 sect('§3 版本历史：本章节存在，且「三个数」是当场上算的，不是抄的')
 
