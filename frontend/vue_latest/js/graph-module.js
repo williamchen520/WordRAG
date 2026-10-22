@@ -549,6 +549,7 @@ window.createGraphModule = function(ctx) {
             ctx.cy.elements().remove();
             ctx.expandedNodeSet.clear();
             ctx.nodeDepthMap = {};
+            resetVariants();
             ctx.currentCenterWord = word;
 
             // 添加中心词节点
@@ -589,13 +590,42 @@ window.createGraphModule = function(ctx) {
             updateDisplayDepth();
             updateEdgeStyle();
         };
+        // V11.100+（D 同形归一）：key → 规范节点 id；id → 该节点收录的全部写法。
+        // 只归一书写的差异（附标 / 希腊转写），不做语言学判断（见 utils.js variantKey 的说明）。
+        var variantKeyMap = {};
+        var nodeVariants = {};
+        var resetVariants = function() {
+            variantKeyMap = {};
+            nodeVariants = {};
+        };
+        var mergeVariantInto = function(canonId, label) {
+            var list = nodeVariants[canonId];
+            if (!list) { list = nodeVariants[canonId] = [canonId]; }
+            if (list.indexOf(label) !== -1) return;
+            list.push(label);
+            var ele = ctx.cy && ctx.cy.getElementById(canonId);
+            if (ele && ele.length > 0) {
+                // 角标：主写法 +N（N = 另外收录的写法数）
+                ele.data('label', canonId + ' +' + (list.length - 1));
+                ele.data('variants', list.slice());
+            }
+        };
+
         var addGraphNode = function(id, label, type, depth) {
-            if (!ctx.cy) return;
+            if (!ctx.cy) return false;
             if (ctx.cy.getElementById(id).length > 0) return false;
 
             // 三级熔断：全局节点数限制
             if (ctx.cy.nodes().length >= GRAPH_CONFIG.maxTotalNodes) {
                 console.warn('已达到全局节点上限 ' + GRAPH_CONFIG.maxTotalNodes);
+                return false;
+            }
+
+            // 同形归一：键已存在 → 不新建，只把写法记到规范节点上（中心词例外，它必须保留自己的 id）
+            var key = variantKey(label);
+            var canon = variantKeyMap[key];
+            if (type !== 'center' && canon && canon !== id && ctx.cy.getElementById(canon).length > 0) {
+                mergeVariantInto(canon, label);
                 return false;
             }
 
@@ -609,19 +639,29 @@ window.createGraphModule = function(ctx) {
                 }
             });
             ctx.nodeDepthMap[id] = depth;
+            variantKeyMap[key] = id;
+            nodeVariants[id] = [label];
             return true;
+        };
+        // 同形归一：把端点解析到规范节点 id（源/目标都可能是某个变体）
+        var resolveVariant = function(label) {
+            var canon = variantKeyMap[variantKey(label)];
+            return (canon && ctx.cy && ctx.cy.getElementById(canon).length > 0) ? canon : label;
         };
         var addGraphEdge = function(source, target, relation) {
             if (!ctx.cy) return;
-            var edgeId = source + '->' + target;
+            var s = resolveVariant(source);
+            var t = resolveVariant(target);
+            if (s === t) return;                       // 合并后成了自环 → 不画（否则一根从节点指向自己的线）
+            var edgeId = s + '->' + t;
             if (ctx.cy.getElementById(edgeId).length > 0) return;
 
             ctx.cy.add({
                 group: 'edges',
                 data: {
                     id: edgeId,
-                    source: source,
-                    target: target,
+                    source: s,
+                    target: t,
                     relation: relation
                 }
             });
@@ -1389,6 +1429,7 @@ window.createGraphModule = function(ctx) {
             ctx.cy.elements().remove();
             ctx.expandedNodeSet.clear();
             ctx.nodeDepthMap = {};
+            resetVariants();
             graphReady.value = false;
             ctx.graphStats.nodes = 0;
             ctx.graphStats.edges = 0;
@@ -1444,6 +1485,7 @@ window.createGraphModule = function(ctx) {
                     ctx.cy.elements().remove();
                     ctx.expandedNodeSet.clear();
                     ctx.nodeDepthMap = {};
+                    resetVariants();
 
                     var nodeCount = 0;
                     var edgeCount = 0;

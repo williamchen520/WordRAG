@@ -53,6 +53,31 @@
             return (EDGE_GROUP_COLORS && EDGE_GROUP_COLORS[typeGroup(type)]) || EDGE_COLORS.default;
         };
 
+        // V11.100+（D 同形归一）：把一个词形归一到「书写键」—— 只抹平**同一个词形的书写差异**：
+        // 附标（βίος / βῐ́ος）与希腊字母的拉丁转写（λόγος / logos）。
+        // ⚠️ **不做语言学判断**：保留 `*` 前缀（重建形 ≠ 实际词形）、`-` 前缀（词缀 ≠ 词）；
+        //    也**不合并** `-logy` / `-logia`（那是不同语言的不同词形，数据里没有「同一词源 id」，
+        //    硬合就是编事实 —— 见 AGENTS 铁律「AI 只组织语言、不产生事实」）。
+        var GREEK_TO_LATIN = {
+            'α': 'a', 'β': 'b', 'γ': 'g', 'δ': 'd', 'ε': 'e', 'ζ': 'z', 'η': 'e',
+            'θ': 'th', 'ι': 'i', 'κ': 'k', 'λ': 'l', 'μ': 'm', 'ν': 'n', 'ξ': 'x',
+            'ο': 'o', 'π': 'p', 'ρ': 'r', 'σ': 's', 'ς': 's', 'τ': 't', 'υ': 'u',
+            'φ': 'ph', 'χ': 'ch', 'ψ': 'ps', 'ω': 'o'
+        };
+
+        var variantKey = function(label) {
+            var s = String(label == null ? '' : label);
+            if (s.normalize) s = s.normalize('NFD');   // 拆出组合附标
+            s = s.replace(/\p{M}/gu, '');              // 去掉所有组合记号（重音/长短/呼吸符）
+            s = s.toLowerCase();
+            var out = '';
+            for (var i = 0; i < s.length; i++) {
+                var ch = s.charAt(i);
+                out += (GREEK_TO_LATIN[ch] || ch);
+            }
+            return out;
+        };
+
         var getNodeWidth = function(label) {
             if (!label) return GRAPH_CONFIG.nodeMinWidth;
             var charCount = label.length;
