@@ -2,7 +2,7 @@
 
 > 项目名称：词源智能 RAG（Etymology Intelligent RAG）
 > 大版本：V11
-> 最新版本：V11.93
+> 最新版本：V11.94
 > 技术栈：Python + Flask + SQLite + Cytoscape.js + Ollama
 
 ---
@@ -4222,6 +4222,29 @@ V11.82 与 V11.83 后端都真改了：新增 `watermark.py` / `dbkey.py` / `ope
 把 `api.js` / `constants.js` / `utils.js` 三个库文件也算成模块（会打印「26 个模块 + app.js」）；
 现在按内容数 `window.createXxxModule =`，实测 **23 个模块 + app.js + 3 个库文件 = 27**，
 与 README 的表述一致。
+
+---
+
+### 🧾 V11.94 - 网页加 favicon（无窗口启动器唯一能被看见的地方）
+
+**改的是什么**
+
+- `frontend/vue_latest/index.html` → 三条 `<link>`：`img/engnet-icon.svg`（**矢量**，任意 DPI 都锐）、
+  `favicon.ico`（`sizes="any"`，7 帧 16…256，其中 16/24 用深一档 `#2E6FD0`）、`apple-touch-icon`（180）
+- 新增 `frontend/vue_latest/favicon.ico`（372,526 B）、`img/engnet-icon.svg` 794 B、
+  `img/engnet-192.png`、`img/engnet-512.png`、`img/apple-touch-icon-180.png`
+
+**为什么这件事不能省**
+
+`EtymologyRAG.exe` 是 `console=False` 的**无窗口启动器**：起来拉起浏览器后自己隐到后台。
+没有窗口的进程**不占任务栏**，所以用户点桌面图标之后，任务栏里那个图标其实是**浏览器标签页**——
+标签页图标就是 favicon。没有 favicon 的页面显示空白占位，等于「桌面图标做得再好看，
+用户点开第一眼看到的是个空白方框」。
+
+**没有改 spec，也没有改服务端**：`DATAS` 是 `frontend/vue_latest` **整目录**白名单，新文件自动进包；
+Flask 的 `static_folder` 已指向该目录且 `static_url_path=''`，`/favicon.ico` 直接可服。
+
+**两套号第十次分开**：`APP_VERSION` = **V11.94**、`API_VERSION` 仍为 **V11.92**（`web_service/` 一行未改）。
 
 ---
 
@@ -8827,7 +8850,7 @@ V11.48 只改前端，所以 API 号**跳过 V11.48**，不是漏号），`APP_V
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -oE 'V11\.[0-9]+' | sort -u | wc -l`
   - 若换成「**含 V11 的 `###` 标题行数**」则是 **89 行**：
     `grep -E '^### ' docs/VERSION_HISTORY.md | grep -c 'V11'`
-  > 本版（V11.93）三个数 **158 / 94 / 95**，都是刚跑出来的；V11.91 当时是 **156 / 92 / 93**；V11.90 当时是 **155 / 91 / 92**；V11.89 当时是 **154 / 90 / 91**；V11.88 当时是 **153 / 89 / 90**；V11.87 当时是 **152 / 88 / 89**，V11.86 当时是 **151 / 87 / 88**，V11.85 当时是 **150 / 86 / 87**，V11.84 当时是 **149 / 85 / 86**，
+  > 本版（V11.94）三个数 **159 / 95 / 96**，都是刚跑出来的；V11.91 当时是 **156 / 92 / 93**；V11.90 当时是 **155 / 91 / 92**；V11.89 当时是 **154 / 90 / 91**；V11.88 当时是 **153 / 89 / 90**；V11.87 当时是 **152 / 88 / 89**，V11.86 当时是 **151 / 87 / 88**，V11.85 当时是 **150 / 86 / 87**，V11.84 当时是 **149 / 85 / 86**，
   > V11.83 当时是 **148 / 84 / 85**，
   > V11.81 当时是 **146 / 82 / 83**，
   > V11.80 当时是 **145 / 81 / 82**，

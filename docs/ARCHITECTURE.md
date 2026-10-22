@@ -13,9 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **11.04 万行**（frontend 20,530 = js 11,282 + css 6,275 + html 2,971 /
-  data_processing 12,114 / web_service 16,638 / tests 58,510 / morpheme_processing 1,954 /
-  tools 656 = **110,430**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+- **规模**：约 **11.04 万行**（frontend 20,535 = js 11,282 + css 6,275 + html 2,978 /
+  data_processing 12,114 / web_service 16,638 / tests 58,540 / morpheme_processing 1,954 /
+  tools 656 = **110,437**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-22 V11.94 实测：**110,437** —— 只加 favicon：`index.html` **+7 行**，其余 0）
   （2026-10-22 V11.93 实测：**110,400 不变** —— 只改品牌名与网页 `<title>`，代码行数 0 变化）
   （2026-10-22 V11.92 实测，含「词库包落点改造」**+296**：`tests` **+296** —— `measure_data_landing.py` **233 行**（把 `.iss` 的 `[Code]` 原样抽出来，塞进 1 KB 探针安装包，用 Inno 运行时真跑四个场景）+ `check_data_pack.py` **+45**（§2 从「路径字符串展开」改成「两个分支都必须落在候选表里」、§3.9 的 AppId 对账）+ `_falsify_data_pack.py` **+18**（变异 12 → 15）；`build/windows/etymology_rag_data.iss` 在 `build/` 口径外，不计入）
   （2026-10-22 V11.92 实测；**V11.92 共 +27**：`web_service` **+2**（`consent.py` 的 `DOC_VERSION` 与两行注释）、前端 **+25**（`consent-module.js` 的 `SECTIONS` 从 6 段扩成 8 段），`tests` 一行未改 —— **这一版没有新代码路径，只换了文案与两套号**）
@@ -1273,7 +1274,7 @@ sqlite3.connect('file:data/cmudict.db?mode=ro', uri=True)
    换成本地固定副本 `frontend/vue_latest/vendor/`）→ `APP_VERSION` = V11.80，
    `API_VERSION` 仍停在 **V11.78**。这是两套号**第五次分开**
    （前四次是 V11.46 / V11.48 / V11.67 / V11.79）。
-**最新一次是 V11.93（自 V11.19 起第五十六次）**：`APP_VERSION` = V11.93、`API_VERSION` 仍停在 **V11.92**（两套号**第九次分开**，`web_service/` 一行未改）—— **品牌更名 EngNet + 新图标**（四叶徽记 7 帧 16…256）：只改**用户可见名**（`display_name` / `MyAppName` / 网页 `<title>` / `app.ico`），**包身份 `EtymologyRAG.Desktop` 与数据目录 `%LOCALAPPDATA%\EtymologyRAG` 一个没动**（改名连带改路径 = 改名即丢数据）。上一版 V11.92（第五十五次）：**首启免责声明升 v1.1** —— 正文 6 段 → 8 段（AGPL 单列一段并明写「可逐行核对」；商店版的「省事」三件事补上**自动更新**；在线 AI 明确「请求由你的电脑直连你填的服务商，我们看不到也不保存」；数据段补具体路径 `%LOCALAPPDATA%\EtymologyRAG` 与「卸载会连数据一起删」；参考段把责任边界落到用途上 ——「不是考试答案 / 翻译定稿 / 医疗法律金融依据」）。`DOC_VERSION` 1.0 → 1.1：判据是 `accepted is True` **且**版本相同，所以**所有老用户会再弹一次**（故意的，不替老用户点头）。五个字面量保留（开源地址 / 一键安装 / 一对一技术支持 / API Key + 费用 / AGPL-3.0），由 `check_consent_gate.js` §10.1–§10.5 钉住。`APP_VERSION` = `API_VERSION` = V11.92（**第五十五次同步** —— `consent.py` 属于 `web_service/`，`/api/app/firstrun` 下发的 `doc_version` 取值跟着变了）。
+**最新一次是 V11.94（自 V11.19 起第五十七次）**：`APP_VERSION` = V11.94、`API_VERSION` 仍停在 **V11.92**（两套号**第十次分开**，`web_service/` 一行未改）—— **网页加 favicon**（`index.html` 三条 `<link>`；`favicon.ico` 7 帧 16…256、`img/engnet-icon.svg` 矢量、apple-touch 180）：**无窗口启动器不占任务栏**，用户看到的那个图标就是标签页图标，没有它 = 空白方框；上一版 V11.93（第五十六次）：**品牌更名 EngNet + 新图标**（四叶徽记 7 帧 16…256）：只改**用户可见名**（`display_name` / `MyAppName` / 网页 `<title>` / `app.ico`），**包身份 `EtymologyRAG.Desktop` 与数据目录 `%LOCALAPPDATA%\EtymologyRAG` 一个没动**（改名连带改路径 = 改名即丢数据）。上一版 V11.92（第五十五次）：**首启免责声明升 v1.1** —— 正文 6 段 → 8 段（AGPL 单列一段并明写「可逐行核对」；商店版的「省事」三件事补上**自动更新**；在线 AI 明确「请求由你的电脑直连你填的服务商，我们看不到也不保存」；数据段补具体路径 `%LOCALAPPDATA%\EtymologyRAG` 与「卸载会连数据一起删」；参考段把责任边界落到用途上 ——「不是考试答案 / 翻译定稿 / 医疗法律金融依据」）。`DOC_VERSION` 1.0 → 1.1：判据是 `accepted is True` **且**版本相同，所以**所有老用户会再弹一次**（故意的，不替老用户点头）。五个字面量保留（开源地址 / 一键安装 / 一对一技术支持 / API Key + 费用 / AGPL-3.0），由 `check_consent_gate.js` §10.1–§10.5 钉住。`APP_VERSION` = `API_VERSION` = V11.92（**第五十五次同步** —— `consent.py` 属于 `web_service/`，`/api/app/firstrun` 下发的 `doc_version` 取值跟着变了）。
    那一次是 V11.91（第五十四次）：**词库进 MSIX** —— `build/windows/make_msix.py` 新增 `--with-data` / `--data-dir`，进包清单只认 `data/DATA_VERSION.json`（9 个库 + 清单自身），落点 `<程序目录>\data`（与 exe 同层，`launcher` 候选 0 正好命中），同卷硬链接、跨卷复制；`precheck` 按声明分档（词库单文件上限 8 GiB / 程序文件 1 GiB），`verify_package` 改流式读（`zf.read` 4.534 GiB 会撑爆内存）。实测 4.570 GiB → 891.6 MiB（5.25:1 / 167 s），**4 GiB 单文件墙不存在**（`makeappx` 直接收下 4.234 GiB 的 `vocabulary.db`）。`APP_VERSION` = V11.91、`API_VERSION` 仍停在 **V11.90**（两套号第八次分开 —— `web_service/launcher.py` 只改注释，HTTP 接口没动）。
    那一次是 V11.90（第五十三次）：`sources` 从「每源一行」改成「每源全部条目列表」—— 旧写法 `result['sources'][source] = metadata` 是**赋值不是追加**，同源多行互相覆盖，实测挡住 **144,884 行（6.09%）**（`bank` 13 行只有 4 行读得到）；新形状配了四条不变量（行数守恒 / 与 `entries` 同源 / 不串源 / 值必须是列表），由 `check_word_payload.py` §6 独立复算。两套号同步到 V11.90。⚠️ 这是一次**有意的破坏性变更**（对象 → 列表），仓库内 0 个读者。
    上一次（V11.89）也没有递增：`web_service/` 一行未动（只动 `data_processing/`、词库与 `tests/`）→ `APP_VERSION` = V11.89，`API_VERSION` 仍停在 **V11.87**。这是两套号**第七次分开**（前六次是 V11.46 / V11.48 / V11.67 / V11.79 / V11.80 / V11.88）。
