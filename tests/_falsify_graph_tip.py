@@ -2,12 +2,14 @@
 # -*- coding: utf-8 -*-
 """_falsify_graph_tip.py —— 假绿检验：证明 check_graph_tip.js 会红。"""
 import os
+import shutil
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARD = os.path.join(ROOT, 'tests', 'check_graph_tip.js')
-NODE = r'C:\Users\chenwei\.workbuddy\binaries\node\versions\22.22.2-6\node.exe'
+# V11.103 补：不硬编码 Node 绝对路径（那会把个人用户名写进仓库，check_secrets §1 判红）。
+NODE = os.environ.get('NODE_BIN') or shutil.which('node') or 'node'
 UTILS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'utils.js')
 
 

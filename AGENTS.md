@@ -9,8 +9,8 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 11.35 万行（113,457），模块化单体**（不要因为规模考虑微服务）。
-（2026-10-22 V11.103 实测：**113,457** —— +79：`tests` **+75**（`_falsify_graph_center.py`；Node 侧 `check_graph_center.js` 在行数口径外）、前端 **+4**）
+**约 11.35 万行（113,467），模块化单体**（不要因为规模考虑微服务）。
+（2026-10-22 V11.103 实测：**113,457** —— +79：`tests` **+75**（`_falsify_graph_center.py`；Node 侧 `check_graph_center.js` 在行数口径外）、前端 **+4**）（同日补 +10：5 个 `_falsify_graph_*.py` 去掉硬编码 Node 绝对路径 —— 那会把个人用户名写进仓库，`check_secrets` §1 判红）
 （2026-10-22 V11.102 实测：**113,378** —— +134：`tests` **+76**（`_falsify_graph_tip.py`；Node 侧 `check_graph_tip.js` 在行数口径外）、前端 **+58**（`utils.js` **+37** / `graph-module.js` **+21** 净 / `style.css` **+28**））
 （2026-10-22 V11.101 实测：**113,244** —— +148：`tests` **+81**（`_falsify_graph_variants.py`；Node 侧 `check_graph_variants.js` 在行数口径外）、前端 **+67**（`utils.js` **+25** `variantKey` / `graph-module.js` **+42** 去重收口））
 （2026-10-22 V11.100 实测：**113,096** —— +136：`tests` **+70**（`_falsify_graph_layers.py`；无头第 37 节在行数口径外）、前端 **+66**（`graph-module.js` **+64** 分层布局 / `constants.js` **+2** 层距配置））
