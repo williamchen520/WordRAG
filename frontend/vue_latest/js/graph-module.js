@@ -28,17 +28,10 @@ window.createGraphModule = function(ctx) {
     // 样式在 css/style.css 的 `.cy-tooltip`（position:absolute + pointer-events:none）。
     var tooltipEl = null;
 
-    // 悬停提示的文案。节点与边各一条 —— 原来是两份写死在样式表里的 `'tooltip'` 属性
-    // （cytoscape 不认，从没生效）；V11.31 起只有这一份实现，由悬停事件调用。
+    // 悬停提示的内容（V11.101+：结构化卡片，实现见 utils.js 的 buildHoverTipHtml）。
+    // 节点与边共用这一份，由悬停事件调用；返回 HTML（标签已转义）。
     var buildHoverTip = function(ele) {
-        if (ele.isNode && ele.isNode()) {
-            var type = ele.data('type') || 'default';
-            var depth = ele.data('depth') || 0;
-            return '单词: ' + ele.data('label') + '\n类型: ' + ctx.relationTypeName(type)
-                + '\n深度: 第' + depth + '层';
-        }
-        var rel = ele.data('relation') || 'default';
-        return '关系类型: ' + ctx.relationTypeName(rel);
+        return buildHoverTipHtml(ele, ctx.relationTypeName);
     };
 
         var initGraph = function() {
@@ -377,7 +370,7 @@ window.createGraphModule = function(ctx) {
             var showHoverTip = function(evt, ele) {
                 // 文案先写：定位只是次要信息，拿不到坐标也**不许**连带把内容吞掉
                 // （失败不许伪装成成功 —— 什么都不显示比位置不准更糟）。
-                tooltipEl.textContent = buildHoverTip(ele);
+                tooltipEl.innerHTML = buildHoverTip(ele);
                 tooltipEl.style.display = 'block';
                 var pos = hoverPoint(evt, ele);
                 if (pos) {

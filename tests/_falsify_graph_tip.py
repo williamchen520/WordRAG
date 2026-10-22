@@ -1,0 +1,76 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""_falsify_graph_tip.py —— 假绿检验：证明 check_graph_tip.js 会红。"""
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GUARD = os.path.join(ROOT, 'tests', 'check_graph_tip.js')
+NODE = r'C:\Users\chenwei\.workbuddy\binaries\node\versions\22.22.2-6\node.exe'
+UTILS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'utils.js')
+
+
+def read(p):
+    with open(p, 'r', encoding='utf-8', newline='') as fh:
+        return fh.read()
+
+
+def write(p, s):
+    with open(p, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(s)
+
+
+def run():
+    return subprocess.run([NODE, GUARD], capture_output=True, text=True, encoding='utf-8')
+
+
+def mutate(name, old, new):
+    s = read(UTILS)
+    if old not in s:
+        print('  [skip] 锚点没命中：%s' % name)
+        return False
+    write(UTILS, s.replace(old, new, 1))
+    r = run()
+    write(UTILS, s)
+    hit = ('FAIL' in r.stdout)
+    ok = (r.returncode != 0) and hit
+    print('  %s %s  rc=%d' % ('HIT ' if ok else 'MISS', name, r.returncode))
+    return ok
+
+
+def main():
+    print('=== 假绿检验：check_graph_tip.js 会不会红 ===')
+    results = []
+
+    # A. escapeHtml 变成恒等（XSS 洞）
+    results.append(mutate(
+        'A escapeHtml 不转义',
+        "return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c];",
+        "return c;"))
+
+    # B. 卡片不再画色点
+    results.append(mutate(
+        'B 摘掉色点',
+        "<span class=\"cy-tip-dot\" style=\"background:' + color + '\"></span>",
+        "<span></span>"))
+
+    # C. 卡片不再写层级
+    results.append(mutate(
+        'C 摘掉层级',
+        "'<div class=\"cy-tip-row cy-tip-meta\">第 ' + escapeHtml(depth) + ' 层 · 单击看释义</div>'",
+        "'<div class=\"cy-tip-row cy-tip-meta\">单击看释义</div>'"))
+
+    # D. 不再列写法
+    results.append(mutate(
+        'D 不列变体',
+        'if (variants.length > 1) {',
+        'if (false) {'))
+
+    hits = sum(1 for r in results if r)
+    print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))
+    return 0 if hits == len(results) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

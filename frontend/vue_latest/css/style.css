@@ -1650,6 +1650,34 @@ body {
     z-index: 30;
 }
 
+/* V11.101+（E）：悬停卡片 —— 结构化（词形 / 关系 / 层级 / 写法），不再是白板上的一行字 */
+.cy-tip-head {
+    margin-bottom: 4px;
+}
+.cy-tip-word {
+    font-size: 14px;
+    font-weight: 600;
+    color: #ffffff;
+}
+.cy-tip-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #e5e7eb;
+}
+.cy-tip-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    display: inline-block;
+    flex: none;
+}
+.cy-tip-meta {
+    font-size: 11px;
+    color: #9ca3af;
+}
+
 /* 图谱空状态 */
 .graph-empty {
     position: absolute;

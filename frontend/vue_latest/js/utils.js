@@ -78,6 +78,43 @@
             return out;
         };
 
+        // V11.101+（E 悬停卡片）：悬停提示从「一行文本」升级成结构化卡片。
+        // ⚠️ 标签来自词库（可能含 < > & " '），卡片用 innerHTML 渲染 —— **必须转义**，
+        //    否则一个带尖括号的词形就能往页面里塞 HTML。
+        var escapeHtml = function(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        };
+
+        // ele：cytoscape 元素（需要 isNode() / data()）；relationTypeName：类型 → 中文名
+        var buildHoverTipHtml = function(ele, relationTypeName) {
+            if (!ele) return '';
+            var nameOf = function(t) {
+                return (typeof relationTypeName === 'function') ? relationTypeName(t) : t;
+            };
+            if (ele.isNode && ele.isNode()) {
+                var type = ele.data('type') || 'default';
+                var depth = ele.data('depth') || 0;
+                var label = ele.data('label') || '';
+                var variants = ele.data('variants') || [];
+                var color = getNodeColor(type);
+                var html = '<div class="cy-tip-head"><span class="cy-tip-word">' + escapeHtml(label) + '</span></div>';
+                html += '<div class="cy-tip-row"><span class="cy-tip-dot" style="background:' + color + '"></span>'
+                    + escapeHtml(nameOf(type)) + '</div>';
+                html += '<div class="cy-tip-row cy-tip-meta">第 ' + escapeHtml(depth) + ' 层 · 单击看释义</div>';
+                if (variants.length > 1) {
+                    html += '<div class="cy-tip-row cy-tip-meta">写法：'
+                        + variants.map(escapeHtml).join(' / ') + '</div>';
+                }
+                return html;
+            }
+            var rel = ele.data('relation') || 'default';
+            var rc = getEdgeColor(rel);
+            return '<div class="cy-tip-row"><span class="cy-tip-dot" style="background:' + rc + '"></span>'
+                + escapeHtml(nameOf(rel)) + '</div>';
+        };
+
         var getNodeWidth = function(label) {
             if (!label) return GRAPH_CONFIG.nodeMinWidth;
             var charCount = label.length;
