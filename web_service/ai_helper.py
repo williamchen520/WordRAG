@@ -851,6 +851,73 @@ class AIHelper:
             'ai': ai,
         }
 
+    # ------------------------------------------------------------------
+    # V11.96：形态规则进 prompt —— /api/ask 与 /api/analyze_morphology 共用
+    # ------------------------------------------------------------------
+
+    def variant_slot_stats(self):
+        """规则集的**实数**：`(规则组数, 分类槽数, 变体形式数)`。
+
+        V11.96 实测（`rules/morpheme_variant_rules.json` v2.0）：
+        **25 组 / 78 槽**（15 组前缀 + 10 组后缀）。
+        （文件自己的 `stats.total_variant_forms` 写 103，那是把标准形式也数了一遍；
+        按可匹配的「变体」数就是 78 —— 对外文案用 78，别混用两个口径。）
+        文档与商店文案里曾经写的「800 多类形态规则」**没有实物支撑** —— 那句话要么是
+        把 735 个语义/语域标签算了进去，要么是凭空放大，两种都不该留在对外文案里。
+        这里给出唯一可对接的数，守卫 `check_morph_rules` §1 与文案对账。
+        """
+        groups = slots = variants = 0
+        if not self.variant_rules:
+            return 0, 0, 0
+        for _cat_name, cat in (self.variant_rules.get('categories') or {}).items():
+            for _rule_name, rule in (cat.get('rules') or {}).items():
+                groups += 1
+                variants += len(rule.get('variants') or {})
+                slots += len(rule.get('variants') or {})
+        return groups, slots, variants
+
+    def _render_variant_slots(self, words, limit=5, max_words=2):
+        """把命中的分类槽渲染成一段【形态变化规则】。**没有命中就返回 ''**。
+
+        为什么必须带 caveat：`identify_morphology_slots` 是**裸拼写匹配**
+        （`startswith` / `endswith`），实测有假阳性 —— `antibody` 会命中 `an-`（R05f）、
+        `imagine` 会命中 `im-`（R01c）。把这种候选当成定论交给模型，比不给更糟。
+        所以这里明确写「按拼写匹配、未做语义校验、与数据库冲突以数据库为准」。
+
+        参数取小（2 个词 × 前 5 条）：一个词页最多十几条槽，全塞进去会把 prompt 冲稀。
+        """
+        if not self.variant_rules or not words:
+            return ''
+        groups, slots_total, _v = self.variant_slot_stats()
+        lines = []
+        for w in [x for x in words if x][:max_words]:
+            try:
+                slots = self.identify_morphology_slots(w)
+            except Exception:                       # 规则文件坏了也不许拖垮问答
+                continue
+            if not slots:
+                continue
+            lines.append('## %s：命中 %d 条分类槽（列前 %d 条）'
+                         % (w, len(slots), min(limit, len(slots))))
+            for s in slots[:limit]:
+                lines.append(
+                    '- **%s**（标准形式 %s → 变体 %s）：类型 %s / 语言 %s / 规则组 %s'
+                    % (s.get('sub_rule', ''), s.get('standard_form', ''), s.get('variant', ''),
+                       s.get('type', ''), s.get('language', ''), s.get('rule_group', '')))
+                if s.get('condition'):
+                    lines.append('  - 触发条件：%s' % s['condition'])
+                if s.get('examples'):
+                    lines.append('  - 规则例词：%s' % '、'.join(s['examples'][:5]))
+        if not lines:
+            return ''
+        return ('\n【形态变化规则】（本地规则集 `rules/morpheme_variant_rules.json`：'
+                '%d 组 / %d 个分类槽）\n' % (groups, slots_total)
+                + '\n'.join(lines)
+                + '\n\n⚠️ 本节是**按拼写匹配**得到的候选（前缀/后缀同化），**未做语义校验** ——'
+                  '例如 `antibody` 会字面命中 `an-`，而它其实来自 `anti- + body`。'
+                  '与上面【单词数据】【相关关系】冲突时，**一律以上面的数据库数据为准**；'
+                  '不要因为这里列了某条规则就断定该词一定由它构成。')
+
     def _build_morphology_prompt(self, word, word_info, slots, same_slot_words):
         """
         V11.6 P0：与 /api/ask 共用同一套严格性 prompt 与同一份数据库数据。
@@ -896,7 +963,13 @@ class AIHelper:
                     extra.append(f"   - 规则中的例词：{', '.join(slot['examples'][:5])}")
                 extra.append("")
         else:
-            extra.append("未匹配到特定的形态变化规则（数据库中没有相关分类槽数据）\n")
+            # V11.96：原话是「数据库中没有相关分类槽数据」，**这是误导** ——
+            # 真实情况是「规则集里没有能按拼写匹配到这个词的槽」，与数据库有没有
+            # 该词的构词数据是两件事（例如 biology 有 bi-/-logy 的词典关系，但不在规则集里）。
+            _g, _s, _v = self.variant_slot_stats()
+            extra.append("规则集（%d 组 / %d 个分类槽）里没有能**按拼写**匹配到这个词的槽。"
+                         "这只是说规则集未命中，**不等于数据库里没有该词的构词信息** —— "
+                         "构词信息请看上面的【单词数据】【相关关系】。\n" % (_g, _s))
 
         if same_slot_words:
             extra.append("## 🔗 同分类槽的其他单词（从数据库查询）：\n")
@@ -2389,6 +2462,15 @@ class AIHelper:
                                      "回答中不得出现词频、搭配、中文释义、同族词这类内容。")
 
                 context_parts.append('\n'.join(word_part))
+
+        # V11.96：把「形态变化规则」也接进来 —— 这是用户报的那个缺口。
+        # 以前只有 `/api/analyze_morphology`（构词法分析按钮）那条路带规则
+        # （`_build_morphology_prompt`），`/api/ask`（AI 深度分析 / 问答）**一处也没有**，
+        # 所以问「构词法」时模型只能看到数据库的关系表，看不到规则集。
+        # **没有命中就不打标题**（空标题是「词素切分」22.5% 空档的前车之鉴）。
+        _slots_block = self._render_variant_slots(keywords)
+        if _slots_block:
+            context_parts.append(_slots_block)
 
         # 根据问题类型，添加强调说明
         if q_type == 'morphology':

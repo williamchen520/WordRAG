@@ -30,7 +30,7 @@
 **词汇智能体把这些「为什么」摊开给你看**
 
 内置 238 万词条的高质量结构化英语词库，全部离线跑在你自己电脑上。查一个词，
-得到的不只是释义：词源链、词根词缀拆解（含 800 多类形态规则）、同根词族、
+得到的不只是释义：词源链、词根词缀拆解（含 25 组 / 78 个形态分类槽）、同根词族、
 近义/反义/上下位/部分—整体的语义关系图谱，以及真实语料里的例句与搭配。
 
 **三种 AI 模式，你说了算**
@@ -66,7 +66,7 @@
 
 1. **238 万词条离线词库** —— 断网也能查，查询不排队、不上传
 2. **词源链** —— 从哪门语言来、经过什么形态、什么时候进英语
-3. **词根词缀拆解** —— 前缀 / 词根 / 后缀各自含义与能产性，含 800 多类形态规则
+3. **词根词缀拆解** —— 前缀 / 词根 / 后缀各自含义与能产性，含 25 组 / 78 个形态分类槽（前缀后缀同化规则）
 4. **词族** —— 同根词一起摊开，带词频，一眼看出哪些值得先记
 5. **词汇网络图谱** —— 近义 / 反义 / 上下位 / 部分—整体，可切"按类别""按来源"两种视图
 6. **真实语料例句与搭配** —— 不是编的句子，来自公开语料
@@ -103,7 +103,7 @@ other words grew from the same root. So every word stays an isolated memory.
 
 A 2.38-million-entry structured English lexicon, running entirely on your machine. A single
 lookup returns the etymology chain, a morpheme breakdown (roots, prefixes, suffixes, with
-over 800 morphological patterns), the word family with frequency data, a semantic relation
+78 morphological slots in 25 prefix/suffix assimilation groups), the word family with frequency data, a semantic relation
 graph (synonyms, antonyms, hypernyms, part–whole), plus real corpus examples and
 collocations.
 
@@ -154,7 +154,7 @@ place both the app and the 4.57 GB lexicon on any drive you choose.
 
 | ✗ 不能写 | 为什么 | ✓ 改成 |
 |---|---|---|
-| 「购买商店版可获得**完整的高级形态规则库**」 | 商店版与开源仓库是**同一份程序、同一份词库**：9 个库、800 多类形态规则，开源用户自己构建也能拿到。写成"商店版独占"既与程序内的免责声明冲突，也与 AGPL 的分发义务冲突 | 「商店版**预置**完整词库（4.57 GB / 9 个库），无需自行构建」 |
+| 「购买商店版可获得**完整的高级形态规则库**」 | 商店版与开源仓库是**同一份程序、同一份词库**：9 个库、78 个形态分类槽，开源用户自己构建也能拿到。写成"商店版独占"既与程序内的免责声明冲突，也与 AGPL 的分发义务冲突 | 「商店版**预置**完整词库（4.57 GB / 9 个库），无需自行构建」 |
 | 「AI 自动生成词源」 | 词源来自词库（ECDICT / Open English WordNet / Wiktionary 等），AI 只做额外分析 | 「词源来自结构化词库；AI 可选，用于深度分析」 |
 | 「云同步 / 多端同步」 | 现版本没有云；单词本同步走用户自己的文件 | 不写，或写「单词本可整目录备份/导入导出」 |
 | 「支持 Mac / Linux / 手机」 | 商店版只有 Windows x64 | 只写 Windows 10 1809+ / 11 |
@@ -167,6 +167,6 @@ place both the app and the 4.57 GB lexicon on any drive you choose.
 |---|---|
 | 238 万词条 | `words` 表 2,380,743 行 |
 | 494 万条语义关系 | `relations` 表 4,940,254 行 |
-| 800 多类形态规则 | `docs/DB_ENCRYPTION.md` §1 |
+| 25 组 / 78 个形态分类槽 | `rules/morpheme_variant_rules.json`（`ai_helper.variant_slot_stats()` 现算） |
 | 9 个库 / 4.57 GB | `data/DATA_VERSION.json`（9 库 4,906,573,824 B） |
 | 安装后约 4.6 GB | 891.6 MiB 包解开 = 4.57 GB 词库 + 约 28 MB 程序 |
