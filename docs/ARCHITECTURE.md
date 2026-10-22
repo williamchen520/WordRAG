@@ -14,9 +14,9 @@
 ## 1. 基本盘
 
 - **规模**：约 **11.35 万行**（frontend 20,931 = js 11,590 + css 6,347 + html 2,994 /
-  data_processing 12,114 / web_service 16,920 / tests 60,892 / morpheme_processing 1,954 /
-  tools 656 = **113,467**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-22 V11.103 实测：**113,457** —— +79：`tests` **+75**（`_falsify_graph_center.py`；Node 侧 `check_graph_center.js` 在行数口径外）、前端 **+4**（`graph-module.js` **+3** 净 `is_center → center` / `app.js` **+1** `center: '中心词'`）（同日补 +10：5 个 `_falsify_graph_*.py` 去掉硬编码 Node 绝对路径 —— 那会把个人用户名写进仓库，`check_secrets` §1 判红））
+  data_processing 12,114 / web_service 16,920 / tests 60,894 / morpheme_processing 1,954 /
+  tools 656 = **113,469**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-10-22 V11.103 实测：**113,457** —— +79：`tests` **+75**（`_falsify_graph_center.py`；Node 侧 `check_graph_center.js` 在行数口径外）、前端 **+4**（`graph-module.js` **+3** 净 `is_center → center` / `app.js` **+1** `center: '中心词'`）（同日补 +10：5 个 `_falsify_graph_*.py` 去掉硬编码 Node 绝对路径 —— 那会把个人用户名写进仓库，`check_secrets` §1 判红）；再补 +2：无头 §31.4 与 `_falsify_graph_layers.py` 改为行尾无关（新克隆必红））
   （2026-10-22 V11.102 实测：**113,378** —— +134：`tests` **+76**（`_falsify_graph_tip.py`；Node 侧 `check_graph_tip.js` 在行数口径外）、前端 **+58**（`utils.js` **+37** `escapeHtml`/`buildHoverTipHtml` / `graph-module.js` **+21** 净 / `style.css` **+28** 卡片样式））
   （2026-10-22 V11.101 实测：**113,244** —— +148：`tests` **+81**（`_falsify_graph_variants.py`；Node 侧 `check_graph_variants.js` 在行数口径外）、前端 **+67**（`utils.js` **+25** `variantKey` 归一 / `graph-module.js` **+42** 去重收口与端点归一））
   （2026-10-22 V11.100 实测：**113,096** —— +136：`tests` **+70**（`_falsify_graph_layers.py`；无头第 37 节在行数口径外）、前端 **+66**（`graph-module.js` **+64** `computeLayeredLayout`/`applyLayeredLayout` 分层布局 / `constants.js` **+2** 两个层距配置））

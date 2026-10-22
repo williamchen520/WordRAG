@@ -14,7 +14,9 @@ GRAPH_MOD = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'graph-module.js'
 
 
 def read(p):
-    with open(p, 'r', encoding='utf-8', newline='') as fh:
+    # V11.104：按通用换行读（统一成 \n）。checkout 后工作区是 CRLF，
+    # 而变异 A 的锚点是带 \n 的多行串 —— 保留原行尾会让它静默失配。
+    with open(p, 'r', encoding='utf-8') as fh:
         return fh.read()
 
 

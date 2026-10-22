@@ -4422,7 +4422,10 @@ function checkGraphRingLayout() {
 
     // ---- 31.4 被藏的节点必须真的报出来，且每次重排要先复位 ----
     const tpl = fs.readFileSync(INDEX_HTML, 'utf8');
-    const src = fs.readFileSync(path.join(__dirname, '..', 'frontend/vue_latest/js/graph-module.js'), 'utf8');
+    // V11.104：归一化行尾再比对 —— 本节的判据是**带 \n 的多行精确锚点**，
+    // 而 checkout 之后工作区是 CRLF（core.autocrlf），不归一的话「新克隆一份」这条必红。
+    const src = fs.readFileSync(path.join(__dirname, '..', 'frontend/vue_latest/js/graph-module.js'), 'utf8')
+        .replace(/\r\n/g, '\n');
     if (tpl.indexOf('graphStats.ringHidden > 0') < 0) {
         say('  FAIL 模板里没报 ringHidden —— 被藏起来的关系词就成了静默隐藏（铁律 2）'); ok = false;
     } else if (src.indexOf('ctx.graphStats.ringHidden = res.hidden') < 0) {
