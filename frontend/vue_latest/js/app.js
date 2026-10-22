@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.102';
+var APP_VERSION = 'V11.103';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1141,6 +1141,7 @@ createApp({
         // 关系类型名称转换
         var relationTypeName = function(type) {
             var names = {
+                center: '中心词',   // V11.103：中心词（此前缺这个 key，信息框/悬停会显示英文 center）
                 derivation: '派生词',
                 synonym: '同义词',
                 antonym: '反义词',

@@ -1496,7 +1496,10 @@ window.createGraphModule = function(ctx) {
                             var n = data.nodes[i];
                             var nId = extractWord(n);
                             if (!nId) continue;
-                            var nType = extractRelationType(n);
+                            // V11.103：API 的 full_network 把中心词标成 `type:'word'` + `is_center:true`，
+                            // 直接 extractRelationType 会得到 `'word'` → 中心词被画成灰色（不是红色）、
+                            // 悬停/信息框的关系类型显示英文 `word`。中心词必须显式落成 `center`。
+                            var nType = (n && n.is_center) ? 'center' : extractRelationType(n);
                             var nDepth = (typeof n === 'object' && n.depth) ? n.depth : 0;
                             var added = addGraphNode(nId, nId, nType, nDepth);
                             if (added) nodeCount++;
