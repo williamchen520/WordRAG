@@ -4993,52 +4993,75 @@ async function checkEtymologyTree() {
 }
 
 function checkGraphLayers() {
-    say('\n=== 37) 图谱分层布局（V11.99，depth=时间轴）===');
+    say('\n=== 37) 图谱分层布局（V11.99 depth=时间轴；V11.109 按面板长宽比换列）===');
     const ex = global.__EX;
     if (!ex) { say('  跳过：setup 未成功'); return false; }
     if (typeof ex.computeLayeredLayout !== 'function') {
         say('  FAIL 没暴露 computeLayeredLayout —— 分层判定不可复算，只能在浏览器里肉眼看'); ok = false;
         return false;
     }
-
-    const nodes = [
-        { id: 'c', depth: 0, width: 120 },
-        { id: 'a1', depth: 1, width: 90 }, { id: 'a2', depth: 1, width: 140 },
-        { id: 'b1', depth: 2, width: 80 }, { id: 'b2', depth: 2, width: 100 },
-        { id: 'b3', depth: 2, width: 130 }
-    ];
-    const r = ex.computeLayeredLayout({ nodes: nodes });
-    const pos = {};
-    for (let i = 0; i < r.positions.length; i++) pos[r.positions[i].id] = r.positions[i];
-
-    // 37.1 每个节点都归到自己的 depth 列（同 depth 同 X）
-    const colX = { 0: pos.c.x, 1: pos.a1.x, 2: pos.b1.x };
-    const sameCol = pos.a2.x === colX[1] && pos.b2.x === colX[2] && pos.b3.x === colX[2];
-    if (!sameCol) { say('  FAIL 同 depth 的节点没有落在同一列 X'); ok = false; }
-    else say('  OK   同 depth 落同一列');
-
-    // 37.2 时间轴：左=老（depth 大）、右=新（depth 0）
-    if (!(colX[2] < colX[1] && colX[1] < colX[0])) {
-        say('  FAIL 时间轴方向反了：X(d2)=' + colX[2] + ' X(d1)=' + colX[1] + ' X(d0)=' + colX[0]
-            + '（应 X(d2) < X(d1) < X(d0)）'); ok = false;
-    } else say('  OK   左老右新：depth 2 在左、depth 0 在右');
-
-    // 37.3 同列垂直不重叠（Y 间距 >= nodeH + rowGap）
+    const check = (cond, msg) => { if (cond) { say('  OK   ' + msg); } else { say('  FAIL ' + msg); ok = false; } };
     const nodeH = (typeof GRAPH_CONFIG !== 'undefined' && GRAPH_CONFIG.nodeHeight) || 32;
     const rowGap = (typeof GRAPH_CONFIG !== 'undefined' && GRAPH_CONFIG.layerRowGap) || 14;
-    const ys = [pos.b1.y, pos.b2.y, pos.b3.y].sort((p, q) => p - q);
-    let overlap = false;
-    for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] < nodeH + rowGap) overlap = true;
-    if (overlap) { say('  FAIL depth 2 列的三个节点垂直重叠了'); ok = false; }
-    else say('  OK   同列垂直不重叠');
 
-    // 37.4 确定性：同一输入跑两遍结果逐位一致
-    const r2 = ex.computeLayeredLayout({ nodes: nodes });
-    const same = r.positions.length === r2.positions.length
-        && r.positions.every((pp, i) => pp.x === r2.positions[i].x && pp.y === r2.positions[i].y
-            && pp.id === r2.positions[i].id);
-    if (!same) { say('  FAIL 同一输入两次结果不一致（布局不应该是随机的）'); ok = false; }
-    else say('  OK   确定性：两次结果逐位一致');
+    // 37.1 小图：没到需要换列的规模时，每个 depth 仍是一列；左老右新
+    const small = [
+        { id: 'c', depth: 0, width: 120, group: 'center' },
+        { id: 'a1', depth: 1, width: 90 }, { id: 'a2', depth: 1, width: 140 },
+        { id: 'b1', depth: 2, width: 80 }, { id: 'b2', depth: 2, width: 100 }, { id: 'b3', depth: 2, width: 130 }
+    ];
+    const r1 = ex.computeLayeredLayout({ nodes: small, targetAspect: 1.7 });
+    const pos = {};
+    for (let i = 0; i < r1.positions.length; i++) pos[r1.positions[i].id] = r1.positions[i];
+    const xOf = (d) => { const set = new Set(); r1.positions.forEach(pp => { if (pp.depth === d) set.add(pp.x); }); return [...set]; };
+    check(pos.a1.x === pos.a2.x && pos.b1.x === pos.b2.x && pos.b2.x === pos.b3.x,
+        '小图：同 depth 落同一列（规模小不该乱切）');
+    check(xOf(2)[0] < xOf(1)[0] && xOf(1)[0] < xOf(0)[0],
+        '左老右新：depth 2 层带在 depth 1 左边、depth 1 在 depth 0 左边');
+
+    // 37.2 大图：90 个同层节点 —— 必须换列，且整体长宽比贴近目标（不再是竖条/横条）
+    const many = [{ id: 'c', depth: 0, width: 120, group: 'center' }];
+    for (let i = 0; i < 90; i++) many.push({ id: 'n' + i, depth: 1, width: 100 });
+    const r2 = ex.computeLayeredLayout({ nodes: many, targetAspect: 1.6 });
+    const cols = {};
+    r2.positions.forEach(pp => { if (pp.depth === 1) cols[pp.x] = (cols[pp.x] || 0) + 1; });
+    const colCounts = Object.values(cols);
+    check(colCounts.length > 1, '90 个同层节点被切成 ' + colCounts.length + ' 列（每列 ' + r2.rows + ' 行）');
+    check(colCounts.every(n => n <= r2.rows), '每列都不超过 rows=' + r2.rows + '（实际最大 ' + Math.max.apply(null, colCounts) + '）');
+    const aspect = r2.width / r2.height;
+    check(Math.abs(Math.log(aspect / 1.6)) < 0.25,
+        '整体长宽比 ' + aspect.toFixed(2) + ' 贴近目标 1.6（旧版是 0.03 的竖条）');
+
+    // 37.3 同列垂直不重叠 + 确定性
+    let overlap = false;
+    const byX = {};
+    r2.positions.forEach(pp => { (byX[pp.x] = byX[pp.x] || []).push(pp); });
+    Object.keys(byX).forEach(k => {
+        const arr = byX[k].sort((a, b) => a.y - b.y);
+        for (let i = 1; i < arr.length; i++) {
+            if (arr[i].y - arr[i - 1].y < nodeH + rowGap - 1e-6) overlap = true;
+        }
+    });
+    check(!overlap, '同列节点垂直间距 >= nodeH + rowGap（不压在一起）');
+    const r3 = ex.computeLayeredLayout({ nodes: many, targetAspect: 1.6 });
+    check(JSON.stringify(r2.positions) === JSON.stringify(r3.positions), '确定性：同输入两次结果逐位一致');
+
+    // 37.4 目标长宽比必须真的从 GRAPH_CONFIG 读（配了没人读 = 白配）
+    //      判据不许写成「默认值 == 1.7」—— 那恒真：硬编码 1.7 也一样过。
+    //      改成把配置项临时改成 3.2，看「不传 targetAspect」的结果是否跟着变。
+    if (typeof GRAPH_CONFIG === 'undefined' || !(GRAPH_CONFIG.layerTargetAspect > 0)) {
+        check(false, 'GRAPH_CONFIG.layerTargetAspect 必须是个正数（缺了就退回硬编码，配置项变成摆设）');
+    } else {
+        const savedAspect = GRAPH_CONFIG.layerTargetAspect;
+        GRAPH_CONFIG.layerTargetAspect = 3.2;
+        const rMut = ex.computeLayeredLayout({ nodes: many });
+        GRAPH_CONFIG.layerTargetAspect = savedAspect;
+        const rRef = ex.computeLayeredLayout({ nodes: many, targetAspect: 3.2 });
+        check(JSON.stringify(rMut.positions) === JSON.stringify(rRef.positions),
+            '不传 targetAspect 时读的是 GRAPH_CONFIG.layerTargetAspect（改成 3.2 结果跟着变）');
+        check(JSON.stringify(rMut.positions) !== JSON.stringify(r2.positions),
+            '目标真的生效：3.2 的切法和 1.6 不同（否则上面那条是空转）');
+    }
 }
 
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)

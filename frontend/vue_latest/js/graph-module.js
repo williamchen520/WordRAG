@@ -872,7 +872,13 @@ window.createGraphModule = function(ctx) {
             var colGap = (typeof spec.colGap === 'number') ? spec.colGap : GRAPH_CONFIG.layerColGap;
             var rowGap = (typeof spec.rowGap === 'number') ? spec.rowGap : GRAPH_CONFIG.layerRowGap;
             var nodeH = (typeof spec.nodeHeight === 'number') ? spec.nodeHeight : GRAPH_CONFIG.nodeHeight;
+            // V11.109：目标长宽比（默认跟着面板走）。
+            // 只按「单列高度上限」换列不够 —— 158 个 140px 宽的标签会被切成 20 列，得到 5510×492（11:1）的横条。
+            // 正解是**按面板长宽比反解「每列行数」**（V11.48 椭圆环那条教训的同一件事）。
+            var targetAspect = (typeof spec.targetAspect === 'number' && spec.targetAspect > 0)
+                ? spec.targetAspect : (GRAPH_CONFIG.layerTargetAspect || 1.7);
 
+            // ① 按 depth 分组
             var byDepth = {};
             var maxDepth = 0;
             for (var i = 0; i < nodes.length; i++) {
@@ -881,41 +887,99 @@ window.createGraphModule = function(ctx) {
                 (byDepth[d] = byDepth[d] || []).push(nodes[i]);
             }
 
-            // 每列宽 = 该列最宽节点
-            var colW = {};
-            for (var d = 0; d <= maxDepth; d++) {
-                var w = 0;
-                var col = byDepth[d] || [];
-                for (var j = 0; j < col.length; j++) {
-                    if ((col[j].width || 0) > w) w = col[j].width;
+            // ② 同层按「语义组 → 标签」排序：同色聚成块
+            var GROUP_RANK = { center: -1, etymology: 0, morphology: 1, semantic: 2, related: 3 };
+            var rankOf = function(n) {
+                var g = (typeof typeGroup === 'function') ? typeGroup(n.group || 'related') : 'related';
+                var r = GROUP_RANK[g];
+                return (r === undefined) ? 3 : r;
+            };
+
+            var layers = [];
+            var maxN = 0;
+            for (var d2 = 0; d2 <= maxDepth; d2++) {
+                var col = (byDepth[d2] || []).slice();
+                col.sort(function(a, b) {
+                    var ra = rankOf(a), rb = rankOf(b);
+                    if (ra !== rb) return ra - rb;
+                    return String(a.label || a.id).localeCompare(String(b.label || b.id));
+                });
+                var wMax = 0;
+                for (var wi = 0; wi < col.length; wi++) {
+                    if ((col[wi].width || 0) > wMax) wMax = col[wi].width;
                 }
-                colW[d] = w;
+                layers.push({ depth: d2, nodes: col, wMax: wMax });
+                if (col.length > maxN) maxN = col.length;
             }
 
-            // 时间轴：左老右新。先算总宽，再从右往左放列。
+            // ③ 全局选一个「每列行数 rows」，让整体长宽比最接近 targetAspect
+            var hUnit = nodeH + rowGap;
+            var bestRows = 1, bestScore = Infinity;
+            for (var rowsCand = 1; rowsCand <= maxN; rowsCand++) {
+                var hCand = rowsCand * hUnit - rowGap;
+                var wCand = 0;
+                for (var li0 = 0; li0 < layers.length; li0++) {
+                    var L0 = layers[li0];
+                    var k0 = Math.max(1, Math.ceil(L0.nodes.length / rowsCand));
+                    wCand += k0 * (L0.wMax + colGap);
+                }
+                wCand -= colGap;
+                if (hCand <= 0 || wCand <= 0) continue;
+                var score = Math.abs(Math.log((wCand / hCand) / targetAspect));
+                if (score < bestScore) { bestScore = score; bestRows = rowsCand; }
+            }
+
+            // ④ 按选定的 rows 切列
             var totalW = 0;
-            for (var d = 0; d <= maxDepth; d++) totalW += colW[d] + colGap;
-            totalW -= colGap;
-            var colLeft = {};
-            var xCursor = totalW;
-            for (var d = 0; d <= maxDepth; d++) {
-                colLeft[d] = xCursor - colW[d];
-                xCursor = colLeft[d] - colGap;
+            for (var li1 = 0; li1 < layers.length; li1++) {
+                var L1 = layers[li1];
+                var k1 = Math.max(1, Math.ceil(L1.nodes.length / bestRows));
+                var cols1 = [];
+                for (var ci = 0; ci < k1; ci++) {
+                    var chunk = L1.nodes.slice(ci * bestRows, (ci + 1) * bestRows);
+                    if (!chunk.length) continue;
+                    var cw = 0;
+                    for (var q = 0; q < chunk.length; q++) {
+                        if ((chunk[q].width || 0) > cw) cw = chunk[q].width;
+                    }
+                    cols1.push({ nodes: chunk, width: cw });
+                }
+                L1.cols = cols1;
+                var lw = 0;
+                for (var cj = 0; cj < cols1.length; cj++) lw += cols1[cj].width;
+                lw += Math.max(0, cols1.length - 1) * colGap;
+                L1.width = lw;
+                totalW += lw + colGap;
             }
+            totalW -= colGap;
 
+            // ⑤ 左老右新：从右往左排层（层内子列从左往右）
             var positions = [];
             var maxH = 0;
-            for (var d = 0; d <= maxDepth; d++) {
-                var col = byDepth[d] || [];
-                var colH = col.length ? (col.length - 1) * (nodeH + rowGap) + nodeH : 0;
-                var y0 = -colH / 2;
-                for (var j = 0; j < col.length; j++) {
-                    positions.push({ id: col[j].id, x: colLeft[d], y: y0 + j * (nodeH + rowGap) });
+            var xCursor = totalW;
+            for (var li2 = 0; li2 < layers.length; li2++) {
+                var L = layers[li2];
+                var left = xCursor - L.width;
+                var x = left;
+                for (var ck = 0; ck < L.cols.length; ck++) {
+                    var C = L.cols[ck];
+                    var h = C.nodes.length ? (C.nodes.length - 1) * hUnit + nodeH : 0;
+                    var y0 = -h / 2;
+                    for (var ni = 0; ni < C.nodes.length; ni++) {
+                        positions.push({
+                            id: C.nodes[ni].id,
+                            depth: L.depth,
+                            x: x,
+                            y: y0 + ni * hUnit
+                        });
+                    }
+                    if (h > maxH) maxH = h;
+                    x += C.width + colGap;
                 }
-                if (colH > maxH) maxH = colH;
+                xCursor = left - colGap;
             }
 
-            return { positions: positions, width: totalW, height: maxH };
+            return { positions: positions, width: totalW, height: maxH, rows: bestRows, layers: layers.length };
         };
 
         // 把 computeLayeredLayout 的坐标落到图上，并 fit。
@@ -923,9 +987,19 @@ window.createGraphModule = function(ctx) {
             if (!ctx.cy) return false;
             var specNodes = [];
             ctx.cy.nodes().forEach(function(n) {
-                specNodes.push({ id: n.id(), depth: n.data('depth') || 0, width: n.width() });
+                specNodes.push({
+                    id: n.id(),
+                    depth: n.data('depth') || 0,
+                    width: n.width(),
+                    group: n.data('type')   // V11.109：同层按组排序用（同色聚块）
+                });
             });
-            var res = computeLayeredLayout({ nodes: specNodes });
+            // 目标长宽比跟着面板走（面板宽扁就多切列、面板高窄就少切列）
+            var container = (typeof ctx.cy.container === 'function') ? ctx.cy.container() : null;
+            var aspect = (container && container.clientWidth && container.clientHeight)
+                ? (container.clientWidth / container.clientHeight)
+                : (GRAPH_CONFIG.layerTargetAspect || 1.7);
+            var res = computeLayeredLayout({ nodes: specNodes, targetAspect: Math.max(0.5, Math.min(aspect, 8)) });
             var posMap = {};
             for (var i = 0; i < res.positions.length; i++) {
                 posMap[res.positions[i].id] = res.positions[i];

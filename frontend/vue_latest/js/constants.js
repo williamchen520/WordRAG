@@ -22,7 +22,8 @@ var GRAPH_CONFIG = {
     nodeRepulsion: 8000,    // 节点斥力
     gravity: 0.08,          // 重力
     layerColGap: 28,        // V11.99+ 分层布局：相邻「时代列」之间至少留这么多像素
-    layerRowGap: 14         // V11.99+ 分层布局：同列相邻节点之间至少留这么多像素
+    layerRowGap: 14,        // V11.99+ 分层布局：同列相邻节点之间至少留这么多像素
+    layerTargetAspect: 1.7  // V11.109：分层布局的目标长宽比（面板更宽/更窄时按实际容器覆盖）
 };
 
 var NODE_COLORS = {

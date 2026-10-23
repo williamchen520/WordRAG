@@ -47,23 +47,35 @@ def main():
     print('=== 假绿检验：无头第 37 节（分层布局）会不会红 ===')
     results = []
 
-    # A. 时间轴反了（老在右、新在左）
+    # A. 不按长宽比选行数（总选最少的行 → 摊成一条超宽横条）
     results.append(mutate(
-        'A 时间轴反向',
-        'var colLeft = {};\n            var xCursor = totalW;\n            for (var d = 0; d <= maxDepth; d++) {\n                colLeft[d] = xCursor - colW[d];',
-        'var colLeft = {};\n            var xCursor = totalW;\n            for (var d = maxDepth; d >= 0; d--) {\n                colLeft[d] = xCursor - colW[d];'))
+        'A 不按长宽比',
+        'var score = Math.abs(Math.log((wCand / hCand) / targetAspect));',
+        'var score = rowsCand;'))
 
-    # B. 同 depth 节点 X 错开（不再同一列）
+    # B. 列内垂直间距压到 4px（节点压在一起）
     results.append(mutate(
-        'B 同 depth 错开 X',
-        'positions.push({ id: col[j].id, x: colLeft[d], y: y0 + j * (nodeH + rowGap) });',
-        'positions.push({ id: col[j].id, x: colLeft[d] + j * 7, y: y0 + j * (nodeH + rowGap) });'))
+        'B 列内重叠',
+        'y: y0 + ni * hUnit',
+        'y: y0 + ni * 4'))
 
-    # C. 同列垂直重叠（行距压到 4px）
+    # C. 层带顺序反了（新在左、老在右）
     results.append(mutate(
-        'C 同列垂直重叠',
-        'y: y0 + j * (nodeH + rowGap)',
-        'y: y0 + j * 4'))
+        'C 层带反序',
+        'for (var li2 = 0; li2 < layers.length; li2++) {',
+        'for (var li2 = layers.length - 1; li2 >= 0; li2--) {'))
+
+    # D. 掺随机（不可复算）
+    results.append(mutate(
+        'D 掺随机',
+        'x: x,',
+        'x: x + Math.random(),'))
+
+    # E. 目标长宽比退回硬编码 1.7（配置项配了没人读 —— §37.4 必须抓到这个）
+    results.append(mutate(
+        'E 长宽比写死',
+        '? spec.targetAspect : (GRAPH_CONFIG.layerTargetAspect || 1.7);',
+        '? spec.targetAspect : 1.7;'))
 
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))
