@@ -160,8 +160,9 @@ def main():
     # C2. 中心**直连叶子**（退回到被需求否掉的两级拓扑）—— §A1 必须红
     results3.append(mutate(
         'C2 退回两级拓扑',
-        "source: word, target: hubId, type: c.key, kind: 'hubedge'",
-        "source: word, target: c.nodes.length ? c.nodes[0].id : hubId, type: c.key, kind: 'leafedge'",
+        # 锚点只取「中心 → 方框」那一个端点（V11.114 把 data 拆成两行，长锚点会失配）
+        "source: word, target: hubId,",
+        "source: word, target: (c.nodes.length ? c.nodes[0].id : hubId),",
         src=GRAPH_SRC, guard=GRAPH_GUARD))
 
     # C3. 放不下的不藏（留在原位装成「画上了」）—— §A4 必须红
@@ -199,6 +200,42 @@ def main():
         'C6 返回重新请求',
         '            renderGraph(prev.word, prev.data);           // 数据在历史里，不重新请求',
         '            WordAPI.getWordInfo(prev.word).then(function(d2) { renderGraph(prev.word, d2); });',
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C7. 径向统计只算不写（用户看不见）—— §A6「radial 有值」必须红
+    results3.append(mutate(
+        'C7 统计算了不写',
+        '                ctx.graphStats.radial = stR;',
+        '                void stR;',
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C8. 径向模式下照旧从「画出来的边」重写类型清单 —— §A6「不动类型清单」必须红
+    results3.append(mutate(
+        'C8 径向也重写类型清单',
+        '            if (radialMode && radialMode.value) return;\n            var tset = {};',
+        '            var tset = {};',
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C9. 边不带 relation —— §A6「每条边都带 relation」必须红
+    results3.append(mutate(
+        'C9 边丢了 relation',
+        "type: c.key, relation: c.key, kind: 'leafedge'",
+        "type: c.key, kind: 'leafedge'",
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C10. 节点/边数沿用标准图的旧数字 —— §A6「顶栏 == 画布真实元素数」必须红
+    results3.append(mutate(
+        'C10 数字不跟画面',
+        '                ctx.graphStats.nodes = 1 + res.hubs.length + res.leaves.length;',
+        '                ctx.graphStats.nodes = 0;',
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C11. 「画」用「进了类别的词数」而不是「真正落位的个数」——
+    #      §A6b「画 == 画布上看得见的叶子」必须红（biology 实测：进 48、落 34）
+    results3.append(mutate(
+        'C11 画数不实',
+        '                stR.drawn = res.leaves.length;',
+        '                stR.drawn = built.stats.drawn;',
         src=GRAPH_SRC, guard=GRAPH_GUARD))
 
     hits3 = sum(1 for r in results3 if r)

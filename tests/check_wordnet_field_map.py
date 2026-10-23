@@ -258,12 +258,22 @@ def sec4():
 
 
 # ---------------------------------------------------------------------------
-def frontend_keys():
-    """从源码解析三张前端表的 key（解析来源本身，不手抄）。"""
-    app = read_text(os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js'))
-    const = read_text(os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'constants.js'))
+APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
+CONST_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'constants.js')
 
-    m = re.search(r'var relationTypeName = function\(type\)\s*\{\s*var names = \{(.*?)\};', app, re.S)
+
+def frontend_keys():
+    """从源码解析三张前端表的 key（解析来源本身，不手抄）。
+
+    V11.114：中文名表从 `app.js` 的 `relationTypeName()` **搬到了** `constants.js`
+    的 `RELATION_TYPE_NAMES`（V11.113 收成一份 —— 径向方框上的类别名也要用它）。
+    这里必须跟着搬家：判据要解析**真实来源**，否则守卫会对着一个已经不存在于 app.js
+    的字面量报「缺 21 个类型」—— 那正是本版全量扫出来的红项（`relationTypeName=0`）。
+    """
+    app = read_text(APP_JS)
+    const = read_text(CONST_JS)
+
+    m = re.search(r'var RELATION_TYPE_NAMES = \{(.*?)\n\};', const, re.S)
     names = set(re.findall(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:', m.group(1), re.M)) if m else set()
 
     def color_keys(var):
@@ -301,7 +311,12 @@ def sec5():
     print('  前端表规模：relationTypeName=%d  NODE_COLORS=%d  EDGE_COLORS=%d'
           % (len(names), len(node_colors), len(edge_colors)))
 
-    for label, keys in (('relationTypeName(app.js)', names),
+    # app.js 里不许再留第二份 —— 两处映射表迟早改一处忘一处（V11.113 那条）。
+    # 判据：app.js 里不能再出现「一张字面量表」的形状（`var names = {`）。
+    if re.search(r'var names = \{', read_text(APP_JS)):
+        fail('app.js 里又出现了一份中文名表（应只查 constants.js 的 RELATION_TYPE_NAMES）')
+
+    for label, keys in (('RELATION_TYPE_NAMES(constants.js)', names),
                         ('NODE_COLORS(constants.js)', node_colors),
                         ('EDGE_COLORS(constants.js)', edge_colors)):
         miss = _missing_keys(types, keys)

@@ -97,7 +97,18 @@
                     <span>帮助</span>
                 </button>
                 <span class="graph-stats" v-if="graphReady">
-                    节点: {{ graphStats.nodes }} | 边: {{ graphStats.edges }} | 深度: {{ graphStats.depth }}
+                    <!-- V11.114：径向模式换一套口径。标准图的「节点/边/深度」在三级拓扑里没法读 ——
+                         深度恒为 2（中心/方框/词），节点数也被「每类前 N 个」砍过；
+                         用户真正想知道的是「几类 / 画了几个词 / 还有几个折在里面」。 -->
+                    <template v-if="radialMode && graphStats.radial">
+                        类别: {{ graphStats.radial.keptTypes }}<template v-if="graphStats.radial.droppedTypes > 0">（另有 {{ graphStats.radial.droppedTypes }} 类未画）</template>
+                        | 画: {{ graphStats.radial.drawn }} 个词
+                        | 折: {{ graphStats.radial.folded }} 个
+                        <span class="graph-ring-note">｜每类只画前 {{ graphStats.radial.perCategory }} 个，点方框可折叠/展开</span>
+                    </template>
+                    <template v-else>
+                        节点: {{ graphStats.nodes }} | 边: {{ graphStats.edges }} | 深度: {{ graphStats.depth }}
+                    </template>
                     <!-- V11.48：环布局放不下的关系词不删只藏，**必须报数** -->
                     <span v-if="graphStats.ringHidden > 0" class="graph-ring-note">
                         ｜另有 {{ graphStats.ringHidden }} 个关系词放不下、未画（见左侧关系列表）

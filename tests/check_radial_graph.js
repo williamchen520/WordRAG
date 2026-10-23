@@ -49,7 +49,10 @@ function makeCy() {
             hasClass: () => false,
             neighborhood: () => ({ length: 0, forEach: () => {} }),
             position: (p) => { if (p) { rec.x = p.x; rec.y = p.y; } return { x: rec.x, y: rec.y }; },
-            width: () => 100
+            width: () => 100,
+            // V11.114：updateGraphStats 靠它区分「画出来的」与「被藏起来的」——
+            // 假 cy 少了这个方法，测的就是假的「统计没问题」。
+            visible: () => rec.display !== 'none'
         };
     }
 
@@ -62,6 +65,13 @@ function makeCy() {
             length: Object.keys(nodes).length,
             forEach: (cb) => Object.keys(nodes).forEach(id => cb(nodeEl(id))),
             style: () => {}
+        }),
+        edges: () => ({
+            length: edges.length,
+            forEach: (cb) => edges.forEach(e => cb({
+                data: (k) => (k === undefined ? e.data : e.data[k]),
+                visible: () => true
+            }))
         }),
         getElementById: (id) => nodeEl(id),
         add: (list) => {
@@ -124,6 +134,7 @@ function makeCtx(cy) {
         radialMode: ref(true), radialCanGoBack: ref(false), radialCrumb: ref(''),
         relationTypeName: (t) => LABELS[t] || t,
         graphStats: { ringHidden: 0 },
+        graphRelationTypes: ref([]),
         cy: cy,
         currentCenterWord: 'biology',
         expandedNodeSet: new Set(['biology']),
@@ -227,6 +238,101 @@ ex3.toggleRadialMode();      // true -> false
 ok(ctx3.radialMode.value === false, '开关被切到 false（没有画布也不崩）');
 ok(ctx3.radialCanGoBack.value === false, '关掉后「上一级」变灰（历史已清）');
 
+console.log('=== §A6 顶栏统计：径向口径（几类 / 画了几个 / 折了几个）===');
+// 这一节存在的理由：V11.113 之前 `graphStats.radial` 算好了却没人读，
+// 顶栏一直显示标准图的「节点/边/深度」—— 而径向图里深度恒为 2、节点数被「每类前 6」砍过，
+// 那三个数字在径向模式下是**看不懂也读不对**的。
+const cy4 = makeCy();
+const ctx4 = makeCtx(cy4);
+const ex4 = sandbox.window.createGraphModule(ctx4);
+ex4.applyRadialLayout();
+const st = ctx4.graphStats.radial;
+ok(!!st, 'applyRadialLayout 之后 graphStats.radial 有值（不是只算了不写）');
+ok(st.keptTypes === 10 && st.perCategory === 6, '10 类、每类前 6（用户定的默认值）');
+ok(st.drawn === 48, '画出来 48 个词（6×7=42 + 3 + 2 + 1）');
+ok(st.folded === 227 && st.drawn + st.folded === st.totalWords,
+    '折起 ' + st.folded + ' 个，画+折 = ' + st.totalWords + '（一个词都不许凭空消失）');
+ok(st.droppedTypes === 0, 'biology 只有 10 类，没到 14 类上限 → droppedTypes 0');
+
+// 关键：顶栏的数字必须等于**画布上真实的元素数**（数字和画面打架正是 V11.48 要防的）
+ok(ctx4.graphStats.nodes === Object.keys(cy4._nodes).length,
+    '顶栏节点数 ' + ctx4.graphStats.nodes + ' == 画布上真实节点数 ' + Object.keys(cy4._nodes).length);
+ok(ctx4.graphStats.edges === cy4._edges.length,
+    '顶栏边数 ' + ctx4.graphStats.edges + ' == 画布上真实边数 ' + cy4._edges.length);
+ok(ctx4.graphStats.depth === 2, '深度 2（中心 → 方框 → 词，正好三级）');
+ok(cy4._edges.every(e => e.data.relation === e.data.type),
+    '每条边都带 relation（少了它，多选面板从边上收不到类型，选项会被清空）');
+
+// 折叠一类：数字要跟着动，而且仍然和画布一致
+ex4.toggleRadialCategory('hyponym');
+const st2 = ctx4.graphStats.radial;
+ok(st2.drawn === 42 && st2.folded === 233, '折叠「下位词」后：画 42、折 233');
+ok(ctx4.graphStats.nodes === Object.keys(cy4._nodes).length
+   && ctx4.graphStats.edges === cy4._edges.length,
+    '折叠后顶栏数字仍然等于画布真实元素数（' + ctx4.graphStats.nodes + ' / ' + ctx4.graphStats.edges + '）');
+
+// 径向模式下**不许**用「图上那几条边」重写关系类型清单（那会把没画的类型抹掉）
+ctx4.graphRelationTypes.value = ['hyponym', 'related', 'meronym'];
+ex4.updateGraphStats();
+ok(ctx4.graphRelationTypes.value.join(',') === 'hyponym,related,meronym',
+    '径向模式下 updateGraphStats 不动类型清单（否则一进径向就丢类型、再也勾不回来）');
+ctx4.radialMode.value = false;
+ex4.updateGraphStats();
+ok(ctx4.graphRelationTypes.value.length === 10,
+    '关掉径向后照旧从边重算（' + ctx4.graphRelationTypes.value.length + ' 种）—— 跳过只发生在径向模式下');
+
+// 布局没能建起来时必须把径向数字清掉（否则顶栏挂着上一轮的假数字）
+const ctx5 = makeCtx(makeCy());
+const ex5 = sandbox.window.createGraphModule(ctx5);
+ctx5.wordInfo.value = { word: 'biology', relations_flat: {} };   // 一条关系都没有
+ex5.runLayout();
+ok(ctx5.graphStats.radial === null || ctx5.graphStats.radial === undefined,
+    '建不出径向图时不等残留上一轮的径向统计（radial = null，模板回落标准口径）');
+
+console.log('=== §A6b 环容量不够时：「画」必须是**真的落到画布上**的个数 ===');
+// 真实数据里这一条是会被踩到的：biology 进类别 48 个词、实际只落位 34 个，
+// 其余 14 个进 overflow 被藏起来。顶栏若报 48，屏幕上是 34 —— 数字和画面打架。
+// 这里造一个 14 类 × 6 的夹具（扇区被切得很窄，必然放不下），断言「报的数 == 画布上的数」。
+// ⚠️ 夹具的标签必须像**真词**：上一稿用 `hyp0` / `whole1` 这种 4~6 字符的假标签，
+// 按 `radialNodeWidth = max(44, 字符数*6+20)` 算只有 44px，扇区里塞得下 → 溢出 0，
+// 于是「有没有溢出」这条根本测不到。真实词库里的词是 `photosynthesis` 这个长度（110px）。
+// 这是本项目第四次被「夹具不像真实数据」坑到。
+const LONG_WORDS = ['photosynthesis', 'biotechnology', 'microorganism',
+    'biogeography', 'biochemistry', 'bioinformatics'];
+function longFlat(base, extraTypes) {
+    const f = {};
+    Object.keys(base).forEach((t, ti) => {
+        f[t] = (base[t] || []).slice(0, 6).map((_, i) => ({
+            target: LONG_WORDS[(i + ti) % LONG_WORDS.length]
+        }));
+    });
+    // 每个词的 id 不能重复（跨类去重会把重名的吃掉），加个类前缀
+    Object.keys(f).forEach(t => { f[t] = f[t].map((x, i) => ({ target: t.slice(0, 2) + '-' + x.target + '-' + i })); });
+    (extraTypes || []).forEach(t => {
+        f[t] = LONG_WORDS.slice(0, 6).map((w, i) => ({ target: t + '-' + w + '-' + i }));
+    });
+    return f;
+}
+const wideFlat = longFlat(bioFlat(), ['holonym', 'coordinate', 'attribute', 'similar_to']);
+const cy6 = makeCy();
+const ctx6 = makeCtx(cy6);
+ctx6.wordInfo.value = { word: 'biology', relations_flat: wideFlat };
+const ex6 = sandbox.window.createGraphModule(ctx6);
+const ok6 = ex6.applyRadialLayout();
+const st3 = ctx6.graphStats.radial;
+ok(ok6 === true && st3 && st3.keptTypes === 14, '14 类全部进图（' + (st3 && st3.keptTypes) + '）');
+ok(st3.overflow > 0, '这一组确实放不下（溢出了 ' + st3.overflow + ' 个词）—— 没有溢出就测不到这条');
+const visibleLeaves6 = Object.keys(cy6._nodes)
+    .filter(id => cy6._nodes[id].data.kind === 'leaf' && cy6._nodes[id].display !== 'none').length;
+ok(st3.drawn === visibleLeaves6,
+    '「画」' + st3.drawn + ' == 画布上真正看得见的叶子 ' + visibleLeaves6 + '（不是「进了类别的词数」）');
+ok(st3.drawn + st3.folded === st3.totalWords,
+    '画 ' + st3.drawn + ' + 折 ' + st3.folded + ' = 总词数 ' + st3.totalWords + '（画的折的加起来必须是全部）');
+const visibleNodes6 = Object.keys(cy6._nodes).filter(id => cy6._nodes[id].display !== 'none').length;
+ok(ctx6.graphStats.nodes === visibleNodes6,
+    '顶栏节点数 ' + ctx6.graphStats.nodes + ' == 画布上没被藏起来的节点数 ' + visibleNodes6);
+ok(ctx6.graphStats.ringHidden === st3.overflow, 'ringHidden ' + ctx6.graphStats.ringHidden + ' 与溢出数一致（两处报的是同一个数）');
+
 /* ================= §B 结构层 ================= */
 console.log('=== §B 接线：分支顺序与关键调用 ===');
 const srcGraph = fs.readFileSync(path.join(JS, 'graph-module.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -284,7 +390,28 @@ const catBody = (iCat >= 0) ? srcState.slice(iCat, srcState.indexOf('var ', iCat
 ok(iCat > 0 && catBody.indexOf('radialGroupOf') === -1,
     'buildRadialCategories 里**不再**按 5 个语义组归类（按关系类型分）');
 
+// V11.114：顶栏统计
+const iRunSeg = srcGraph.slice(srcGraph.indexOf('var runLayout = function()'),
+                               srcGraph.indexOf('var hubId = starHubId();'));
+ok(iRunSeg.indexOf('ctx.graphStats.radial = null') > 0,
+    'runLayout 每轮先把径向统计清空（布局退回标准图时不能留着上一轮的数）');
+const iStats = srcGraph.indexOf('var updateGraphStats = function()');
+const statsBody = srcGraph.slice(iStats, iStats + 2200);
+ok(iStats > 0 && statsBody.indexOf('radialMode.value) return') > 0
+   && statsBody.indexOf('radialMode.value) return') < statsBody.indexOf('tset'),
+    'updateGraphStats：径向模式下在重写类型清单之前就返回（跳过，而不是清空）');
+ok(srcGraph.indexOf('ctx.graphStats.nodes = 1 + res.hubs.length + res.leaves.length') > 0
+   && srcGraph.indexOf('ctx.graphStats.edges = res.hubs.length + res.leaves.length') > 0,
+    '径向的节点/边数按「实际画出来的」算（不沿用标准图的数字）');
+
 ok(srcTpl.indexOf('@click="toggleRadialMode"') > 0, '工具栏有径向开关');
+ok(srcTpl.indexOf('radialMode && graphStats.radial') > 0
+   && srcTpl.indexOf('graphStats.radial.keptTypes') > 0
+   && srcTpl.indexOf('graphStats.radial.drawn') > 0
+   && srcTpl.indexOf('graphStats.radial.folded') > 0,
+    '顶栏模板有径向口径（类别 / 画 / 折），且由 radialMode 控制');
+ok(srcTpl.indexOf('graphStats.radial.perCategory') > 0 && srcTpl.indexOf('graphStats.radial.droppedTypes') > 0,
+    '模板写出「每类前 N 个」与「另有 N 类未画」（数字不写死、也不藏起来）');
 ok(srcTpl.indexOf('@click="radialBack"') > 0 && srcTpl.indexOf(':disabled="!radialCanGoBack"') > 0,
     '有「上一级」按钮，且栈空时禁用');
 ok(srcTpl.indexOf('radialCrumb') > 0, '有面包屑');

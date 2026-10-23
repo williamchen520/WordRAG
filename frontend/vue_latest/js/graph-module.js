@@ -1134,7 +1134,11 @@ window.createGraphModule = function(ctx) {
                 });
                 els.push({
                     group: 'edges',
-                    data: { id: 'e|' + c.key, source: word, target: hubId, type: c.key, kind: 'hubedge' }
+                    // `relation` 与标准图的边同名同义（V11.114 补上）：
+                    // 少了它，`updateGraphStats` 从边上收不到关系类型，
+                    // 多选面板的选项会被清空 —— 而且再也勾不回来。
+                    data: { id: 'e|' + c.key, source: word, target: hubId,
+                            type: c.key, relation: c.key, kind: 'hubedge' }
                 });
                 for (var j = 0; j < c.nodes.length; j++) {
                     var n = c.nodes[j];
@@ -1145,7 +1149,8 @@ window.createGraphModule = function(ctx) {
                     });
                     els.push({
                         group: 'edges',
-                        data: { id: 'e|' + c.key + '|' + n.id, source: hubId, target: n.id, type: c.key, kind: 'leafedge' }
+                        data: { id: 'e|' + c.key + '|' + n.id, source: hubId, target: n.id,
+                                type: c.key, relation: c.key, kind: 'leafedge' }
                     });
                 }
             }
@@ -1204,7 +1209,22 @@ window.createGraphModule = function(ctx) {
 
             if (ctx.graphStats) {
                 ctx.graphStats.ringHidden = res.overflow.length;
-                ctx.graphStats.radial = built.stats;   // 统计条要用（几类 / 画了几个 / 折了几个）
+                // 「画了几个」必须是**真的落到画布上**的叶子数（`res.leaves`），不是
+                // `built.stats.drawn`（那是「进入类别的词数」）。差别就在于环容量不够时
+                // 会有一批进 `overflow` 被藏起来 —— 实测 biology：进入 48 个、落位 34 个。
+                // 直接上报 48 就是「数字和画面打架」，正是 V11.48 那条规矩要防的。
+                var stR = {};
+                for (var sk in built.stats) stR[sk] = built.stats[sk];
+                stR.drawn = res.leaves.length;
+                stR.folded = Math.max(0, built.stats.totalWords - res.leaves.length);
+                stR.overflow = res.overflow.length;
+                ctx.graphStats.radial = stR;           // 顶栏径向口径（几类 / 画了几个 / 折了几个）
+                // 节点/边数必须按**径向实际画出来的**算：标准图 biology 有上百个节点，
+                // 径向只剩 1 + 类别数 + 每类前 6 个。沿用旧数字 = 顶栏和画面打架，
+                // 正是 V11.48 立下「只数画出来的」那条规矩要防的事。
+                ctx.graphStats.nodes = 1 + res.hubs.length + res.leaves.length;
+                ctx.graphStats.edges = res.hubs.length + res.leaves.length;
+                ctx.graphStats.depth = 2;              // 三级拓扑 = depth 0 / 1 / 2
             }
             ctx.cy.fit(ctx.cy.elements(), 40);
             return true;
@@ -1331,6 +1351,11 @@ window.createGraphModule = function(ctx) {
             // 而且没人报数（正是本项目最忌讳的静默隐藏）。
             ctx.cy.nodes().style('display', 'element');
             if (ctx.graphStats) ctx.graphStats.ringHidden = 0;
+
+            // V11.114：径向统计**每一轮先清空**。布局可能因为「没数据 / 筛到一类不剩」
+            // 退回标准图，那时顶栏还挂着上一轮的「类别: 10」就是纯假数字 ——
+            // 清空后模板自动回落到标准口径（节点/边/深度），不会两边都写。
+            if (ctx.graphStats) ctx.graphStats.radial = null;
 
             // V11.111：径向模式优先 —— 中心在圆心、同类聚成扇区，不交给任何力导向
             if (radialMode && radialMode.value) {
@@ -1741,6 +1766,10 @@ window.createGraphModule = function(ctx) {
 
             // V11.104：把「图上真实出现的关系类型」写回响应式 ref（多选面板据此列选项）。
             // 用**全部边**（含被筛选 hidden 的），否则一筛就把没选中的类型从清单里抹掉、再也勾不回来。
+            //
+            // V11.114：径向模式**跳过**这一步。径向图只画「留下的那几类」（还受 maxCategories
+            // 上限），边集天然是全集的一个子集 —— 拿它重写清单，一进径向模式就丢类型。
+            if (radialMode && radialMode.value) return;
             var tset = {};
             ctx.cy.edges().forEach(function(e) {
                 var r = e.data('relation');
