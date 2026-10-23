@@ -156,7 +156,7 @@ const sandbox = {
     setTimeout: setTimeout, clearTimeout: clearTimeout
 };
 vm.createContext(sandbox);
-['constants.js', 'utils.js', 'radial-layout.js', 'radial-state.js'].forEach(f => {
+['constants.js', 'utils.js', 'radial-layout.js', 'radial-categories.js'].forEach(f => {
     vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), sandbox, { filename: f });
 });
 vm.runInContext(fs.readFileSync(path.join(JS, 'graph-module.js'), 'utf8'), sandbox, { filename: 'graph-module.js' });
@@ -336,7 +336,7 @@ ok(ctx6.graphStats.ringHidden === st3.overflow, 'ringHidden ' + ctx6.graphStats.
 /* ================= §B 结构层 ================= */
 console.log('=== §B 接线：分支顺序与关键调用 ===');
 const srcGraph = fs.readFileSync(path.join(JS, 'graph-module.js'), 'utf8').replace(/\r\n/g, '\n');
-const srcState = fs.readFileSync(path.join(JS, 'radial-state.js'), 'utf8').replace(/\r\n/g, '\n');
+const srcCats = fs.readFileSync(path.join(JS, 'radial-categories.js'), 'utf8').replace(/\r\n/g, '\n');
 const srcTpl = fs.readFileSync(path.join(ROOT, 'frontend', 'vue_latest', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 
 const iRun = srcGraph.indexOf('var runLayout = function()');
@@ -381,12 +381,12 @@ ok(srcGraph.indexOf('res.overflow.forEach') > 0 && srcGraph.indexOf("el.style('d
 ok(srcGraph.indexOf("var hubId = '__hub__' + c.key") > 0, '方框 id 有固定前缀 __hub__（可识别、可挡住）');
 ok(srcGraph.indexOf("kind: 'hubedge'") > 0 && srcGraph.indexOf("kind: 'leafedge'") > 0,
     '两种边分开（中心→方框 / 方框→词），样式才能分开');
-ok(srcGraph.indexOf('buildRadialCategories(') > 0 && srcState.indexOf('var buildRadialCategories') > 0,
+ok(srcGraph.indexOf('buildRadialCategories(') > 0 && srcCats.indexOf('var buildRadialCategories') > 0,
     '类别由 buildRadialCategories 造（按关系类型，不是 5 个语义组）');
 // 只判**这个函数体内**没有回到 5 组映射 —— 文件里别处还有 5 组的老路径（往原型页那条），
 // 整文件判「没有 radialGroupOf」等于要求删旧代码，那不是这一版的事。
-const iCat = srcState.indexOf('var buildRadialCategories = function');
-const catBody = (iCat >= 0) ? srcState.slice(iCat, srcState.indexOf('var ', iCat + 40)) : '';
+const iCat = srcCats.indexOf('var buildRadialCategories = function');
+const catBody = (iCat >= 0) ? srcCats.slice(iCat, srcCats.indexOf('var ', iCat + 40)) : '';
 ok(iCat > 0 && catBody.indexOf('radialGroupOf') === -1,
     'buildRadialCategories 里**不再**按 5 个语义组归类（按关系类型分）');
 

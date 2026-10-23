@@ -43,7 +43,7 @@ const EPS = 1e-9;
 const deg = (d) => d * Math.PI / 180;
 
 // 造一个类别：key + 词数 + 词宽。
-// 词宽默认用**真实估算**（radialNodeWidth = max(44, 字符数*6+20)，见 radial-state.js）——
+// 词宽默认用**真实估算**（radialNodeWidth = max(44, 字符数*6+20)，见 radial-categories.js）——
 // 一开始统一写 110 的悲观值，结果 51 个词放不下、守卫报红，而真实数据是放得下的：
 // 用假宽度当夹具，测的就是夹具不是实现。
 const estW = (label) => Math.max(44, String(label).length * 6 + 20);

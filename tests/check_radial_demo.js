@@ -1,7 +1,7 @@
 /**
  * check_radial_demo.js —— 径向原型页的**接线**断言（V11.110 起，V11.113 改成三级拓扑）
  *
- * 为什么要这一层：`radial-state.js` / `radial-layout.js` 全绿**不代表页面上点得动**
+ * 为什么要这一层：`radial-categories.js` / `radial-layout.js` 全绿**不代表页面上点得动**
  * （V11.97 吃过「模块全对、接线漏一步、界面静默没变化」）。这里把
  * `radial-demo.html` 的内联脚本用假 DOM + **有状态的假 cytoscape** + 假 fetch 真跑一遍。
  *
@@ -115,7 +115,7 @@ const sandbox = {
     setTimeout: setTimeout
 };
 vm.createContext(sandbox);
-['constants.js', 'utils.js', 'radial-layout.js', 'radial-state.js'].forEach(f => {
+['constants.js', 'utils.js', 'radial-layout.js', 'radial-categories.js'].forEach(f => {
     vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), sandbox, { filename: f });
 });
 

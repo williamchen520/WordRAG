@@ -1,15 +1,22 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""_falsify_radial_state.py —— 假绿检验：证明径向视图的两层守卫都会红。
+"""_falsify_radial.py —— 假绿检验：证明径向视图的四层守卫都会红。
 
-两层：
-  · `check_radial_state.js`  —— 状态机（`js/radial-state.js`）
-  · `check_radial_demo.js`   —— 原型页接线（`radial-demo.html` 的内联脚本）
+四层（各自一个守卫、各自一组变异）：
+  · `check_radial_categories.js` —— 类别整形（`js/radial-categories.js` 的 buildRadialCategories）
+  · `check_radial_demo.js`       —— 原型页接线（`radial-demo.html` 的内联脚本）
+  · `check_radial_graph.js`      —— 主图谱接线（`graph-module.js` 的径向模式）
+  · `check_radial_tree.js`       —— 三级几何与容量（`radial-layout.js`）
 
 每个变异都对着守卫里**一条具体断言**：变异 → 那条必须 FAIL。
 命中 = 守卫真在守；MISS = 守卫是摆设（或者断言写成了恒真）。
 
-用法：./venv_rag/Scripts/python.exe tests/_falsify_radial_state.py
+V11.116 更名：原名 `_falsify_radial_state.py`，A 组打的是已删除的两级布局状态机
+（`radial-state.js` 的 createRadialState / radialReroot / radialGoBack …）。那套代码
+在 V11.112 改成三级之后没有消费者了，V11.116 连人带守卫一起删；A 组改成打新抽出来的
+类别整形 `buildRadialCategories`（原来由 check_radial_state.js §11 覆盖）。
+
+用法：./venv_rag/Scripts/python.exe tests/_falsify_radial.py
 """
 import os
 import shutil
@@ -18,13 +25,13 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NODE = os.environ.get('NODE_BIN') or shutil.which('node') or 'node'
-STATE_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'radial-state.js')
+CAT_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'radial-categories.js')
 DEMO_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'radial-demo.html')
 GRAPH_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'graph-module.js')
-STATE_GUARD = os.path.join(ROOT, 'tests', 'check_radial_state.js')
+TREE_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'radial-layout.js')
+CAT_GUARD = os.path.join(ROOT, 'tests', 'check_radial_categories.js')
 DEMO_GUARD = os.path.join(ROOT, 'tests', 'check_radial_demo.js')
 GRAPH_GUARD = os.path.join(ROOT, 'tests', 'check_radial_graph.js')
-TREE_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'radial-layout.js')
 TREE_GUARD = os.path.join(ROOT, 'tests', 'check_radial_tree.js')
 
 
@@ -43,7 +50,7 @@ def run(guard):
     return subprocess.run([NODE, guard], capture_output=True, text=True, encoding='utf-8')
 
 
-def mutate(name, old, new, src=STATE_SRC, guard=STATE_GUARD):
+def mutate(name, old, new, src=CAT_SRC, guard=CAT_GUARD):
     s = read(src)
     if old not in s:
         print('  [skip] 锚点没命中：%s' % name)
@@ -58,54 +65,39 @@ def mutate(name, old, new, src=STATE_SRC, guard=STATE_GUARD):
 
 
 def main():
-    print('=== 假绿检验 A：check_radial_state.js（状态机）会不会红 ===')
+    print('=== 假绿检验 A：check_radial_categories.js（类别整形）会不会红 ===')
     results = []
 
-    # A1. 跨组不去重（同一个词画两次）—— §2 那条「gene 只出现 1 次」必须红
+    # A1. 跨类不去重（同一个词在两个类别里各画一次）—— §3「gene 只出现 1 次」必须红
     results.append(mutate(
-        'A1 跨组不去重',
-        '        if (seen[id]) return;',
-        '        if (false) return;'))
+        'A1 跨类不去重',
+        '            if (seen[w]) { deduped++; continue; }',
+        '            if (false) { deduped++; continue; }'))
 
-    # A2. 整组 related 不组装（= 未知关系类型的词被丢掉）—— §2「未知类型不丢」必须红
-    #     注：早先试图改 `radialGroupOf` 的兜底 return 'related'，结果 MISS ——
-    #     因为 `typeGroup` 自己就把未知类型兜底成 'related'，那行对这类输入走不到。
-    #     变异要打在**真的会执行的路径**上，这也是一次「锚点选错 = 白测」的教训。
+    # A2. 每类不截断（全画）—— §2「每类画 min(6, 词数)」必须红
     results.append(mutate(
-        'A2 未知类型丢掉',
-        "        if (!arr || !arr.length) return;",
-        "        if (!arr || !arr.length || k === 'related') return;"))
+        'A2 每类不截断',
+        '        var visible = isCollapsed ? [] : bk.items.slice(0, perCategory);',
+        '        var visible = isCollapsed ? [] : bk.items.slice(0);'))
 
-    # A3. 换中心不压栈 —— §4「上一级压进历史」与 §5「返回」全红
+    # A3. 超出上限的类别不报数 —— §6「被丢掉的 6 类也算进 folded/totalWords」必须红
     results.append(mutate(
-        'A3 re-root 不压栈',
-        '    history.push({',
-        '    void ({'))
+        'A3 丢类不报数',
+        '        totalWords += dropped[d].items.length;\n'
+        '        foldedTotal += dropped[d].items.length;',
+        '        void dropped[d];'))
 
-    # A4. 返回时不复原当时的 groups —— §5「回去时节点数据完整」必须红
+    # A4. 词数相同时按类型名**降序** —— §7「alpha 在 zeta 前」必须红
     results.append(mutate(
-        'A4 返回丢数据',
-        '    next.groups = radialCloneGroups(last.groups);',
-        '    next.groups = {};'))
+        'A4 同数排序反了',
+        '        return String(a.key) < String(b.key) ? -1 : 1;',
+        '        return String(a.key) > String(b.key) ? -1 : 1;'))
 
-    # A5. 历史不封顶 —— §6「历史长度被夹在 30」必须红
+    # A5. 空串 / 纯空白的词也当成节点 —— §8「空白的词被跳过」必须红
     results.append(mutate(
-        'A5 历史不封顶',
-        '    while (history.length > RADIAL_STATE_DEFAULTS.maxHistory) history.shift();',
-        '    void 0;'))
-
-    # A6. 直接改入参（不再 clone）—— §7「原 state 一个字节都没变」必须红
-    results.append(mutate(
-        'A6 改入参',
-        '    next.groups[key].collapsed = !next.groups[key].collapsed;',
-        '    state.groups[key].collapsed = !state.groups[key].collapsed;'))
-
-    # A7. radialCarry 多带一个字段，但 radialGoBack 不走它
-    #     —— 复现初稿那个真 bug（totalWords 在「返回」后凭空消失）。§5.5 必须红。
-    results.append(mutate(
-        'A7 返回后少字段',
-        '    next.loaded = state.loaded;\n    return next;\n}',
-        '    next.loaded = state.loaded;\n    next.totalWords = 0;\n    return next;\n}'))
+        'A5 空白词不跳过',
+        '            if (!w) continue;',
+        '            if (false) continue;'))
 
     hits = sum(1 for r in results if r)
 
