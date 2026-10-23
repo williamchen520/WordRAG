@@ -74,6 +74,14 @@ def main():
         ('启动画面不再翻出来（去掉 visibility:visible）',
          CSS, r'(#app\[v-cloak\]\s+\.boot-splash\s*\{[^}]*?)visibility:\s*visible;',
          r'\1', '§12.9'),
+        # V11.121：提示条衬底。原来 62% 那一版**有** gradient，但文字落在半透明段上 → 字叠字。
+        # ⚠️ 变异必须整条 background 换掉：渐变里有 rgba(...)，用 `[^)]*` 只会吃到第一个 `)`，
+        #    剩下 `0, #ffffff 42%, #ffffff 100%` 还留在原地 → 守卫照样绿（第一版就是这个假 MISS）。
+        ('提示条衬底退回 62%（半透明段压字）',
+         CSS, r'(\.consent-more\s*\{[^}]*?background:\s*)linear-gradient\([^;]*\)',
+         r'\1linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff 62%)', '§11.19'),
+        ('提示条 padding-top 退回 6px',
+         CSS, r'(\.consent-more\s*\{[^}]*?padding:\s*)14px', r'\g<1>6px', '§11.18'),
     ]
     good = 0
     for desc, path, pattern, repl, expect in cases:

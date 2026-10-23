@@ -286,6 +286,19 @@ const LS_KEY = 'etymology.consent.pending';
             '§11.16 样式里提示条是绝对定位（不跟着正文滚走）');
         ok(css.indexOf('.consent-bodywrap') > 0 && css.indexOf('min-height: 0') > 0,
             '§11.17 正文包了 wrap + min-height:0（列向 flex 子项不压到内容以下就滚不动）');
+
+        // V11.121：提示条压在正文最后一行上，看着像「字叠字」（用户实测截图）。
+        // 判据要判**两个数**，只判「有没有 gradient」不够 —— 原来的 62% 就是有 gradient 却无效。
+        // ⚠️ 别用 `'...%s' % x` 拼消息：JS 的 `%` 是取模，不是 Python 的格式化 → 消息会变成 NaN。
+        const moreBlock = (css.match(/\.consent-more\s*\{([^}]*)\}/) || [null, ''])[1];
+        const mPad = /padding:\s*(\d+)px\s+\d+px\s+\d+px/.exec(moreBlock);
+        ok(!!mPad && parseInt(mPad[1], 10) >= 12,
+            '§11.18 提示条 padding-top ≥ 12px（把文字推离正文，写的是 '
+            + (mPad ? mPad[1] + 'px' : '没找到 padding') + '）');
+        // 注意：渐变里有 rgba(255, 255, 255, 0)，用 [^)]* 会在第一个 ) 处断掉 ——
+        // 按「同一个 background 声明里出现两个色标」判，不跨 ; 号。
+        ok(/background:[^;]*#ffffff\s+4[0-5]%[^;]*#ffffff\s+100%/.test(moreBlock),
+            '§11.19 衬底在 42%~45% 就变实白并保持到 100%（文字不落在半透明段上）');
     }
 
     // ---- 12) V11.120：Vue 挂载前的那一帧不许把原文画出来 ----
