@@ -30,7 +30,24 @@
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-    <div id="app">
+    <!-- V11.120：`v-cloak` —— Vue 挂载前**这一屏必须什么都不画**。
+         症状（用户实测）：点桌面图标 → 浏览器打开 → 先看见一大片 `{{ sec.title }}`
+         `{{ para }}` `{{ aISettingsSummary.modeText }}`，外加三个本该 v-if 藏起来的
+         遮罩（AI 设置 / 帮助 / 免责声明）**同时**压在页面上，然后"跳过去"变正常。
+         原因：模板是 in-DOM 的（`index.html` 里直接写 `{{ }}`），浏览器解析完就先画一帧，
+         Vue 挂载是之后的事 —— 那一帧画的就是**没编译过的原文**。
+         修法就是官方给的那个 attribute：`#app[v-cloak]{visibility:hidden}`（见 style.css），
+         挂载时 Vue 自己把属性删掉。用 `visibility` 不用 `display`，只为让启动画面能
+         用 `visibility:visible` 盖过父级的 hidden（见下）。
+         ⚠️ 别改成「用 JS 延时 200ms 再删属性」—— 冷启动时那 200ms 是硬盘时间，不是常数。 -->
+    <div id="app" v-cloak>
+        <!-- V11.120：挂载前的启动画面（纯 CSS 显示，不需要 JS 收尾）。
+             没有它的时候用户看到的是一整屏紫色渐变；有它才知道"在启动"而不是"卡住了"。
+             z-index 30000 压过免责声明（20000）—— 它只在挂载前存在，不会跟真弹窗抢。 -->
+        <div class="boot-splash" aria-hidden="true">
+            <div class="boot-spinner"></div>
+            <div class="boot-text">正在启动 EngNet…</div>
+        </div>
         <!-- ==================== V11.81：首次启动的免责声明 ====================
              三条硬规矩（都不是风格问题）：
              ① z-index 20000，压过 AI 设置弹窗（.ai-settings-mask 是 3000）——

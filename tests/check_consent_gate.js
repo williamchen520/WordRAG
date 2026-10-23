@@ -18,6 +18,9 @@
  *   4. **成功才关**，并把 localStorage 里那条「待补写」清掉。
  *   5. **上次点了同意但没写成** → 这次先放行再补写，不重复拦人。
  *
+ * 另有 §6–§11（商店文案、显式放行、滚动提示等）与 §12（V11.120：挂载前那一帧
+ * 不许把 `{{ }}` 原文画出来 —— 用户实测的「先一段乱码再跳过去」就是它）。
+ *
  * 退出码 0 = 全过；1 = 有失败。
  * 用法：node tests/check_consent_gate.js
  */
@@ -283,6 +286,60 @@ const LS_KEY = 'etymology.consent.pending';
             '§11.16 样式里提示条是绝对定位（不跟着正文滚走）');
         ok(css.indexOf('.consent-bodywrap') > 0 && css.indexOf('min-height: 0') > 0,
             '§11.17 正文包了 wrap + min-height:0（列向 flex 子项不压到内容以下就滚不动）');
+    }
+
+    // ---- 12) V11.120：Vue 挂载前的那一帧不许把原文画出来 ----
+    //  症状（用户实测，2026-10-23）：「点图标 → 浏览器打开 → 先显示一段乱码，然后跳过去」。
+    //  那一帧是这样的：`{{ sec.title }}` / `{{ para }}` / `{{ consentSaving ? … }}` 全是原文，
+    //  外加上三个本该 v-if 藏起来的遮罩（AI 设置 / 帮助 / 免责声明）**同时**显示。
+    //  原因是模板 in-DOM：浏览器解析完就画，Vue 挂载在后面。
+    //  判据不是「加了 v-cloak 没有」（那只判形状），而是：
+    //    ① 遮罩/`{{ }}` 的容器必须**在 #app 里面**（#app 是唯一被隐藏的那个）；
+    //    ② 隐藏用的是 visibility 而不是 display（不然启动画面翻不出来）；
+    //    ③ 启动画面自己得能被翻出来（漏了 → 用户看到纯紫屏，等于「卡住了」）。
+    console.log('');
+    console.log('== 12) 挂载前不许画原文（v-cloak） ==');
+    {
+        const tpl = fs.readFileSync(path.join(ROOT, 'frontend', 'vue_latest', 'index.html'), 'utf8');
+        const css = fs.readFileSync(path.join(ROOT, 'frontend', 'vue_latest', 'css', 'style.css'), 'utf8');
+
+        const appAt = tpl.indexOf('id="app"');
+        ok(appAt > 0, '§12.1 模板里有 #app');
+        ok(/id="app"[^>]*\bv-cloak\b/.test(tpl),
+            '§12.2 #app 标签上带 v-cloak（挂载时由 Vue 自己删掉）');
+
+        // ① 所有 `{{` 都必须在 #app 之后 —— 否则那一段不受 cloak 保护，照样会闪
+        //    （比之前先剥掉 HTML 注释：注释里的 `{{ sec.title }}` 是为说明问题写的，不渲染）
+        const tplNoComment = tpl.replace(/<!--[\s\S]*?-->/g, '');
+        const firstMustache = tplNoComment.indexOf('{{');
+        const appAtNC = tplNoComment.indexOf('id="app"');
+        ok(firstMustache > 0 && firstMustache > appAtNC,
+            '§12.3 模板里每个 `{{ }}` 都在 #app 内部（cloak 只保护 #app）');
+
+        // ② 遮罩也在 #app 里面
+        const maskAt = tpl.indexOf('class="consent-mask"');
+        ok(maskAt > appAt, '§12.4 免责声明遮罩在 #app 内部');
+
+        // ③ 样式：必须真的把 #app 藏起来，且隐藏方式允许子元素翻出来
+        ok(/#app\[v-cloak\]\s*\{[^}]*visibility:\s*hidden/.test(css),
+            '§12.5 CSS 用 `visibility: hidden` 藏 #app（不是 display:none —— 子元素翻不出来）');
+        ok(!/#app\[v-cloak\]\s*\{[^}]*display:\s*none/.test(css),
+            '§12.6 没有把 #app[v-cloak] 写成 display:none');
+
+        // ④ 启动画面：存在、在 #app 里、cloak 期间被翻出来
+        ok(tpl.indexOf('class="boot-splash"') > appAt,
+            '§12.7 启动画面在 #app 内部（靠父级的 hidden 才轮得到它接管这一帧）');
+        ok(/\.boot-splash\s*\{[^}]*display:\s*none/.test(css),
+            '§12.8 启动画面默认不显示（挂载后它必须消失）');
+        ok(/#app\[v-cloak\]\s+\.boot-splash\s*\{[^}]*display:\s*flex[^}]*visibility:\s*visible/.test(css),
+            '§12.9 cloak 期间启动画面翻出来（display:flex + visibility:visible）');
+
+        // ⑤ 不许用「延时删属性」代替 —— 冷启动那段时间不是常数
+        const jsAll = ['app.js', 'consent-module.js']
+            .map((f) => fs.readFileSync(path.join(ROOT, 'frontend', 'vue_latest', 'js', f), 'utf8'))
+            .join('\n');
+        ok(!/removeAttribute\(\s*['"]v-cloak['"]\s*\)/.test(jsAll),
+            '§12.10 没有用 JS 手动删 v-cloak（交给 Vue，且不写死延时）');
     }
 
     console.log('');
