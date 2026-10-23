@@ -6,8 +6,11 @@
     <title>EngNet - 词源智能 RAG</title>
     <!-- V11.94：favicon。不放的后果很具体 —— 程序是**无窗口**启动器，用户点桌面图标后
          看到的是浏览器，任务栏里那个位置显示的其实是**标签页图标**；没有它就是一个空白占位，
-         等于图标白做。SVG 放前面（矢量，任意 DPI 都锐），ico 兜底（7 帧 16…256，
-         其中 16/24 用深一档 #2E6FD0 —— 主色 #4E9BF0 在 16 px 会发虚）。 -->
+         等于图标白做。SVG 放前面（矢量，任意 DPI 都锐），ico 兜底（7 帧 16…256）。
+         V11.119 换了图标：实心圆角方块 + 白四瓣，七个尺寸**同一个色号** #4E9BF0 ——
+         老图标 16/24 之所以要用深一档 #2E6FD0，是因为**细线**在小尺寸会被抗锯齿洗淡；
+         实心块没有细线，再分两个色号只会让任务栏（32）和开始菜单（48）像两个应用。
+         三件图标由 build/windows/make_icon.py 现算，别手改（tests/check_icon.py §6 会比字节）。 -->
     <link rel="icon" type="image/svg+xml" href="img/engnet-icon.svg">
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="apple-touch-icon" href="img/apple-touch-icon-180.png">

@@ -56,8 +56,8 @@ venv_rag\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
 
 | 阶段 | 唯一出口 | 产物 | 实测 |
 |---|---|---|---|
-| ① 冻结 | `build/windows/build_app.py` | `_out/EtymologyRAG/`（exe + `_internal/`） | **123 个文件 / 35,674,897 B**（V11.118 实测） |
-| ② 打 MSIX | `build/windows/make_msix.py` | `_out/msix/*.msix` | 19,464,886 B / **934,766,757 B**（V11.118 实测） |
+| ① 冻结 | `build/windows/build_app.py` | `_out/EtymologyRAG/`（exe + `_internal/`） | **123 个文件 / 35,675,501 B**（V11.119 实测） |
+| ② 打 MSIX | `build/windows/make_msix.py` | `_out/msix/*.msix` | 19,471,369 B / **934,773,238 B**（V11.119 实测） |
 | ③ 词库包 | `make_data_version.py` + `ISCC` + `etymology_rag_data.iss` | `_out/installer/EtymologyRAG-Data-2026.11.exe` | 832.9 MiB / 575.5 s |
 | ④ 验证 | `tests/check_msix.py` + `--selftest` | — | 114 项 / `ok(9/9, 4.57 GB, data=2026.11)` |
 
