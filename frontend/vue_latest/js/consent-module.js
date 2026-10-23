@@ -141,6 +141,34 @@ window.createConsentModule = function(ctx) {
         }
     ];
 
+    // ==================== 「下面还有内容」提示 ====================
+    // 为什么需要：条款正文 8 段 ≈ 940px，1366×768 的笔记本上正文区只有 ~430px
+    // ——实测（CDP 量 `.consent-body`）：clientHeight 427 / scrollHeight 944。
+    // 于是「7. 内容仅供参考」「8. 免责与条款变更」整段在折叠线以下，正文还在一句话中间被切断，
+    // 只有一条 10px 的细滚动条暗示「还有东西」。用户第一眼会以为条款只写到第 6 条就没了
+    // （—— 而那两段恰恰是免责声明最要紧的部分）。
+    var CONSENT_BOTTOM_SLACK = 4;   // 4px 以内算「到底」：浏览器取整会差 1px
+
+    /**
+     * 纯函数：滚到底了吗？（无头可断言，不碰 DOM）
+     * 三个边界要写清楚，否则「提示永远不消失」或「提示从不出现」都会发生：
+     *   · 不需要滚（内容比容器矮）→ 算到底
+     *   · 差 1~4px（浏览器取整）→ 算到底
+     *   · 参数不合法（undefined / NaN）→ 算到底（宁可不提示，也不显示一条假的提示）
+     */
+    var consentIsAtBottom = function(scrollTop, clientHeight, scrollHeight, slack) {
+        var s = (typeof slack === 'number' && isFinite(slack)) ? slack : CONSENT_BOTTOM_SLACK;
+        if (!isFinite(scrollTop) || !isFinite(clientHeight) || !isFinite(scrollHeight)) return true;
+        if (!(scrollHeight > clientHeight)) return true;
+        return (scrollTop + clientHeight) >= (scrollHeight - s);
+    };
+
+    var onConsentScroll = function(ev) {
+        var el = ev && ev.target;
+        if (!el) return;
+        consent.moreBelow = !consentIsAtBottom(el.scrollTop, el.clientHeight, el.scrollHeight);
+    };
+
     // ==================== 读状态 ====================
     var loadConsent = function() {
         ConsentAPI.getFirstRun().then(function(d) {
@@ -160,10 +188,12 @@ window.createConsentModule = function(ctx) {
             }
             // fail-closed：后端说要弹就弹（`needs_consent !== false` 也算要弹）
             consent.needs = !(d && d.needs_consent === false);
+            if (consent.needs) consent.moreBelow = true;   // 先假设「下面还有」，一滚到底就撤掉
         }).catch(function() {
             // 后端读不到：照样弹。条款必须先看见，而「进入」失败时走的是
             // 「仍然进入（本次不记录）」那条显式路径，不会把人锁死。
             consent.needs = true;
+            consent.moreBelow = true;
             consent.docVersion = '';
         });
     };
@@ -219,6 +249,8 @@ window.createConsentModule = function(ctx) {
         consent: consent,
         consentSections: SECTIONS,
         consentCanEnter: consentCanEnter,
+        consentIsAtBottom: consentIsAtBottom,
+        onConsentScroll: onConsentScroll,
         loadConsent: loadConsent,
         acceptConsent: acceptConsent,
     };

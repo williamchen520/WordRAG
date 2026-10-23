@@ -167,3 +167,42 @@ var EDGE_GROUP_COLORS = {
 // 它是跨语言常量，只能各存一份；tests/check_antonym_taxonomy.py 会**解析本文件**，
 // 再与库里实际出现的 sub_category 对账 —— 改一边而不改另一边会立刻变红。
 var HIDDEN_RELATION_SUB_CATEGORIES = ['反义关系·无效条目'];
+
+// V11.113：关系类型 → 中文类别名（**唯一来源**）。
+// 原来这张表写在 app.js 的 relationTypeName() 里面，于是「径向方框上的类别名」没法复用
+// —— 复制一份到原型页就是两份映射表，改一处忘一处（与「版本号只能有一处」同一个道理）。
+// 注意 `etymology_relation` / `morphophonology` / `meronym` 与 `etymology` / `morph` / `part`
+// **不是同一个东西**：后者是前端自造的（`part` = 短语拆分出的成分），所以只新增、不改老的。
+var RELATION_TYPE_NAMES = {
+    center: '中心词',
+    derivation: '派生词',
+    synonym: '同义词',
+    antonym: '反义词',
+    etymology: '词源关系',
+    hypernym: '上位词',
+    hyponym: '下位词',
+    inflection: '屈折变化',
+    part: '部分词',
+    morph: '形态音位',
+    related: '相关词',
+    root: '词根',
+    prefix: '前缀',
+    suffix: '后缀',
+    morpheme: '词素',
+    affix: '词缀',
+    etymology_relation: '词源关系',
+    morphophonology: '形态音位',
+    meronym: '组成部分',
+    holonym: '整体词',
+    coordinate: '并列词',
+    entailment: '蕴涵词',
+    cause: '致使词',
+    verb_group: '动词组',
+    similar_to: '相似词',
+    also_see: '参见词',
+    attribute: '属性值',
+    domain_topic: '主题域',
+    domain_region: '地域域',
+    domain_usage: '用法域',
+    phrase_part: '短语成分'
+};

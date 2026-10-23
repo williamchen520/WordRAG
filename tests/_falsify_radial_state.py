@@ -110,48 +110,39 @@ def main():
     print('\n=== 假绿检验 B：check_radial_demo.js（页面接线）会不会红 ===')
     results2 = []
 
-    # B1. tap 处理器挂错事件（接线断了）—— §3「注册了一个 tap 处理器」必须红
+    # B1. tap 处理器挂错事件（接线断了）—— §2/§3 全红
     results2.append(mutate(
         'B1 点节点没接上',
         "cy.on('tap', 'node', function (e) {",
         "cy.on('tapx', 'node', function (e) {",
         src=DEMO_SRC, guard=DEMO_GUARD))
 
-    # B2. 点节点不判 kind（点中心词也会换中心）—— §4 必须红
+    # B2. 方框不再走折叠（点到方框就当成词去换中心）—— §3 必须红
     results2.append(mutate(
-        'B2 点中心词也换中心',
-        "            if (d.kind !== 'leaf') return;",
-        '            void 0;',
+        'B2 方框不当方框',
+        "            if (d.kind === 'hub') { toggleCategory(d.hubKey); return; }",
+        "            if (d.kind === 'hub') { drillTo(d.hubKey); return; }",
         src=DEMO_SRC, guard=DEMO_GUARD))
 
     # B3. 返回不真的出栈 —— §5「面包屑退回 biology」必须红
     results2.append(mutate(
         'B3 返回没生效',
-        '        state = radialGoBack(state);',
-        '        state = state;',
+        "        var prev = history.pop();",
+        "        var prev = history[0];",
         src=DEMO_SRC, guard=DEMO_GUARD))
 
     # B4. 「返回」按钮永远亮着 —— §2「首屏返回是灰的」必须红
     results2.append(mutate(
         'B4 返回按钮恒亮',
-        "        document.getElementById('back').disabled = !canRadialGoBack(state);",
+        "        document.getElementById('back').disabled = history.length === 0;",
         "        document.getElementById('back').disabled = false;",
         src=DEMO_SRC, guard=DEMO_GUARD))
 
-    # B5. 折叠不重画（点了没反应）—— §7「全折叠后没有叶子节点」必须红
+    # B5. 折叠后不重画（点了没反应）—— §3「节点变少」必须红
     results2.append(mutate(
         'B5 折叠后不重画',
-        "    document.getElementById('foldall').addEventListener('click', function () {\n"
-        "        var allFolded = Object.keys(state.groups).length > 0 &&\n"
-        "            Object.keys(state.groups).every(function (k) { return state.groups[k].collapsed; });\n"
-        "        state = radialSetAllGroups(state, !allFolded);\n"
-        "        render();\n"
-        "    });",
-        "    document.getElementById('foldall').addEventListener('click', function () {\n"
-        "        var allFolded = Object.keys(state.groups).length > 0 &&\n"
-        "            Object.keys(state.groups).every(function (k) { return state.groups[k].collapsed; });\n"
-        "        state = radialSetAllGroups(state, !allFolded);\n"
-        "    });",
+        "        collapsed[key] = !collapsed[key];\n        render();",
+        "        collapsed[key] = !collapsed[key];",
         src=DEMO_SRC, guard=DEMO_GUARD))
 
     hits2 = sum(1 for r in results2 if r)

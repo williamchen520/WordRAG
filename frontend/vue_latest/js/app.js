@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.112';
+var APP_VERSION = 'V11.113';
 
 // ==================== 图谱配置常量 ====================
 
@@ -149,6 +149,9 @@ createApp({
             saving: false,           // 正在提交
             error: '',               // 写不进去时的原因（原样显示，不许吞）
             overridable: false,      // 失败后才放出「仍然进入（本次不记录）」
+            // V11.113：正文比可视区高时，底部那条「下面还有」提示要不要显示
+            // （实测 1366×768 下正文 944px、可视 427px —— 不提示的话最后两段像被截断）
+            moreBelow: false,
         });
         // V11.81：帮助与常见问题（第 4/5 项）。`sys` 是 `/api/sysinfo` 的原样响应，
         // 只在**打开帮助时**才去读（帮助页反复开关不该刷服务端日志），读到就一直用缓存。
@@ -1151,45 +1154,10 @@ createApp({
         };
 
         // 关系类型名称转换
+        // V11.113：表搬到 constants.js（RELATION_TYPE_NAMES）—— 原型页的「类别方框」
+        // 也要用同一份中文名。这里只做查表 + 兜底，不再存第二份。
         var relationTypeName = function(type) {
-            var names = {
-                center: '中心词',   // V11.103：中心词（此前缺这个 key，信息框/悬停会显示英文 center）
-                derivation: '派生词',
-                synonym: '同义词',
-                antonym: '反义词',
-                etymology: '词源关系',
-                hypernym: '上位词',
-                hyponym: '下位词',
-                inflection: '屈折变化',
-                part: '部分词',
-                morph: '形态音位',
-                related: '相关词',
-                root: '词根',
-                prefix: '前缀',
-                suffix: '后缀',
-                morpheme: '词素',
-                affix: '词缀',
-                // —— V11.32：库里**真实存在**的关系类型名。此前这些 key 缺失，
-                // 关系面板「按类型」分组与图谱悬停提示会直接把英文原名显示出来。
-                // 注意 `etymology_relation` / `morphophonology` / `meronym` 与上面的
-                // `etymology` / `morph` / `part` **不是同一个东西**：后者是前端自造的
-                // （`part` = 短语拆分出的成分），所以这里只新增、不改上面那些。
-                etymology_relation: '词源关系',
-                morphophonology: '形态音位',
-                meronym: '组成部分',
-                holonym: '整体词',
-                coordinate: '并列词',
-                entailment: '蕴涵词',
-                cause: '致使词',
-                verb_group: '动词组',
-                similar_to: '相似词',
-                also_see: '参见词',
-                attribute: '属性值',
-                domain_topic: '主题域',
-                domain_region: '地域域',
-                domain_usage: '用法域',
-                phrase_part: '短语成分'
-            };
+            var names = (typeof RELATION_TYPE_NAMES !== 'undefined') ? RELATION_TYPE_NAMES : {};
             return names[type] || type;
         };
 

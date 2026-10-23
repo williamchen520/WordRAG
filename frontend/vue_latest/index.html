@@ -47,10 +47,17 @@
                     <span class="consent-head-title">使用条款与免责声明</span>
                     <span class="consent-head-ver" v-if="consent.docVersion">条款版本 {{ consent.docVersion }}</span>
                 </div>
-                <div class="consent-body">
-                    <div class="consent-sec" v-for="sec in consentSections" :key="sec.title">
-                        <div class="consent-sec-title">{{ sec.title }}</div>
-                        <p class="consent-p" v-for="(para, pi) in sec.paras" :key="pi">{{ para }}</p>
+                <!-- V11.113：正文外面再包一层，只为了让「下面还有」提示条能绝对定位在
+                     可视区底部（放进 .consent-body 里会跟着内容一起滚走）。 -->
+                <div class="consent-bodywrap">
+                    <div class="consent-body" @scroll="onConsentScroll($event)">
+                        <div class="consent-sec" v-for="sec in consentSections" :key="sec.title">
+                            <div class="consent-sec-title">{{ sec.title }}</div>
+                            <p class="consent-p" v-for="(para, pi) in sec.paras" :key="pi">{{ para }}</p>
+                        </div>
+                    </div>
+                    <div class="consent-more" v-if="consent.moreBelow" aria-hidden="true">
+                        ⌄ 下面还有条款，可继续向下滚动（共 {{ consentSections.length }} 段）
                     </div>
                 </div>
                 <label class="consent-agree">

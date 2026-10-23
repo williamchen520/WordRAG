@@ -72,7 +72,7 @@ function makeModule() {
     const ctx = {
         consent: {
             needs: false, docVersion: '', acceptedAt: '',
-            agreed: false, saving: false, error: '', overridable: false
+            agreed: false, saving: false, error: '', overridable: false, moreBelow: false
         }
     };
     return sandbox.window.createConsentModule(ctx);
@@ -231,6 +231,58 @@ const LS_KEY = 'etymology.consent.pending';
         ok(text.indexOf('API Key') >= 0 && text.indexOf('费用') >= 0,
             '§10.4 正文说明「在线 API Key 与费用自理」');
         ok(text.indexOf('AGPL-3.0') >= 0, '§10.5 正文写明 AGPL-3.0');
+    }
+
+    // ---- 11) V11.113：「下面还有条款」提示（正文比可视区高时）----
+    //  实测（CDP 量 1366×768）：`.consent-body` clientHeight 427 / scrollHeight 944
+    //  —— 最后两段（含免责）在折叠线以下，正文还在一句话中间被切断。
+    console.log('');
+    console.log('== 11) 「下面还有条款」提示 ==');
+    {
+        const m0 = makeModule();
+        ok(typeof m0.consentIsAtBottom === 'function', '§11.1 导出了纯函数 consentIsAtBottom');
+        ok(typeof m0.onConsentScroll === 'function', '§11.2 导出了 onConsentScroll');
+
+        const atBottom = m0.consentIsAtBottom;
+        ok(atBottom(0, 400, 300) === true, '§11.3 内容比容器矮（不用滚）→ 算到底');
+        ok(atBottom(0, 400, 944) === false, '§11.4 顶部（0/427/944）→ 不算到底');
+        ok(atBottom(544, 400, 944) === true, '§11.5 正好滚到底 → 算到底');
+        ok(atBottom(543, 400, 944) === true, '§11.6 差 1px（浏览器取整）也算到底');
+        ok(atBottom(500, 400, 944) === false, '§11.7 差 44px → 不算到底');
+        ok(atBottom(undefined, 400, 944) === true && atBottom(0, NaN, 944) === true,
+            '§11.8 参数不合法 → 算到底（宁可不提示，也不显示假提示）');
+
+        // onConsentScroll 真的会改 moreBelow
+        const m1 = makeModule();
+        m1.consent.moreBelow = true;
+        m1.onConsentScroll({ target: { scrollTop: 544, clientHeight: 400, scrollHeight: 944 } });
+        ok(m1.consent.moreBelow === false, '§11.9 滚到底 → moreBelow 变 false（提示自己消失）');
+        m1.onConsentScroll({ target: { scrollTop: 0, clientHeight: 400, scrollHeight: 944 } });
+        ok(m1.consent.moreBelow === true, '§11.10 滚回顶部 → moreBelow 变 true');
+        m1.onConsentScroll({});
+        ok(m1.consent.moreBelow === true, '§11.11 没有 target 时不崩、也不乱改');
+
+        // loadConsent 说「要弹」时，先把提示打开
+        api.getFirstRun = function () {
+            return Promise.resolve({ needs_consent: true, doc_version: '1.1', accepted_at: '' });
+        };
+        const m2 = makeModule();
+        m2.loadConsent();
+        await flush();
+        ok(m2.consent.needs === true && m2.consent.moreBelow === true,
+            '§11.12 弹窗出现时先假定「下面还有」（一滚到底就撤）');
+
+        // 模板与样式：接线三连（否则提示条根本不存在）
+        const tpl = fs.readFileSync(path.join(ROOT, 'frontend', 'vue_latest', 'index.html'), 'utf8');
+        const css = fs.readFileSync(path.join(ROOT, 'frontend', 'vue_latest', 'css', 'style.css'), 'utf8');
+        ok(tpl.indexOf('@scroll="onConsentScroll($event)"') > 0, '§11.13 模板给 .consent-body 绑了 @scroll');
+        ok(tpl.indexOf('class="consent-more"') > 0 && tpl.indexOf('consent.moreBelow') > 0,
+            '§11.14 模板里有提示条，且由 consent.moreBelow 控制');
+        ok(tpl.indexOf('consentSections.length') > 0, '§11.15 提示条上写出「共 N 段」（数字不写死）');
+        ok(css.indexOf('.consent-more') > 0 && css.indexOf('position: absolute') > 0,
+            '§11.16 样式里提示条是绝对定位（不跟着正文滚走）');
+        ok(css.indexOf('.consent-bodywrap') > 0 && css.indexOf('min-height: 0') > 0,
+            '§11.17 正文包了 wrap + min-height:0（列向 flex 子项不压到内容以下就滚不动）');
     }
 
     console.log('');

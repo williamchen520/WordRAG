@@ -5974,10 +5974,62 @@ input, textarea, select {
     color: #98a0b5;
 }
 
+/* V11.113：正文的包裹层。
+   两个作用：
+   ① `position: relative` 让「下面还有」提示条能固定在**可视区**底部
+      （放进滚动容器里会跟着内容一起滚走，等于没有）；
+   ② `min-height: 0` 修 flexbox 的老毛病 —— 列向 flex 子项的 min-height 默认是 auto，
+      `flex: 1` 不会把它压到内容以下，于是父级 max-height 形同虚设（弹窗会长出屏幕）。
+      实测 1366×768：正文 944px / 可视 427px，正是靠这条才滚得动。 */
+.consent-bodywrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+
 .consent-body {
     flex: 1;
+    min-height: 0;
     padding: 12px 18px;
     overflow-y: auto;
+    /* 滚动条要**看得出来**：默认那条 10px 的浅灰几乎看不见，
+       而它是「后面还有内容」唯一的暗示。webkit 与标准属性都写，两个引擎都认。 */
+    scrollbar-width: thin;
+    scrollbar-color: #b9c0d4 #f3f5fa;
+}
+
+.consent-body::-webkit-scrollbar {
+    width: 10px;
+}
+
+.consent-body::-webkit-scrollbar-track {
+    background: #f3f5fa;
+    border-radius: 5px;
+}
+
+.consent-body::-webkit-scrollbar-thumb {
+    background: #b9c0d4;
+    border-radius: 5px;
+}
+
+.consent-body::-webkit-scrollbar-thumb:hover {
+    background: #9aa3bb;
+}
+
+/* 「下面还有条款」提示条：贴在看得到的底部，滚到底自动消失（由 consentIsAtBottom 判）。
+   pointer-events: none —— 它压着正文，不能被它挡住点击/选中文本。 */
+.consent-more {
+    position: absolute;
+    left: 0;
+    right: 10px;
+    bottom: 0;
+    padding: 6px 18px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: #667eea;
+    background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff 62%);
+    pointer-events: none;
 }
 
 .consent-sec {
