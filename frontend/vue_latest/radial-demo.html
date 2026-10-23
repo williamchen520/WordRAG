@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>径向语义网 · 原型（V11.108）</title>
+<title>径向语义网 · 原型（V11.110）</title>
 <!-- 全部本地资源（本项目离线优先；vendor/ 是固定副本，sha256 由 check_offline_assets 钉住） -->
 <script src="vendor/cytoscape.min.js"></script>
 <script src="js/constants.js"></script>
 <script src="js/utils.js"></script>
 <script src="js/radial-layout.js"></script>
+<script src="js/radial-state.js"></script>
 <style>
     :root { --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; }
     * { box-sizing: border-box; }
@@ -24,17 +25,27 @@
     header .hint { font-size: 12px; color: var(--muted); }
     header input {
         padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
-        font-size: 13px; width: 160px;
+        font-size: 13px; width: 150px;
     }
     header button {
         padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px;
         background: #fff; font-size: 13px; cursor: pointer;
     }
-    header button:hover { background: #f7f7fb; }
-    #legend { display: flex; gap: 14px; padding: 8px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-    .lg { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    header button:hover:not(:disabled) { background: #f7f7fb; }
+    header button:disabled { color: #c3c7cf; cursor: default; }
+    #crumb { padding: 6px 16px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+    #crumb b { color: var(--ink); font-weight: 500; }
+    #legend { display: flex; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .lg {
+        display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink);
+        border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; cursor: pointer;
+        user-select: none;
+    }
+    .lg:hover { background: #f7f7fb; }
+    .lg.off { color: #b4b9c2; text-decoration: line-through; }
     .lg i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-    #cy { width: 100%; height: calc(100vh - 92px); }
+    .lg.off i { opacity: .3; }
+    #cy { width: 100%; height: calc(100vh - 152px); }
     #stat { padding: 6px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
 </style>
 </head>
@@ -43,8 +54,11 @@
     <h1>径向语义网 · 原型</h1>
     <input id="word" value="biology" spellcheck="false">
     <button id="go">展开</button>
-    <span class="hint">每组取前 8 个（共 2 环）｜只读：可缩放拖拽，暂无点击交互</span>
+    <button id="back" disabled>← 返回</button>
+    <button id="foldall">全折叠</button>
+    <span class="hint">点节点 = 设为中心｜点图例 = 折叠/展开整组｜Esc = 返回</span>
 </header>
+<div id="crumb"></div>
 <div id="legend"></div>
 <div id="cy"></div>
 <div id="stat"></div>
@@ -53,11 +67,10 @@
 (function () {
     'use strict';
 
-    var PER_GROUP = 8;
-    var GROUP_LABELS = { etymology: '词源链', morphology: '构词', semantic: '语义', related: '其他' };
-    var GROUP_ORDER = ['etymology', 'morphology', 'semantic', 'related'];
-
+    var GROUP_LABELS = RADIAL_STATE_DEFAULTS.groupLabels;
     var cy = null;
+    var state = null;
+    var reqToken = 0;   // 只认最后一次请求的结果（连点两个节点时，先发后到的不能覆盖）
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -65,51 +78,11 @@
         });
     }
 
-    // 关系 → 组，组内去重、截断到 PER_GROUP
-    function buildGroups(flat) {
-        var byGroup = {}, seen = {};
-        Object.keys(flat).forEach(function (t) {
-            var g = typeGroup(t);
-            if (GROUP_ORDER.indexOf(g) === -1) g = 'related';
-            var arr = byGroup[g] || (byGroup[g] = []);
-            (flat[t] || []).forEach(function (item) {
-                var w = (item && (item.target || item.word)) || '';
-                w = String(w).trim();
-                if (!w || seen[w]) return;          // 跨组也要去重（同一个词可能同时是两种关系）
-                seen[w] = 1;
-                arr.push({ id: w, label: w, width: Math.max(44, w.length * 6 + 20) });
-            });
-        });
-        var totalWords = Object.keys(seen).length;
-        var groups = GROUP_ORDER.filter(function (g) { return byGroup[g] && byGroup[g].length; })
-            .map(function (g) {
-                return { key: g, label: GROUP_LABELS[g], nodes: byGroup[g].slice(0, PER_GROUP) };
-            });
-        return { groups: groups, totalWords: totalWords };
-    }
-
-    function renderLegend(groups, folded) {
-        var box = document.getElementById('legend');
-        box.innerHTML = groups.map(function (g) {
-            return '<span class="lg"><i style="background:' + NODE_GROUP_COLORS[g.key] + '"></i>'
-                + esc(g.label) + ' ' + g.nodes.length + '</span>';
-        }).join('') + (folded > 0 ? '<span class="lg">另有 ' + folded + ' 个未画（每组只取前 ' + PER_GROUP + '）</span>' : '');
-    }
-
-    function render(word, res) {
-        var els = [{ data: { id: '__center__', label: word, kind: 'center' }, position: { x: 0, y: 0 } }];
-        res.groups.forEach(function (g) {
-            g.nodes.forEach(function (n) {
-                els.push({ data: { id: n.id, label: n.label, group: g.key, kind: 'leaf' }, position: { x: n.x, y: n.y } });
-                els.push({ data: { id: g.key + '|' + n.id, source: '__center__', target: n.id, group: g.key } });
-            });
-        });
-
-        if (cy) cy.destroy();
+    function ensureCy() {
+        if (cy) return cy;
         cy = cytoscape({
             container: document.getElementById('cy'),
-            elements: els,
-            layout: { name: 'preset', fit: true, padding: 40 },
+            elements: [],
             style: [
                 {
                     selector: 'node[kind = "center"]',
@@ -140,41 +113,158 @@
                 }
             ]
         });
-        cy.fit(cy.elements(), 40);
+        // 点节点 = 以它为新中心（中心词本身不响应：radialReroot 会原样返回）
+        cy.on('tap', 'node', function (e) {
+            var d = e.target.data();
+            if (d.kind !== 'leaf') return;
+            drillTo(d.id, d.label);
+        });
+        return cy;
     }
 
-    function load(word) {
-        var stat = document.getElementById('stat');
-        stat.textContent = '加载中…';
-        fetch('/api/word/' + encodeURIComponent(word))
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                var built = buildGroups(data.relations_flat || {});
-                if (!built.groups.length) { stat.textContent = '这个词没有关系数据'; return; }
-                var res = computeRadialLayout({ groups: built.groups, nodeGap: 10 });
-                render(word, res);
-                var drawn = res.groups.reduce(function (s, g) { return s + g.nodes.length; }, 0);
-                var folded = built.totalWords - drawn;
-                var lostToRings = res.overflow.length;   // 环放不下（本例为 0，因为每组已先截断）
-                renderLegend(res.groups, folded);
-                stat.textContent = '词库里有 ' + built.totalWords + ' 个关系词 → 画出 ' + drawn
-                    + ' 个 / 未画 ' + folded + ' 个（每组只取前 ' + PER_GROUP + '）'
-                    + (lostToRings ? ' / 环内放不下 ' + lostToRings + ' 个' : '')
-                    + ' ｜ 第 1 环半径 ' + Math.round(res.baseRadius) + 'px ｜ 画布 ' + Math.round(res.width) + 'px';
-            })
-            .catch(function (e) {
-                stat.textContent = '加载失败：' + e.message + '（服务没起来？）';
+    /* ---------------- 渲染 ---------------- */
+
+    function render() {
+        var c = ensureCy();
+        var spec = radialLayoutSpec(state);
+        var res = computeRadialLayout(spec);
+
+        var els = [{
+            group: 'nodes',
+            data: { id: '__center__', label: state.root.label, kind: 'center' },
+            position: { x: 0, y: 0 }
+        }];
+        res.groups.forEach(function (g) {
+            g.nodes.forEach(function (n) {
+                els.push({
+                    group: 'nodes',
+                    data: { id: n.id, label: n.label, group: g.key, kind: 'leaf' },
+                    position: { x: n.x, y: n.y }
+                });
+                els.push({
+                    group: 'edges',
+                    data: { id: g.key + '|' + n.id, source: '__center__', target: n.id, group: g.key }
+                });
             });
+        });
+
+        c.elements().remove();
+        c.add(els);
+        c.layout({ name: 'preset', fit: true, padding: 40 }).run();
+
+        renderLegend(res);
+        renderCrumb();
+        renderStat(res);
     }
+
+    function renderLegend(res) {
+        var box = document.getElementById('legend');
+        var keys = Object.keys(state.groups);
+        if (!keys.length) { box.innerHTML = ''; return; }
+        var drawnKeys = {};
+        res.groups.forEach(function (g) { drawnKeys[g.key] = true; });
+        box.innerHTML = RADIAL_STATE_DEFAULTS.groupOrder.filter(function (k) { return state.groups[k]; })
+            .map(function (k) {
+                var g = state.groups[k];
+                return '<span class="lg' + (g.collapsed ? ' off' : '') + '" data-key="' + esc(k) + '">'
+                    + '<i style="background:' + (NODE_GROUP_COLORS[k] || '#888780') + '"></i>'
+                    + esc(g.label) + ' ' + g.items.length
+                    + (g.folded ? ' <span style="color:#b4b9c2">(+' + g.folded + ')</span>' : '')
+                    + '</span>';
+            }).join('');
+    }
+
+    function renderCrumb() {
+        var box = document.getElementById('crumb');
+        var crumb = radialBreadcrumb(state);
+        box.innerHTML = '路径：' + crumb.map(function (w, i) {
+            return (i === crumb.length - 1) ? '<b>' + esc(w) + '</b>' : esc(w);
+        }).join(' → ');
+        document.getElementById('back').disabled = !canRadialGoBack(state);
+    }
+
+    function renderStat(res) {
+        var h = radialHiddenSummary(state);
+        var parts = ['画出 ' + h.visible + ' 个'];
+        if (h.folded) parts.push('每组只取前 ' + RADIAL_STATE_DEFAULTS.maxPerGroup + '，另有 ' + h.folded + ' 个未画');
+        if (h.collapsedGroups) parts.push('折叠 ' + h.collapsedGroups + ' 组（' + h.collapsedNodes + ' 个）');
+        if (res.overflow && res.overflow.length) parts.push('环内放不下 ' + res.overflow.length + ' 个');
+        if (!state.loaded) parts.push('加载中…');
+        document.getElementById('stat').textContent = parts.join(' ｜ ')
+            + (res.total ? ' ｜ 第 1 环半径 ' + Math.round(res.baseRadius) + 'px' : '');
+    }
+
+    /* ---------------- 动作 ---------------- */
+
+    function fetchRelations(word) {
+        return fetch('/api/word/' + encodeURIComponent(word))
+            .then(function (r) { return r.json(); })
+            .then(function (data) { return (data && data.relations_flat) || {}; });
+    }
+
+    // 首次展开 / 输入框回车：从零开始
+    function openWord(word) {
+        var token = ++reqToken;
+        state = createRadialState(word);
+        render();
+        fetchRelations(word).then(function (flat) {
+            if (token !== reqToken) return;      // 已经切到别的词了，丢弃
+            state = radialSetGroups(state, flat);
+            render();
+        }).catch(function (e) {
+            if (token !== reqToken) return;
+            document.getElementById('stat').textContent = '加载失败：' + e.message + '（服务没起来？）';
+        });
+    }
+
+    // 点节点：先换中心（画面立刻只有一个中心词），再取它的关系词
+    function drillTo(id, label) {
+        var token = ++reqToken;
+        state = radialReroot(state, { id: id, label: label });
+        render();
+        fetchRelations(id).then(function (flat) {
+            if (token !== reqToken) return;
+            state = radialSetGroups(state, flat);
+            render();
+        }).catch(function (e) {
+            if (token !== reqToken) return;
+            document.getElementById('stat').textContent = '加载失败：' + e.message;
+        });
+    }
+
+    function goBack() {
+        if (!canRadialGoBack(state)) return;
+        reqToken++;                    // 让飞行中的请求作废
+        state = radialGoBack(state);
+        render();                      // 数据在历史快照里，不用重新请求
+    }
+
+    /* ---------------- 事件 ---------------- */
 
     document.getElementById('go').addEventListener('click', function () {
-        load(document.getElementById('word').value.trim() || 'biology');
+        openWord(document.getElementById('word').value.trim() || 'biology');
     });
     document.getElementById('word').addEventListener('keydown', function (e) {
         if (e.key === 'Enter') document.getElementById('go').click();
     });
+    document.getElementById('back').addEventListener('click', goBack);
+    document.getElementById('foldall').addEventListener('click', function () {
+        var allFolded = Object.keys(state.groups).length > 0 &&
+            Object.keys(state.groups).every(function (k) { return state.groups[k].collapsed; });
+        state = radialSetAllGroups(state, !allFolded);
+        render();
+    });
+    document.getElementById('legend').addEventListener('click', function (e) {
+        var chip = e.target.closest ? e.target.closest('.lg') : null;
+        if (!chip) return;
+        state = radialToggleGroup(state, chip.getAttribute('data-key'));
+        render();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') goBack();
+    });
 
-    load('biology');
+    openWord('biology');
 })();
 </script>
 </body>

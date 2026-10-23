@@ -1,0 +1,265 @@
+/**
+ * radial-state.js —— 径向语义网的**交互状态机**（V11.110，第 2 步）
+ *
+ * 第 1 步（V11.108）只做了几何：`computeRadialLayout` 吃「分组 + 尺寸」吐坐标。
+ * 这一步加**交互语义**：谁是中心、哪些组被折叠、怎么回退。
+ *
+ * 为什么单独一个文件、而且是**纯函数**：
+ *   「点节点变新中心」「返回上一级」「折叠一个扇区」这类逻辑最容易写成
+ *   `cy.on('tap', ...)` 里的一坨：状态藏在 cytoscape 的图里 → 无头跑不了，
+ *   只能靠手点。这里把状态做成一个**普通对象**（`{root, groups, history}`），
+ *   所有操作都是 `state -> newState`，于是「点三次返回两次」也能在 Node 里断言。
+ *
+ * 纪律
+ *   - **不改入参**：每个函数返回新 state（原对象一个字段都不动），守卫里有一条专门量这个。
+ *   - **不碰 cytoscape、不读 DOM、不发请求**：取关系词是调用方的事（`radialSetGroups` 只接收结果）。
+ *   - 未知关系类型落 `related` 组，**不丢**。
+ *   - 截断（每组只画前 N 个）必须**可查**：`folded` 记下来，界面上要写「另有 N 个」。
+ *     这是 V11.108 量出来的硬约束（宽标签下 3 环只放得下 26 个），不是偷懒。
+ */
+
+var RADIAL_STATE_DEFAULTS = {
+    maxPerGroup: 8,      // 每组最多画几个（V11.108 实测：宽标签 3 环只放得下 26 个）
+    maxHistory: 30,      // 历史栈上限 —— 不设上限就是内存泄漏 + 「返回」按钮永远亮着
+    groupOrder: ['etymology', 'morphology', 'semantic', 'related'],
+    groupLabels: { etymology: '词源链', morphology: '构词', semantic: '语义', related: '其他' }
+};
+
+/** 节点宽度：标签长度估宽（与原型页、主图谱同一口径，别在两处各写一份）。 */
+var radialNodeWidth = function(label) {
+    return Math.max(44, String(label == null ? '' : label).length * 6 + 20);
+};
+
+/** 关系类型 → 组。未知类型落 related（**绝不因为「没见过」就丢掉这个词**）。
+ *
+ *  注：`typeGroup` 自己已经把未知类型兜底成 'related' 了，所以下面那行管的是
+ *  「typeGroup 返回了一个组、但不是径向视图的 4 个扇区之一」的情况（例如 `center`）。
+ *  —— 这也是假绿检验里一次教训：变异打在这行上测不出来（输入走不到），得打在组装那步。
+ */
+var radialGroupOf = function(type) {
+    var g = (typeof typeGroup === 'function') ? typeGroup(type) : 'related';
+    if (RADIAL_STATE_DEFAULTS.groupOrder.indexOf(g) === -1) return 'related';
+    return g;
+};
+
+function radialCloneGroups(groups) {
+    var out = {};
+    Object.keys(groups || {}).forEach(function(k) {
+        var g = groups[k];
+        out[k] = {
+            key: g.key,
+            label: g.label,
+            collapsed: !!g.collapsed,
+            folded: g.folded || 0,
+            items: g.items.map(function(it) {
+                return { id: it.id, label: it.label, width: it.width, relation: it.relation };
+            })
+        };
+    });
+    return out;
+}
+
+/**
+ * 新建状态。
+ * @param root {id, label} 或字符串（中心词）
+ */
+var createRadialState = function(root) {
+    var r = (typeof root === 'string') ? { id: root, label: root } : (root || {});
+    var id = String(r.id || r.label || '');
+    return {
+        version: 1,
+        root: { id: id, label: String(r.label || id) },
+        groups: {},
+        history: [],
+        loaded: false
+    };
+};
+
+/** 造一个「继承历史 + loaded」的新 state。三个操作共用 ——
+ *  各写一份的直接后果：本版初稿在这里多带了一个 `totalWords`，而 `radialGoBack`
+ *  从快照里还原不出来，于是「返回」之后 state **少一个字段**。没人读它，界面看不出来，
+ *  但这就是「字段凭空消失」那类脏。统一走这里之后，守卫里有一条
+ *  「任何操作产出的 state 键集合必须与新建的一致」把它钉住。
+ */
+function radialCarry(state) {
+    var next = createRadialState(state.root);
+    next.history = (state.history || []).map(function(h) {
+        return { root: h.root, groups: radialCloneGroups(h.groups), loaded: h.loaded };
+    });
+    next.loaded = state.loaded;
+    return next;
+}
+
+/**
+ * 把 `/api/word/<w>` 的 `relations_flat` 灌进状态：按组归类 → 跨组去重 → 每组截断。
+ *
+ * @param state 当前状态
+ * @param relationsFlat `{关系类型: [{target|word}, ...]}`
+ * @param opt {maxPerGroup}
+ */
+var radialSetGroups = function(state, relationsFlat, opt) {
+    var o = opt || {};
+    var maxPerGroup = (typeof o.maxPerGroup === 'number') ? o.maxPerGroup : RADIAL_STATE_DEFAULTS.maxPerGroup;
+
+    var byGroup = {}, seen = {}, order = [];
+    var flat = relationsFlat || {};
+    Object.keys(flat).forEach(function(type) {
+        var key = radialGroupOf(type);
+        if (!byGroup[key]) { byGroup[key] = []; order.push(key); }
+        (flat[type] || []).forEach(function(item) {
+            var word = (item && (item.target || item.word)) || '';
+            word = String(word).trim();
+            if (!word) return;
+            // 跨组也要去重：同一个词可能同时是「词源链」和「语义」，画两次就是两根重叠的边。
+            if (seen[word]) return;
+            seen[word] = 1;
+            byGroup[key].push({
+                id: word,
+                label: word,
+                width: radialNodeWidth(word),
+                relation: type
+            });
+        });
+    });
+
+    // 组顺序固定（不依赖对象键序 —— 键序在「先有 semantic 后有 etymology」时会变，
+    // 扇区就会莫名其妙换位置）
+    var groups = {};
+    RADIAL_STATE_DEFAULTS.groupOrder.forEach(function(k) {
+        var arr = byGroup[k];
+        if (!arr || !arr.length) return;
+        groups[k] = {
+            key: k,
+            label: RADIAL_STATE_DEFAULTS.groupLabels[k] || k,
+            collapsed: false,
+            folded: Math.max(0, arr.length - maxPerGroup),
+            items: arr.slice(0, maxPerGroup)
+        };
+    });
+
+    var next = radialCarry(state);
+    next.groups = groups;
+    next.loaded = true;
+    return next;
+};
+
+/** 折叠 / 展开一个组的扇区。组不存在时原样返回（不抛错）。 */
+var radialToggleGroup = function(state, key) {
+    if (!state.groups[key]) return state;
+    var next = radialCarry(state);
+    next.groups = radialCloneGroups(state.groups);
+    next.groups[key].collapsed = !next.groups[key].collapsed;
+    return next;
+};
+
+/** 全折叠 / 全展开（collapsed=true 时全部折叠）。 */
+var radialSetAllGroups = function(state, collapsed) {
+    var next = radialCarry(state);
+    next.groups = radialCloneGroups(state.groups);
+    Object.keys(next.groups).forEach(function(k) { next.groups[k].collapsed = !!collapsed; });
+    return next;
+};
+
+/**
+ * 换中心：把当前 `{root, groups}` 整份压进历史，新中心的关系词等调用方 fetch 后
+ * 再 `radialSetGroups`（状态机不发请求）。
+ *
+ * - 点的是当前中心 → 原样返回（**不许把同一个词压两次栈**，否则「返回」按下去没反应）
+ * - 历史超上限 → 丢**最旧**的一条（近的更有用）
+ */
+var radialReroot = function(state, word) {
+    var w = (typeof word === 'string') ? { id: word, label: word } : (word || {});
+    var id = String(w.id || w.label || '');
+    if (!id || id === state.root.id) return state;
+
+    var history = (state.history || []).map(function(h) {
+        return { root: h.root, groups: radialCloneGroups(h.groups), loaded: h.loaded };
+    });
+    history.push({
+        root: { id: state.root.id, label: state.root.label },
+        groups: radialCloneGroups(state.groups),
+        loaded: state.loaded
+    });
+    while (history.length > RADIAL_STATE_DEFAULTS.maxHistory) history.shift();
+
+    var next = createRadialState({ id: id, label: String(w.label || id) });
+    next.history = history;
+    return next;
+};
+
+/** 回上一级中心：连当时的折叠状态一起复原（不重新请求）。空栈时原样返回。 */
+var radialGoBack = function(state) {
+    var history = (state.history || []).slice();
+    if (!history.length) return state;
+    var last = history.pop();
+    var next = createRadialState(last.root);
+    next.groups = radialCloneGroups(last.groups);
+    next.history = history;
+    next.loaded = !!last.loaded;
+    return next;
+};
+
+/** 当前真正要画的节点（折叠的组不算），按固定组序。 */
+var radialVisibleNodes = function(state) {
+    var out = [];
+    RADIAL_STATE_DEFAULTS.groupOrder.forEach(function(k) {
+        var g = state.groups[k];
+        if (!g || g.collapsed) return;
+        for (var i = 0; i < g.items.length; i++) {
+            out.push({
+                id: g.items[i].id,
+                label: g.items[i].label,
+                width: g.items[i].width,
+                group: k,
+                relation: g.items[i].relation
+            });
+        }
+    });
+    return out;
+};
+
+/** 折叠/截断掉多少（界面上要写出来，不能静默少画）。 */
+var radialHiddenSummary = function(state) {
+    var visible = 0, folded = 0, collapsedGroups = 0, collapsedNodes = 0;
+    RADIAL_STATE_DEFAULTS.groupOrder.forEach(function(k) {
+        var g = state.groups[k];
+        if (!g) return;
+        folded += (g.folded || 0);
+        if (g.collapsed) {
+            collapsedGroups++;
+            collapsedNodes += g.items.length;
+            return;
+        }
+        visible += g.items.length;
+    });
+    return { visible: visible, folded: folded, collapsedGroups: collapsedGroups, collapsedNodes: collapsedNodes };
+};
+
+/** 交给 `computeRadialLayout` 的输入（折叠的组整个不进去）。 */
+var radialLayoutSpec = function(state) {
+    var groups = [];
+    RADIAL_STATE_DEFAULTS.groupOrder.forEach(function(k) {
+        var g = state.groups[k];
+        if (!g || g.collapsed || !g.items.length) return;
+        groups.push({
+            key: k,
+            label: g.label,
+            nodes: g.items.map(function(it) {
+                return { id: it.id, label: it.label, width: it.width };
+            })
+        });
+    });
+    return {
+        center: { id: state.root.id, label: state.root.label, width: radialNodeWidth(state.root.label) },
+        groups: groups
+    };
+};
+
+/** 面包屑：从最旧的到当前（`['a','b','c']` 表示 a → b → c）。 */
+var radialBreadcrumb = function(state) {
+    return (state.history || []).map(function(h) { return h.root.label; }).concat([state.root.label]);
+};
+
+var canRadialGoBack = function(state) {
+    return !!(state.history && state.history.length);
+};
