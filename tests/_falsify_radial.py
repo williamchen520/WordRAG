@@ -232,6 +232,13 @@ def main():
         '                stR.drawn = built.stats.drawn;',
         src=GRAPH_SRC, guard=GRAPH_GUARD))
 
+    # C12. 每次布局都 fit（V11.117 之前的写法）—— §A7「折叠后 zoom/pan 逐位不变」必须红
+    results3.append(mutate(
+        'C12 每次都 fit',
+        'if (ctx.currentCenterWord !== radialFittedWord) {',
+        'if (true) {',
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
     hits3 = sum(1 for r in results3 if r)
 
     print('\n=== 假绿检验 D：check_radial_tree.js（三级几何 / 容量）会不会红 ===')

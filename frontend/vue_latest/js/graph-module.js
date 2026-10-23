@@ -1079,6 +1079,9 @@ window.createGraphModule = function(ctx) {
         var radialReqToken = 0;     // 连点两个节点时作废先发后到的响应
         var lastGraphData = null;   // 当前中心词那份 relations（径向建元素要用）
         var radialCollapsed = {};   // {关系类型: true} —— 该类别折叠（方框还在，叶子不画）
+        // V11.117：这一轮视口是**为哪个中心词** fit 的。折叠/筛选只重排坐标，不许动视口 ——
+        // 否则用户刚放大到 1.0 读完一个类别，点一下折叠就被弹回全图（实测 1.0 → 0.589）。
+        var radialFittedWord = null;
         var radialSig = '';         // 元素签名：变了才重建（换词 / 折叠变化 / 筛选变化）
 
         var syncRadialUi = function() {
@@ -1094,6 +1097,7 @@ window.createGraphModule = function(ctx) {
             radialHistory = [];
             radialCollapsed = {};
             radialSig = '';
+            radialFittedWord = null;      // 换词 = 新的一轮，视口重新 fit
             radialReqToken++;
             syncRadialUi();
         };
@@ -1226,7 +1230,14 @@ window.createGraphModule = function(ctx) {
                 ctx.graphStats.edges = res.hubs.length + res.leaves.length;
                 ctx.graphStats.depth = 2;              // 三级拓扑 = depth 0 / 1 / 2
             }
-            ctx.cy.fit(ctx.cy.elements(), 40);
+            // V11.117：**只有中心词变了（或首次进入）才 fit**。
+            // 折叠 / 展开类别、改筛选都会走到这里，但那时坐标只是**重排**，
+            // 视口该留在用户手上 —— 实测「放大到 1.0 后点一次折叠」会被 fit 打回 0.589。
+            // 而换中心词**必须** fit：新词的图可能整个在屏幕外。
+            if (ctx.currentCenterWord !== radialFittedWord) {
+                ctx.cy.fit(ctx.cy.elements(), 40);
+                radialFittedWord = ctx.currentCenterWord;
+            }
             return true;
         };
 
@@ -1243,6 +1254,7 @@ window.createGraphModule = function(ctx) {
             radialMode.value = !radialMode.value;
             radialCollapsed = {};
             radialSig = '';
+            radialFittedWord = null;      // 下次进径向要重新 fit（别沿用上一轮的判断）
             if (!radialMode.value) radialHistory = [];   // 关掉 = 结束这一轮下钻
             syncRadialUi();
             if (!ctx.cy) return;

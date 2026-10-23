@@ -34,6 +34,10 @@ function makeCy() {
     const nodes = {};   // id -> {data, x, y, display}
     const edges = [];   // {id, source, target, data}
     const tap = [];
+    // V11.117：视口状态。`fit()` 会把它重置成全图（像真 cytoscape 一样），
+    // 于是「折叠一次会不会把 zoom 打回去」才有东西可断言。
+    let view = { zoom: 0.55, pan: { x: 0, y: 0 } };
+    let fits = 0;
 
     function nodeEl(id) {
         const rec = nodes[id];
@@ -95,9 +99,15 @@ function makeCy() {
             },
             length: Object.keys(nodes).length + edges.length
         }),
-        fit: () => {},
+        fit: () => { fits += 1; view = { zoom: 0.55, pan: { x: 0, y: 0 } }; },
         layout: () => ({ run: () => {} }),
-        zoom: () => 1,
+        zoom: (v) => {
+            if (v && typeof v === 'object' && typeof v.level === 'number') view.zoom = v.level;
+            else if (typeof v === 'number') view.zoom = v;
+            return view.zoom;
+        },
+        pan: (p) => { if (p) view.pan = { x: p.x, y: p.y }; return { x: view.pan.x, y: view.pan.y }; },
+        _fits: () => fits,
         container: () => ({ clientWidth: 900, clientHeight: 700 })
     };
 }
@@ -333,6 +343,45 @@ ok(ctx6.graphStats.nodes === visibleNodes6,
     '顶栏节点数 ' + ctx6.graphStats.nodes + ' == 画布上没被藏起来的节点数 ' + visibleNodes6);
 ok(ctx6.graphStats.ringHidden === st3.overflow, 'ringHidden ' + ctx6.graphStats.ringHidden + ' 与溢出数一致（两处报的是同一个数）');
 
+console.log('=== §A7 折叠 / 筛选保留视口，只有换中心词才 fit（V11.117）===');
+// 用户的原话是「有缩放就够了」。那就不能让折叠把缩放吃掉 —— 实测（CDP 真跑）：
+// 入场 zoom 0.546 → 用户放大到 1.0 并 pan(100,60) → 点一个方框折叠 → zoom 0.589、pan 回中。
+const cy7 = makeCy();
+const ctx7 = makeCtx(cy7);
+const ex7 = sandbox.window.createGraphModule(ctx7);
+ex7.applyRadialLayout();
+ok(cy7._fits() === 1, '首次进入径向 fit 一次（不 fit 的话图可能根本不在视野里）');
+
+cy7.zoom({ level: 1.0 });
+cy7.pan({ x: 123, y: 45 });
+ok(cy7.zoom() === 1.0 && cy7.pan().x === 123, '假设用户放大到 1.0 并拖到 (123,45)');
+
+ex7.toggleRadialCategory('hyponym');       // 折叠
+ok(cy7._fits() === 1, '折叠一类**不再** fit');
+ok(cy7.zoom() === 1.0 && cy7.pan().x === 123 && cy7.pan().y === 45,
+    '折叠后 zoom / pan 逐位不变（实际 zoom ' + cy7.zoom() + '，pan ' + JSON.stringify(cy7.pan()) + '）');
+
+ex7.toggleRadialCategory('hyponym');       // 展开
+ok(cy7._fits() === 1 && cy7.zoom() === 1.0, '展开回来也不 fit（视口一路留在用户手上）');
+
+ctx7.filterRelationType.value = 'synonym'; // 等价于「侧栏点一个关系类型」
+ex7.runLayout();
+ok(cy7._fits() === 1 && cy7.zoom() === 1.0,
+    '改筛选（径向 = 只看这几类）也保留视口（实际 fit 次数 ' + cy7._fits() + '）');
+
+// 换中心词**必须** fit：新词的图可能整个在屏幕外
+ctx7.currentCenterWord = 'bios';
+ctx7.wordInfo.value = { word: 'bios', relations_flat: bioFlat() };
+ex7.applyRadialLayout();
+ok(cy7._fits() === 2, '中心词变了 → 重新 fit（实际 ' + cy7._fits() + ' 次）');
+ok(cy7.zoom() === 0.55, '换中心后视口被重置成全图（0.55 是假 cy 里 fit 的返回值）');
+
+// 换词搜索（resetRadialHistory）之后，再进径向也要重新 fit
+ctx7.currentCenterWord = 'biology';
+ex7.resetRadialHistory();
+ex7.applyRadialLayout();
+ok(cy7._fits() === 3, '换词后重新 fit（resetRadialHistory 把「已 fit 的词」清掉了，实际 ' + cy7._fits() + ' 次）');
+
 /* ================= §B 结构层 ================= */
 console.log('=== §B 接线：分支顺序与关键调用 ===');
 const srcGraph = fs.readFileSync(path.join(JS, 'graph-module.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -375,6 +424,14 @@ const iToggle = srcGraph.indexOf('var toggleRadialMode = function()');
 const iToggleSeg = srcGraph.slice(iToggle, iToggle + 700);
 ok(iToggleSeg.indexOf('renderGraph(ctx.currentCenterWord, lastGraphData)') > 0,
     '关模式时重建标准图，且用的是缓存的 lastGraphData（不重新查库）');
+
+const iFit = srcGraph.indexOf('if (ctx.currentCenterWord !== radialFittedWord) {');
+ok(iFit > 0 && srcGraph.indexOf('radialFittedWord = ctx.currentCenterWord;', iFit) > iFit,
+    'applyRadialLayout 只在「中心词变了」时 fit（否则折叠一次就把用户的缩放打回去）');
+ok(srcGraph.indexOf('var radialFittedWord = null;') > 0, '有 radialFittedWord 这个「视口是为谁 fit 的」状态');
+const iResetR = srcGraph.indexOf('var resetRadialHistory = function()');
+ok(srcGraph.slice(iResetR, iResetR + 400).indexOf('radialFittedWord = null') > 0,
+    'resetRadialHistory（换词）会把 radialFittedWord 清掉 → 下次进径向重新 fit');
 
 ok(srcGraph.indexOf('res.overflow.forEach') > 0 && srcGraph.indexOf("el.style('display', 'none')") > 0,
     '环里放不下的会被藏起来（不藏就全叠在圆心，看着像毛球）');
