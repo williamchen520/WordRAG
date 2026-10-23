@@ -13,6 +13,8 @@ AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建�
 （2026-10-23 V11.121 实测：**116,491** —— +12：css **+4**（`consent-more` 衬底 + padding）/ tests **+8**（§11.18–§11.19 + 两条假绿变异）；`check_consent_gate.js` 的增行**不计入**（`tests/` 只统计 `.py`））
 （V11.120 当时：**116,479** —— +154：css **+48**（`#app[v-cloak]` + 启动画面）/ html **+17**（`v-cloak` + `.boot-splash`）/ tests **+89**（`_falsify_consent_fouc.py`））
 （V11.119 当时：**116,325** —— +323：tests **+320**（`check_icon.py` 211 + `_falsify_icon.py` 109）/ html **+3**；`build/windows/make_icon.py` **318 行不计入**（构建工具，与 `build_app.py` 同口径））
+🧊 **冻结（2026-10-24）：自 V11.121 起本仓库不再改代码** —— 后续安卓版**另立工程**，不动这份桌面主项目代码；
+真要重开，先在 `docs/HANDOFF.md` 写一行解冻记录。读到这里就别领新卡：只答疑、不动代码。
 （V11.118 当时：**116,002** —— +684：`web_service/relation_label.py` **+115**（新模块）/ `web_api.py` **+44**（`query_relations_flat` 与 `query_relations_by_source` 各一处清洗 + 去重）/ tests **+525**（`measure_relation_labels.py` 231 + `check_relation_label.py` 186 + `_falsify_relation_label.py` 108））
 （V11.117 当时：**115,318** —— +19：js **+12**（`radialFittedWord` + 视口判断）/ tests **+7**（§A7 九项与 C12 变异））
 （2026-10-23 V11.108 实测：**114,275** —— +443：`radial-layout.js` **+183** / `radial-demo.html` **+181** / 两个守卫 **+78** / `index.html` **+1**）
