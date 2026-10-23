@@ -204,19 +204,24 @@ var computeRadialLayout = function(spec) {
  */
 var RADIAL_TREE_DEFAULTS = {
     minHubRadius: 170,      // 方框那一圈的起始半径
-    hubRingStep: 120,       // 叶子第一环 = hubRadius + 这个值（要能容下方框本身的高度）
-    ringStep: 105,
+    // V11.115：环距从 120/105 收到 100/80。原来的间距是按「标签有可能两行高」留的余量，
+    // 实测节点高 ~30px，120/105 的间距白占了 40% 的半径 —— 4 环时画布被撑到 1,370px；
+    // 收到 100/80 之后**同样放下 48 个词**，画布 1,140px（省 17%）。
+    hubRingStep: 100,       // 叶子第一环 = hubRadius + 这个值（要能容下方框本身的高度）
+    ringStep: 80,
     leafGap: 12,
     hubGap: 20,             // 相邻方框之间至少留多少
     categoryGapDeg: 6,      // 类别扇区之间的角度间隙
     minSectorDeg: 12,       // 单个类别的最小扇区（1 个词也要能放下方框）；
                             // 8° 时 44px 的方框要半径 315px 才塞得下，整图被撑到 1700px
-    maxRings: 3,
+    // V11.115：3 → 4。实测 biology（10 类 × 每类 6 = 48 个词）：3 环只落得下 34 个，
+    // 4 环 48 个全放下（画布 1,160 → 1,370px）。少的那些不是「数据没有」，是几何放不下。
+    maxRings: 4,
     maxPerRing: 30,
     startAngle: -Math.PI / 2,
     arcSafety: 1.08,        // 弦长 < 弧长，留 8% 余量
     hubWidth: 60,           // 仅在调用方没给 width 时兜底（真实宽度按中文标签算）
-    pad: 80
+    pad: 60                 // 1,370 → 1,140 的另一半来自这里（80 → 60）
 };
 
 var computeRadialTreeLayout = function(spec) {
@@ -248,11 +253,26 @@ var computeRadialTreeLayout = function(spec) {
     var extra = free - minS * cats.length;
     if (extra < 0) extra = 0;
 
-    // ① 扇区：保底 + 按可见词数加权
+    // ① 扇区：保底 + 按**所需弧长**加权
+    //
+    // V11.115：权重从「词数」改成「Σ(标签宽 + 间距)」。词数跟所需弧长并不成正比 ——
+    // 实测 biology：`hyponym` 6 个词最宽 110px，`meronym` 6 个词最宽只有 68px，
+    // 同样 6 个词要的角度差着 60%。按词数分，短标签的那类浪费角度、长标签的那类挤得
+    // 一半进 overflow（实测 morphophonology 6 个只画得下 2 个）。按弧长分才拉平。
+    var weights = [], totalWeight = 0;
+    for (var w0 = 0; w0 < cats.length; w0++) {
+        var ns0 = cats[w0].nodes || [], sw = 0;
+        for (var w1 = 0; w1 < ns0.length; w1++) {
+            sw += (ns0[w1].width || opt.hubWidth) + opt.leafGap;
+        }
+        if (sw <= 0) sw = 1;              // 空类别不该存在，但别让它把分母弄成 0
+        weights.push(sw);
+        totalWeight += sw;
+    }
+
     var spans = [], cursor = opt.startAngle;
     for (var i1 = 0; i1 < cats.length; i1++) {
-        var n1 = (cats[i1].nodes || []).length;
-        var span = minS + (totalLeaves ? extra * n1 / totalLeaves : extra / cats.length);
+        var span = minS + (totalWeight ? extra * weights[i1] / totalWeight : extra / cats.length);
         spans.push({ start: cursor, end: cursor + span, span: span });
         cursor += span + gap;
     }
@@ -292,17 +312,22 @@ var computeRadialTreeLayout = function(spec) {
         var nodes = cat.nodes || [];
         if (!nodes.length) continue;
 
-        var widest = 0;
-        for (var wi = 0; wi < nodes.length; wi++) {
-            if ((nodes[wi].width || 0) > widest) widest = nodes[wi].width || 0;
-        }
-        var need = widest + opt.leafGap;
-
+        // V11.115：按**每个叶子自己的宽度**累加占用弧长，不再「按最宽的那个算每格」。
+        // 老算法用一个 `need = 最宽 + 间距` 乘出容量，只要类里有一个超长标签
+        // （实测 `morphophonology` 里有个 212px 的 `la-new:biologia<id:biology>`），
+        // 整类的容量就被它拖到 1 个/环 —— 其余 5 个短标签白白被挤进 overflow。
+        // 现在是「挨个摆，摆不下就换外环」，长标签只吃自己那份角度。
         var rest = nodes.slice(), ring = 0;
         while (rest.length && ring < opt.maxRings) {
             var r = hubR + opt.hubRingStep + ring * opt.ringStep;
-            var cap = Math.floor((sp2.span * r) / (need * opt.arcSafety));
-            cap = Math.min(cap, opt.maxPerRing, rest.length);
+            var usable = (sp2.span * r) / opt.arcSafety;   // 这一环这一段弧能用的像素
+            var acc = 0, cap = 0;
+            while (cap < rest.length && cap < opt.maxPerRing) {
+                var wNext = (rest[cap].width || 0) + opt.leafGap;
+                if (acc + wNext > usable) break;
+                acc += wNext;
+                cap++;
+            }
             if (cap <= 0) { ring++; continue; }
             var take = rest.slice(0, cap);
             rest = rest.slice(cap);

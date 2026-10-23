@@ -158,9 +158,62 @@ ok(Math.abs(single.leaves[0].angle - (single.hubs[0].startAngle + single.hubs[0]
     '独苗叶子落在扇区中线上（正对方框，不贴边）');
 
 console.log('=== §9 半径尺度（决定要不要缩放）===');
-console.log('   biology 形态：hubRadius ' + Math.round(r1.hubRadius) + 'px，画布 ' + Math.round(r1.width) + 'px，'
-    + '叶子最外环 ' + Math.round(Math.max.apply(null, r1.leaves.map(l => l.radius))) + 'px');
+console.log('   短标签夹具（10 类 × 每类 6）：hubRadius ' + Math.round(r1.hubRadius) + 'px，画布 '
+    + Math.round(r1.width) + 'px，叶子最外环 '
+    + Math.round(Math.max.apply(null, r1.leaves.map(l => l.radius))) + 'px');
 ok(r1.width > 0 && r1.width < 4000, '画布尺寸在可用范围内（' + Math.round(r1.width) + 'px）');
+
+console.log('=== §10 容量：真实宽度形态（10 类 × 每类 6）必须 48 个全落位 ===');
+// 为什么单独一节：这个仓库已经五次被「夹具不像真实数据」坑到 —— 上面那组短标签
+// （44~74px）三环就全放下了，而**真实** biology 一个也放不下（各类最宽 68~212px）。
+// 下面的宽度是 2026-10-23 从 `/api/word/biology` 实测的每类 6 个词的真实估宽。
+const REAL_KEYS = ['hyponym', 'related', 'meronym', 'etymology_relation', 'morphophonology',
+    'hypernym', 'derivation', 'synonym', 'antonym', 'inflection'];
+const REAL_WIDTHS = [
+    [98, 86, 86, 110, 104, 92],   // 下位词
+    [92, 74, 74, 44, 74, 50],     // 其他/短语
+    [62, 86, 128, 110, 86, 68],   // 组成部分
+    [68, 44, 50, 44, 56, 50],     // 词源关系
+    [182, 56, 44, 80, 212, 44],   // 形态音位（含一个 212px 的 la-new:biologia<id:biology>）
+    [62, 92, 80, 80, 86, 92],     // 上位词
+    [74, 86, 80, 68, 80, 74],     // 派生词
+    [68, 128, 50], [68, 80], [74]
+];
+function realCat(key, widths) {
+    const nodes = widths.map((w, i) => ({ id: key + '#' + i, label: key + i, width: w }));
+    return { key: key, label: HUB_LABEL[key] || key, width: estW(HUB_LABEL[key] || key),
+             nodes: nodes, folded: 0 };
+}
+const real = tree({
+    center: { id: 'biology', label: 'biology', width: 110 },
+    categories: REAL_KEYS.map((k, i) => realCat(k, REAL_WIDTHS[i]))
+});
+ok(real.leaves.length === 48 && real.overflow.length === 0,
+    '48 个词全部落位、0 溢出（V11.114 是 34 落位 / 14 溢出）：实际落 ' + real.leaves.length);
+const morpho = real.leaves.filter(l => l.hub === 'morphophonology').length;
+ok(morpho === 6, '含 212px 超长标签的那一类也 6 个全放下（实际 ' + morpho
+    + '）—— 老算法按「本类最宽」算每格，被那一个长标签拖到 2 个');
+// 容量是按**各自宽度**累加算的，所以「放得下」必须等于「不重叠」
+const W = {};
+REAL_KEYS.forEach((k, i) => REAL_WIDTHS[i].forEach((w, j) => { W[k + '#' + j] = w; }));
+const byRingHub = {};
+real.leaves.forEach(l => { const k = l.hub + '#' + l.ring; (byRingHub[k] = byRingHub[k] || []).push(l); });
+let worst = Infinity, worstDesc = '';
+Object.keys(byRingHub).forEach(k => {
+    const arr = byRingHub[k].slice().sort((a, b) => a.angle - b.angle);
+    for (let i = 1; i < arr.length; i++) {
+        const arc = (arr[i].angle - arr[i - 1].angle) * arr[i].radius;
+        const need = (W[arr[i].id] || 0) / 2 + (W[arr[i - 1].id] || 0) / 2;
+        if (arc - need < worst) {
+            worst = arc - need;
+            worstDesc = arr[i - 1].label + ' / ' + arr[i].label
+                + '：弧长 ' + Math.round(arc) + 'px，需要 ' + Math.round(need) + 'px';
+        }
+    }
+});
+ok(worst >= 0, '同环同类相邻标签不重叠（最紧一组 ' + worstDesc + '，余量 ' + Math.round(worst) + 'px）');
+ok(Math.round(real.width) <= 1500,
+    '画布不失控（' + Math.round(real.width) + 'px，4 环的代价也就是这个）');
 
 console.log('\n======================================================================');
 console.log((fail === 0 ? 'PASS  ' : 'FAIL  ') + pass + ' 项，' + fail + ' 项失败');

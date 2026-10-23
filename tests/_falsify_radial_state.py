@@ -24,6 +24,8 @@ GRAPH_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'graph-module.js'
 STATE_GUARD = os.path.join(ROOT, 'tests', 'check_radial_state.js')
 DEMO_GUARD = os.path.join(ROOT, 'tests', 'check_radial_demo.js')
 GRAPH_GUARD = os.path.join(ROOT, 'tests', 'check_radial_graph.js')
+TREE_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'radial-layout.js')
+TREE_GUARD = os.path.join(ROOT, 'tests', 'check_radial_tree.js')
 
 
 def read(p):
@@ -240,10 +242,36 @@ def main():
 
     hits3 = sum(1 for r in results3 if r)
 
-    total = len(results) + len(results2) + len(results3)
-    hit_all = hits + hits2 + hits3
-    print('\n变异 %d + %d + %d = %d 个：命中 %d，未命中 %d'
-          % (len(results), len(results2), len(results3), total, hit_all, total - hit_all))
+    print('\n=== 假绿检验 D：check_radial_tree.js（三级几何 / 容量）会不会红 ===')
+    results4 = []
+
+    # D1. 环数改回 3 —— §10「48 个全落位」必须红（真实宽度下 3 环只落得下 43 个）
+    results4.append(mutate(
+        'D1 环数退回 3',
+        '    maxRings: 4,\n    maxPerRing: 30,',
+        '    maxRings: 3,\n    maxPerRing: 30,',
+        src=TREE_SRC, guard=TREE_GUARD))
+
+    # D2. 占位只算间距、不算标签宽（容量虚高）—— §10「相邻不重叠」必须红
+    results4.append(mutate(
+        'D2 不算标签宽',
+        '                acc += wNext;',
+        '                acc += opt.leafGap;',
+        src=TREE_SRC, guard=TREE_GUARD))
+
+    # D3. 扇区权重退回「词数」（不看弧长需求）—— §10「全落位」/「超长标签那类」必须红
+    results4.append(mutate(
+        'D3 权重退回词数',
+        '        weights.push(sw);',
+        '        weights.push(ns0.length || 1);',
+        src=TREE_SRC, guard=TREE_GUARD))
+
+    hits4 = sum(1 for r in results4 if r)
+
+    total = len(results) + len(results2) + len(results3) + len(results4)
+    hit_all = hits + hits2 + hits3 + hits4
+    print('\n变异 %d + %d + %d + %d = %d 个：命中 %d，未命中 %d'
+          % (len(results), len(results2), len(results3), len(results4), total, hit_all, total - hit_all))
     return 0 if hit_all == total else 1
 
 
