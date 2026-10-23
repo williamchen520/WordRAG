@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.110';
+var APP_VERSION = 'V11.111';
 
 // ==================== 图谱配置常量 ====================
 
@@ -199,6 +199,10 @@ createApp({
         var ankiExportMsg = ref('');           // V11.25：词表导出（Anki / CSV）的临时提示
         var ankiExportErr = ref(false);        // V11.25：上面那条提示是不是失败
         var fullNetworkMode = ref(false);      // 全图模式
+        // V11.111：径向模式（中心在圆心、关系词按语义组聚成扇区）
+        var radialMode = ref(false);
+        var radialCanGoBack = ref(false);      // 历史栈非空 -> 「返回」可点
+        var radialCrumb = ref('');             // 面包屑（换中心的路径）
         var physicsEnabled = ref(true);        // 物理碰撞开关
         var maxDepth = ref(GRAPH_CONFIG.maxDepth); // 当前最大深度
         var filterRelationType = ref('all');   // 关系类型筛选（兼容旧版，单选）
@@ -1316,6 +1320,9 @@ createApp({
                     clearRelationFilters();
                     // V11.47：同时复位「已展开」的分页状态（见 resetRelationLimits 的说明）
                     resetRelationLimits();
+                    // V11.111：换词 = 新的一轮，径向的「换中心历史」也跟着清掉
+                    // （不清的话「返回」会把你带回上一个搜索词，看起来像搜索没生效）
+                    if (resetRadialHistory) resetRadialHistory();
                     // 添加到搜索历史
                     addToHistory(word);
                     // 渲染知识图谱
@@ -1898,6 +1905,9 @@ createApp({
             fisheyeEnabled: fisheyeEnabled,
             fisheyeMousePos: fisheyeMousePos,
             fullNetworkMode: fullNetworkMode,
+            radialMode: radialMode,
+            radialCanGoBack: radialCanGoBack,
+            radialCrumb: radialCrumb,
             getDefTranslation: getDefTranslation,
             getExampleTranslation: getExampleTranslation,
             getMergedField: getMergedField,
@@ -2206,6 +2216,7 @@ createApp({
         var initGraph = ctx.initGraph;
         var loadVocab = ctx.loadVocab;
         var renderGraph = ctx.renderGraph;
+        var resetRadialHistory = ctx.resetRadialHistory;   // V11.111：换词时清空换中心历史
         var resetMorphologyAnalysis = ctx.resetMorphologyAnalysis;
 
         // V11.8：单词本（艾宾浩斯）操作，供下面的 toggleVocabBook 调用
@@ -2493,6 +2504,9 @@ createApp({
             dismissStorageNotice: dismissStorageNotice,
             graphReady: graphReady,
             fullNetworkMode: fullNetworkMode,
+            radialMode: radialMode,
+            radialCanGoBack: radialCanGoBack,
+            radialCrumb: radialCrumb,
             physicsEnabled: physicsEnabled,
             maxDepth: maxDepth,
             filterRelationType: filterRelationType,

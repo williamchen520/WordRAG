@@ -4420,6 +4420,15 @@ function checkGraphRingLayout() {
         say('  OK   窄容器：20 个只画 ' + r3.k + ' 个（确实在按宽度判重叠，不是无脑全画）');
     }
 
+    // V11.111：按**位置**判「复位在布局之前」，不按相邻三行判（见下面那段注释）。
+    function resetBeforeLayout(src) {
+        const rs = src.indexOf('var runLayout = function()');
+        const disp = src.indexOf("style('display', 'element');\n"
+            + "            if (ctx.graphStats) ctx.graphStats.ringHidden = 0;");
+        const hub = src.indexOf('var hubId = starHubId();');
+        return rs >= 0 && disp > rs && hub > disp;
+    }
+
     // ---- 31.4 被藏的节点必须真的报出来，且每次重排要先复位 ----
     const tpl = fs.readFileSync(INDEX_HTML, 'utf8');
     // V11.104：归一化行尾再比对 —— 本节的判据是**带 \n 的多行精确锚点**，
@@ -4430,9 +4439,10 @@ function checkGraphRingLayout() {
         say('  FAIL 模板里没报 ringHidden —— 被藏起来的关系词就成了静默隐藏（铁律 2）'); ok = false;
     } else if (src.indexOf('ctx.graphStats.ringHidden = res.hidden') < 0) {
         say('  FAIL graph-module 没把 hidden 写进 ringHidden'); ok = false;
-    } else if (src.indexOf("style('display', 'element');\n"
-            + "            if (ctx.graphStats) ctx.graphStats.ringHidden = 0;\n"
-            + "\n            var hubId = starHubId();") < 0) {
+    } else if (!resetBeforeLayout(src)) {
+        // V11.111：原来这里钉的是「复位那两行 + 空行 + var hubId = starHubId()」**紧挨着**。
+        // 那是把「格式化」当成了「性质」—— 中间插一行别的布局分支（径向）就打碎了，
+        // 于是守卫开始禁止 runLayout 长脑子。改成判**顺序**：复位必须在任何布局分支之前。
         say('  FAIL 重排前没有把上一轮 display:none 的节点复位 —— 换词后它们会「在图里但看不见」');
         ok = false;
     } else if (src.indexOf('applyStarRingLayout(hubId)') < 0) {

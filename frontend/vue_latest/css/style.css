@@ -1462,6 +1462,35 @@ body {
     border-color: transparent;
 }
 
+/* V11.111：径向模式的「上一级」按钮在栈空时要看得出来不可点，
+   否则用户会以为按钮坏了（而不是「已经到最上」）。 */
+.tool-btn:disabled {
+    color: #c3c7cf;
+    background: #f7f7fb;
+    cursor: default;
+}
+
+.tool-btn:disabled:hover {
+    border-color: #e0e0e0;
+    color: #c3c7cf;
+}
+
+/* V11.111：径向模式的面包屑（换中心路径）。
+   `.graph-toolbar` 是 flex + space-between，直接塞一个 div 进去会把按钮组挤开，
+   所以 `flex: 1 1 100%` + `order: 99` 让它**单独占最后一行**。 */
+.radial-crumb {
+    flex: 1 1 100%;
+    order: 99;
+    margin-top: 2px;
+    padding-top: 4px;
+    border-top: 1px dashed #e0e0e0;
+    font-size: 12px;
+    color: #666;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 /* 关系类型筛选下拉框 */
 .filter-select {
     font-size: 12px;

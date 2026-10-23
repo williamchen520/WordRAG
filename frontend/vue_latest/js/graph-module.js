@@ -23,6 +23,10 @@ window.createGraphModule = function(ctx) {
     var selectedRelationTypes = ctx.selectedRelationTypes;
     var filterActive = ctx.filterActive;   // V11.106：false = 还没筛（全显示）；true = 按选中项筛
     var wordInfo = ctx.wordInfo;
+    // V11.111：径向模式（开关 / 返回可用性 / 面包屑）
+    var radialMode = ctx.radialMode;
+    var radialCanGoBack = ctx.radialCanGoBack;
+    var radialCrumb = ctx.radialCrumb;
 
     // V11.31：图谱悬停提示的 DOM 元素。
     // 放在模块级而不是 initGraph 里 —— 建图可能重入（换词、重建），这个 div 只该存在一个。
@@ -270,6 +274,12 @@ window.createGraphModule = function(ctx) {
 
                 // 更新边高亮
                 updateEdgeHighlight();
+
+                // V11.111：径向模式下双击 = 以它为中心（此时「展开」会把环摆乱，不做）
+                if (radialMode && radialMode.value) {
+                    setRadialCenter(nodeId);
+                    return;
+                }
 
                 // 展开下一级
                 expandNode(nodeId);
@@ -548,6 +558,7 @@ window.createGraphModule = function(ctx) {
             selectedRelationTypes.value = [];
             if (filterActive) filterActive.value = false;
             ctx.currentCenterWord = word;
+            lastGraphData = data || null;   // V11.111：re-root 回退时用它，不重新请求
 
             // 添加中心词节点
             addGraphNode(word, word, 'center', 0);
@@ -1014,6 +1025,111 @@ window.createGraphModule = function(ctx) {
 
         // 星形图判定：必须恰好一个 type=center，且其它每个节点都只连到它（度 1、邻居就是它）。
         // 展开过第二层、或过滤后出现孤立点 → 不是星形，交回 cose（那条路径没被这次改动碰过）。
+        // ==================== V11.111：径向模式 ====================
+        // 与「径向原型页」共用同一套纯函数（`radial-state.js` 的分组 + `radial-layout.js` 的几何），
+        // 但这里**节点已经在画布上**了 —— 本模块只做「把已有节点重新摆成径向」，
+        // 不重建元素、不重新查库。只有换中心时发一次请求（新中心的关系词没缓存）。
+        var radialHistory = [];     // [{word, data}]；data 是缓存，返回时不重新请求
+        var radialReqToken = 0;     // 连点两个节点时作废先发后到的响应
+        var lastGraphData = null;   // 当前中心词那份 relations，re-root 时压进历史
+
+        var syncRadialUi = function() {
+            if (radialCanGoBack) radialCanGoBack.value = radialHistory.length > 0;
+            if (radialCrumb) {
+                var path = radialHistory.map(function(h) { return h.word; });
+                if (ctx.currentCenterWord) path.push(ctx.currentCenterWord);
+                radialCrumb.value = path.join(' → ');
+            }
+        };
+
+        var resetRadialHistory = function() {
+            radialHistory = [];
+            radialReqToken++;
+            syncRadialUi();
+        };
+
+        // 把画布上「看得见」的节点摆成径向。返回 false = 没摆（调用方走回原布局）。
+        var applyRadialLayout = function() {
+            if (!ctx.cy) return false;
+            var centerId = ctx.currentCenterWord;
+            if (!centerId) return false;
+            if (typeof buildRadialSpecFromNodes !== 'function') return false;
+
+            // 只有「看得见」的节点参与：被筛选 / 被深度藏起来的不许占角度 ——
+            // 占角度却看不见 = 扇区里出现没人能解释的空档。
+            var raw = [];
+            ctx.cy.nodes().forEach(function(n) {
+                var id = n.id();
+                if (id === centerId) return;
+                if (n.style('display') === 'none') return;
+                if (n.hasClass && n.hasClass('hidden')) return;
+                raw.push({ id: id, label: n.data('label') || id, type: n.data('type') || 'related' });
+            });
+
+            var spec = buildRadialSpecFromNodes(centerId, raw);
+            if (!spec.groups.length) return false;
+
+            var centerEl = ctx.cy.getElementById(centerId);
+            if (centerEl && centerEl.length) spec.center.width = Math.max(90, centerEl.width() || 110);
+
+            var res = computeRadialLayout(spec);
+            if (!res.total) return false;
+
+            if (centerEl && centerEl.length) centerEl.position({ x: 0, y: 0 });
+            res.groups.forEach(function(g) {
+                g.nodes.forEach(function(nd) {
+                    var el = ctx.cy.getElementById(nd.id);
+                    if (el && el.length) el.position({ x: nd.x, y: nd.y });
+                });
+            });
+
+            // 放不下的（环数 / 单环上限）**藏起来并报数** —— 与星形环布局同一口径，
+            // 绝不留在原位扮成「已经画上了」。
+            res.overflow.forEach(function(o) {
+                var el = ctx.cy.getElementById(o.id);
+                if (el && el.length) el.style('display', 'none');
+            });
+            if (ctx.graphStats) ctx.graphStats.ringHidden = res.overflow.length;
+
+            ctx.cy.fit(ctx.cy.elements(), 40);
+            return true;
+        };
+
+        var toggleRadialMode = function() {
+            if (!radialMode) return;
+            radialMode.value = !radialMode.value;
+            if (!radialMode.value) radialHistory = [];   // 关掉 = 结束这一轮下钻
+            syncRadialUi();
+            if (ctx.cy) runLayout();
+        };
+
+        // 换中心：压历史 → 取新中心的 relations → 重画（会走 runLayout 里的径向分支）
+        var setRadialCenter = function(nodeId) {
+            if (!radialMode || !radialMode.value) return;
+            if (!nodeId || nodeId === ctx.currentCenterWord) return;
+            var token = ++radialReqToken;
+            var prevWord = ctx.currentCenterWord;
+            var prevData = lastGraphData;
+            hideNodeInfo();
+            WordAPI.getWordInfo(nodeId).then(function(data) {
+                if (token !== radialReqToken) return;    // 先发后到的作废
+                if (prevWord) radialHistory.push({ word: prevWord, data: prevData });
+                renderGraph(nodeId, data);
+                syncRadialUi();
+            }).catch(function() {
+                if (token !== radialReqToken) return;
+                error.value = '换中心失败：取不到「' + nodeId + '」的关系词';
+            });
+        };
+
+        var radialBack = function() {
+            if (!radialHistory.length) return;
+            radialReqToken++;                            // 让飞行中的换中心请求作废
+            var prev = radialHistory.pop();
+            renderGraph(prev.word, prev.data);           // 数据在历史里，不重新请求
+            syncRadialUi();
+        };
+
         var starHubId = function() {
             if (!ctx.cy) return null;
             var nodes = ctx.cy.nodes();
@@ -1080,6 +1196,11 @@ window.createGraphModule = function(ctx) {
             // 而且没人报数（正是本项目最忌讳的静默隐藏）。
             ctx.cy.nodes().style('display', 'element');
             if (ctx.graphStats) ctx.graphStats.ringHidden = 0;
+
+            // V11.111：径向模式优先 —— 中心在圆心、同类聚成扇区，不交给任何力导向
+            if (radialMode && radialMode.value) {
+                if (applyRadialLayout()) return;
+            }
 
             var hubId = starHubId();
             if (hubId && applyStarRingLayout(hubId)) return;
@@ -1920,6 +2041,12 @@ window.createGraphModule = function(ctx) {
         fitGraph: fitGraph,
         resetGraph: resetGraph,
         toggleFullNetwork: toggleFullNetwork,
+        // V11.111：径向模式
+        toggleRadialMode: toggleRadialMode,
+        setRadialCenter: setRadialCenter,
+        radialBack: radialBack,
+        resetRadialHistory: resetRadialHistory,
+        applyRadialLayout: applyRadialLayout,
         togglePhysics: togglePhysics,
         runCollision: runCollision,
         filterByRelation: filterByRelation,

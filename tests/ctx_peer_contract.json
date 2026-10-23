@@ -38,6 +38,7 @@
       "resetCollocations": "collocation-module.js",
       "resetEcdict": "ecdict-module.js",
       "resetMorphologyAnalysis": "morphology-module.js",
+      "resetRadialHistory": "graph-module.js",
       "resetWordFamily": "family-module.js",
       "scheduleSync": "vocab-sync.js",
       "setActiveDeck": "vocab-module-v2.js",
@@ -76,6 +77,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 184,
+  "hub_baseline": 189,
   "dangling_must_be_empty": true
 }

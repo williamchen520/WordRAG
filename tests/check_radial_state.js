@@ -194,6 +194,38 @@ const a1 = JSON.stringify(S.radialSetGroups(S.createRadialState('biology'), flat
 const a2 = JSON.stringify(S.radialSetGroups(S.createRadialState('biology'), flatFixture()));
 ok(a1 === a2, '同输入两次结果逐位一致（没有随机/时间依赖）');
 
+console.log('=== §10 从「主图谱已画出的节点」造径向输入（V11.111）===');
+ok(typeof S.buildRadialSpecFromNodes === 'function', '导出了 buildRadialSpecFromNodes');
+// 主图谱里的节点形状：{id,label,type}（label 可能是归一后的「主写法 +N」）
+const cyNodes = [
+    { id: 'biology', label: 'biology', type: 'center' },       // 中心词：必须被排除
+    { id: 'bios', label: 'bios', type: 'etymology_relation' },
+    { id: 'logos', label: 'logos', type: 'etymology_relation' },
+    { id: 'biologist', label: 'biologist', type: 'derivation' },
+    { id: 'life science', label: 'life science', type: 'synonym' },
+    { id: 'bios', label: 'bios', type: 'synonym' }             // 同一个词两种关系：只留一次
+];
+const rspec = S.buildRadialSpecFromNodes('biology', cyNodes);
+ok(rspec.center.id === 'biology' && rspec.center.width === S.radialNodeWidth('biology'),
+    'center 用中心词 id 与其估宽');
+const allSpecIds = [];
+rspec.groups.forEach(g => g.nodes.forEach(n => allSpecIds.push(n.id)));
+ok(allSpecIds.indexOf('biology') === -1, '中心词不出现在任何扇区里（它就是圆心）');
+ok(allSpecIds.filter(x => x === 'bios').length === 1, '跨组去重：bios 只出现一次');
+ok(rspec.groups.map(g => g.key).join(',') === 'etymology,morphology,semantic',
+    '组顺序按 groupOrder（etymology → morphology → semantic）：' + rspec.groups.map(g => g.key).join(','));
+ok(rspec.groups[0].nodes[0].label === 'bios' && typeof rspec.groups[0].nodes[0].width === 'number',
+    '节点带 label 与估宽（布局按宽度算弧长容量）');
+const manyNodes = [];
+for (let i = 0; i < 13; i++) manyNodes.push({ id: 'w' + i, label: 'w' + i, type: 'synonym' });
+const rspec2 = S.buildRadialSpecFromNodes('x', manyNodes, { maxPerGroup: 8 });
+ok(rspec2.groups[0].nodes.length === 8 && rspec2.folded === 5,
+    '截断 8 个、folded=5（与 radialSetGroups 同一套口径）');
+const before10 = JSON.stringify(cyNodes);
+S.buildRadialSpecFromNodes('biology', cyNodes);
+ok(JSON.stringify(cyNodes) === before10, '不改入参（纯函数）');
+ok(S.buildRadialSpecFromNodes('x', []).groups.length === 0, '没有节点 → 空 groups（不编造）');
+
 console.log('\n======================================================================');
 console.log((fail === 0 ? 'PASS  ' : 'FAIL  ') + pass + ' 项，' + fail + ' 项失败');
 process.exit(fail === 0 ? 0 : 1);

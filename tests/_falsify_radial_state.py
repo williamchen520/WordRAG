@@ -20,8 +20,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NODE = os.environ.get('NODE_BIN') or shutil.which('node') or 'node'
 STATE_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'radial-state.js')
 DEMO_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'radial-demo.html')
+GRAPH_SRC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'graph-module.js')
 STATE_GUARD = os.path.join(ROOT, 'tests', 'check_radial_state.js')
 DEMO_GUARD = os.path.join(ROOT, 'tests', 'check_radial_demo.js')
+GRAPH_GUARD = os.path.join(ROOT, 'tests', 'check_radial_graph.js')
 
 
 def read(p):
@@ -60,8 +62,8 @@ def main():
     # A1. 跨组不去重（同一个词画两次）—— §2 那条「gene 只出现 1 次」必须红
     results.append(mutate(
         'A1 跨组不去重',
-        '            if (seen[word]) return;',
-        '            if (false) return;'))
+        '        if (seen[id]) return;',
+        '        if (false) return;'))
 
     # A2. 整组 related 不组装（= 未知关系类型的词被丢掉）—— §2「未知类型不丢」必须红
     #     注：早先试图改 `radialGroupOf` 的兜底 return 'related'，结果 MISS ——
@@ -154,10 +156,62 @@ def main():
 
     hits2 = sum(1 for r in results2 if r)
 
-    total = len(results) + len(results2)
-    hit_all = hits + hits2
-    print('\n变异 %d + %d = %d 个：命中 %d，未命中 %d'
-          % (len(results), len(results2), total, hit_all, total - hit_all))
+    print('\n=== 假绿检验 C：check_radial_graph.js（主图谱接线）会不会红 ===')
+    results3 = []
+
+    # C1. runLayout 不再走径向分支（开关变成摆设）—— §B 的分支顺序断言必须红
+    results3.append(mutate(
+        'C1 径向分支摘掉',
+        'if (radialMode && radialMode.value) {\n                if (applyRadialLayout()) return;',
+        'if (false) {\n                if (applyRadialLayout()) return;',
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C2. 布角度时不跳 display:none（被筛掉的节点也占角度）—— §A3 必须红
+    results3.append(mutate(
+        'C2 被过滤的也占角度',
+        "                if (n.style('display') === 'none') return;\n",
+        "",
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C3. 放不下的不藏（留在原位装成「画上了」）—— §A4 必须红
+    results3.append(mutate(
+        'C3 溢出装看不见',
+        "            res.overflow.forEach(function(o) {\n"
+        "                var el = ctx.cy.getElementById(o.id);\n"
+        "                if (el && el.length) el.style('display', 'none');\n"
+        "            });",
+        "            void 0;",
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C4. 换中心：先重画再压历史（顺序反了「返回」就丢当前这一级）—— §B 必须红
+    results3.append(mutate(
+        'C4 先重画后压栈',
+        "                if (prevWord) radialHistory.push({ word: prevWord, data: prevData });\n"
+        "                renderGraph(nodeId, data);",
+        "                renderGraph(nodeId, data);\n"
+        "                if (prevWord) radialHistory.push({ word: prevWord, data: prevData });",
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C5. 双击不再判径向（变成「径向模式下双击去展开」）—— §B 必须红
+    results3.append(mutate(
+        'C5 双击没走径向',
+        'if (radialMode && radialMode.value) {\n                    setRadialCenter(nodeId);\n                    return;',
+        'if (false) {\n                    setRadialCenter(nodeId);\n                    return;',
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    # C6. 返回时重新请求（而不是用缓存）—— §B「返回这条路上没有 WordAPI」必须红
+    results3.append(mutate(
+        'C6 返回重新请求',
+        '            renderGraph(prev.word, prev.data);           // 数据在历史里，不重新请求',
+        '            WordAPI.getWordInfo(prev.word).then(function(d2) { renderGraph(prev.word, d2); });',
+        src=GRAPH_SRC, guard=GRAPH_GUARD))
+
+    hits3 = sum(1 for r in results3 if r)
+
+    total = len(results) + len(results2) + len(results3)
+    hit_all = hits + hits2 + hits3
+    print('\n变异 %d + %d + %d = %d 个：命中 %d，未命中 %d'
+          % (len(results), len(results2), len(results3), total, hit_all, total - hit_all))
     return 0 if hit_all == total else 1
 
 

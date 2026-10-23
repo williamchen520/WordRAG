@@ -2525,6 +2525,24 @@
                         >
                             {{ fullNetworkMode ? '🌐 全图中' : '🌐 全图模式' }}
                         </button>
+                        <!-- V11.111：径向模式 —— 中心在圆心、关系词按语义组聚成扇区；
+                             双击任意节点 = 以它为中心；「← 上一级」退回去（数据已缓存，不重新请求） -->
+                        <button
+                            @click="toggleRadialMode"
+                            :class="['tool-btn', { active: radialMode }]"
+                            title="径向模式：同类聚成扇区，双击节点换中心"
+                        >
+                            {{ radialMode ? '◉ 径向中' : '◉ 径向' }}
+                        </button>
+                        <button
+                            v-if="radialMode"
+                            @click="radialBack"
+                            :disabled="!radialCanGoBack"
+                            class="tool-btn"
+                            title="回到上一级中心"
+                        >
+                            ← 上一级
+                        </button>
                         <button
                             @click="togglePhysics"
                             :class="['tool-btn', { active: physicsEnabled }]"
@@ -2538,6 +2556,9 @@
                     <div class="toolbar-group">
                         <button @click="exportGraphPNG" class="tool-btn" title="把当前图谱导出为 PNG 图片">⬇ 图片</button>
                         <button @click="exportGraphJSON" class="tool-btn" title="把当前图谱的节点与关系导出为 JSON">⬇ 数据</button>
+                    </div>
+                    <div class="radial-crumb" v-if="radialMode && radialCrumb" title="换中心的路径">
+                        🧭 {{ radialCrumb }}
                     </div>
                     <div class="toolbar-group relation-filter-wrapper">
                         <button
@@ -2695,6 +2716,15 @@
                     <div class="node-info-footer">
                         <button class="node-info-detail-btn" @click="viewNodeDetail">
                             📖 查看完整详情
+                        </button>
+                        <!-- V11.111：径向模式下，双击等价于这个按钮（做成按钮是为了不用猜） -->
+                        <button
+                            v-if="radialMode && nodeInfoData.depth > 0"
+                            class="node-info-detail-btn"
+                            @click="setRadialCenter(nodeInfoData.word)"
+                            title="把它变成新的圆心，展开它自己的关系词"
+                        >
+                            ◉ 以它为中心
                         </button>
                     </div>
                 </div>

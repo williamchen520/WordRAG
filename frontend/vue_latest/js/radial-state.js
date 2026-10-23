@@ -91,34 +91,36 @@ function radialCarry(state) {
 }
 
 /**
- * 把 `/api/word/<w>` 的 `relations_flat` 灌进状态：按组归类 → 跨组去重 → 每组截断。
+ * 归类的**唯一**实现：`[{id,label,type}]` → `{组key: {key,label,collapsed,folded,items}}`。
  *
- * @param state 当前状态
- * @param relationsFlat `{关系类型: [{target|word}, ...]}`
- * @param opt {maxPerGroup}
+ * 两条路共用它：
+ *   · `radialSetGroups`           —— 数据来自 `/api/word/<w>` 的 `relations_flat`
+ *   · `buildRadialSpecFromNodes`  —— 数据来自**主图谱里已经画出来的 cytoscape 节点**
+ * 两处各写一份「归类 / 跨组去重 / 每组截断」= 迟早分叉（改了这边忘了那边）。
  */
-var radialSetGroups = function(state, relationsFlat, opt) {
-    var o = opt || {};
-    var maxPerGroup = (typeof o.maxPerGroup === 'number') ? o.maxPerGroup : RADIAL_STATE_DEFAULTS.maxPerGroup;
+var radialGroupItems = function(rawItems, maxPerGroup) {
+    // 不给上限 = 不截断（主图谱走这条：容量该由**几何**决定 ——
+    // `computeRadialLayout` 放不下会进 overflow，再由调用方藏起来并报数。
+    // 硬截断到前 8 个是「原型页」的选择（那一页没有地方写「另有 N 个」），
+    // 拿它当默认会让主图谱**静默丢掉** 9 个以后的词。）
+    var cap = (typeof maxPerGroup === 'number' && isFinite(maxPerGroup))
+        ? maxPerGroup : Infinity;
+    var byGroup = {}, seen = {};
 
-    var byGroup = {}, seen = {}, order = [];
-    var flat = relationsFlat || {};
-    Object.keys(flat).forEach(function(type) {
-        var key = radialGroupOf(type);
-        if (!byGroup[key]) { byGroup[key] = []; order.push(key); }
-        (flat[type] || []).forEach(function(item) {
-            var word = (item && (item.target || item.word)) || '';
-            word = String(word).trim();
-            if (!word) return;
-            // 跨组也要去重：同一个词可能同时是「词源链」和「语义」，画两次就是两根重叠的边。
-            if (seen[word]) return;
-            seen[word] = 1;
-            byGroup[key].push({
-                id: word,
-                label: word,
-                width: radialNodeWidth(word),
-                relation: type
-            });
+    (rawItems || []).forEach(function(it) {
+        if (!it) return;
+        var id = String(it.id == null ? '' : it.id).trim();
+        if (!id) return;
+        // 跨组也要去重：同一个词可能同时是「词源链」和「语义」，画两次就是两根重叠的边。
+        if (seen[id]) return;
+        seen[id] = 1;
+        var key = radialGroupOf(it.type);
+        var label = String(it.label == null ? id : it.label);
+        (byGroup[key] = byGroup[key] || []).push({
+            id: id,
+            label: label,
+            width: radialNodeWidth(label),
+            relation: it.type
         });
     });
 
@@ -132,10 +134,73 @@ var radialSetGroups = function(state, relationsFlat, opt) {
             key: k,
             label: RADIAL_STATE_DEFAULTS.groupLabels[k] || k,
             collapsed: false,
-            folded: Math.max(0, arr.length - maxPerGroup),
-            items: arr.slice(0, maxPerGroup)
+            folded: Math.max(0, arr.length - cap),
+            items: arr.slice(0, cap)
         };
     });
+    return groups;
+};
+
+/**
+ * 主图谱那条入口：从「已经画在画布上的节点」造径向布局输入（V11.111）。
+ *
+ * @param centerId 当前中心词
+ * @param nodes `[{id,label,type}]` —— 调用方负责先把被过滤/被折起的去掉
+ *   （cy 的 `display:none` 与 `hidden` 类只有 graph-module 知道，纯函数不猜）
+ * @param opt {maxPerGroup}
+ * @returns `{center:{id,label,width}, groups:[...], folded}`，可直接喂 `computeRadialLayout`
+ *
+ * 注意中心词**不进任何组** —— 它就是圆心，混进扇区会和自己的关系词绕一圈。
+ */
+var buildRadialSpecFromNodes = function(centerId, nodes, opt) {
+    var cid = String(centerId == null ? '' : centerId);
+    var raw = (nodes || []).filter(function(n) { return n && String(n.id) !== cid; });
+    var groups = radialGroupItems(raw, (opt || {}).maxPerGroup);
+    var out = [];
+    RADIAL_STATE_DEFAULTS.groupOrder.forEach(function(k) {
+        var g = groups[k];
+        if (!g) return;
+        out.push({
+            key: k,
+            label: g.label,
+            folded: g.folded,
+            nodes: g.items.map(function(it) {
+                return { id: it.id, label: it.label, width: it.width };
+            })
+        });
+    });
+    return {
+        center: { id: cid, label: cid, width: radialNodeWidth(cid) },
+        groups: out,
+        folded: out.reduce(function(a, g) { return a + g.folded; }, 0)
+    };
+};
+
+/**
+ * 把 `/api/word/<w>` 的 `relations_flat` 灌进状态：按组归类 → 跨组去重 → 每组截断。
+ *
+ * @param state 当前状态
+ * @param relationsFlat `{关系类型: [{target|word}, ...]}`
+ * @param opt {maxPerGroup}
+ */
+var radialSetGroups = function(state, relationsFlat, opt) {
+    var o = opt || {};
+    var maxPerGroup = (typeof o.maxPerGroup === 'number') ? o.maxPerGroup : RADIAL_STATE_DEFAULTS.maxPerGroup;
+
+    // 先把 relations_flat 摊平成 [{id,label,type}]，再交给**唯一**的分组实现。
+    // V11.111：主图谱那条路（已有 cy 节点）也走同一个 radialGroupItems ——
+    // 两处各写一份「归类 / 去重 / 截断」的下场是慢慢分叉，然后一边对了另一边错。
+    var raw = [];
+    var flat = relationsFlat || {};
+    Object.keys(flat).forEach(function(type) {
+        (flat[type] || []).forEach(function(item) {
+            var word = (item && (item.target || item.word)) || '';
+            word = String(word).trim();
+            if (!word) return;
+            raw.push({ id: word, label: word, type: type });
+        });
+    });
+    var groups = radialGroupItems(raw, maxPerGroup);
 
     var next = radialCarry(state);
     next.groups = groups;
