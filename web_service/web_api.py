@@ -133,6 +133,11 @@ import etymology_origin
 # 集中在高频词）。**只在响应里多给两个字段，原文一个字都不改** ——
 # AI 上下文、翻译记忆的键、模板层都挂在 `etymology_text` 上。
 import etymology_split
+# V11.118：`relations.target` 里有一类是**模板原文**（`la-new:biologia<id:biology>`、
+# `-ly<id:adverbial>`、`-`），前端直接拿它当节点标签画 —— 27 字符 = 182px 的标签
+# 会把径向的整个类别挤成「每环 1 个」（V11.115 的真瓶颈）。清洗判据全部复用
+# V11.54/55/56 在 AI 上下文档量过的那三条，本模块只做搬运 + 去语言码前缀，见 `relation_label.py`。
+import relation_label
 
 # 导入 AI 助手
 try:
@@ -156,7 +161,7 @@ from ai import config as ai_config
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.97'
+API_VERSION = 'V11.118'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 # ============================================================================
@@ -1478,22 +1483,45 @@ def _finalize_def_tags(result, def_tags, available):
 
 
 def query_relations_flat(conn, word):
-    """查询扁平关系（按关系类型分组）"""
+    """查询扁平关系（按关系类型分组）
+
+    V11.118：`morphophonology` / `inflection` 的 `target` 是 Wiktionary 模板原文，
+    不是给人看的（`la-new:biologia<id:biology>` / `-ly<id:adverbial>` / `-`）。
+    出接口前过一次 `relation_label.display_label`：
+      剥 `<…>` → 逗号串归一 → 去语言码前缀 → 剔占位符 → 剔英文释义（整条丢）。
+    清洗只发生在**这一层**，`relations` 表一个字没动；原文与显示不同时多给
+    `target_raw`，谁要原文谁拿原文。
+    """
     cursor = conn.cursor()
     cursor.execute('SELECT * FROM relations WHERE word = ?', (word,))
     rows = cursor.fetchall()
 
     result = defaultdict(list)
+    seen = defaultdict(set)
     for row in rows:
         rel_type = row['relation_type']
+        raw = row['target']
+        label = relation_label.display_label(rel_type, raw)
+        if label is None:
+            continue          # 整条剔：占位符 / 纯释义，画出来只是噪声
+        if relation_label.is_morpheme_relation(rel_type):
+            # 词素类按 label 去重（`bio-` 与 `bio-, life` 清洗后是同一个词素，
+            # 不去重就两根重叠边 + 两个坐标打架，还白占「每类前 6」的名额）
+            key = label.casefold()
+            if key in seen[rel_type]:
+                continue
+            seen[rel_type].add(key)
         sources = json.loads(row['sources']) if row['sources'] else []
         refs = json.loads(row['refs']) if row['refs'] else []
 
-        result[rel_type].append({
-            'target': row['target'],
+        item = {
+            'target': label,
             'sources': sources,
             'refs': refs,
-        })
+        }
+        if label != raw:
+            item['target_raw'] = raw
+        result[rel_type].append(item)
 
     return dict(result)
 
@@ -1521,6 +1549,9 @@ def query_relations_by_source(conn, word):
     # 按数据源分组，每个数据源内按分类槽组织（4层：source -> category -> sub_category -> detail_category）
     result = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list))))
 
+    # V11.118：与 `query_relations_flat` 同一套清洗（同一个 `relation_label`）。
+    # 两条路都给前端喂 target，只清一条会出现「主图干净、词条页还是 `-ly<id:…>`」。
+    deduped = set()
     for row in rows:
         sources = json.loads(row['sources']) if row['sources'] else []
         refs = json.loads(row['refs']) if row['refs'] else []
@@ -1529,13 +1560,26 @@ def query_relations_by_source(conn, word):
         except (TypeError, ValueError):
             extra = {}
 
+        raw = row['target']
+        label = relation_label.display_label(row['relation_type'], raw)
+        if label is None:
+            continue          # 占位符 / 纯释义，不进界面
+        if relation_label.is_morpheme_relation(row['relation_type']):
+            key = (row['cat_source'] or '', row['category'] or '', row['sub_category'] or '',
+                   row['detail_category'] or '', label.casefold())
+            if key in deduped:
+                continue
+            deduped.add(key)
+
         item = {
-            'target': row['target'],
+            'target': label,
             'relation_type': row['relation_type'],
             'sources': sources,
             'refs': refs,
             'extra': extra,
         }
+        if label != raw:
+            item['target_raw'] = raw
 
         if row['cat_source']:
             source = row['cat_source']
