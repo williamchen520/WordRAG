@@ -328,3 +328,112 @@ var radialBreadcrumb = function(state) {
 var canRadialGoBack = function(state) {
     return !!(state.history && state.history.length);
 };
+
+/* ============================================================
+ * V11.112：**按关系类型**分类（不是按 5 个语义组）
+ * ------------------------------------------------------------
+ * 用户给的拓扑是「中心词 → 类别方框（写明关系类别名，如 同义词/反义词/上下位词）→ 扇形分叉」。
+ * 上一版（V11.111）按 5 个语义组聚扇区、叶子直接连中心 —— **两级**，被明确否掉了。
+ *
+ * 这里只做「数据整形」，不碰几何：
+ *   · 一个关系类型 = 一个类别（方框上写中文类别名）
+ *   · 每类默认只取前 N 个（默认 6，用户选的），其余记在 folded —— 可查、可点开
+ *   · 跨类去重：同一个词同时是「下位词」和「相关词」时只留先出现的那一类
+ *     （不去重就是两根重叠的边 + 两个坐标打架）
+ * ============================================================ */
+var RADIAL_CATEGORY_DEFAULTS = {
+    perCategory: 6,     // 每类默认画几个（用户定的）
+    maxCategories: 14   // 类别太多时只取最大的 N 个（其余进 merged，界面上要说出来）
+};
+
+/**
+ * @param relationsFlat `{关系类型: [{target|word}, ...]}`
+ * @param opt {
+ *   perCategory, maxCategories,
+ *   labelOf: function(type) -> 中文名（必须注入：纯函数不许去读 app.js 的映射表）,
+ *   onlyTypes: 数组时只保留这些类型（接多选筛选）,
+ *   collapsed: {type: true} 表示这一类**折叠**（方框还在，叶子不画）
+ * }
+ * @returns {categories, stats}
+ *   categories: [{key, label, width, nodes:[{id,label,width}], total, folded, collapsed}]
+ *   stats: {types, keptTypes, totalWords, drawn, folded, perCategory}
+ */
+var buildRadialCategories = function(relationsFlat, opt) {
+    var o = opt || {};
+    var perCategory = (typeof o.perCategory === 'number' && isFinite(o.perCategory))
+        ? Math.max(1, o.perCategory) : RADIAL_CATEGORY_DEFAULTS.perCategory;
+    var maxCategories = (typeof o.maxCategories === 'number' && isFinite(o.maxCategories))
+        ? Math.max(1, o.maxCategories) : RADIAL_CATEGORY_DEFAULTS.maxCategories;
+    var labelOf = (typeof o.labelOf === 'function') ? o.labelOf : function(t) { return String(t); };
+    var onlyTypes = Array.isArray(o.onlyTypes) ? o.onlyTypes : null;
+    var collapsed = o.collapsed || {};
+
+    var flat = relationsFlat || {};
+    var types = Object.keys(flat).filter(function(t) {
+        return !onlyTypes || onlyTypes.indexOf(t) !== -1;
+    });
+
+    // 先把每个类型的词收齐（跨类去重：先到先得）
+    var seen = {}, buckets = [];
+    for (var i = 0; i < types.length; i++) {
+        var t = types[i];
+        var items = [], deduped = 0;
+        var arr = flat[t] || [];
+        for (var j = 0; j < arr.length; j++) {
+            var w = (arr[j] && (arr[j].target || arr[j].word)) || '';
+            w = String(w).trim();
+            if (!w) continue;
+            if (seen[w]) { deduped++; continue; }
+            seen[w] = 1;
+            items.push({ id: w, label: w, width: radialNodeWidth(w) });
+        }
+        if (!items.length) continue;
+        buckets.push({ key: t, items: items, deduped: deduped });
+    }
+
+    // 排序：词多的类别在前（扇区才够大）；同数按类型名，保证每次一样
+    buckets.sort(function(a, b) {
+        if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+        return String(a.key) < String(b.key) ? -1 : 1;
+    });
+    var dropped = buckets.slice(maxCategories);
+    buckets = buckets.slice(0, maxCategories);
+
+    var categories = [], drawn = 0, foldedTotal = 0, totalWords = 0;
+    for (var b = 0; b < buckets.length; b++) {
+        var bk = buckets[b];
+        var isCollapsed = !!collapsed[bk.key];
+        var visible = isCollapsed ? [] : bk.items.slice(0, perCategory);
+        var label = String(labelOf(bk.key) || bk.key);
+        categories.push({
+            key: bk.key,
+            label: label,
+            width: radialNodeWidth(label),      // 方框宽度按**中文类别名**算（不是一个常数）
+            nodes: visible,
+            total: bk.items.length,
+            folded: bk.items.length - visible.length,
+            collapsed: isCollapsed
+        });
+        drawn += visible.length;
+        foldedTotal += (bk.items.length - visible.length);
+        totalWords += bk.items.length;
+    }
+    // 超出 maxCategories 的类别整个没进图 —— 也要报出来，不许静默消失
+    for (var d = 0; d < dropped.length; d++) {
+        totalWords += dropped[d].items.length;
+        foldedTotal += dropped[d].items.length;
+    }
+
+    return {
+        categories: categories,
+        stats: {
+            types: types.length,
+            keptTypes: categories.length,
+            droppedTypes: dropped.length,
+            totalWords: totalWords,
+            drawn: drawn,
+            folded: foldedTotal,
+            perCategory: perCategory
+        }
+    };
+};

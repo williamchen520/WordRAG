@@ -226,6 +226,71 @@ S.buildRadialSpecFromNodes('biology', cyNodes);
 ok(JSON.stringify(cyNodes) === before10, '不改入参（纯函数）');
 ok(S.buildRadialSpecFromNodes('x', []).groups.length === 0, '没有节点 → 空 groups（不编造）');
 
+console.log('=== §11 按关系类型造类别（三级拓扑的入口，V11.112）===');
+ok(typeof S.buildRadialCategories === 'function', '导出了 buildRadialCategories');
+// 真实形状：biology 的 10 种关系（数字来自 /api/word/biology 实测）
+function bioFlat() {
+    const mk = (n, tag) => { const a = []; for (let i = 0; i < n; i++) a.push({ target: tag + i }); return a; };
+    return {
+        hyponym: mk(83, 'hyp'), related: mk(80, 'rel'), meronym: mk(62, 'mer'),
+        etymology_relation: mk(20, 'ety'), morphophonology: mk(10, 'mph'), hypernym: mk(8, 'hpr'),
+        derivation: mk(6, 'drv'), synonym: mk(3, 'syn'), antonym: mk(2, 'ant'), inflection: mk(1, 'inf')
+    };
+}
+const LABELS = { hyponym: '下位词', related: '其他/短语', meronym: '组成部分',
+    etymology_relation: '词源关系', morphophonology: '形态音位', hypernym: '上位词',
+    derivation: '派生词', synonym: '同义词', antonym: '反义词', inflection: '屈折变化' };
+const built = S.buildRadialCategories(bioFlat(), { labelOf: (t) => LABELS[t] });
+ok(built.categories.length === 10, '10 种关系 → 10 个类别方框（不是 5 个语义组）');
+ok(built.categories[0].key === 'hyponym' && built.categories[0].label === '下位词',
+    '类别名是**关系类别中文名**：' + built.categories[0].label);
+ok(built.categories.every(c => c.nodes.length === Math.min(6, c.total)),
+    '每类画 min(6, 该类词数) 个（用户选的默认 6；词本来就少的类不凑数）');
+ok(built.categories[0].folded === 77 && built.categories[9].folded === 0,
+    'folded = 该类的其余词数（下位词 83-6=77，屈折 1-6→0）');
+ok(built.stats.drawn + built.stats.folded === built.stats.totalWords,
+    '画出来的 ' + built.stats.drawn + ' + 折起的 ' + built.stats.folded + ' = ' + built.stats.totalWords + '（不丢词）');
+// （这里原本有一条 `every((n,i) => i===0 || n <= counts[i-1] || true)` 的断言 ——
+//  末尾那个 `|| true` 让它恒真，等于没测。删掉：判据恒真的守卫比没有守卫更坏，
+//  因为它会让人以为这块测过了。）
+ok(built.categories.map(c => c.key).slice(0, 3).join(',') === 'hyponym,related,meronym',
+    '类别按词数降序（大的排前面，扇区才够大）');
+
+// 跨类去重：同一个词同时属于两类，只算一次
+const dup = S.buildRadialCategories({
+    synonym: [{ target: 'gene' }, { target: 'life' }],
+    antonym: [{ target: 'gene' }]
+}, { labelOf: (t) => t });
+const dupIds = dup.categories.reduce((a, c) => a.concat(c.nodes.map(n => n.id)), []);
+ok(dupIds.filter(x => x === 'gene').length === 1, '跨类去重：gene 只出现一次（先到的类别赢）');
+
+// 折叠：方框还在，叶子为 0，但 total/folded 保留
+const fold1 = S.buildRadialCategories(bioFlat(), { labelOf: (t) => LABELS[t], collapsed: { hyponym: true } });
+const fh = fold1.categories.filter(c => c.key === 'hyponym')[0];
+ok(fh && fh.collapsed === true && fh.nodes.length === 0 && fh.total === 83 && fh.folded === 83,
+    '折叠的类别：nodes=0，但 total=83 / folded=83 仍在（点方框才能展开）');
+
+// onlyTypes 过滤（接多选筛选）
+const only = S.buildRadialCategories(bioFlat(), { labelOf: (t) => LABELS[t], onlyTypes: ['synonym', 'antonym'] });
+ok(only.categories.length === 2 && only.stats.types === 2,
+    'onlyTypes 只保留指定类别（' + only.categories.map(c => c.key).join(',') + '）');
+
+// 类别过多：超出的整个不画，但要报数
+const manyT = {};
+for (let i = 0; i < 20; i++) manyT['t' + i] = [{ target: 'w' + i }];
+const capped = S.buildRadialCategories(manyT, { maxCategories: 14 });
+ok(capped.categories.length === 14 && capped.stats.droppedTypes === 6,
+    '类别超上限：只画 14 个，另外 6 个记在 droppedTypes（不静默消失）');
+
+// labelOf 缺失时回退
+const noLabel = S.buildRadialCategories({ hyponym: [{ target: 'bios' }] });
+ok(noLabel.categories[0].label === 'hyponym', '没注入 labelOf 时回退成原始类型名（不崩）');
+
+// 纯函数
+const before11 = JSON.stringify(bioFlat());
+S.buildRadialCategories(bioFlat(), { labelOf: (t) => LABELS[t] });
+ok(JSON.stringify(bioFlat()) === before11, '不改入参');
+
 console.log('\n======================================================================');
 console.log((fail === 0 ? 'PASS  ' : 'FAIL  ') + pass + ' 项，' + fail + ' 项失败');
 process.exit(fail === 0 ? 0 : 1);

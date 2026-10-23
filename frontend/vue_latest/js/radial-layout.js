@@ -181,3 +181,158 @@ var computeRadialLayout = function(spec) {
     out.height = maxR * 2 + pad * 2;
     return out;
 };
+
+/**
+ * computeRadialTreeLayout —— 「中心词 → 类别方框 → 扇形分叉」**三级**径向布局（V11.112）
+ *
+ * 为什么另写一个函数而不是改 `computeRadialLayout`：
+ *   原来那个是**两级**（中心 → 叶子），中间没有类别方框 —— 正是需求里明确否掉的结构
+ *   （「不要让同类词直接连到中心词」）。两级版还留着给原型页与老守卫用，
+ *   新的一律走这里，两者互不影响。
+ *
+ * 口径
+ *   - **扇区**：每个类别先保底 `minSectorDeg`（哪怕这一类只有 1 个词，方框也要放得下），
+ *     剩下的角度按**可见词数**加权。类别多了就把保底值压到均分 —— 绝不重叠。
+ *   - **方框（hub）**：落在自己扇区的**中线**上，半径 = hubRadius。
+ *     hubRadius 取「所有方框排一圈所需」与「单个方框不超出自己扇区所需」的较大者。
+ *   - **叶子**：从 `hubRadius + hubRingStep` 起，按该环扇区弧长算容量，往外套环；
+ *     放不下的进 `overflow`（调用方负责藏起来并报数）——**绝不静默丢弃**。
+ *   - 纯几何：不碰 cytoscape / DOM，坐标可复算。
+ *
+ * ⚠️ 仍然**不做力导向**：力的第一件事就是把「同类聚成一个扇形」揉掉。
+ *    重叠靠「按弧长算容量 + 往外套环」解决，全是可复算的。
+ */
+var RADIAL_TREE_DEFAULTS = {
+    minHubRadius: 170,      // 方框那一圈的起始半径
+    hubRingStep: 120,       // 叶子第一环 = hubRadius + 这个值（要能容下方框本身的高度）
+    ringStep: 105,
+    leafGap: 12,
+    hubGap: 20,             // 相邻方框之间至少留多少
+    categoryGapDeg: 6,      // 类别扇区之间的角度间隙
+    minSectorDeg: 12,       // 单个类别的最小扇区（1 个词也要能放下方框）；
+                            // 8° 时 44px 的方框要半径 315px 才塞得下，整图被撑到 1700px
+    maxRings: 3,
+    maxPerRing: 30,
+    startAngle: -Math.PI / 2,
+    arcSafety: 1.08,        // 弦长 < 弧长，留 8% 余量
+    hubWidth: 60,           // 仅在调用方没给 width 时兜底（真实宽度按中文标签算）
+    pad: 80
+};
+
+var computeRadialTreeLayout = function(spec) {
+    spec = spec || {};
+    var opt = {};
+    for (var k in RADIAL_TREE_DEFAULTS) {
+        opt[k] = (typeof spec[k] === 'number') ? spec[k] : RADIAL_TREE_DEFAULTS[k];
+    }
+
+    var center = spec.center || { id: 'center', label: 'center', width: 110 };
+    var cats = (spec.categories || []).filter(function(c) { return c && c.key; });
+
+    var out = {
+        center: { id: center.id, x: 0, y: 0 },
+        hubs: [], leaves: [], rings: [], overflow: [],
+        hubRadius: 0, leafRingStep: opt.ringStep, hubGap: 0,
+        total: 0, categoryCount: cats.length, width: 0, height: 0
+    };
+    if (!cats.length) return out;
+
+    var gap = opt.categoryGapDeg * Math.PI / 180;
+    var free = Math.PI * 2 - gap * cats.length;
+    if (free <= 0) { free = Math.PI * 2; gap = 0; }
+    var minS = opt.minSectorDeg * Math.PI / 180;
+    if (minS * cats.length > free) minS = free / cats.length;   // 类太多：缩到均分，但绝不重叠
+
+    var totalLeaves = 0;
+    for (var i0 = 0; i0 < cats.length; i0++) totalLeaves += (cats[i0].nodes || []).length;
+    var extra = free - minS * cats.length;
+    if (extra < 0) extra = 0;
+
+    // ① 扇区：保底 + 按可见词数加权
+    var spans = [], cursor = opt.startAngle;
+    for (var i1 = 0; i1 < cats.length; i1++) {
+        var n1 = (cats[i1].nodes || []).length;
+        var span = minS + (totalLeaves ? extra * n1 / totalLeaves : extra / cats.length);
+        spans.push({ start: cursor, end: cursor + span, span: span });
+        cursor += span + gap;
+    }
+    out.hubGap = gap;
+
+    // ② hub 半径
+    var needArc = 0;
+    for (var h1 = 0; h1 < cats.length; h1++) needArc += (cats[h1].width || opt.hubWidth) + opt.hubGap;
+    var hubR = Math.max(opt.minHubRadius, needArc / (Math.PI * 2));
+    for (var h2 = 0; h2 < cats.length; h2++) {
+        var w2 = cats[h2].width || opt.hubWidth;
+        if (spans[h2].span > 0) hubR = Math.max(hubR, w2 / spans[h2].span);
+    }
+    out.hubRadius = hubR;
+
+    // ③ 方框落在扇区中线
+    for (var c = 0; c < cats.length; c++) {
+        var sp = spans[c];
+        var mid = (sp.start + sp.end) / 2;
+        out.hubs.push({
+            id: '__hub__' + cats[c].key,
+            key: cats[c].key,
+            label: cats[c].label || cats[c].key,
+            count: (cats[c].nodes || []).length,
+            folded: cats[c].folded || 0,
+            collapsed: !!cats[c].collapsed,
+            angle: mid, radius: hubR,
+            x: hubR * Math.cos(mid), y: hubR * Math.sin(mid),
+            startAngle: sp.start, endAngle: sp.end
+        });
+    }
+
+    // ④ 叶子：按弧长容量往外套环
+    var maxR = hubR;
+    for (var g = 0; g < cats.length; g++) {
+        var cat = cats[g], sp2 = spans[g];
+        var nodes = cat.nodes || [];
+        if (!nodes.length) continue;
+
+        var widest = 0;
+        for (var wi = 0; wi < nodes.length; wi++) {
+            if ((nodes[wi].width || 0) > widest) widest = nodes[wi].width || 0;
+        }
+        var need = widest + opt.leafGap;
+
+        var rest = nodes.slice(), ring = 0;
+        while (rest.length && ring < opt.maxRings) {
+            var r = hubR + opt.hubRingStep + ring * opt.ringStep;
+            var cap = Math.floor((sp2.span * r) / (need * opt.arcSafety));
+            cap = Math.min(cap, opt.maxPerRing, rest.length);
+            if (cap <= 0) { ring++; continue; }
+            var take = rest.slice(0, cap);
+            rest = rest.slice(cap);
+            for (var t = 0; t < take.length; t++) {
+                // 单个放扇区正中；多个从 start 排到 end（两端就是扇区边界）
+                var frac = (take.length === 1) ? 0.5 : (t / (take.length - 1));
+                var ang = sp2.start + sp2.span * frac;
+                out.leaves.push({
+                    id: take[t].id,
+                    label: take[t].label,
+                    hub: cat.key,
+                    ring: ring,
+                    angle: ang,
+                    radius: r,
+                    x: r * Math.cos(ang),
+                    y: r * Math.sin(ang)
+                });
+                if (r > maxR) maxR = r;
+            }
+            ring++;
+        }
+        for (var oi = 0; oi < rest.length; oi++) out.overflow.push({ id: rest[oi].id, hub: cat.key });
+    }
+
+    out.total = out.leaves.length;
+    out.rings.push({ ring: -1, radius: hubR });   // -1 = 方框那一圈
+    for (var q = 0; q < opt.maxRings; q++) {
+        out.rings.push({ ring: q, radius: hubR + opt.hubRingStep + q * opt.ringStep });
+    }
+    out.width = maxR * 2 + opt.pad * 2;
+    out.height = out.width;
+    return out;
+};

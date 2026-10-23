@@ -111,6 +111,37 @@ window.createGraphModule = function(ctx) {
                         }
                     },
                     // 已展开节点样式（绿色边框）
+                    // V11.112：径向模式「类别方框」—— 三级拓扑的中间那一级。
+                    // 视觉上必须和具体词分开：底色是类别组色、白字、略高、白描边，
+                    // 一眼看出「这是个类别，不是一个词」（用户明确要求用带标签的方框表示）。
+                    {
+                        selector: 'node[kind = "hub"]',
+                        style: {
+                            'shape': 'round-rectangle',
+                            'background-color': function(ele) {
+                                return getNodeColor(ele.data('type') || 'default');
+                            },
+                            'background-opacity': 0.95,
+                            'border-width': 2,
+                            'border-color': '#ffffff',
+                            'font-size': (GRAPH_CONFIG.fontSize + 1) + 'px',
+                            'font-weight': 'bolder',
+                            'color': '#ffffff',
+                            'text-outline-width': 0,
+                            'height': (GRAPH_CONFIG.nodeHeight + 6) + 'px',
+                            'padding': '6px',
+                            'z-index': 50
+                        }
+                    },
+                    // 中心 → 方框 是主链（粗一点），方框 → 词 是扇区内的细分（细一点）
+                    {
+                        selector: 'edge[kind = "hubedge"]',
+                        style: { 'width': 2.4, 'opacity': 0.8 }
+                    },
+                    {
+                        selector: 'edge[kind = "leafedge"]',
+                        style: { 'width': 1.1, 'opacity': 0.4 }
+                    },
                     {
                         selector: 'node.expanded',
                         style: {
@@ -243,6 +274,13 @@ window.createGraphModule = function(ctx) {
                 var node = evt.target;
                 var nodeId = node.id();
 
+                // V11.112：径向模式下点「类别方框」= 折叠/展开这一类。
+                // 方框不是词，既不能查释义、也不能当中心，所以在这里就返回。
+                if (node.data('kind') === 'hub') {
+                    toggleRadialCategory(node.data('hubKey'));
+                    return;
+                }
+
                 // 切换选中状态
                 ctx.cy.nodes().removeClass('selected');
                 node.addClass('selected');
@@ -275,7 +313,12 @@ window.createGraphModule = function(ctx) {
                 // 更新边高亮
                 updateEdgeHighlight();
 
-                // V11.111：径向模式下双击 = 以它为中心（此时「展开」会把环摆乱，不做）
+                // V11.112：方框双击 = 折叠/展开（与单击一致），不当中心
+                if (node.data('kind') === 'hub') {
+                    toggleRadialCategory(node.data('hubKey'));
+                    return;
+                }
+                // V11.111：径向模式下双击具体词 = 以它为中心（此时「展开」会把扇区摆乱，不做）
                 if (radialMode && radialMode.value) {
                     setRadialCenter(nodeId);
                     return;
@@ -1025,13 +1068,18 @@ window.createGraphModule = function(ctx) {
 
         // 星形图判定：必须恰好一个 type=center，且其它每个节点都只连到它（度 1、邻居就是它）。
         // 展开过第二层、或过滤后出现孤立点 → 不是星形，交回 cose（那条路径没被这次改动碰过）。
-        // ==================== V11.111：径向模式 ====================
-        // 与「径向原型页」共用同一套纯函数（`radial-state.js` 的分组 + `radial-layout.js` 的几何），
-        // 但这里**节点已经在画布上**了 —— 本模块只做「把已有节点重新摆成径向」，
-        // 不重建元素、不重新查库。只有换中心时发一次请求（新中心的关系词没缓存）。
+        // ==================== V11.111 / V11.112：径向模式（**三级**拓扑） ====================
+        // 拓扑是三段：中心词 → 类别方框（方框上写关系类别名）→ 扇形分叉的具体词。
+        // V11.111 那版是两段（叶子直连圆心），需求里被明确否掉了 —— 本版重做。
+        //
+        // 做法：径向模式**自己建一套元素**（中心 + 方框 + 词 + 两级边），退出时用
+        // `renderGraph(word, lastGraphData)` 重建标准图。这样已经验收过的标准建图逻辑
+        // 一行都不用改，两套图也不会互相污染。
         var radialHistory = [];     // [{word, data}]；data 是缓存，返回时不重新请求
         var radialReqToken = 0;     // 连点两个节点时作废先发后到的响应
-        var lastGraphData = null;   // 当前中心词那份 relations，re-root 时压进历史
+        var lastGraphData = null;   // 当前中心词那份 relations（径向建元素要用）
+        var radialCollapsed = {};   // {关系类型: true} —— 该类别折叠（方框还在，叶子不画）
+        var radialSig = '';         // 元素签名：变了才重建（换词 / 折叠变化 / 筛选变化）
 
         var syncRadialUi = function() {
             if (radialCanGoBack) radialCanGoBack.value = radialHistory.length > 0;
@@ -1044,69 +1092,152 @@ window.createGraphModule = function(ctx) {
 
         var resetRadialHistory = function() {
             radialHistory = [];
+            radialCollapsed = {};
+            radialSig = '';
             radialReqToken++;
             syncRadialUi();
         };
 
-        // 把画布上「看得见」的节点摆成径向。返回 false = 没摆（调用方走回原布局）。
+        // 筛选在径向模式下 = 「只看这几类」。两个入口都要认：
+        //   · 多选面板（filterActive + selectedRelationTypes）
+        //   · 侧栏单选 chip（filterRelationType ≠ 'all'）
+        // 空数组（显式全不选）→ 一个类别都不画，这是有意的。
+        var radialFilterTypes = function() {
+            if (filterActive && filterActive.value) {
+                var sel = (selectedRelationTypes && selectedRelationTypes.value) || [];
+                return sel.slice();
+            }
+            var single = filterRelationType && filterRelationType.value;
+            if (single && single !== 'all') return [single];
+            return null;
+        };
+
+        // 建三级元素：中心 → 方框（hub）→ 词（leaf）
+        var buildRadialElements = function(cats, word) {
+            var els = [{
+                group: 'nodes',
+                data: { id: word, label: word, type: 'center', kind: 'center', depth: 0 },
+                position: { x: 0, y: 0 }
+            }];
+            for (var i = 0; i < cats.length; i++) {
+                var c = cats[i];
+                var hubId = '__hub__' + c.key;
+                // 方框上的字：类别名 + 画了几个 + 还有几个没画（用户选的「+N」表示法）
+                var label = c.label + ' ' + c.nodes.length + (c.folded ? ' +' + c.folded : '');
+                els.push({
+                    group: 'nodes',
+                    data: {
+                        id: hubId, label: label, type: c.key, kind: 'hub',
+                        depth: 1, hubKey: c.key, folded: c.folded, total: c.total
+                    },
+                    position: { x: 0, y: 0 }
+                });
+                els.push({
+                    group: 'edges',
+                    data: { id: 'e|' + c.key, source: word, target: hubId, type: c.key, kind: 'hubedge' }
+                });
+                for (var j = 0; j < c.nodes.length; j++) {
+                    var n = c.nodes[j];
+                    els.push({
+                        group: 'nodes',
+                        data: { id: n.id, label: n.label, type: c.key, kind: 'leaf', depth: 2, hubKey: c.key },
+                        position: { x: 0, y: 0 }
+                    });
+                    els.push({
+                        group: 'edges',
+                        data: { id: 'e|' + c.key + '|' + n.id, source: hubId, target: n.id, type: c.key, kind: 'leafedge' }
+                    });
+                }
+            }
+            ctx.cy.elements().remove();
+            ctx.cy.add(els);
+        };
+
+        // 把画布摆成三级径向。返回 false = 没摆（调用方走回原布局）。
         var applyRadialLayout = function() {
             if (!ctx.cy) return false;
-            var centerId = ctx.currentCenterWord;
-            if (!centerId) return false;
-            if (typeof buildRadialSpecFromNodes !== 'function') return false;
+            var word = ctx.currentCenterWord;
+            // 数据优先用 renderGraph 存下来的那份（换中心后它才是对的）；
+            // 还没画过图时退回 wordInfo —— 两者是同一个 /api/word 响应，形状一致。
+            // 不这么兜底的话，这条路径就只能靠「先 renderGraph 一次」才能走，无头里根本调不到。
+            var data = lastGraphData || (ctx.wordInfo && ctx.wordInfo.value) || null;
+            if (!word || !data) return false;
+            if (typeof buildRadialCategories !== 'function' || typeof computeRadialTreeLayout !== 'function') return false;
 
-            // 只有「看得见」的节点参与：被筛选 / 被深度藏起来的不许占角度 ——
-            // 占角度却看不见 = 扇区里出现没人能解释的空档。
-            var raw = [];
-            ctx.cy.nodes().forEach(function(n) {
-                var id = n.id();
-                if (id === centerId) return;
-                if (n.style('display') === 'none') return;
-                if (n.hasClass && n.hasClass('hidden')) return;
-                raw.push({ id: id, label: n.data('label') || id, type: n.data('type') || 'related' });
+            var built = buildRadialCategories(data.relations_flat || {}, {
+                labelOf: ctx.relationTypeName,
+                onlyTypes: radialFilterTypes(),
+                collapsed: radialCollapsed
             });
+            if (!built.categories.length) return false;
 
-            var spec = buildRadialSpecFromNodes(centerId, raw);
-            if (!spec.groups.length) return false;
+            var sig = word + '|' + JSON.stringify(radialCollapsed) + '|' +
+                built.categories.map(function(c) { return c.key + ':' + c.nodes.length; }).join(',');
+            if (sig !== radialSig) {
+                buildRadialElements(built.categories, word);
+                radialSig = sig;
+            }
 
-            var centerEl = ctx.cy.getElementById(centerId);
-            if (centerEl && centerEl.length) spec.center.width = Math.max(90, centerEl.width() || 110);
+            var res = computeRadialTreeLayout({
+                center: { id: word, label: word, width: 110 },
+                categories: built.categories
+            });
+            if (!res.hubs.length) return false;
 
-            var res = computeRadialLayout(spec);
-            if (!res.total) return false;
-
+            var centerEl = ctx.cy.getElementById(word);
             if (centerEl && centerEl.length) centerEl.position({ x: 0, y: 0 });
-            res.groups.forEach(function(g) {
-                g.nodes.forEach(function(nd) {
-                    var el = ctx.cy.getElementById(nd.id);
-                    if (el && el.length) el.position({ x: nd.x, y: nd.y });
-                });
+            res.hubs.forEach(function(h) {
+                var el = ctx.cy.getElementById(h.id);
+                if (el && el.length) el.position({ x: h.x, y: h.y });
+            });
+            res.leaves.forEach(function(lf) {
+                var el = ctx.cy.getElementById(lf.id);
+                if (el && el.length) el.position({ x: lf.x, y: lf.y });
             });
 
-            // 放不下的（环数 / 单环上限）**藏起来并报数** —— 与星形环布局同一口径，
-            // 绝不留在原位扮成「已经画上了」。
+            // 环里放不下的：**藏起来并报数**。这些元素建过了（它们属于这一类），
+            // 但不藏的话坐标还停在 (0,0) —— 会全部叠在圆心，看着像一团毛球。
             res.overflow.forEach(function(o) {
                 var el = ctx.cy.getElementById(o.id);
                 if (el && el.length) el.style('display', 'none');
             });
-            if (ctx.graphStats) ctx.graphStats.ringHidden = res.overflow.length;
 
+            if (ctx.graphStats) {
+                ctx.graphStats.ringHidden = res.overflow.length;
+                ctx.graphStats.radial = built.stats;   // 统计条要用（几类 / 画了几个 / 折了几个）
+            }
             ctx.cy.fit(ctx.cy.elements(), 40);
             return true;
+        };
+
+        // 点方框 = 折叠 / 展开这一类（方框自己不动，只是它下面的扇形收起来）
+        var toggleRadialCategory = function(key) {
+            if (!key) return;
+            radialCollapsed[key] = !radialCollapsed[key];
+            radialSig = '';                       // 强制重建（方框上的数字要跟着变）
+            if (ctx.cy) runLayout();
         };
 
         var toggleRadialMode = function() {
             if (!radialMode) return;
             radialMode.value = !radialMode.value;
+            radialCollapsed = {};
+            radialSig = '';
             if (!radialMode.value) radialHistory = [];   // 关掉 = 结束这一轮下钻
             syncRadialUi();
-            if (ctx.cy) runLayout();
+            if (!ctx.cy) return;
+            if (radialMode.value) {
+                runLayout();                             // 径向自己建元素
+            } else if (ctx.currentCenterWord) {
+                renderGraph(ctx.currentCenterWord, lastGraphData);  // 回标准图（不重新查库）
+            }
         };
 
-        // 换中心：压历史 → 取新中心的 relations → 重画（会走 runLayout 里的径向分支）
+        // 换中心：压历史 → 取新中心的关系词 → 重画（会走 runLayout 里的径向分支）
         var setRadialCenter = function(nodeId) {
             if (!radialMode || !radialMode.value) return;
             if (!nodeId || nodeId === ctx.currentCenterWord) return;
+            if (String(nodeId).indexOf('__hub__') === 0) return;   // 方框不是词，不能当中心
             var token = ++radialReqToken;
             var prevWord = ctx.currentCenterWord;
             var prevData = lastGraphData;
@@ -1114,6 +1245,8 @@ window.createGraphModule = function(ctx) {
             WordAPI.getWordInfo(nodeId).then(function(data) {
                 if (token !== radialReqToken) return;    // 先发后到的作废
                 if (prevWord) radialHistory.push({ word: prevWord, data: prevData });
+                radialCollapsed = {};                    // 新中心 = 新的一套类别
+                radialSig = '';
                 renderGraph(nodeId, data);
                 syncRadialUi();
             }).catch(function() {
@@ -1126,6 +1259,8 @@ window.createGraphModule = function(ctx) {
             if (!radialHistory.length) return;
             radialReqToken++;                            // 让飞行中的换中心请求作废
             var prev = radialHistory.pop();
+            radialCollapsed = {};
+            radialSig = '';
             renderGraph(prev.word, prev.data);           // 数据在历史里，不重新请求
             syncRadialUi();
         };
@@ -1806,6 +1941,12 @@ window.createGraphModule = function(ctx) {
             });
 
             console.log('筛选关系类型：' + relationType);
+
+            // V11.112：径向模式下要重排（扇区按可见类别重算，不然中间留空档）
+            if (radialMode && radialMode.value) {
+                radialSig = '';
+                runLayout();
+            }
         };
         // V11.106：把「全显示」物化成显式列表 —— 第一次改动筛选时才调用。
         // 不物化的话，「取消勾选 A」会被当成「只选 A」，其余全消失（语义反了）。
@@ -1895,6 +2036,13 @@ window.createGraphModule = function(ctx) {
             });
 
             console.log('多选筛选关系类型：' + selectedTypes.join(', '));
+
+            // V11.112：径向模式下「筛选」= 只看这几类 → 重建类别再重排。
+            // 只加 hidden 类是不够的：扇区还是按原来的类别宽度分好的，中间会留一块空档。
+            if (radialMode && radialMode.value) {
+                radialSig = '';
+                runLayout();
+            }
         };
         var expandInGraph = function() {
             if (!wordInfo.value) return;
@@ -2043,6 +2191,7 @@ window.createGraphModule = function(ctx) {
         toggleFullNetwork: toggleFullNetwork,
         // V11.111：径向模式
         toggleRadialMode: toggleRadialMode,
+        toggleRadialCategory: toggleRadialCategory,
         setRadialCenter: setRadialCenter,
         radialBack: radialBack,
         resetRadialHistory: resetRadialHistory,

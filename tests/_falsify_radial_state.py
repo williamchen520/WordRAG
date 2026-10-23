@@ -166,11 +166,11 @@ def main():
         'if (false) {\n                if (applyRadialLayout()) return;',
         src=GRAPH_SRC, guard=GRAPH_GUARD))
 
-    # C2. 布角度时不跳 display:none（被筛掉的节点也占角度）—— §A3 必须红
+    # C2. 中心**直连叶子**（退回到被需求否掉的两级拓扑）—— §A1 必须红
     results3.append(mutate(
-        'C2 被过滤的也占角度',
-        "                if (n.style('display') === 'none') return;\n",
-        "",
+        'C2 退回两级拓扑',
+        "source: word, target: hubId, type: c.key, kind: 'hubedge'",
+        "source: word, target: c.nodes.length ? c.nodes[0].id : hubId, type: c.key, kind: 'leafedge'",
         src=GRAPH_SRC, guard=GRAPH_GUARD))
 
     # C3. 放不下的不藏（留在原位装成「画上了」）—— §A4 必须红
@@ -187,9 +187,13 @@ def main():
     results3.append(mutate(
         'C4 先重画后压栈',
         "                if (prevWord) radialHistory.push({ word: prevWord, data: prevData });\n"
+        "                radialCollapsed = {};                    // 新中心 = 新的一套类别\n"
+        "                radialSig = '';\n"
         "                renderGraph(nodeId, data);",
         "                renderGraph(nodeId, data);\n"
-        "                if (prevWord) radialHistory.push({ word: prevWord, data: prevData });",
+        "                if (prevWord) radialHistory.push({ word: prevWord, data: prevData });\n"
+        "                radialCollapsed = {};\n"
+        "                radialSig = '';",
         src=GRAPH_SRC, guard=GRAPH_GUARD))
 
     # C5. 双击不再判径向（变成「径向模式下双击去展开」）—— §B 必须红
