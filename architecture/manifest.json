@@ -1,0 +1,239 @@
+{
+  "schema_version": 1,
+  "baseline": "V11.121",
+  "written_by": "human",
+  "_note": "架构意图清单。只写约束与规则，不抄任何事实：路由清单、模块清单、依赖边都在 codegraph.json 里，由 tools/build_codegraph.py 生成。本文件与代码的任何不一致，由 tests/check_architecture.py 判红。",
+  "_why": "手抄的事实一定会腐烂。本仓库已有实证：README 写 23 个前端模块、ARCHITECTURE.md 写 21 个，实测 24 个；README 写 31 个路由，实测 41 处声明 / 39 个唯一路径。所以事实归事实（生成），意图归意图（人写）。",
+  "_measured_at": "2026-11-24",
+  "layers": [
+    {
+      "id": "frontend",
+      "paths": ["frontend/vue_latest/index.html", "frontend/vue_latest/js/", "frontend/vue_latest/css/"],
+      "may_depend_on": [],
+      "note": "无构建的静态页。只能通过 HTTP 访问后端，模块之间只能经 ctx 通信（ARCH-007）。"
+    },
+    {
+      "id": "service_entry",
+      "paths": ["web_service/web_api.py", "web_service/launcher.py"],
+      "may_depend_on": ["service_domain", "query_layer", "ai", "infra"],
+      "note": "唯一 HTTP 入口与启动器。请求编排可以在这里，但业务 SQL 不该在这里再长出新的一份。"
+    },
+    {
+      "id": "service_domain",
+      "paths": ["web_service/vocab_sync.py", "web_service/word_family.py"],
+      "may_depend_on": ["query_layer", "infra"],
+      "note": "带自己独立可写库的业务蓝图。每个蓝图只碰自己的库，绝不共用可写库。"
+    },
+    {
+      "id": "query_layer",
+      "paths": [
+        "web_service/brown_corpus.py", "web_service/collocation.py", "web_service/cooccurrence.py",
+        "web_service/def_template.py", "web_service/degree_scale.py", "web_service/ecdict.py",
+        "web_service/etymology_origin.py", "web_service/etymology_split.py", "web_service/glossary.py",
+        "web_service/oewn.py", "web_service/polarity.py", "web_service/pos_norm.py",
+        "web_service/prefix_search.py", "web_service/register_taxonomy.py", "web_service/relation_label.py",
+        "web_service/us_pron.py", "web_service/zipf.py"
+      ],
+      "may_depend_on": ["infra"],
+      "note": "只读查询层。各自只认自己的小库，运行期不许写任何库。"
+    },
+    {
+      "id": "ai",
+      "paths": ["web_service/ai/", "web_service/ai_helper.py"],
+      "may_depend_on": ["query_layer", "infra"],
+      "note": "AI 能力层。ai/providers.py 是唯一出网出口；判定与检索不在这一层做决策。"
+    },
+    {
+      "id": "infra",
+      "paths": [
+        "web_service/__init__.py", "web_service/_stream_shim.py", "web_service/console_io.py",
+        "web_service/crashlog.py", "web_service/datacheck.py", "web_service/db_guard.py",
+        "web_service/db_switch.py", "web_service/dbkey.py", "web_service/opendb.py",
+        "web_service/paths.py", "web_service/sysenv.py", "web_service/watermark.py",
+        "web_service/consent.py", "web_service/tm_store.py", "web_service/translate_ledger.py",
+        "web_service/morph_shape.py"
+      ],
+      "may_depend_on": ["infra", "query_layer"],
+      "note": "基础设施与唯一出口的宿主。允许：infra 内部互依 + 读 query_layer 的只读判据（如 datacheck 对表结构、console_io 对词形归一）。仍禁止反向依赖 entry / domain / ai —— 唯一出口一旦依赖业务编排就会被业务细节污染。需要别的边时走 edges.allowed_extra 并写理由（留痕，不阻断），不要在 may_depend_on 里悄悄放开。另：morph_shape.py 是「词素书写形式」的纯判据（只 import re），放这一层是因为它被 ai 与 query_layer 同时使用、且自身无依赖。"
+    },
+    {
+      "id": "build_time",
+      "paths": ["data_processing/", "morpheme_processing/", "tools/", "build/"],
+      "may_depend_on": [],
+      "note": "离线建库 / 规则生成 / 打包。运行时模块绝不许 import 它们（ARCH-001 的 forbidden 边）。"
+    },
+    {
+      "id": "guards",
+      "paths": ["tests/"],
+      "may_depend_on": ["*"],
+      "note": "守卫脚本可以读任何代码，但产品代码不许 import 它们。只读，不改被测对象。"
+    },
+    {
+      "id": "legacy",
+      "paths": ["archive/"],
+      "may_depend_on": [],
+      "note": "历史快照，import 路径已失效。禁止被任何层引用，也禁止在其中修 bug。"
+    }
+  ],
+  "edges": {
+    "same_layer": "allowed",
+    "_precedence": "判定顺序（先命中先生效）：forbidden → allowed_extra → known_exceptions → may_depend_on。forbidden 永远压过 allowlist，所以别在 may_depend_on 里放开一条 forbidden 边 —— 那是自相矛盾的配置。",
+    "allowed_extra": [
+      {
+        "from": "ai", "to": "service_domain",
+        "reason": "ai_helper 要读词族数据进 prompt。word_family.py 同时充当蓝图与只读查询源（双重角色，见 DEBT-005），拆分前必须显式放行。"
+      }
+    ],
+    "known_exceptions": [],
+    "forbidden": [
+      {"from": "frontend", "to": "*", "reason": "前端只能走 HTTP，不许引用任何 Python 模块"},
+      {"from": "*", "to": "legacy", "reason": "archive/ 是历史快照，import 路径已失效"},
+      {"from": "service_entry", "to": "build_time", "reason": "运行时不许依赖建库脚本（会拖进 nltk/wiktextract 等重包）"},
+      {"from": "service_domain", "to": "build_time", "reason": "同上"},
+      {"from": "query_layer", "to": "build_time", "reason": "同上"},
+      {"from": "ai", "to": "build_time", "reason": "同上"},
+      {"from": "*", "to": "guards", "reason": "产品代码不许 import 测试代码"},
+      {"from": "infra", "to": "service_entry", "reason": "唯一出口不许反向依赖入口"},
+      {"from": "infra", "to": "service_domain", "reason": "唯一出口不许反向依赖业务蓝图"},
+      {"from": "infra", "to": "ai", "reason": "唯一出口不许反向依赖 AI 层"},
+      {"from": "query_layer", "to": "service_entry", "reason": "查询层不许反向调入口"},
+      {"from": "query_layer", "to": "service_domain", "reason": "查询层不许调业务蓝图"}
+    ]
+  },
+  "unique_exits": [
+    {"id": "sqlite_open", "owner": "web_service/opendb.py", "rule": "sqlite3.connect 只许出现在这里（按文件头判明文/密文）"},
+    {"id": "main_db", "owner": "web_service/db_guard.py", "rule": "主库连接只许经 connect_ro()，只读"},
+    {"id": "secret_key", "owner": "web_service/dbkey.py", "rule": "密钥来源只有这里，只报来源不报值"},
+    {"id": "platform_path", "owner": "web_service/paths.py", "rule": "资源根 / 用户目录 / 日志路径只许由它推导"},
+    {"id": "pos_tag", "owner": "web_service/pos_norm.py", "rule": "词性归一的唯一权威"},
+    {"id": "prefix_search", "owner": "web_service/prefix_search.py", "rule": "前缀搜索的唯一出口"},
+    {"id": "corpus_read", "owner": "web_service/brown_corpus.py", "rule": "语料读取的唯一实现"},
+    {"id": "db_off", "owner": "web_service/db_switch.py", "rule": "‘关闭’的唯一判据 is_closed()；别处不许写裸 'off' 比较"},
+    {"id": "ai_provider", "owner": "web_service/ai/providers.py", "rule": "AI 出网的唯一出口"},
+    {"id": "console_safe", "owner": "web_service/console_io.py", "rule": "所有可执行入口必须在 import 阶段确保输出编码安全"},
+    {"id": "data_integrity", "owner": "web_service/datacheck.py", "rule": "词库完整性对账的唯一出口，纯 stdlib 不建连接"},
+    {"id": "wordnet_field_map", "owner": "data_processing/wordnet_fields.py", "rule": "WordNet 字段 → relation_type → 分类槽的唯一映射；import 失败要炸，不许退回旧表"},
+    {"id": "frontend_api", "owner": "frontend/vue_latest/js/api.js", "rule": "前端 HTTP 访问的唯一出口（现状未收口，见 known_debt[0]）"}
+  ],
+  "surfaces": {
+    "http": {
+      "path_prefix": "/api/",
+      "home": "/",
+      "declared_by_layers": ["service_entry", "service_domain"],
+      "registry": "codegraph.json#routes",
+      "note": "不在这里抄路由清单。闸门比对 codegraph 与代码，manifest 只规定命名空间与归属层。"
+    },
+    "frontend": {
+      "loader": "frontend/vue_latest/index.html",
+      "factory_pattern": "window.create<Name>Module(ctx)",
+      "ctx_contract": "tests/ctx_peer_contract.json",
+      "registry": "codegraph.json#frontend_modules",
+      "note": "加载顺序的唯一来源是 index.html 的 <script> 序列，不在任何文档里手抄第二份。"
+    }
+  },
+  "invariants": [
+    {
+      "id": "ARCH-001", "kind": "layer_edge", "severity": "block",
+      "params": {"allow": "layers[].may_depend_on", "deny": "edges.forbidden", "extra": "edges.allowed_extra", "frozen": "edges.known_exceptions"},
+      "fix": {"action": "remove_disallowed_import", "hint": "把依赖改走允许的层；确实需要新边时先改 manifest 并写理由。known_exceptions 只挡新增，修好后请删掉对应例外。"}
+    },
+    {
+      "id": "ARCH-002", "kind": "layer_coverage", "severity": "block",
+      "params": {"scope": ["web_service/**/*.py", "frontend/vue_latest/js/*.js"], "require": "exactly_one_layer"},
+      "fix": {"action": "register_layer_path", "hint": "新模块必须归入某一层；未归层或同时命中两层都算配置缺陷。"}
+    },
+    {
+      "id": "ARCH-003", "kind": "legacy_isolation", "severity": "block",
+      "params": {"forbidden_reference": "archive/"},
+      "fix": {"action": "remove_legacy_reference", "hint": "archive/ 只是历史快照；需要旧逻辑请重写进现有层，不要引用。"}
+    },
+    {
+      "id": "ARCH-004", "kind": "unique_exit", "severity": "block",
+      "params": {"pattern": "sqlite3.connect", "only_in": ["web_service/opendb.py"]},
+      "fix": {"action": "route_through_opendb", "hint": "改用 opendb.connect()；它会按文件头判明文/密文，直连会绕开密文库支持。"}
+    },
+    {
+      "id": "ARCH-005", "kind": "unique_exit", "severity": "block",
+      "params": {"pattern": "os.environ platform branching", "only_in": ["web_service/paths.py"]},
+      "fix": {"action": "route_through_paths", "hint": "路径推导一律用 paths.*，不要在业务模块里自己拼 APPDATA / LOCALAPPDATA。"}
+    },
+    {
+      "id": "ARCH-006", "kind": "unique_exit", "severity": "block",
+      "params": {"entry_points": ["web_service/web_api.py", "web_service/launcher.py"], "require_any": ["console_io.make_console_safe()", "_stream_shim.ensure_streams()"]},
+      "fix": {"action": "add_console_guard", "hint": "可执行入口必须在 import 阶段调用一次，否则 Windows 控制台编码会炸在随机位置。"}
+    },
+    {
+      "id": "ARCH-007", "kind": "delegated_guard", "severity": "block",
+      "params": {"delegate_to": "tests/check_ctx_contract.py", "snapshot": "tests/ctx_peer_contract.json"},
+      "fix": {"action": "review_peer_dependency", "hint": "前端模块只能经 ctx 通信；确实要新增点间依赖时，人工复核后重新 --freeze。"}
+    },
+    {
+      "id": "ARCH-008", "kind": "delegated_guard", "severity": "block",
+      "params": {"delegate_to": "tests/check_db_switch.py"},
+      "fix": {"action": "use_db_switch", "hint": "‘关闭’只认 db_switch.is_closed()；不要写裸的比较字面量。"}
+    },
+    {
+      "id": "ARCH-009", "kind": "route_namespace", "severity": "block",
+      "params": {"prefix": "/api/", "exception": ["/"], "declared_by_layers": ["service_entry", "service_domain"]},
+      "fix": {"action": "move_route_to_service_layer", "hint": "新路由必须以 /api/ 开头，且声明在服务层文件里。"}
+    },
+    {
+      "id": "ARCH-010", "kind": "loader_order", "severity": "block",
+      "params": {"source": "frontend/vue_latest/index.html", "compare_with": "codegraph.json#frontend_load_order", "last_must_be": "js/app.js"},
+      "fix": {"action": "sync_loader_order", "hint": "顺序就是依赖顺序；改完 index.html 要重新生成 codegraph。"}
+    },
+    {
+      "id": "ARCH-011", "kind": "graph_freshness", "severity": "block", "status": "planned",
+      "params": {"regenerate": "python tools/build_codegraph.py", "require": "zero_diff"},
+      "fix": {"action": "regenerate_codegraph", "hint": "图过期即视为红：重新生成并复核差异，不要手改 codegraph.json。"}
+    },
+    {
+      "id": "ARCH-012", "kind": "unique_exit", "severity": "warn", "status": "backlog",
+      "params": {"pattern": "fetch(", "only_in": ["frontend/vue_latest/js/api.js"]},
+      "fix": {"action": "move_fetch_into_api_js", "hint": "把请求收进 api.js，模块只调 WordAPI / AIConfigAPI 等门面；当前 10 个文件直连，见 known_debt。"}
+    }
+  ],
+  "known_debt": [
+    {
+      "id": "DEBT-005",
+      "what": "word_family.py 角色双重：既是 3 条路由的蓝图，又是 ai_helper 的只读数据源",
+      "evidence": "web_service/word_family.py 有 /api/word-family/* 三条路由，同时被 ai_helper.py:282 作为 _word_family_q 导入",
+      "why_bad": "蓝图与查询源混在一个文件里，导致 ai → service_domain 这条本不该存在的边；也让 word_family 的 getter 缺 path= 参数（只能走 setter，见 ai_helper.py:1284 注释）。",
+      "fix_direction": "只读部分（is_ready/get_family）下沉到 query_layer，蓝图只留路由与鉴权。",
+      "gate": "ARCH-001 的 edges.allowed_extra（暂放行，待拆分）"
+    },
+    {
+      "id": "DEBT-001",
+      "what": "前端 HTTP 访问未收口：api.js 之外还有 9 个模块各自 fetch",
+      "evidence": "grep -l \"fetch(\" frontend/vue_latest/js/*.js → 10 个文件",
+      "affected": ["ai-advice-module.js", "ai-module.js", "collocation-module.js", "ecdict-module.js", "family-module.js", "graph-module.js", "uspron-module.js", "vocab-sync.js", "wordnet-module.js"],
+      "gate": "ARCH-012（warn，不阻断）",
+      "why_not_blocking": "现状已存在，先冻结为已知项、只挡新增；收口属于独立改造。"
+    },
+    {
+      "id": "DEBT-002",
+      "what": "ai/providers.py 有一处裸 'off' 字面量比较，与 unique_exits.db_off 的约定不一致",
+      "evidence": "web_service/ai/providers.py:609  return self.active.name != 'off'",
+      "gate": "ARCH-008 目前未覆盖（该守卫的 AST 规则范围更窄）",
+      "why_not_blocking": "它判的是 provider 名称，不是库开关路径；但两种语义混用同一个字面量，值得复核后统一。"
+    },
+    {
+      "id": "DEBT-003",
+      "what": "文档中的规模数字与实测不符",
+      "evidence": "README 写 23 个前端模块 / 31 个路由；ARCHITECTURE.md 写 21 个模块；实测 24 个工厂模块、41 处路由声明 / 39 个唯一路径",
+      "gate": "无（这正是引入 codegraph 的动机）",
+      "why_not_blocking": "文档数字不是门禁，但它证明了手抄事实不可维护。"
+    }
+  ],
+  "resolved_debt": [
+    {
+      "id": "DEBT-004",
+      "closed_at": "2026-11-24",
+      "was": "层间循环：query_layer → ai（relation_label.py 反向 import ai_helper，只为借 4 个私有静态方法）",
+      "fixed_by": "判据下沉为 web_service/morph_shape.py（纯函数、只 import re），query_layer 与 ai 各自 import 同一份；AIHelper 侧改为 staticmethod 别名（保持 inspect.getsource 仍指向真实现）。",
+      "verified": "AST 复算：query_layer → ai 边 0 处、ARCH-001 违规 0 条、冻结例外 0 条；65 条夹具重构前后逐字段零差异；tests/check_relation_label.py 43/43 通过。",
+      "guards_updated": "tests/check_ai_context.py（7 条断言改钉 morph_shape.py + 3 条新增「不许长第二份」反向断言）；tests/_falsify_v1154/1155/1156.py（落点改 morph + 9 条片段重写，并修好 V11.57 起就失效的 3 条陈旧片段）。",
+      "note": "本项删除时 edges.known_exceptions 已清空。新增债务请另开 id，不要复用 DEBT-004。"
+    }
+  ]
+}

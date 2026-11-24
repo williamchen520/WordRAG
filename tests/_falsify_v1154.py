@@ -34,6 +34,8 @@ from _falsify_v1126 import PY, ROOT, reverse_checks, run_checks  # noqa: E402
 
 FILES = {
     'ai': os.path.join(ROOT, 'web_service', 'ai_helper.py'),
+    # DEBT-004：「词素书写形式」判据的实现搬到 morph_shape.py 了（显示层也用同一份）
+    'morph': os.path.join(ROOT, 'web_service', 'morph_shape.py'),
 }
 GUARD = os.path.join(ROOT, 'tests', 'check_ai_context.py')
 
@@ -45,32 +47,32 @@ MSG_DETAIL = '的 morpholex 详情行里的 `<` 被连坐剥掉了'
 MSG_RULE9 = '第 9 条没跟 AI 讲清「段内不该出现尖括号」'
 
 # —— 改坏的目标（每处都必须**唯一**，否则改的不是那一处）
-CLEAN_BODY = ("        s = '' if form is None else str(form)\n"
-              "        while '<' in s:\n"
-              "            stripped = AIHelper.MORPH_MARKUP.sub('', s)\n"
-              "            if stripped == s:\n"
-              "                break  # 还有 `<` 但配不成对 → 源数据残缺，原样返回\n"
-              "            s = stripped\n"
-              "        return s\n")
-CLEAN_BODY_BAD = ("        s = '' if form is None else str(form)\n"
-                  "        return s\n")
+CLEAN_BODY = ("    s = '' if form is None else str(form)\n"
+              "    while '<' in s:\n"
+              "        stripped = MORPH_MARKUP.sub('', s)\n"
+              "        if stripped == s:\n"
+              "            break  # 还有 `<` 但配不成对 → 源数据残缺，原样返回\n"
+              "        s = stripped\n"
+              "    return s\n")
+CLEAN_BODY_BAD = ("    s = '' if form is None else str(form)\n"
+                  "    return s\n")
 # ⚠️ B 的第一版写成「把 while 换成 if」—— 循环体里的 `break` 就跑到循环外了，
 #    Python 直接 SyntaxError，守卫是**崩了**不是红了（退出码 1 但一条断言都没跑）。
 #    那不是「改坏」，那是「改没了」（铁律 27：改坏要落在影响退出码的位置）。
 #    真正的「只剥一次」得把整个函数体换成单次 sub。
-CLEAN_BODY_ONCE = ("        s = '' if form is None else str(form)\n"
-                   "        if '<' in s:\n"
-                   "            s = AIHelper.MORPH_MARKUP.sub('', s)\n"
-                   "        return s\n")
-BREAK_OLD = ("            if stripped == s:\n"
-             "                break  # 还有 `<` 但配不成对 → 源数据残缺，原样返回\n")
-BREAK_BAD = ("            if stripped == s:\n"
-             "                return s[:s.index('<')]\n")
-RE_OLD = "    MORPH_MARKUP = re.compile(r'<[^<>]*>')\n"
-RE_BAD = "    MORPH_MARKUP = re.compile(r'<.*?>')\n"
-USABLE_OLD = ("                if AIHelper._usable_morph_form(cleaned):\n"
-              "                    forms.append(cleaned)\n")
-USABLE_BAD = "                forms.append(cleaned)\n"
+CLEAN_BODY_ONCE = ("    s = '' if form is None else str(form)\n"
+                   "    if '<' in s:\n"
+                   "        s = MORPH_MARKUP.sub('', s)\n"
+                   "    return s\n")
+BREAK_OLD = ("        if stripped == s:\n"
+             "            break  # 还有 `<` 但配不成对 → 源数据残缺，原样返回\n")
+BREAK_BAD = ("        if stripped == s:\n"
+             "            return s[:s.index('<')]\n")
+RE_OLD = "MORPH_MARKUP = re.compile(r'<[^<>]*>')\n"
+RE_BAD = "MORPH_MARKUP = re.compile(r'<.*?>')\n"
+USABLE_OLD = ("                if not AIHelper._usable_morph_form(stripped):\n"
+              "                    continue\n")
+USABLE_BAD = "                pass  # （假绿检验：剥完不再复判占位符）\n"
 CALL_OLD = "                cleaned = AIHelper._clean_morph_form(m.get('form'))\n"
 CALL_BAD = "                cleaned = m.get('form') or ''\n"
 DETAIL_OLD = '                    bits.append(f"{MORPH_DETAIL_LABEL[k]}={v}")\n'
@@ -82,13 +84,13 @@ RULE9_OLD = ("   且**已经剥掉了库里的模板标记**（`-er<id:occupatio
 
 FORWARD = [
     ('A 不剥标记了（-er<id:occupation> 原样进 prompt）',
-     'ai', CLEAN_BODY, CLEAN_BODY_BAD, MSG_NOTSTRIP),
+     'morph', CLEAN_BODY, CLEAN_BODY_BAD, MSG_NOTSTRIP),
     ('B 只剥一次不循环（嵌套模板 <ety:der<la:-ārius<id:adjective>>> 剥不干净）',
-     'ai', CLEAN_BODY, CLEAN_BODY_ONCE, MSG_NOTSTRIP),
+     'morph', CLEAN_BODY, CLEAN_BODY_ONCE, MSG_NOTSTRIP),
     ('C 削不动时改成硬截断（gaijin 的真小于号被削坏）',
-     'ai', BREAK_OLD, BREAK_BAD, MSG_OVERSTRIP),
+     'morph', BREAK_OLD, BREAK_BAD, MSG_OVERSTRIP),
     ('D 正则换成 <.*?>（不排除内层 <，嵌套被削坏）',
-     'ai', RE_OLD, RE_BAD, MSG_NOTSTRIP),
+     'morph', RE_OLD, RE_BAD, MSG_NOTSTRIP),
     ('E 剥完不再过 _usable_morph_form（剥空的 <alt:-el-> 留下来）',
      'ai', USABLE_OLD, USABLE_BAD, MSG_EMPTYKEPT),
     ('F 渲染前不调 _clean_morph_form（判据与渲染分叉）',
@@ -148,7 +150,7 @@ def main():
     print()
     problems += reverse_checks(
         [('I 坏源码（A：不剥标记）+ 删掉守卫 §10.0 那条断言', [
-            ('ai', CLEAN_BODY, CLEAN_BODY_BAD),
+            ('morph', CLEAN_BODY, CLEAN_BODY_BAD),
             ('guard', GUARD_RELAX, "    # （假绿检验：故意放宽这条判据）\n"),
         ], MSG_NOTSTRIP)],
         dict(FILES, guard=GUARD), 'check_ai_context（反向约束）',

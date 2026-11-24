@@ -89,6 +89,13 @@ DATA = os.path.join(ROOT, 'data')
 MAIN_DB = os.path.join(DATA, 'unified_db', 'vocabulary.db')
 AI_SRC = os.path.join(ROOT, 'web_service', 'ai_helper.py')
 API_SRC = os.path.join(ROOT, 'web_service', 'web_api.py')
+# 「词素的书写形式」那套判据的唯一实现（DEBT-004：从 AIHelper 下沉，显示层
+# relation_label 也用同一份）。原来钉在 ai_helper 源码上的几条断言，现在钉这里。
+MORPH_SRC = os.path.join(ROOT, 'web_service', 'morph_shape.py')
+
+
+def morph_src():
+    return io.open(MORPH_SRC, encoding='utf-8').read()
 
 # 与 ai_helper 里同一批键 —— 守卫不许另立一套名字
 KEYS = ('ecdict', 'zipf', 'colloc', 'family', 'oewn', 'cmudict', 'polarity')
@@ -1013,9 +1020,12 @@ def sec9_placeholder_forms():
           '渲染前没调 _usable_morph_form —— 判据与渲染分叉了')
     #     ⚠️ 这条盯着「第一版写了 Latin-only 字符区间」那个 bug：
     #        用 `isalnum()` 才跨得动所有文字系统，用 re 字符区间必然漏趾给非拉丁词素。
-    check('any(ch.isalnum() for ch in str(form))' in src,
+    check('any(ch.isalnum() for ch in str(form))' in morph_src(),
           '_usable_morph_form 不用 str.isalnum() 了 —— 换成字符区间会把 '
           '`-ский` / `ἀ-` / `*板橋` 判成占位符')
+    #     ⚠️ DEBT-004 起判据住在 morph_shape.py；ai_helper 里再出现一份实现就是分叉。
+    check('any(ch.isalnum() for ch in str(form))' not in src,
+          'ai_helper 里又出现了一份 `isalnum` 占位符判据 —— 唯一实现在 morph_shape.py')
     check('MORPH_DETAIL_LABEL[k]' in src,
           '详情行的渲染口不见了 —— 词素行与详情行可能已经不是一个爸爸了')
     rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
@@ -1179,15 +1189,20 @@ def sec10_internal_markers():
     check('_usable_morph_form(cleaned)' not in src,
           '渲染循环里拿剥之前的 cleaned 又判了一次「能不能用」—— '
           '`(fold)` 那种剥完会变空的照样漏过去')
-    check('AIHelper.MORPH_MARKUP.sub' in src,
+    #      ⚠️ DEBT-004：`_clean_morph_form` 的实现搬到 `morph_shape.py` 了（显示层
+    #         也要用同一份）。这四条**跟着实现走**，并且各配一条「不许长第二份」的
+    #         反向断言 —— 只搬家不改判据，钉的还是同四件事故。
+    check('MORPH_MARKUP.sub' in morph_src(),
           '剥标记用的不是 MORPH_MARKUP 常量 —— 又抄了第二份正则')
-    check('\'<[^<>]*>\'' in src or '"<[^<>]*>"' in src,
+    check('MORPH_MARKUP.sub' not in src and 'def _clean_morph_form' not in src,
+          'ai_helper 里又出现了剥标记的实现 —— 唯一实现在 morph_shape.py')
+    check('\'<[^<>]*>\'' in morph_src() or '"<[^<>]*>"' in morph_src(),
           'MORPH_MARKUP 的正则变了 —— `<[^<>]*>` 是「只削最内层」的关键，'
           '换成 `<.*?>` 会把嵌套模板削坏')
     #     从内往外循环剥 + 削不动就停（不许截断）
-    check("while '<' in s:" in src,
+    check("while '<' in s:" in morph_src(),
           '_clean_morph_form 不循环了 —— 嵌套模板（<ety:der<la:-ārius<id:…>>>）剥不干净')
-    check('if stripped == s:' in src,
+    check('if stripped == s:' in morph_src(),
           '_clean_morph_form 没有「削不动就停」—— 配不成对的 `<`（真小于号）会被削坏')
     rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
     i9 = rule.find('9. **')
@@ -1330,7 +1345,7 @@ def sec11_gloss_forms():
     check('_is_gloss_morph_form(' in inspect.getsource(
         AIHelper._render_morpheme_block),
         '渲染前没调 _is_gloss_morph_form —— 判据与渲染分叉了')
-    check("if '*' in s:" in src,
+    check("if '*' in s:" in morph_src(),
           '_is_gloss_morph_form 没有「含 `*` 就不算释义」—— '
           'PIE 重建形式（`*pel- (fold)`）会被连坐')
     #      ⚠️ 2026-10-19 V11.56 把这条形态判据抽成了共享的 `_is_morpheme_shape`，
@@ -1338,11 +1353,13 @@ def sec11_gloss_forms():
     #         把 `_is_gloss_morph_form` 的循环整段删掉，字面串照样在，这条照样判绿
     #         （铁律 51：守卫报的是字形还是语义，每次都值得问一句）。
     #         改看**这个函数自己的函数体**。
+    #      ⚠️ getsource 跟着函数对象走：`AIHelper._is_gloss_morph_form` 现在是
+    #         morph_shape 里那个函数的别名，拿到的仍是真函数体（不是一行转发）。
     gsrc = inspect.getsource(AIHelper._is_gloss_morph_form)
-    check('_is_affix_shape(' in gsrc,
+    check('is_affix_shape(' in gsrc,
           '_is_gloss_morph_form 没有「token 像词缀就不算释义」—— '
           '逗号串真词素（`-āx, -ācis`）会被连坐')
-    check("if ' ' not in s and '\\t' not in s:" in src,
+    check("if ' ' not in s and '\\t' not in s:" in morph_src(),
           '_is_gloss_morph_form 没有「没空白就不算释义」的前置判断 —— '
           '单 token 词素会被误判')
     rule = src.split('DEEP_ANALYSIS_RULE_V115 = ')[1].split('"""')[1]
@@ -1489,9 +1506,11 @@ def sec12_comma_forms():
     #      `_is_gloss_morph_form` 用 `_is_affix_shape`（不含 `*`），
     #      `_normalize_morph_variants` 用 `_is_morpheme_shape`（含 `*`）。
     #      ⚠️ 并成一个会让 V11.55 的「含 `*`」那条被双重保护 → 假绿 B 项失去鉴别力。
-    check('_is_affix_shape(' in inspect.getsource(AIHelper._is_gloss_morph_form),
+    #      ⚠️ DEBT-004 起两个判据在 morph_shape.py；`AIHelper._xxx` 是别名，
+    #         getsource 仍返回真函数体，所以这里只把**函数名**从 `_x(` 换成 `x(`。
+    check('is_affix_shape(' in inspect.getsource(AIHelper._is_gloss_morph_form),
           '_is_gloss_morph_form 没走共享的 _is_affix_shape')
-    check('_is_morpheme_shape(' in inspect.getsource(AIHelper._normalize_morph_variants),
+    check('is_morpheme_shape(' in inspect.getsource(AIHelper._normalize_morph_variants),
           '_normalize_morph_variants 没走共享的 _is_morpheme_shape')
     check("'*' in tok" in inspect.getsource(AIHelper._is_morpheme_shape),
           '_is_morpheme_shape 少了 PIE 重建形式那条 —— `*-istaz, *-ōstaz` 会被丢')

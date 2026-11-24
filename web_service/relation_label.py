@@ -12,10 +12,11 @@
     bio-, life                      ← 词素 + 英文释义被 ` + ` 切在了同一格
     -                               ← 纯语法分隔符（15,922 行，全是切分残留）
 
-V11.54/55/56 在 **AI 上下文**那条路上已经把这件事量完了，并写了
-`AIHelper._clean_morph_form` / `_normalize_morph_variants` / `_usable_morph_form`
-（量法见 `tests/measure_internal_markers.py`、`tests/measure_comma_forms.py` 的
-F1/F2/F3 三桶）。本模块**不写第二份实现**（铁律 1），只做两件事：
+V11.54/55/56 在 **AI 上下文**那条路上已经把这件事量完了，判据现在住在
+`morph_shape.py`（`clean_morph_form` / `normalize_morph_variants` /
+`usable_morph_form` / `is_gloss_morph_form`；量法见
+`tests/measure_internal_markers.py`、`tests/measure_comma_forms.py` 的 F1/F2/F3 三桶）。
+本模块**不写第二份实现**（铁律 1），只做两件事：
 
   ① 把那一套搬到**显示层**：`display_label(rel_type, target)`；
   ② 补一条只属于显示层的判据 —— **去掉语言码前缀**（`la-new:biologia` → `biologia`）。
@@ -33,7 +34,11 @@ from __future__ import annotations
 
 import re
 
-import ai_helper
+# ⚠️ DEBT-004：这里曾经 import 的是 `ai_helper`（只为借 4 个私有静态方法），
+#    于是 `query_layer → ai` 与 `ai → query_layer` 构成层间环，ai_helper 一挂
+#    整个显示层跟着挂。判据下沉到 morph_shape 之后环已断开 —— 别为了省事 import 回去
+#    （architecture/manifest.json 的 ARCH-001 会直接红）。
+import morph_shape
 
 # 只有这两类的 target 必须是「词素的书写形式」。其余（`hyponym` / `related` / …）
 # 的 target 本来就是词或短语，原样返回 —— 拿形态判据去筛它们会误杀真关系
@@ -68,12 +73,12 @@ def display_label(rel_type, target):
         return raw
 
     # ① 剥 `<…>`（含嵌套模板，从内往外循环剥；配不成对的 `<` 原样保留）
-    s = ai_helper.AIHelper._clean_morph_form(raw)
+    s = morph_shape.clean_morph_form(raw)
 
     # ② 逗号/分号串归一：`bio-, life` → `bio-`、`-logy, branch of study, to speak` → `-logy`；
     #    一个词素形态都没有的（`gmw-cfr,lb` 这种纯语言码串）返回 None → 整条剔。
     if ',' in s or ';' in s:
-        s = ai_helper.AIHelper._normalize_morph_variants(s)
+        s = morph_shape.normalize_morph_variants(s)
         if not s:
             return None
 
@@ -81,7 +86,7 @@ def display_label(rel_type, target):
     s = _LANG_PREFIX.sub('', s).strip()
 
     # ④ 剥完是空的 / 只剩标点 → 占位符，不是词素
-    if not ai_helper.AIHelper._usable_morph_form(s):
+    if not morph_shape.usable_morph_form(s):
         return None
 
     # ⑤ 还是**英文释义**的整条剔掉（`the mating call of a tokay gecko`、
@@ -89,7 +94,7 @@ def display_label(rel_type, target):
     #    判据用 V11.55 那个量过的（含空白 + 无 `*` + 没有一个 token 是词缀形态），
     #    那次抽两端各 12 + 中段 30 条人工核对过，零误伤 —— **不在这里另写一条**。
     #    不剔的话它们就是图上 300px 的「标签」，跟脏标记一样把整类挤成每环 1 个。
-    if ai_helper.AIHelper._is_gloss_morph_form(s):
+    if morph_shape.is_gloss_morph_form(s):
         return None
     return s
 

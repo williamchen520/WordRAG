@@ -30,6 +30,8 @@ from _falsify_v1126 import PY, ROOT, reverse_checks, run_checks  # noqa: E402
 
 FILES = {
     'ai': os.path.join(ROOT, 'web_service', 'ai_helper.py'),
+    # DEBT-004：「词素书写形式」判据的实现搬到 morph_shape.py 了（显示层也用同一份）
+    'morph': os.path.join(ROOT, 'web_service', 'morph_shape.py'),
 }
 GUARD = os.path.join(ROOT, 'tests', 'check_ai_context.py')
 
@@ -44,36 +46,36 @@ MSG_RULE9 = '第 9 条没跟 AI 讲清「英文说明文字不是词素」'
 #    `_is_morpheme_shape`，下面的字面片段**必须跟着源码更新** ——
 #    钉字面写法在代码换形状时会失效（铁律 51），而失效的表现是
 #    「预检未通过」而不是「假绿」，所以这里改完要立刻重跑本脚本确认 8/8。
-GLOSS_BODY = ("        s = '' if form is None else str(form)\n"
-              "        if ' ' not in s and '\\t' not in s:\n"
+GLOSS_BODY = ("    s = '' if form is None else str(form)\n"
+              "    if ' ' not in s and '\\t' not in s:\n"
+              "        return False\n"
+              "    if '*' in s:\n"
+              "        return False\n"
+              "    for tok in s.replace(',', ' ').split():\n"
+              "        # V11.56：这条形态判据抽成了 `is_affix_shape`，不许在这里再写一遍。\n"
+              "        if is_affix_shape(tok):\n"
               "            return False\n"
-              "        if '*' in s:\n"
-              "            return False\n"
-              "        for tok in s.replace(',', ' ').split():\n"
-              "            # V11.56：这条形态判据抽成了 `_is_affix_shape`，不许在这里再写一遍。\n"
-              "            if AIHelper._is_affix_shape(tok):\n"
-              "                return False\n"
-              "        return True\n")
+              "    return True\n")
 # A：判据恒 False
-GLOSS_FALSE = ("        s = '' if form is None else str(form)\n"
-               "        return False\n")
+GLOSS_FALSE = ("    s = '' if form is None else str(form)\n"
+               "    return False\n")
 # B：删掉「含 `*` 就不算释义」
-STAR_OLD = "        if '*' in s:\n            return False\n"
+STAR_OLD = ("    if '*' in s:\n        return False\n")
 # C：删掉「token 像词缀就不算释义」
-TOK_OLD = ("        for tok in s.replace(',', ' ').split():\n"
-           "            # V11.56：这条形态判据抽成了 `_is_affix_shape`，不许在这里再写一遍。\n"
-           "            if AIHelper._is_affix_shape(tok):\n"
-           "                return False\n")
+TOK_OLD = ("    for tok in s.replace(',', ' ').split():\n"
+           "        # V11.56：这条形态判据抽成了 `is_affix_shape`，不许在这里再写一遍。\n"
+           "        if is_affix_shape(tok):\n"
+           "            return False\n")
 # D：删掉「没空白就不算释义」的前置判断
-BLANK_OLD = ("        if ' ' not in s and '\\t' not in s:\n"
-             "            return False\n")
+BLANK_OLD = ("    if ' ' not in s and '\\t' not in s:\n"
+             "        return False\n")
 # E：退化成「含空白就剔」（B + C 一起删）
-GLOSS_BLANK = ("        s = '' if form is None else str(form)\n"
-               "        if ' ' not in s and '\\t' not in s:\n"
-               "            return False\n"
-               "        return True\n")
+GLOSS_BLANK = ("    s = '' if form is None else str(form)\n"
+               "    if ' ' not in s and '\\t' not in s:\n"
+               "        return False\n"
+               "    return True\n")
 # F：渲染前不调判据
-CALL_OLD = ("                if AIHelper._is_gloss_morph_form(cleaned):\n"
+CALL_OLD = ("                if AIHelper._is_gloss_morph_form(stripped):\n"
             "                    continue\n")
 # G：剔完不标 silent
 SILENT_OLD = ("            if not forms:\n"
@@ -87,15 +89,15 @@ RULE9_OLD = ("   · 英文释义 —— 整串是英文说明文字而不是一�
 
 FORWARD = [
     ('A 判据恒 False（agent-noun suffix 原样进 prompt）',
-     'ai', GLOSS_BODY, GLOSS_FALSE, MSG_ISGLOSS),
+     'morph', GLOSS_BODY, GLOSS_FALSE, MSG_ISGLOSS),
     ('B 删掉「含 `*` 就不算释义」（PIE 重建 *pel- (fold) 被连坐）',
-     'ai', STAR_OLD, '', MSG_NOTGLOSS),
+     'morph', STAR_OLD, '', MSG_NOTGLOSS),
     ('C 删掉「token 像词缀就不算释义」（逗号串 -āx, -ācis 被连坐）',
-     'ai', TOK_OLD, '', MSG_NOTGLOSS),
+     'morph', TOK_OLD, '', MSG_NOTGLOSS),
     ('D 删掉「没空白就不算释义」的前置（单 token ine-pro 被连坐）',
-     'ai', BLANK_OLD, '', MSG_NOTGLOSS),
+     'morph', BLANK_OLD, '', MSG_NOTGLOSS),
     ('E 判据退化成「含空白就剔」（一刀切，连坐 876 条真词素）',
-     'ai', GLOSS_BODY, GLOSS_BLANK, MSG_NOTGLOSS),
+     'morph', GLOSS_BODY, GLOSS_BLANK, MSG_NOTGLOSS),
     ('F 渲染前不调 _is_gloss_morph_form（判据与渲染分叉）',
      'ai', CALL_OLD, '', MSG_WIRED),
     ('G 剔完不把 source 标 silent（只剩释义时详情行还挂着）',
@@ -143,7 +145,7 @@ def main():
     print()
     problems += reverse_checks(
         [('I 坏源码（A：不剔释义）+ 删掉守卫 §11.0 那条断言', [
-            ('ai', GLOSS_BODY, GLOSS_FALSE),
+            ('morph', GLOSS_BODY, GLOSS_FALSE),
             ('guard', GUARD_RELAX, "    # （假绿检验：故意放宽这条判据）\n"),
         ], MSG_ISGLOSS)],
         dict(FILES, guard=GUARD), 'check_ai_context（反向约束）',

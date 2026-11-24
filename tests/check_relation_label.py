@@ -49,6 +49,18 @@ def read(rel):
         return f.read()
 
 
+def _imports(mod_src):
+    """模块**真的** import 了哪些顶层模块名（走 AST，不看注释里的字）。"""
+    import ast
+    names = set()
+    for n in ast.walk(ast.parse(mod_src)):
+        if isinstance(n, ast.Import):
+            names |= {a.name.split('.')[0] for a in n.names}
+        elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
+            names.add(n.module.split('.')[0])
+    return names
+
+
 # ============================================================ §1 剥 / 去前缀
 def s1_strip():
     print('=== §1 剥 `<…>` 与去语言码前缀（这些是真库原文） ===')
@@ -167,9 +179,17 @@ def s5_idempotent():
     mod = read('web_service/relation_label.py')
     ok('db_guard' not in mod and 'sqlite3' not in mod,
        '§5.2 relation_label 不碰数据库（主库只读的铁律：清洗只发生在出接口那一刻）')
-    ok('AIHelper._clean_morph_form' in mod and 'AIHelper._normalize_morph_variants' in mod
-       and 'AIHelper._is_gloss_morph_form' in mod,
-       '§5.3 复用 V11.54/55/56 量过的三个判据，没有另写一份')
+    #      ⚠️ DEBT-004：这三个判据的实现从 `AIHelper` 下沉到了 `morph_shape.py`
+    #         ——「显示层复用 AI 那条路量过的判据」这件事没变，变的是判据住在哪。
+    #         所以断言跟着实现走，同时**加一条防回退**：relation_label 一旦再
+    #         import ai 层，`query_layer → ai` 的层间环就回来了（manifest ARCH-001）。
+    ok('morph_shape.clean_morph_form' in mod
+       and 'morph_shape.normalize_morph_variants' in mod
+       and 'morph_shape.is_gloss_morph_form' in mod
+       and 'morph_shape.usable_morph_form' in mod,
+       '§5.3 复用 V11.54/55/56 量过的判据（morph_shape），没有另写一份')
+    ok('ai_helper' not in _imports(mod),
+       '§5.3b relation_label 不许 import ai_helper —— 那是 query_layer → ai 的层间环（DEBT-004）')
 
 
 def main():

@@ -31,6 +31,8 @@ from _falsify_v1126 import PY, ROOT, reverse_checks, run_checks  # noqa: E402
 
 FILES = {
     'ai': os.path.join(ROOT, 'web_service', 'ai_helper.py'),
+    # DEBT-004：「词素书写形式」判据的实现搬到 morph_shape.py 了（显示层也用同一份）
+    'morph': os.path.join(ROOT, 'web_service', 'morph_shape.py'),
 }
 GUARD = os.path.join(ROOT, 'tests', 'check_ai_context.py')
 
@@ -45,34 +47,34 @@ MSG_SHARED = '_normalize_morph_variants 没走共享的 _is_morpheme_shape'
 
 # —— 改坏的目标（每处都必须**唯一**，否则改的不是那一处）
 # `keep` 那一段：挑成员 + 归一
-KEEP_OLD = ("        keep = [p for p in parts if AIHelper._is_morpheme_shape(p)]\n"
-            "        if not keep:\n"
-            "            return None\n"
-            "        return '/'.join(keep)\n")
+KEEP_OLD = ("    keep = [p for p in parts if is_morpheme_shape(p)]\n"
+            "    if not keep:\n"
+            "        return None\n"
+            "    return '/'.join(keep)\n")
 # A：恒等返回（逗号串原样进 prompt）
-KEEP_IDENTITY = "        return s\n"
+KEEP_IDENTITY = "    return s\n"
 # B：归一成 ` + `（谎报组合关系）
-KEEP_PLUS = ("        keep = [p for p in parts if AIHelper._is_morpheme_shape(p)]\n"
-             "        if not keep:\n"
-             "            return None\n"
-             "        return ' + '.join(keep)\n")
+KEEP_PLUS = ("    keep = [p for p in parts if is_morpheme_shape(p)]\n"
+             "    if not keep:\n"
+             "        return None\n"
+             "    return ' + '.join(keep)\n")
 # C：只留第一个成员（丢真数据）
-KEEP_FIRST = ("        keep = [p for p in parts if AIHelper._is_morpheme_shape(p)]\n"
-              "        if not keep:\n"
-              "            return None\n"
-              "        return keep[0]\n")
+KEEP_FIRST = ("    keep = [p for p in parts if is_morpheme_shape(p)]\n"
+              "    if not keep:\n"
+              "        return None\n"
+              "    return keep[0]\n")
 # D：丢掉「只留像词素的成员」这条筛选
-KEEP_ALL = ("        if not parts:\n"
-            "            return None\n"
-            "        return '/'.join(parts)\n")
+KEEP_ALL = ("    if not parts:\n"
+            "        return None\n"
+            "    return '/'.join(parts)\n")
 # H：把共享判据抄一份写死（一份实现被拆成两份）
-KEEP_INLINED = ("        keep = [p for p in parts\n"
-                "                if p.startswith('-') or p.endswith('-') or '*' in p]\n"
-                "        if not keep:\n"
-                "            return None\n"
-                "        return '/'.join(keep)\n")
+KEEP_INLINED = ("    keep = [p for p in parts\n"
+                "            if p.startswith('-') or p.endswith('-') or '*' in p]\n"
+                "    if not keep:\n"
+                "        return None\n"
+                "    return '/'.join(keep)\n")
 # F：渲染前不调判据
-CALL_OLD = ("                norm = AIHelper._normalize_morph_variants(cleaned)\n"
+CALL_OLD = ("                norm = AIHelper._normalize_morph_variants(stripped)\n"
             "                if norm is None:\n"
             "                    continue\n"
             "                forms.append(norm)\n")
@@ -88,13 +90,13 @@ RULE9_OLD = ("   段内一格若出现 `/`（如 `-āx/-ācis`、`-ize/-ise`）�
 
 FORWARD = [
     ('A 判据退化成恒等（`-āx, -ācis` 原样进 prompt）',
-     'ai', KEEP_OLD, KEEP_IDENTITY, MSG_NOTNORM),
+     'morph', KEEP_OLD, KEEP_IDENTITY, MSG_NOTNORM),
     ('B 归一成 ` + `（拆成多条，谎报组合关系）',
-     'ai', KEEP_OLD, KEEP_PLUS, MSG_JOIN),
+     'morph', KEEP_OLD, KEEP_PLUS, MSG_JOIN),
     ('C 只留第一个成员（丢真数据）',
-     'ai', KEEP_OLD, KEEP_FIRST, MSG_FEW),
+     'morph', KEEP_OLD, KEEP_FIRST, MSG_FEW),
     ('D 丢掉「只留像词素的成员」（`bio-, life` → `bio-/life`）',
-     'ai', KEEP_OLD, KEEP_ALL, MSG_GLOSS),
+     'morph', KEEP_OLD, KEEP_ALL, MSG_GLOSS),
     ('E 一个成员都不剩时不标 silent（只剩语言码时详情行还挂着）',
      'ai', SILENT_OLD, SILENT_BAD, MSG_SILENT),
     ('F 渲染前不调 _normalize_morph_variants（判据与渲染分叉）',
@@ -102,7 +104,7 @@ FORWARD = [
     ('G 删掉总纲第 9 条里「`/` 是异体」那句（AI 会当成两个成分）',
      'ai', RULE9_OLD, '', MSG_RULE9),
     ('H 把共享形态判据抄一份写死在拆成员处（一份实现被拆成两份）',
-     'ai', KEEP_OLD, KEEP_INLINED, MSG_SHARED),
+     'morph', KEEP_OLD, KEEP_INLINED, MSG_SHARED),
 ]
 
 # 反向约束：坏源码 + 删掉**产生那条消息**的断言 → 消息必须消失。
@@ -136,7 +138,7 @@ def main():
     print()
     problems += reverse_checks(
         [('I 坏源码（A：不切成员）+ 删掉守卫 §12.0 那条断言', [
-            ('ai', KEEP_OLD, KEEP_IDENTITY),
+            ('morph', KEEP_OLD, KEEP_IDENTITY),
             ('guard', GUARD_RELAX, "    # （假绿检验：故意放宽这条判据）\n"),
         ], MSG_NOTNORM)],
         dict(FILES, guard=GUARD), 'check_ai_context（反向约束）',
