@@ -19,6 +19,12 @@
           "generator": "operation_test"
         },
         {
+          "id": "operation_acceptance",
+          "match": "operation:{operation_id}",
+          "path": "generated/tests/test_accept_{operation_id}.py",
+          "generator": "acceptance_test"
+        },
+        {
           "id": "operation_doc",
           "match": "operation:{operation_id}",
           "path": "generated/docs/{operation_id}.md",
@@ -37,7 +43,18 @@
   "reports_dir": ".sdd/reports",
   "audit_dir": ".sdd/audit",
   "changelog": ".sdd/CHANGELOG.md",
+  "context_dir": ".sdd/context",
+  "evidence_dir": "evidence",
+  "policy": "policy/rules.json",
+  "delta": "delta/current.json",
   "fail_on_breaking": true,
   "allow_exec": false,
+  "agent": {
+    "kind": "local",
+    "id": "local-ref",
+    "version": "v1",
+    "model": "none",
+    "mode": "compliant"
+  },
   "generators": {}
 }

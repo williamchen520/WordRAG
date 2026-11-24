@@ -1,0 +1,44 @@
+{
+  "id": "delta-001",
+  "title": "形态学分析接口支持客户端提示字段 clientHint",
+  "contract": "etymology_api",
+  "notes": "只允许新增可选字段，不得改变既有字段语义；超长必须显式拒绝。",
+  "operations": [
+    {
+      "operation": "analyzeMorphology",
+      "change": "modified",
+      "schemas": ["MorphologyRequest"],
+      "acceptance": {
+        "positive": [
+          {
+            "id": "pos-001",
+            "input": { "word": "happy" },
+            "expect": 200
+          },
+          {
+            "id": "pos-002",
+            "input": { "word": "happy", "clientHint": "morphology-v2" },
+            "expect": 200
+          }
+        ],
+        "negative": [
+          {
+            "id": "neg-001",
+            "input": {
+              "word": "happy",
+              "clientHint": "0123456789012345678901234567890123456789"
+            },
+            "expect": 400,
+            "reason": "clientHint 超过 maxLength=32 时必须返回 400，不允许静默截断"
+          },
+          {
+            "id": "neg-002",
+            "input": { "word": "" },
+            "expect": 400,
+            "reason": "word 为空时必须拒绝，不允许返回空分析结果"
+          }
+        ]
+      }
+    }
+  ]
+}

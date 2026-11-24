@@ -1,9 +1,9 @@
 # SDD 契约变更报告
 
-- 生成时间: `2026-11-24T21:43:06+08:00`
+- 生成时间: `2026-11-24T21:59:02+08:00`
 - 契约数量: 1
 - 变更统计: 破坏性 **1** / 新增 1 / 信息 0
-- 受影响目标: 1
+- 受影响目标: 5
 - 门禁结果: **BLOCKED**
 
 ## 破坏性变更
@@ -22,8 +22,17 @@
 
 | 目标文件 | 生成器 | 触发变更数 | 主要原因 |
 | --- | --- | --- | --- |
+| generated/contracts/analyzeMorphology.py | operation_stub | 0 |  |
+| generated/docs/analyzeMorphology.md | operation_doc | 0 |  |
 | generated/models/MorphologyRequest.py | schema_model | 2 | schema.required_added; schema.property_added |
+| generated/tests/test_accept_analyzeMorphology.py | acceptance_test | 0 |  |
+| generated/tests/test_analyzeMorphology.py | operation_test | 0 |  |
 
 ## 再生结果
 
 _无_
+
+
+## 规则审计
+
+_未执行：契约门禁先阻断。_

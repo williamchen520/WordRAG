@@ -10,7 +10,8 @@ from .config import PipelineConfig
 from .contract import ContractModel
 from .utils import fingerprint, read_json, write_json
 
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
+SUPPORTED_VERSIONS = (1, 2)
 
 
 def _utc_now() -> str:
@@ -35,8 +36,15 @@ def build_snapshot(models: Iterable[ContractModel], config: PipelineConfig) -> d
     return {
         "version": SNAPSHOT_VERSION,
         "created_at": _utc_now(),
+        "generator": config.agent.as_identity(),
         "contracts": contracts,
     }
+
+
+def generator_state(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    """基线里记录的生成者身份；v1 快照没有这一块，返回 None 表示无可比对象。"""
+    value = snapshot.get("generator")
+    return dict(value) if isinstance(value, dict) else None
 
 
 def save_snapshot(config: PipelineConfig, snapshot: dict[str, Any]) -> None:
@@ -49,7 +57,7 @@ def load_snapshot(config: PipelineConfig) -> dict[str, Any]:
             f"No baseline at {config.baseline}. Run `python -m sdd.cli init` first."
         )
     snapshot = read_json(config.baseline)
-    if snapshot.get("version") != SNAPSHOT_VERSION:
+    if snapshot.get("version") not in SUPPORTED_VERSIONS:
         raise ValueError(f"Unsupported snapshot version: {snapshot.get('version')!r}")
     return snapshot
 

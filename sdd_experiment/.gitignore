@@ -1,7 +1,8 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-generated/
 .sdd/reports/
 .sdd/audit/
+.sdd/context/
+.sdd/tmp/
 .sdd/CHANGELOG.md

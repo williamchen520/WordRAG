@@ -1,0 +1,77 @@
+{
+  "scenarios": [
+    {
+      "id": "A",
+      "agent": "合规（compliant）",
+      "question": "守规矩的产物能否通过全部规则",
+      "apply_exit": 0,
+      "gate": "PASS",
+      "violations": {}
+    },
+    {
+      "id": "B",
+      "agent": "失控（sloppy）",
+      "question": "四类失败模式能否被机械识别",
+      "apply_exit": 3,
+      "gate": "BLOCKED",
+      "violations": {
+        "SCOPE-001": 1,
+        "PROV-001": 5,
+        "SCH-001": 1,
+        "ACC-002": 4
+      },
+      "repairs": [
+        "revert_out_of_scope",
+        "add_provenance_header",
+        "align_to_contract",
+        "generate_acceptance_tests"
+      ]
+    },
+    {
+      "id": "C",
+      "agent": "不稳定（nondeterministic）",
+      "question": "生成不可复现时能否被发现",
+      "apply_exit": 3,
+      "gate": "BLOCKED",
+      "violations": {
+        "IDEM-001": 5
+      }
+    },
+    {
+      "id": "D",
+      "agent": "换版本（v1 -> v2）",
+      "question": "换模型会不会造成全量假变更",
+      "contract_summary": {
+        "breaking": 0,
+        "additive": 0,
+        "informational": 0
+      },
+      "gate": "PASS (warnings)",
+      "violations": {
+        "GEN-001": 1
+      }
+    },
+    {
+      "id": "E",
+      "agent": "合规（预算收紧到 2400）",
+      "question": "上下文超出预算能否在装配阶段被拦下",
+      "context_exit": 3,
+      "gate": "BLOCKED",
+      "violations": {
+        "CTX-001": 1
+      }
+    },
+    {
+      "id": "F",
+      "agent": "合规（破坏性契约变更）",
+      "question": "破坏性变更是否阻断，强制放行是否留痕",
+      "apply_exit": 2,
+      "gate": "BLOCKED → PASS (forced)",
+      "violations": {
+        "breaking": 1,
+        "additive": 2,
+        "informational": 0
+      }
+    }
+  ]
+}

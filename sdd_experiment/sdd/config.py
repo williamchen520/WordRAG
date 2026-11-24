@@ -12,6 +12,20 @@ DEFAULT_CONFIG_REL = "config/sdd.config.json"
 
 
 @dataclass(frozen=True)
+class AgentSpec:
+    """生成者身份。identity 只取 id/version/model——行为模式不属于身份，换模式不算漂移。"""
+
+    kind: str = "local"
+    id: str = "local-ref"
+    version: str = "v1"
+    model: str = "none"
+    mode: str = "compliant"
+
+    def as_identity(self) -> dict[str, str]:
+        return {"id": self.id, "version": self.version, "model": self.model}
+
+
+@dataclass(frozen=True)
 class TargetSpec:
     id: str
     match: str
@@ -39,6 +53,11 @@ class PipelineConfig:
     fail_on_breaking: bool = True
     allow_exec: bool = False
     generators: dict[str, str] | None = None
+    policy: Path | None = None
+    delta_path: Path | None = None
+    context_dir: Path | None = None
+    agent: AgentSpec = AgentSpec()
+    evidence_dir: Path | None = None
 
     def resolve(self, relative: str) -> Path:
         return self.root / relative
@@ -74,6 +93,7 @@ class PipelineConfig:
         if not contracts:
             raise ValueError("Config must declare at least one contract")
 
+        agent_raw = raw.get("agent") or {}
         return cls(
             root=base,
             contracts=tuple(contracts),
@@ -84,4 +104,15 @@ class PipelineConfig:
             fail_on_breaking=bool(raw.get("fail_on_breaking", True)),
             allow_exec=bool(raw.get("allow_exec", False)),
             generators=dict(raw.get("generators", {})),
+            policy=base / raw.get("policy", "policy/rules.json"),
+            delta_path=base / raw.get("delta", "delta/current.json"),
+            context_dir=base / raw.get("context_dir", ".sdd/context"),
+            evidence_dir=base / raw.get("evidence_dir", "evidence"),
+            agent=AgentSpec(
+                kind=str(agent_raw.get("kind", "local")),
+                id=str(agent_raw.get("id", "local-ref")),
+                version=str(agent_raw.get("version", "v1")),
+                model=str(agent_raw.get("model", "none")),
+                mode=str(agent_raw.get("mode", "compliant")),
+            ),
         )

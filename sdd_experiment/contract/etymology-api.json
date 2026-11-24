@@ -135,7 +135,12 @@
         "type": "object",
         "required": ["word"],
         "properties": {
-          "word": {"type": "string", "minLength": 1, "description": "待分析的单词"}
+          "word": {"type": "string", "minLength": 1, "description": "待分析的单词"},
+          "clientHint": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "客户端提示，用于选择分析策略；超过 32 字符必须拒绝而不是截断"
+          }
         }
       },
       "MorphologySlot": {

@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "profile": "ai-assisted",
+  "description": "AI 辅助开发模式下的可执行规则包：每条规则由确定性求值函数执行，违规输出结构化修复指令。",
+  "scope": {
+    "allow": ["generated/**"],
+    "deny": ["contract/**", "policy/**", "config/**", "sdd/**", "web_service/**", "drafts/**", "*.md"]
+  },
+  "budget": {
+    "max_context_chars": 7000,
+    "max_files_per_bundle": 8
+  },
+  "rules": [
+    {
+      "id": "CTX-001",
+      "kind": "context_budget",
+      "severity": "block",
+      "title": "上下文预算",
+      "params": { "max_chars": 7000 },
+      "fix": {
+        "action": "narrow_context",
+        "hint": "只保留 delta 涉及的操作与同名模型，先丢弃 existing 段落，再截断 contract 切片。"
+      }
+    },
+    {
+      "id": "SCOPE-001",
+      "kind": "write_scope",
+      "severity": "block",
+      "title": "写作用域",
+      "params": { "require_in_plan": true },
+      "fix": {
+        "action": "revert_out_of_scope",
+        "hint": "回退所有不在影响集内的文件改动；需要新增目标就先改 config 的 targets 映射，不能直接落盘。"
+      }
+    },
+    {
+      "id": "PROV-001",
+      "kind": "provenance_required",
+      "severity": "block",
+      "title": "生成溯源",
+      "params": { "marker": "SDD-PROVENANCE:", "head_chars": 600 },
+      "fix": {
+        "action": "add_provenance_header",
+        "hint": "在文件首部加入 SDD-PROVENANCE: delta=<id> generator=<id>@<version> 注释行。"
+      }
+    },
+    {
+      "id": "SCH-001",
+      "kind": "schema_strict",
+      "severity": "block",
+      "title": "模型严格对齐",
+      "params": { "forbid_extra_fields": true, "forbid_missing_required": true },
+      "fix": {
+        "action": "align_to_contract",
+        "hint": "删除契约未声明的字段；补齐必填字段。契约没有的字段一律不许出现。"
+      }
+    },
+    {
+      "id": "ACC-001",
+      "kind": "negative_acceptance",
+      "severity": "block",
+      "title": "负向验收",
+      "params": { "min_negative_cases": 1 },
+      "fix": {
+        "action": "add_negative_case",
+        "hint": "为每个变动的操作补至少一条 negative 用例，必须给出 expect 状态码与 reason。"
+      }
+    },
+    {
+      "id": "ACC-002",
+      "kind": "acceptance_coverage",
+      "severity": "block",
+      "title": "验收用例落地",
+      "params": { "test_prefix": "test_accept_" },
+      "fix": {
+        "action": "generate_acceptance_tests",
+        "hint": "为每条用例生成 test_accept_<case_id> 测试函数，命名必须与用例 id 一一对应。"
+      }
+    },
+    {
+      "id": "DELTA-001",
+      "kind": "delta_structure",
+      "severity": "block",
+      "title": "增量规格结构",
+      "params": {},
+      "fix": {
+        "action": "fix_delta",
+        "hint": "change 只能是 added / modified / removed；每个用例必须有正整数 expect 与非空 reason。"
+      }
+    },
+    {
+      "id": "DELTA-002",
+      "kind": "delta_covers_changes",
+      "severity": "block",
+      "title": "变更必须申报",
+      "params": {},
+      "fix": {
+        "action": "declare_in_delta",
+        "hint": "契约里每处语义变动都必须在 delta 中声明，不允许先改契约后补说明。"
+      }
+    },
+    {
+      "id": "IDEM-001",
+      "kind": "idempotent_generation",
+      "severity": "block",
+      "title": "生成幂等",
+      "params": {},
+      "fix": {
+        "action": "stabilize_generation",
+        "hint": "同一上下文两次生成的语义指纹必须一致；去掉时间戳、随机数与无序字典输出。"
+      }
+    },
+    {
+      "id": "GEN-001",
+      "kind": "generator_drift",
+      "severity": "warn",
+      "title": "生成者漂移",
+      "params": { "block_on_model_change": false },
+      "fix": {
+        "action": "review_regeneration",
+        "hint": "生成者身份变化不会污染契约 diff，但会带来大面积文本变化；应单独评审或整批重生成。"
+      }
+    }
+  ]
+}

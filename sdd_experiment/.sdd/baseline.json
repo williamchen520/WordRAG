@@ -1,0 +1,362 @@
+{
+  "version": 2,
+  "created_at": "2026-11-24T13:59:50+00:00",
+  "generator": {
+    "id": "local-ref",
+    "version": "v1",
+    "model": "none"
+  },
+  "contracts": {
+    "etymology_api": {
+      "path": "contract/etymology-api.json",
+      "operations": {
+        "analyzeMorphology": {
+          "fingerprint": "377de81ce96b2e0a5c64357e27ef76aa34f42316007e05a3bc9932374dbe03e5",
+          "meta": {
+            "method": "post",
+            "path": "/api/analyze_morphology",
+            "_summary": "基于分类槽的构词法分析",
+            "_description": "",
+            "_tags": [
+              "morphology"
+            ],
+            "parameters": [],
+            "requestBody": {
+              "required": true,
+              "schema": {
+                "$ref": "MorphologyRequest"
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "分析结果",
+                "schema": {
+                  "$ref": "MorphologyAnalysis"
+                }
+              },
+              "400": {
+                "description": "参数错误或 AI 模块不可用",
+                "schema": {
+                  "$ref": "ErrorResponse"
+                }
+              },
+              "500": {
+                "description": "构词法分析失败",
+                "schema": {
+                  "$ref": "ErrorResponse"
+                }
+              }
+            },
+            "security": []
+          }
+        },
+        "getWordFamilyStatus": {
+          "fingerprint": "b06f42536bcf1d4e94ca56278205f212068e0ad0ba209ba6d39cb3ad883503f8",
+          "meta": {
+            "method": "get",
+            "path": "/api/word-family/status",
+            "_summary": "查询词族索引与词频库的可用状态",
+            "_description": "",
+            "_tags": [
+              "word-family"
+            ],
+            "parameters": [],
+            "requestBody": null,
+            "responses": {
+              "200": {
+                "description": "状态信息",
+                "schema": {
+                  "$ref": "StatusResponse"
+                }
+              }
+            },
+            "security": []
+          }
+        },
+        "getWordFamily": {
+          "fingerprint": "fd59bfedbba02a1cab2df637e93c60b507f5522d659f1439724867506086b7d2",
+          "meta": {
+            "method": "get",
+            "path": "/api/word-family/{word}",
+            "_summary": "查询一个词的词族成员",
+            "_description": "",
+            "_tags": [
+              "word-family"
+            ],
+            "parameters": [
+              {
+                "name": "word",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              {
+                "name": "limit",
+                "in": "query",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 200
+                }
+              }
+            ],
+            "requestBody": null,
+            "responses": {
+              "200": {
+                "description": "词族成员列表",
+                "schema": {
+                  "$ref": "FamilyResponse"
+                }
+              },
+              "503": {
+                "description": "词族索引尚未构建",
+                "schema": {
+                  "$ref": "ErrorResponse"
+                }
+              }
+            },
+            "security": []
+          }
+        },
+        "getWordRoots": {
+          "fingerprint": "6de303c75939e8e19aa4dc28bd09dfe3afef977bf86f15d98fbc40abd3bbd467",
+          "meta": {
+            "method": "get",
+            "path": "/api/word-family/{word}/roots",
+            "_summary": "查询一个词的词根",
+            "_description": "",
+            "_tags": [
+              "word-family"
+            ],
+            "parameters": [
+              {
+                "name": "word",
+                "in": "path",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            ],
+            "requestBody": null,
+            "responses": {
+              "200": {
+                "description": "词根列表",
+                "schema": {
+                  "$ref": "RootsResponse"
+                }
+              }
+            },
+            "security": []
+          }
+        }
+      },
+      "schemas": {
+        "MorphologyRequest": {
+          "fingerprint": "33e835b4b68b50e5e942efd05a6fdba52ca98543b22958d5ee289049b5453e6a",
+          "meta": {
+            "type": "object",
+            "properties": {
+              "word": {
+                "type": "string",
+                "minLength": 1,
+                "_description": "待分析的单词"
+              },
+              "clientHint": {
+                "type": "string",
+                "maxLength": 32,
+                "_description": "客户端提示，用于选择分析策略；超过 32 字符必须拒绝而不是截断"
+              }
+            },
+            "required": [
+              "word"
+            ]
+          }
+        },
+        "MorphologySlot": {
+          "fingerprint": "5d2bdcbe5cd6d9a83a1db30f6aed81bc016e9fe7b395f356e2b2c6a71d776709",
+          "meta": {
+            "type": "object",
+            "properties": {
+              "sub_rule": {
+                "type": "string"
+              },
+              "variant": {
+                "type": "string"
+              },
+              "matched": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sub_rule",
+              "variant"
+            ]
+          }
+        },
+        "MorphologyAnalysis": {
+          "fingerprint": "448171943f27baf8308b05ed85a9a80732631d32bc36eb8ff2a4a631f39e0d25",
+          "meta": {
+            "type": "object",
+            "properties": {
+              "word": {
+                "type": "string"
+              },
+              "slots": {
+                "type": "array",
+                "items": {
+                  "$ref": "MorphologySlot"
+                }
+              },
+              "word_info": {
+                "type": "object"
+              },
+              "same_slot_words": {
+                "type": "object"
+              },
+              "analysis": {
+                "type": "string",
+                "_description": "严格基于数据库的 AI 分析，无 AI 时为空"
+              },
+              "query_time": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "slots",
+              "word"
+            ]
+          }
+        },
+        "FamilyMember": {
+          "fingerprint": "929da39f1e208d659e8c4daf799d8977f7964fd18fbb1e40b45ad56709ca6069",
+          "meta": {
+            "type": "object",
+            "properties": {
+              "word": {
+                "type": "string"
+              },
+              "score": {
+                "type": "number"
+              },
+              "zipf_rank": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "word"
+            ]
+          }
+        },
+        "FamilyResponse": {
+          "fingerprint": "0462e9e7d00d21221d5162bedd902f963d1f4618a9f28eec10bce14051d75431",
+          "meta": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "data": {
+                "type": "array",
+                "items": {
+                  "$ref": "FamilyMember"
+                }
+              }
+            },
+            "required": [
+              "data",
+              "ok"
+            ]
+          }
+        },
+        "RootsResponse": {
+          "fingerprint": "5ac8f1c61f77483b4dc8d0ea9a6dd7c83d7185c6dd57ddbec0705901ffab6505",
+          "meta": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "word": {
+                "type": "string"
+              },
+              "roots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "roots",
+              "word"
+            ]
+          }
+        },
+        "StatusResponse": {
+          "fingerprint": "f932043f52bd59e10b46651533a7a38b13c6c9f26a19aae94517c9b8f759ba8d",
+          "meta": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "ready": {
+                "type": "boolean"
+              },
+              "db": {
+                "type": "string"
+              },
+              "zipf_db": {
+                "type": "string"
+              },
+              "zipf_reason": {
+                "type": "string"
+              },
+              "zipf_available": {
+                "type": "boolean"
+              },
+              "zipf_words": {
+                "type": "integer"
+              },
+              "zipf_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "ready"
+            ]
+          }
+        },
+        "ErrorResponse": {
+          "fingerprint": "186033fdd1d9743eeac2a66187d49d389b99deb5b2c3b45a6ea847f8939be5e6",
+          "meta": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "error": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "error",
+              "ok"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

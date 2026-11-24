@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -103,6 +104,47 @@ def render_report(
         lines.append("_无_")
 
     lines.append("")
+    return "\n".join(lines)
+
+
+def render_guard_section(report: Any) -> str:
+    """规则审计段：违规清单 + 机读修复指令，便于 Agent 与 CI 同时消费。"""
+    lines = [
+        "",
+        "## 规则审计",
+        "",
+        f"- 求值规则数: {report.checks}",
+        f"- 结论: **{report.gate}**",
+        "",
+    ]
+    if report.violations:
+        lines.extend(
+            _table(
+                ["规则", "级别", "对象", "说明", "修复动作"],
+                [
+                    [
+                        v.rule_id,
+                        v.severity,
+                        v.subject,
+                        v.message,
+                        v.fix.get("action", ""),
+                    ]
+                    for v in report.violations
+                ],
+            )
+        )
+        lines.extend(
+            [
+                "",
+                "### 机读修复指令",
+                "",
+                "```json",
+                json.dumps(report.repairs(), ensure_ascii=False, indent=2),
+                "```",
+            ]
+        )
+    else:
+        lines.append("_无违规_")
     return "\n".join(lines)
 
 
