@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "contracts": [
+    {
+      "id": "etymology_api",
+      "path": "contract/etymology-api.json",
+      "format": "openapi",
+      "targets": [
+        {
+          "id": "operation_impl",
+          "match": "operation:{operation_id}",
+          "path": "generated/contracts/{operation_id}.py",
+          "generator": "operation_stub"
+        },
+        {
+          "id": "operation_test",
+          "match": "operation:{operation_id}",
+          "path": "generated/tests/test_{operation_id}.py",
+          "generator": "operation_test"
+        },
+        {
+          "id": "operation_doc",
+          "match": "operation:{operation_id}",
+          "path": "generated/docs/{operation_id}.md",
+          "generator": "operation_doc"
+        },
+        {
+          "id": "schema_model",
+          "match": "schema:{schema_name}",
+          "path": "generated/models/{schema_name}.py",
+          "generator": "schema_model"
+        }
+      ]
+    }
+  ],
+  "baseline": ".sdd/baseline.json",
+  "reports_dir": ".sdd/reports",
+  "audit_dir": ".sdd/audit",
+  "changelog": ".sdd/CHANGELOG.md",
+  "fail_on_breaking": true,
+  "allow_exec": false,
+  "generators": {}
+}

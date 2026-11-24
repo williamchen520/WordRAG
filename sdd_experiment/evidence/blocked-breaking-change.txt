@@ -1,0 +1,29 @@
+# SDD 契约变更报告
+
+- 生成时间: `2026-11-24T21:43:06+08:00`
+- 契约数量: 1
+- 变更统计: 破坏性 **1** / 新增 1 / 信息 0
+- 受影响目标: 1
+- 门禁结果: **BLOCKED**
+
+## 破坏性变更
+
+| 目标 | 规则 | 说明 | 契约 |
+| --- | --- | --- | --- |
+| schema:MorphologyRequest | schema.required_added | schema MorphologyRequest: 新增必填字段 ['tenantId'] | etymology_api |
+
+## 新增与信息变更
+
+| 级别 | 目标 | 规则 | 说明 |
+| --- | --- | --- | --- |
+| additive | schema:MorphologyRequest | schema.property_added | schema MorphologyRequest: 新增字段 tenantId |
+
+## 影响清单
+
+| 目标文件 | 生成器 | 触发变更数 | 主要原因 |
+| --- | --- | --- | --- |
+| generated/models/MorphologyRequest.py | schema_model | 2 | schema.required_added; schema.property_added |
+
+## 再生结果
+
+_无_

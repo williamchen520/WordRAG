@@ -1,0 +1,213 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Etymology RAG 形态学与词族 API（实验契约）",
+    "version": "0.1.0",
+    "description": "从 web_service/web_api.py 与 web_service/word_family.py 的真实路由抽取。仅覆盖本次实验涉及的四个接口，不代表全部 API。"
+  },
+  "paths": {
+    "/api/analyze_morphology": {
+      "post": {
+        "operationId": "analyzeMorphology",
+        "summary": "基于分类槽的构词法分析",
+        "tags": ["morphology"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/MorphologyRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "分析结果",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MorphologyAnalysis"}
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误或 AI 模块不可用",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ErrorResponse"}
+              }
+            }
+          },
+          "500": {
+            "description": "构词法分析失败",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ErrorResponse"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/word-family/status": {
+      "get": {
+        "operationId": "getWordFamilyStatus",
+        "summary": "查询词族索引与词频库的可用状态",
+        "tags": ["word-family"],
+        "responses": {
+          "200": {
+            "description": "状态信息",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/StatusResponse"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/word-family/{word}": {
+      "get": {
+        "operationId": "getWordFamily",
+        "summary": "查询一个词的词族成员",
+        "tags": ["word-family"],
+        "parameters": [
+          {
+            "name": "word",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1}
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "词族成员列表",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/FamilyResponse"}
+              }
+            }
+          },
+          "503": {
+            "description": "词族索引尚未构建",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ErrorResponse"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/word-family/{word}/roots": {
+      "get": {
+        "operationId": "getWordRoots",
+        "summary": "查询一个词的词根",
+        "tags": ["word-family"],
+        "parameters": [
+          {
+            "name": "word",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "词根列表",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/RootsResponse"}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "MorphologyRequest": {
+        "type": "object",
+        "required": ["word"],
+        "properties": {
+          "word": {"type": "string", "minLength": 1, "description": "待分析的单词"}
+        }
+      },
+      "MorphologySlot": {
+        "type": "object",
+        "required": ["sub_rule", "variant"],
+        "properties": {
+          "sub_rule": {"type": "string"},
+          "variant": {"type": "string"},
+          "matched": {"type": "string"}
+        }
+      },
+      "MorphologyAnalysis": {
+        "type": "object",
+        "required": ["word", "slots"],
+        "properties": {
+          "word": {"type": "string"},
+          "slots": {"type": "array", "items": {"$ref": "#/components/schemas/MorphologySlot"}},
+          "word_info": {"type": "object"},
+          "same_slot_words": {"type": "object"},
+          "analysis": {"type": "string", "description": "严格基于数据库的 AI 分析，无 AI 时为空"},
+          "query_time": {"type": "number"}
+        }
+      },
+      "FamilyMember": {
+        "type": "object",
+        "required": ["word"],
+        "properties": {
+          "word": {"type": "string"},
+          "score": {"type": "number"},
+          "zipf_rank": {"type": "integer"}
+        }
+      },
+      "FamilyResponse": {
+        "type": "object",
+        "required": ["ok", "data"],
+        "properties": {
+          "ok": {"type": "boolean"},
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/FamilyMember"}}
+        }
+      },
+      "RootsResponse": {
+        "type": "object",
+        "required": ["ok", "word", "roots"],
+        "properties": {
+          "ok": {"type": "boolean"},
+          "word": {"type": "string"},
+          "roots": {"type": "array", "items": {"type": "string"}}
+        }
+      },
+      "StatusResponse": {
+        "type": "object",
+        "required": ["ok", "ready"],
+        "properties": {
+          "ok": {"type": "boolean"},
+          "ready": {"type": "boolean"},
+          "db": {"type": "string"},
+          "zipf_db": {"type": "string"},
+          "zipf_reason": {"type": "string"},
+          "zipf_available": {"type": "boolean"},
+          "zipf_words": {"type": "integer"},
+          "zipf_version": {"type": "string"}
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["ok", "error"],
+        "properties": {
+          "ok": {"type": "boolean"},
+          "error": {"type": "string"},
+          "hint": {"type": "string"}
+        }
+      }
+    }
+  }
+}
