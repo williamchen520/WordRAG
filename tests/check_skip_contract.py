@@ -33,6 +33,15 @@ V11.128 那 7 个 JS 守卫死了整整一版没人知道，就是同一个模�
      V11.132 之前 `check_degree_scale` / `check_etymology_split` / `check_question_type`
      就是这么写的：**S1 检查得再严也白搭**，退出码根本出不去。
      这条是给 S1~S3 兜底的 —— 声明和退出码之间还隔着一个入口。
+  S6 每个守卫都必须有**结论出口**（V11.133）。S5 只审「有 `__main__` 块」的那 65 个；
+     剩下 2 个（`check_us_syllables` / `check_version_sync`）是模块级 `sys.exit(...)`。
+     可这条路以前**没有任何判据**：一个守卫要是写成脚本、跑到文件末尾就算完，
+     进程 rc=0 —— 判据红成一片也报 PASS。S6 把每个 `check_*.py` 都逼进两种形状之一：
+       a) `if __name__ == '__main__':` 块里把 `main()` 交给 `sys.exit()`（S5 管）
+       b) 顶层 `sys.exit(...)` / `raise SystemExit(...)`（本文件新增的 `judge_module_exit`）
+     两者都没有 → 红。
+  S7 模块级退出的实参不许是常量。`sys.exit(0)` 和 `sys.exit(2)` 一样坏：
+     前者永远绿、后者永远红，都跟判据没关系。必须引用状态（`0 if not FAIL else 1`）。
 
 用法：python tests/check_skip_contract.py     （仓库根目录）
 退出码 0 = 合格；1 = 有守卫不合格。
@@ -216,6 +225,113 @@ def judge_entry(src):
                     '`return 2` / `return 1` 都出不去，进程永远 rc=0' % blk.lineno)
 
 
+def _top_level_stmts(tree):
+    """顶层语句（含 if / for / while / try 块里的），但**不进**函数体、类体。
+
+    为什么不顺手用 `ast.walk`：那会把函数里的 `sys.exit(0)` 也算成模块级出口 ——
+    而函数里的 `sys.exit` 是「另一条路的 return」，跟这里的判据无关。
+    """
+    stack = list(tree.body)
+    while stack:
+        n = stack.pop(0)
+        yield n
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for attr in ('body', 'orelse', 'finalbody'):
+            stack.extend(getattr(n, attr, None) or [])
+        for h in getattr(n, 'handlers', None) or []:
+            stack.extend(h.body)
+
+
+def _refs_state(node):
+    """这段表达式里有没有「读某个变量」，**不算**被调用的函数名本身。
+
+    `len(FAIL)` → 有（`FAIL`）；`int('0')` → 没有（`int` 是函数名，不是状态）；
+    `FAIL == 0` → 有；`0` → 没有。
+    """
+    callee = set()
+    for x in ast.walk(node):
+        if isinstance(x, ast.Call):
+            f = x.func
+            if isinstance(f, ast.Name):
+                callee.add(id(f))
+            elif isinstance(f, ast.Attribute):
+                callee.add(id(f))
+    for x in ast.walk(node):
+        if isinstance(x, ast.Name) and id(x) not in callee:
+            return True
+    return False
+
+
+def judge_module_exit(src):
+    """没有 `__main__` 块的守卫，结论只能靠**模块级** `sys.exit(...)` 交出去。
+
+    返回 (结论, 说明)，三种结论：
+      'NA'    顶层没有 `sys.exit(...)` / `raise SystemExit(...)` —— 这个守卫跑到
+              文件末尾就是 rc=0，判据红成一片也报通过（**S6 判红的那种**）；
+      'CONST' 有出口，但实参不含任何变量（`sys.exit(0)` / `sys.exit()` / `sys.exit(2)`）
+              —— 退出码写死，和判据无关（**S7 判红的那种**）；
+      'OK'    实参引用了变量（`sys.exit(0 if not FAIL else 1)`），退出码跟着结论走。
+
+    ⚠️ 认「实参里有没有 Name」而不是认具体名字：守卫的失败清单叫 `FAIL` / `failures` /
+    `bad` 的都有，钉名字就是又一处过期锚点。
+    ⚠️ 但**被当成函数调用的那个名字不算**：`sys.exit(len(FAIL))` 里 `len` 是函数名，
+    `FAIL` 才是状态；而 `sys.exit(int('0'))` 一个状态都不含，仍是常量。
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as e:
+        return 'NA', '源码读不成 AST：%r' % (e,)
+    seen_const = []
+    for n in _top_level_stmts(tree):
+        call = None
+        if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call):
+            call = n.value
+        elif isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call):
+            call = n.exc
+        if call is None:
+            continue
+        f = call.func
+        is_exit = ((isinstance(f, ast.Name) and f.id in ('exit', 'SystemExit'))
+                   or (isinstance(f, ast.Attribute) and f.attr == 'exit'))
+        if not is_exit:
+            continue
+        if not call.args:
+            seen_const.append('第 %d 行无实参（等于 exit(0)）' % n.lineno)
+            continue
+        if _refs_state(call.args[0]):
+            return 'OK', '第 %d 行' % n.lineno
+        seen_const.append('第 %d 行的实参不含任何变量' % n.lineno)
+    if seen_const:
+        return 'CONST', '；'.join(seen_const)
+    return 'NA', '顶层没有 sys.exit / SystemExit'
+
+
+def classify(src):
+    """一个守卫文件的入口形状 —— 五种结论，只有前两种合格。
+
+      'HANDED'    有 `__main__` 块，且把 `main()` 交给了 `sys.exit()`（S5）
+      'MODEXIT'   没有 `__main__` 块，顶层 `sys.exit(...)` 的实参跟着状态走（S6+S7）
+      'BARE'      `__main__` 块调了 `main()` 却没交出去 —— `return N` 出不去
+      'CONST'     **只有**顶层常量出口（`if FAIL: sys.exit(1)` 这种早退也算）——
+                  成功路径直接跑到文件末尾，退出码永远是那个常量，判据红了照样 rc=0
+      'UNTRACKED' 两种出口都没有 —— 跑到文件末尾就是 rc=0
+
+    单独抽成纯函数只为一件事：让 S6 的 'UNTRACKED' 分支**能被自测喂出来**。
+    这条分支放在 `main()` 的循环里，只有「真的存在一个没出口的守卫文件」才会走到 ——
+    而仓库里现在一个都没有，等于永远不被执行。
+    """
+    kind, why = judge_entry(src)
+    if kind in ('OK', 'BARE'):
+        return ('HANDED' if kind == 'OK' else 'BARE'), why
+    mk, mwhy = judge_module_exit(src)
+    if mk == 'OK':
+        return 'MODEXIT', mwhy
+    if mk == 'CONST':
+        return 'CONST', mwhy
+    return 'UNTRACKED', mwhy
+
+
 def main():
     print('守卫 SKIP 契约（V11.131）—— 声明跑不了，就必须 rc=2，且不许 return 0')
     print('=' * 72)
@@ -225,18 +341,28 @@ def main():
     decl = 0
     handed = 0
     bare = 0
+    mods = 0
+    untracked = []
     for path in files:
         name = os.path.basename(path)
         if name == os.path.basename(__file__):
             continue          # 不审自己：下面有专门的自测
         src = read(path)
-        # S5 入口：`return 2` 只有被 sys.exit 接住才是退出码
-        verdict, why = judge_entry(src)
-        if verdict == 'OK':
+        # S5 入口 + S6/S7 出口：`return 2` 只有被 sys.exit 接住才是退出码；
+        # 没有 `__main__` 块的那 2 个守卫，只能靠模块级出口 —— 以前这条路没人审
+        kind, why = classify(src)
+        if kind == 'HANDED':
             handed += 1
-        elif verdict == 'BARE':
+        elif kind == 'MODEXIT':
+            mods += 1
+        elif kind == 'BARE':
             bare += 1
             check(False, '%s：%s' % (name, why))
+        elif kind == 'CONST':
+            check(False, '%s：出口的实参写死了（%s）—— 退出码与判据无关'
+                         % (name, why))
+        else:
+            untracked.append(name)
         problems, info = judge(src)
         if info.get('declares'):
             decl += 1
@@ -257,6 +383,13 @@ def main():
     check(handed >= 65, '只有 %d 个守卫的入口交出了退出码（V11.132 时是 65 个：'
                         '其余 2 个没有 __main__ 块，走模块级 sys.exit）' % handed)
     check(bare == 0, '有 %d 个守卫的入口是裸 main()（`return N` 出不去）' % bare)
+    check(mods >= 2, '只有 %d 个守卫走「模块级 sys.exit」的入口（V11.132 时是 2 个：'
+                     'check_us_syllables / check_version_sync）' % mods)
+    # 这条是 S6 的正题：一个守卫要是既有没 `__main__` 块、又没有模块级出口，
+    # 它跑到文件末尾就是 rc=0 —— 判据红成一片，汇总表上是一条 PASS。
+    check(not untracked, '每个守卫都把结论交给了退出码（交出去 %d 个，没有出口的 %d 个%s）'
+                         % (handed + mods, len(untracked),
+                            ('：' + ', '.join(untracked)) if untracked else ''))
 
     # ---- 自测：四段合成源码喂真的那个 judge() ----
     print('\n自测（合成源码 → 真 judge）')
@@ -311,6 +444,52 @@ def main():
     for label, src, want in S5:
         got, why = judge_entry(src)
         check(got == want, '自测 S5「%s」：判成 %s（期望 %s）%s'
+                           % (label, got, want, ('：' + why) if why else ''))
+
+    # ---- S6/S7 自测：模块级出口（S5 管不到的那 2 个守卫走的这条路）----
+    print('\n自测 S6/S7（合成顶层语句 → 真 judge_module_exit）')
+    S6 = [
+        ('sys.exit 跟着 FAIL 走', 'sys.exit(0 if not FAIL else 1)\n', 'OK'),
+        ('raise SystemExit 也认', 'raise SystemExit(0 if FAIL else 0)\n', 'OK'),
+        ('退出码写成常量 0（永远绿）', 'sys.exit(0)\n', 'CONST'),
+        ('退出码写成常量 2（永远红）', 'sys.exit(2)\n', 'CONST'),
+        ('无实参等于 exit(0)', 'sys.exit()\n', 'CONST'),
+        ('常量套一层函数也还是常量', "sys.exit(int('0'))\n", 'CONST'),
+        ('函数名不算状态，被数的那份清单才算', 'sys.exit(len(FAIL))\n', 'OK'),
+        ('跑到文件末尾就完（这就是 S6 要抓的）', "print('done')\n", 'NA'),
+        ('函数里的 sys.exit 不算模块级出口',
+         'def main():\n    sys.exit(0)\nmain()\n', 'NA'),
+        ('缩进在 if 里的也算（顶层 if 要进）',
+         'if True:\n    sys.exit(0 if not FAIL else 1)\n', 'OK'),
+    ]
+    for label, src, want in S6:
+        got, why = judge_module_exit(src)
+        check(got == want, '自测 S6「%s」：判成 %s（期望 %s）%s'
+                           % (label, got, want, ('：' + why) if why else ''))
+    # 反向钉：S6 的最坏形态是「把 NA 也当成合格」。这两条必须是 NA，不许是 OK。
+    check(judge_module_exit("print('done')\n")[0] == 'NA'
+          and judge_module_exit('def main():\n    sys.exit(0)\n')[0] == 'NA',
+          'S6 反向：没有顶层出口的两段合成源码都判 NA（不许因为「有 sys.exit」就放过）')
+
+    # ---- 结论分类自测：五种形状各来一个（'UNTRACKED' 只能靠这里跑到）----
+    print('\n自测结论分类（合成整份守卫 → 真 classify）')
+    CLS = [
+        ('__main__ 交给 sys.exit',
+         'def main():\n    return 0\n'
+         'if __name__ == "__main__":\n    sys.exit(main())\n', 'HANDED'),
+        ('模块级出口跟着 FAIL 走',
+         'FAIL = []\nprint("x")\nsys.exit(0 if not FAIL else 1)\n', 'MODEXIT'),
+        ('裸 main()',
+         'def main():\n    return 0\n'
+         'if __name__ == "__main__":\n    main()\n', 'BARE'),
+        ('只有常量出口（早退 sys.exit(1) 也算，成功路径没出口）',
+         'FAIL = []\nif FAIL:\n    sys.exit(1)\n', 'CONST'),
+        ('跑到文件末尾就完（仓库里现在没有这种，只能自测）',
+         'FAIL = []\nprint("done")\n', 'UNTRACKED'),
+    ]
+    for label, src, want in CLS:
+        got, why = classify(src)
+        check(got == want, '自测分类「%s」：判成 %s（期望 %s）%s'
                            % (label, got, want, ('：' + why) if why else ''))
 
     print('\n' + '=' * 72)

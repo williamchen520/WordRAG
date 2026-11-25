@@ -14,6 +14,7 @@
 3. **隐藏必须报数**。每侧每组的 `total` 与 `shown` 都返回，前端才能说
    「另有 N 条」；不允许悄悄截断（铁律：降级/隐藏必须报数）。
 """
+import functools
 import os
 import re
 import paths   # V11.77：路径唯一出口
@@ -217,9 +218,17 @@ def get_collocations(word, limit=DEFAULT_LIMIT, path=None, include_all=False):
 EXAMPLE_RULE = '同一句内同时出现中心词与该搭配词（整词匹配、不分大小写）'
 EXAMPLES_PER_ITEM = 2       # 每条搭配最多挂几句（再多面板就没法看了）
 
-_RE_CACHE = {}
+#: 已编译短语正则的缓存上限。
+#:
+#: V11.133：原来是模块级 `_RE_CACHE = {}`，**没有上限** —— 键是中心词和每条搭配词，
+#: 查过的词越多 dict 越大，长跑的进程只涨不落（V11.132 的并发普查把它登记成 known debt）。
+#: 换成 `functools.lru_cache` 后：同一个 `phrase` 仍然只编译一次、并发下仍是同一个对象，
+#: 但满了会淘汰最早用的那条 —— 代价只是偶尔重编译一次（微秒级），换内存不随访问词表增长。
+#: ⚠️ 1024 够用：一次 `/collocations` 请求只用「1 个中心词 + 十几条搭配词」那么多条。
+RE_CACHE_MAX = 1024
 
 
+@functools.lru_cache(maxsize=RE_CACHE_MAX)
 def _phrase_re(phrase):
     """整词匹配的正则（不分大小写）。
 
@@ -231,12 +240,8 @@ def _phrase_re(phrase):
     为「`banker` 算不算 `bank`」辩护一次，而判断一旦松，`items_with_examples`
     这个数就不再等于「真的有共现证据的搭配数」。少而真是这个功能的前提。
     """
-    r = _RE_CACHE.get(phrase)
-    if r is None:
-        r = re.compile(r'(?<![0-9A-Za-z])' + re.escape(phrase) + r'(?![0-9A-Za-z])',
-                       re.IGNORECASE)
-        _RE_CACHE[phrase] = r
-    return r
+    return re.compile(r'(?<![0-9A-Za-z])' + re.escape(phrase) + r'(?![0-9A-Za-z])',
+                      re.IGNORECASE)
 
 
 def attach_examples(items, head, examples, per_item=EXAMPLES_PER_ITEM):

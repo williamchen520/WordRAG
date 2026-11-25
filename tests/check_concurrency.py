@@ -9,7 +9,8 @@ V11.121 审计时记下的一条：「后端没有并发守卫（`vocab_sync._TO
 
   · `_TOKENS` 在请求线程里只做单键 `get` / `pop` / `[]=`，没有一处遍历 ——
     CPython 的 dict 单键操作在 GIL 下是原子的，所以今天不会炸；
-  · `_RE_CACHE` 同样只做 `get` + 单键写入；
+  · `collocation._RE_CACHE` 当时同样只做 `get` + 单键写入（**V11.133 已换掉**，
+    见下）；
   · `glossary.TERMS` 在 import 期建好，之后**只读**；
   · `ai/providers.py::_PROBE_CACHE` 是**真加了锁**的（`_PROBE_LOCK` 懒创建）。
 
@@ -24,6 +25,9 @@ V11.121 审计时记下的一条：「后端没有并发守卫（`vocab_sync._TO
   §1 普查：`web_service/**/*.py`（递归，含 `routes/` 与 `ai/`）的模块级 dict / list / set
      必须全部出现在 `POLICY` 里。新增一个全局缓存 = **必须表态** ——
      这是唯一能发现「有人悄悄加了个缓存」的机制。
+  §1b 看不见的那种缓存（V11.133）：`functools.cache` 与 `lru_cache(maxsize=None)` 与裸
+     dict 一样**无上限**，但它们不是模块级容器 —— §1 的普查扫不到。不专门认一下，
+     「把无界 dict 换成 `@cache`」就会从一张红牌变成没人看见。
   §2 复核：按策略机器验证用法形态 ——
        `atomic-keys`            只许单键 get/set/pop；出现遍历 / clear / update /
                                 setdefault / 解包 / 函数内整容器替换就判红；
@@ -31,7 +35,8 @@ V11.121 审计时记下的一条：「后端没有并发守卫（`vocab_sync._TO
        `locked`                函数里每一次访问都必须发生在 `with <锁>:` 里面，
                                 且模块级确实有那个锁对象。
   §3 压测：8 线程 × 若干词并发打真实现（`_phrase_re` 与 `_TOKENS` 的单键读写），
-     断言无异常、缓存条目齐全 —— 「当前实现确实只做原子操作」的**运行时**证据。
+     断言无异常、`_phrase_re` 确实挂着**有上限**的 `lru_cache` —— 「当前实现确实只做
+     原子操作」的**运行时**证据。
   §4 自测：合成源码喂**真的那个** `judge()`，五种形态各一条。
 
 ⚠️ 这条守卫不检查「锁用得对不对」（有没有死锁、锁的粒度），只检查「有没有」。
@@ -84,10 +89,11 @@ POLICY = {
         'atomic-keys',
         '请求线程只做单键 get / pop / [] =。**不许遍历** —— 遍历时别的线程 pop 一下就是 '
         'RuntimeError: dictionary changed size during iteration'),
-    'collocation.py::_RE_CACHE': (
-        'atomic-keys',
-        '只做 get + 单键写入；值是编译好的正则，写入后不再改写，重复编译只是浪费一次 CPU。'
-        '⚠️ 无上限（known debt）：查询短语种类无限多时会一路涨'),
+    # ⚠️ V11.133：`collocation.py::_RE_CACHE` 从这张表里**删掉了** —— 不是因为它不重要，
+    #    而是因为那个模块级 dict 已经不存在了：换成 `functools.lru_cache(maxsize=1024)`
+    #    （原来登记的理由里写着「无上限（known debt）」，现在这条债还掉了）。
+    #    它的有界性由 §1b + §3 量，而不是由「模块级容器」这条普查看住 ——
+    #    lru_cache 的状态在装饰器闭包里，普查看不见。**这也正是 §1b 存在的原因。**
     'glossary.py::TERMS': (
         'read-only-after-init',
         'import 期 `dict(LABELS)` + `update(_DATA[...])` 建好，之后只读'),
@@ -142,6 +148,56 @@ def has_lock_object(src):
                 and 'lock' in n.targets[0].id.lower():
             return True
     return False
+
+
+def unbounded_caches(src):
+    """模块里**无上限**的缓存装饰器 → [(行号, 写法)]。
+
+    三类写法要分开看：
+      · `@functools.cache` —— 就等于 `lru_cache(maxsize=None)`，名字好听而已，**无上限**；
+      · `@lru_cache(maxsize=None)` / `@lru_cache(None)` —— 显式声明「永不淘汰」，**无上限**；
+      · 裸 `@lru_cache`（默认 `maxsize=128`）与 `@lru_cache(maxsize=N)` —— 有上限，放过。
+
+    ⚠️ 为什么要单独一条：这几种缓存的状态都在装饰器的闭包里，**不是模块级容器**，
+    所以 §1 的普查永远看不见它们。把 `_RE_CACHE` 换成 `@cache` 就能让 `POLICY` 里的
+    一条红牌凭空消失，而内存照样只涨不落 —— 那才是真正难发现的假绿。
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return []
+    imported = set()
+    for n in tree.body:
+        if isinstance(n, ast.ImportFrom) and (n.module or '').split('.')[0] == 'functools':
+            for a in n.names:
+                imported.add(a.asname or a.name)
+    out = []
+    for n in ast.walk(tree):
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for d in n.decorator_list:
+            target = d.func if isinstance(d, ast.Call) else d
+            name = None
+            if isinstance(target, ast.Attribute) and target.attr in ('cache', 'lru_cache'):
+                name = target.attr          # functools.cache / functools.lru_cache
+            elif isinstance(target, ast.Name) and target.id in ('cache', 'lru_cache') \
+                    and target.id in imported:
+                name = target.id            # from functools import cache / lru_cache
+            if name is None:
+                continue
+            if name == 'cache':
+                out.append((n.lineno, '@cache（= lru_cache(maxsize=None)）'))
+                continue
+            maxsize = None                  # 裸装饰器 = 默认 128，算有上限
+            if isinstance(d, ast.Call):
+                if len(d.args) >= 1:
+                    maxsize = d.args[0]
+                for kw in d.keywords:
+                    if kw.arg == 'maxsize':
+                        maxsize = kw.value
+            if isinstance(maxsize, ast.Constant) and maxsize.value is None:
+                out.append((n.lineno, '@lru_cache(maxsize=None)'))
+    return out
 
 
 def _in_function(node, parent):
@@ -276,10 +332,15 @@ def stress():
 
     check(not errors, '8 线程 × 60 轮：并发打 _phrase_re / _TOKENS 没有异常（%s）'
                       % (errors[:2] or '无'))
-    cached = [p for p in phrases if p in collocation._RE_CACHE]
-    check(len(cached) == len(phrases),
-          '并发编译之后缓存条目齐全（%d / %d）' % (len(cached), len(phrases)))
-    same = all(collocation._RE_CACHE[p] is collocation._phrase_re(p) for p in phrases)
+    info = collocation._phrase_re.cache_info()
+    check(info.maxsize == collocation.RE_CACHE_MAX and info.maxsize is not None,
+          'V11.133：「%s」挂着**有上限**的 lru_cache（maxsize=%r，约定 %r）—— '
+          '不再是只涨不落的 dict' % ('_phrase_re', info.maxsize,
+                                     collocation.RE_CACHE_MAX))
+    check(info.currsize == len(phrases) and info.hits >= 1,
+          '并发打完：缓存里有 %d 条、命中 %d 次（同一短语只编译一次）'
+          % (info.currsize, info.hits))
+    same = all(collocation._phrase_re(p) is collocation._phrase_re(p) for p in phrases)
     check(same, '同一个短语并发编译后只留一个正则对象（不会每线程各造一份）')
 
 
@@ -288,6 +349,7 @@ def main():
     print('=' * 74)
 
     found = {}
+    srcs = {}
     nfiles = 0
     for dirpath, dirnames, filenames in os.walk(SERVICE):
         dirnames[:] = [d for d in dirnames if d != '__pycache__']
@@ -298,7 +360,9 @@ def main():
             rel = os.path.relpath(full, SERVICE).replace(os.sep, '/')
             nfiles += 1
             try:
-                for var, lineno in module_globals(read(full)):
+                src = read(full)
+                srcs[rel] = src
+                for var, lineno in module_globals(src):
                     found['%s::%s' % (rel, var)] = lineno
             except SyntaxError as exc:
                 check(False, '%s 读不成 AST：%r' % (rel, exc))
@@ -309,6 +373,14 @@ def main():
                              % (key, found[key]))
     for key in sorted(POLICY):
         check(key in found, 'POLICY 里的 %s 仍然存在（登记表没过期）' % key)
+
+    print('\n§1b 无上限的缓存装饰器（在 §1 普查里看不见，但一样只涨不落）')
+    sites = [(rel, ln, how) for rel in sorted(srcs)
+             for ln, how in unbounded_caches(srcs[rel])]
+    for rel, ln, how in sites:
+        check(False, '%s:%d 用了 %s —— 无上限缓存，满了不会淘汰' % (rel, ln, how))
+    check(not sites, '无上限的缓存装饰器 %d 处（`functools.cache` / `lru_cache(maxsize=None)`；'
+                     '扫了 %d 个模块）' % (len(sites), len(srcs)))
 
     print('\n§2 按策略复核用法形态')
     for key in sorted(POLICY):
@@ -393,6 +465,32 @@ def main():
         check(len(got) == want, '自测「%s」：判出 %d 个问题（期望 %d）%s'
                                 % (label, len(got), want,
                                    ('：' + got[0][:60]) if got else ''))
+
+    # ---- §1b 自测：无上限缓存装饰器（这几种在 §1 普查里完全看不见）----
+    print('\n自测 §1b（合成装饰器 → 真 unbounded_caches）')
+    CACHE_CASES = [
+        ('functools.cache（= maxsize=None）',
+         'import functools\n@functools.cache\ndef f(x):\n    return x\n', 1),
+        ('from functools import cache',
+         'from functools import cache\n@cache\ndef f(x):\n    return x\n', 1),
+        ('lru_cache(maxsize=None)',
+         'from functools import lru_cache\n@lru_cache(maxsize=None)\n'
+         'def f(x):\n    return x\n', 1),
+        ('lru_cache 位置参数 None',
+         'from functools import lru_cache\n@lru_cache(None)\ndef f(x):\n    return x\n', 1),
+        ('裸 lru_cache（默认 128，有上限）',
+         'from functools import lru_cache\n@lru_cache\ndef f(x):\n    return x\n', 0),
+        ('lru_cache(maxsize=N)（这正是 collocation 的写法）',
+         'import functools\n@functools.lru_cache(maxsize=1024)\n'
+         'def f(x):\n    return x\n', 0),
+        ('同名但不是 functools 的（没 import 就别乱认）',
+         'from somewhere import cache\n@cache\ndef f(x):\n    return x\n', 0),
+    ]
+    for label, src, want in CACHE_CASES:
+        got = unbounded_caches(src)
+        check(len(got) == want, '自测 §1b「%s」：判出 %d 处（期望 %d）%s'
+                                % (label, len(got), want,
+                                   ('：' + got[0][1]) if got else ''))
 
     print('\n' + '=' * 74)
     if FAIL:

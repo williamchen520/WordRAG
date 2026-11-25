@@ -14,13 +14,17 @@ r"""_falsify_concurrency.py —— 证明 `tests/check_concurrency.py` 会红
   A 在 `vocab_sync` 里加一个**遍历式**过期清理              → §2 报「遍历 _TOKENS」
      （这是最真实的改法：`for t, rec in _TOKENS.items()` 顺手清一遍，
        并发下就是 RuntimeError: dictionary changed size during iteration）
-  B 把 POLICY 里 `_RE_CACHE` 的键改名                       → §1 报两条
+  B 把 POLICY 里 `glossary.py::TERMS` 的键改名               → §1 报两条
      （「有全局没登记」+「登记表过期」各一条）
   C 把 `_TOKENS` 的策略从 atomic-keys 改成 read-only-after-init
                                                           → §2 报「函数里写」
      （证明策略不是摆设：改个标签就立刻对不上用法）
   D 把 `reset_probe_cache` 的 `with _lock():` 去掉          → §2 报「没持锁」
      （证明 locked 策略真的在看**每一处**访问，不只是看有没有锁对象）
+  E 把 `_phrase_re` 的 `maxsize=RE_CACHE_MAX` 改成 `maxsize=None`
+                                                          → §1b + §3 各报一条
+     （这是 V11.133 那条债的**回归**形态：写法看着像「用了 lru_cache」，
+       其实等于 `@cache`，无上限；而且它不在 §1 的普查里 —— 只剩 §1b 能看见）
   R 不改任何东西必须绿
 
 用法：python tests/_falsify_concurrency.py
@@ -38,6 +42,7 @@ SERVICE = os.path.join(ROOT, 'web_service')
 GUARD = os.path.join(TESTS, 'check_concurrency.py')
 SYNC = os.path.join(SERVICE, 'vocab_sync.py')
 PROVIDERS = os.path.join(SERVICE, 'ai', 'providers.py')
+COLLOC = os.path.join(SERVICE, 'collocation.py')
 
 SWEEP = (
     "def _sweep_expired():\n"
@@ -52,14 +57,17 @@ SWEEP = (
 FORWARD = [
     ('A vocab_sync 加遍历式清理', SYNC,
      "def _user_by_token(token):", SWEEP),
-    ('B POLICY 里 _RE_CACHE 的键改名', GUARD,
-     "'collocation.py::_RE_CACHE': (", "'collocation.py::_RE_CACHE_V2': ("),
+    ('B POLICY 里 glossary::TERMS 的键改名', GUARD,
+     "'glossary.py::TERMS': (", "'glossary.py::TERMS_V2': ("),
     ('C _TOKENS 的策略标签改成只读', GUARD,
      "    'vocab_sync.py::_TOKENS': (\n        'atomic-keys',",
      "    'vocab_sync.py::_TOKENS': (\n        'read-only-after-init',"),
     ('D 去掉 reset_probe_cache 的锁', PROVIDERS,
      "    with _lock():\n        _PROBE_CACHE.clear()",
      "    _PROBE_CACHE.clear()"),
+    ('E _phrase_re 的缓存上限改成 None（等于 @cache）', COLLOC,
+     "@functools.lru_cache(maxsize=RE_CACHE_MAX)",
+     "@functools.lru_cache(maxsize=None)"),
 ]
 
 
