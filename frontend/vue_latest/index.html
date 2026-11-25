@@ -894,8 +894,9 @@
 
                                 <div v-if="collocError" class="colloc-note colloc-note-warn">{{ collocError }}</div>
 
+                                <template v-else-if="collocMatchesWord">
                                 <!-- 库没建：说清怎么建，而不是留白 -->
-                                <div v-else-if="collocEmptyReason === 'db-missing'" class="colloc-note">
+                                <div v-if="collocEmptyReason === 'db-missing'" class="colloc-note">
                                     搭配库尚未构建。运行
                                     <code>python data_processing/build_collocations.py --apply</code>
                                     （约 2 分钟，只读语料文件，不碰主库）后刷新本页。
@@ -1044,6 +1045,7 @@
                                         </span>
                                     </div>
                                 </div>
+                                </template>
                             </div>
 
                             <!-- 共现网络（V11.45，T10 第 7 项）：**不是**上面那张搭配表的重复。
@@ -1066,7 +1068,8 @@
 
                                 <div v-if="coocError" class="colloc-note colloc-note-warn">{{ coocError }}</div>
 
-                                <div v-else-if="coocEmptyText" class="colloc-note">{{ coocEmptyText }}</div>
+                                <template v-else-if="coocMatchesWord">
+                                <div v-if="coocEmptyText" class="colloc-note">{{ coocEmptyText }}</div>
 
                                 <div v-else-if="coocFound" class="cooc-body">
                                     <div class="cooc-lead">
@@ -1096,6 +1099,7 @@
                                         一阶词带出来，排出来全是通用词，故不做）。
                                     </div>
                                 </div>
+                                </template>
                             </div>
 
                             <!-- ECDICT 补充信息（V11.37）：音标 / 屈折 / 中文兜底 / 考试难度 -->
@@ -1119,8 +1123,9 @@
 
                                 <div v-if="ecdictError" class="ecdict-note ecdict-note-warn">{{ ecdictError }}</div>
 
+                                <template v-else-if="ecdictMatchesWord">
                                 <!-- 库没建：说清怎么建，不留白 -->
-                                <div v-else-if="ecdictEmptyReason === 'db-missing'" class="ecdict-note">
+                                <div v-if="ecdictEmptyReason === 'db-missing'" class="ecdict-note">
                                     补充库尚未构建。运行
                                     <code>python data_processing/build_ecdict.py --apply</code>
                                     （约 1 分钟，只读 ECDICT 导出文件，不碰主库）后刷新本页。
@@ -1227,6 +1232,7 @@
                                         </span>
                                     </div>
                                 </div>
+                                </template>
 
                                 <!-- 美式读音（V11.41）：CMUdict 源生 ARPAbet，接口已转写成 IPA。
                                      ⚠ 与上面 ECDICT 那行（英式混排记法）是**两套体系**，并列显示、
@@ -1234,7 +1240,8 @@
                                      而它其实是两个方言的转写，谁也替代不了谁。
                                      多读音不裁剪：read 现在时/过去式、the 三套都会列出来。 -->
                                 <div v-if="usPronError" class="ecdict-note ecdict-note-warn">{{ usPronError }}</div>
-                                <div v-else-if="usPronHasContent" class="ecdict-row uspron-row">
+                                <template v-else-if="usPronMatchesWord">
+                                <div v-if="usPronHasContent" class="ecdict-row uspron-row">
                                     <span class="ecdict-label uspron-label">{{ usPronSchemeShort }}</span>
                                     <span class="ecdict-phonetic uspron-ipa" :title="usPronStressNote">{{ usPronIpa }}</span>
                                     <span class="ecdict-scheme">{{ usPronScheme }}</span>
@@ -1282,6 +1289,7 @@
                                     <b>{{ usPronWord }}</b> 的读音行音素不合法，已跳过 ——
                                     宁可不显示，也不显示半个音标。
                                 </div>
+                                </template>
                             </div>
 
                             <!-- 词网义项（V11.40）：Open English WordNet 2025 -->
@@ -1301,7 +1309,13 @@
 
                                 <div v-if="wordnetError" class="wordnet-note wordnet-note-warn">{{ wordnetError }}</div>
 
-                                <div v-else-if="wordnetEmptyReason === 'db-missing'" class="wordnet-note">
+                                <!-- V11.129：内容必须属于**当前词**才渲染。换词之后、新响应回来之前，
+                                     面板里还留着上一个词的数据；照着渲染就是让人读错词
+                                     （查 run 却看到 go 的义项/音标/搭配）。
+                                     门只罩「内容与空态」，error 留在外面 —— 请求失败是**当前请求**
+                                     的事实，不能跟旧数据一起被藏掉。 -->
+                                <template v-else-if="wordnetMatchesWord">
+                                <div v-if="wordnetEmptyReason === 'db-missing'" class="wordnet-note">
                                     词网库还没构建。运行
                                     <code>python data_processing/build_oewn.py --apply</code>
                                     后重启服务即可（库在 <code>data/oewn.db</code>，约 41 MB，不进版本库）。
@@ -1388,6 +1402,7 @@
                                         </span>
                                     </div>
                                 </div>
+                                </template>
                             </div>
 
                             <!-- 关系词（可展开） -->

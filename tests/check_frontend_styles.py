@@ -81,8 +81,13 @@ def read(path):
 # 采集
 # ---------------------------------------------------------------------------
 def strip_css_comments(text):
-    """去掉 /* ... */ —— 不剥注释，注释里提到 `.btn` 就会被当成"已定义"。"""
-    return re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+    """去掉 /* ... */ —— 不剥注释，注释里提到 `.btn` 就会被当成"已定义"。
+
+    ★ 注释内容换成**等量换行**，不是直接删掉：直接删会让后面所有行号往前缩，
+      §6 报出来的行号全错（拿错误行号去删声明，会删到别的规则里的 font-size）。
+      2026-11-25 实测：26 条死声明只定位到 3 条，其余行号全偏。
+    """
+    return re.sub(r'/\*.*?\*/', lambda m: '\n' * m.group(0).count('\n'), text, flags=re.S)
 
 
 def css_class_names(css_text):
@@ -95,7 +100,14 @@ def css_class_names(css_text):
 
 
 def template_tags(html):
-    """产出 (起始偏移, 标签文本)。认引号，避免 `v-if="a > b"` 把标签截断。"""
+    """产出 (起始偏移, 标签文本)。认引号，避免 `v-if="a > b"` 把标签截断。
+
+    ★ 引号只在**属性值位置**才算引号（紧跟在 `=` 之后）。旧版对任何位置的
+      `'` / `"` 都开引号：模板正文里一个撇号（`don't`、`'pn-'` 之外的文本）
+      就会让扫描器卡在引号里，之后所有 `>` 都不认，**整个文件后半段的标签
+      全部丢失**（2026-11-25 实测：12.4 万字节之后的 label / div 一个都没收到，
+      §1 照样绿 —— 少收类名不会让它红，就是这么静默）。
+    """
     i, n = 0, len(html)
     while i < n:
         lt = html.find('<', i)
@@ -108,15 +120,21 @@ def template_tags(html):
             i = lt + 1
             continue
         quote = None
+        after_eq = False
         while j < n:
             ch = html[j]
             if quote:
                 if ch == quote:
                     quote = None
             elif ch in ('"', "'"):
-                quote = ch
+                if after_eq:
+                    quote = ch
+            elif ch == '=':
+                after_eq = True
             elif ch == '>':
                 break
+            elif not ch.isspace():
+                after_eq = False
             j += 1
         yield lt, html[lt:j + 1]
         i = j + 1
@@ -240,7 +258,101 @@ def sec5():
        '§5.1 删掉 `.section` 定义后 §1 判红（命中 %r）' % (bad[:3] or ''))
 
 
-SECTIONS = [sec1, sec2, sec3, sec4, sec5]
+# ---------------------------------------------------------------------------
+# §6 按钮字号必须带 !important —— 否则被全局 `button` 规则压掉
+# ---------------------------------------------------------------------------
+# `button { font-size: 14px !important }` 是 (0,0,1) + !important：
+# 任何不带 !important 的 `.xxx-btn { font-size: 12px }` 都**永远不会生效**。
+# 这类声明运行期不报错、不白屏，只是"改了没用"—— 与 §1 是同一类隐缺陷
+# （看着写了、其实不生效），只是方向相反：§1 抓"没样式"，§6 抓"有样式但被压"。
+GLOBAL_FONT_OWNERS = {'button', 'input', 'textarea', 'select'}
+
+
+def css_rules(css_text):
+    """产出 (行号, 选择器, 声明体)。只认不含嵌套的简单规则块。"""
+    body = strip_css_comments(css_text)
+    for m in re.finditer(r'([^{}();]+)\{([^{}]*)\}', body):
+        yield body[:m.start()].count('\n') + 1, ' '.join(m.group(1).split()), m.group(2)
+
+
+def class_hosts(html):
+    """类名 → 宿主标签集合。用 template_tags 按**整个标签**取，class 写多行也认。"""
+    out = {}
+    for off, tag in template_tags(html):
+        t = re.match(r'<\s*([A-Za-z][\w-]*)', tag)
+        if not t:
+            continue
+        for m in re.finditer(r'''(?<![\w:.-])class\s*=\s*"([^"]*)"''', tag):
+            for cls in m.group(1).split():
+                if '{' in cls or '{' in cls:
+                    continue
+                out.setdefault(cls, set()).add(t.group(1).lower())
+    return out
+
+
+def find_dead_font_size(css_text, hosts):
+    """返回「字号被全局规则压掉」的规则：[(行号, 选择器, 值)]。
+
+    只判宿主**全部**落在 GLOBAL_FONT_OWNERS 里的规则 ——
+    `.import-file-btn` 挂在 `<label>` 上、`.help-btn-icon` 挂在 `<span>` 上，
+    它们的 font-size 是真生效的，不许误伤。
+
+    ★ 只取选择器**最后一段**：`.filter-select option { font-size: 12px }` 作用在
+      `<option>` 上，而全局 `input, textarea, select` 规则管不到 option ——
+      按前面的 `.filter-select` 去判，会把一条**生效**的声明判成死声明。
+    """
+    dead = []
+    for line, sel, body in css_rules(css_text):
+        m = re.search(r'font-size\s*:\s*([^;]+)', body)
+        if not m or '!important' in m.group(1):
+            continue
+        last = sel.split()[-1] if sel.split() else ''
+        last = re.sub(r'::?[\w-]+(\([^)]*\))?', '', last)      # 去掉伪类
+        classes = re.findall(r'\.([A-Za-z_][\w-]*)', last)
+        if not classes:
+            continue                       # 裸选择器 / 标签后代选择器不在本判据范围
+        owners = set()
+        for c in classes:
+            owners |= hosts.get(c, set())
+        if owners and owners <= GLOBAL_FONT_OWNERS:
+            dead.append((line, sel, m.group(1).strip()))
+    return dead
+
+
+def sec6():
+    sec('§6  按钮字号不带 !important 就是死声明（被全局 button 规则压掉）')
+    html = read(INDEX)
+    css = read(os.path.join(CSS_DIR, 'style.css'))
+    hosts = class_hosts(html)
+
+    # §6.0 宿主表本身要可用：button 类必须能被认出来
+    ok(hosts.get('search-btn') == {'button'},
+       '§6.0 宿主表可用：`.search-btn` → %r' % (sorted(hosts.get('search-btn', [])),))
+    ok(hosts.get('import-file-btn') == {'label'},
+       '§6.1 宿主表能认出例外：`.import-file-btn` → %r（label，不受 button 规则约束）'
+       % (sorted(hosts.get('import-file-btn', [])),))
+
+    dead = find_dead_font_size(css, hosts)
+    ok(not dead,
+       '§6.2 没有带死字号的按钮规则（实得 %d 条：%r）' % (len(dead), dead[:4]))
+
+    # §6.3 反向：注入一条死声明必须被抓
+    probe = css + '\n.zz-probe-btn {\n    font-size: 13px;\n    padding: 4px;\n}\n'
+    probe_hosts = dict(hosts)
+    probe_hosts['zz-probe-btn'] = {'button'}
+    hit = find_dead_font_size(probe, probe_hosts)
+    ok(any(s == '.zz-probe-btn' for _, s, _ in hit),
+       '§6.3 注入 `.zz-probe-btn { font-size: 13px }` 被抓（命中 %r）'
+       % ([x for x in hit if x[1] == '.zz-probe-btn'][:1],))
+
+    # §6.4 反向：同一规则加 !important 后不该被抓（判据不能一棍子打死所有声明）
+    probe2 = css + '\n.zz-probe-btn2 {\n    font-size: 13px !important;\n}\n'
+    probe_hosts['zz-probe-btn2'] = {'button'}
+    ok(not [x for x in find_dead_font_size(probe2, probe_hosts) if x[1] == '.zz-probe-btn2'],
+       '§6.4 带 !important 的同类声明不被判红（那不是死声明，是例外）')
+
+
+SECTIONS = [sec1, sec2, sec3, sec4, sec5, sec6]
 
 
 def main(argv):

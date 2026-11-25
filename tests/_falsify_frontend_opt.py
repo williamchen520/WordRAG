@@ -101,6 +101,10 @@ def guard_headless():
     return run([NODE, 'tests/verify_frontend_headless.js'])
 
 
+def guard_word_gate():
+    return run([PY, 'tests/check_frontend_word_gate.py'])
+
+
 CASES = []
 
 
@@ -190,6 +194,26 @@ case('H',
             'wordnet-module.js 直连 fetch'),
      guard_backend_arch,
      'ARCH-012 / unique_exit:fetch')
+
+# ---------------------------------------------------------------- ⑤ 换词门的接线
+case('I',
+     '删掉词网面板的门 → 换词后新响应回来前，面板里照旧显示上一个词的义项'
+     '（computed 取值是对的，但没接到渲染上，等于没写）',
+     Mutant('frontend/vue_latest/index.html',
+            '                                <template v-else-if="wordnetMatchesWord">\n',
+            '',
+            'index.html 摘掉词网的 template 门'),
+     guard_word_gate,
+     'wordnetMatchesWord')
+
+case('J',
+     '把 ECDICT 的门名写成 true（门还在，但永远开着）→ 门变成了摆设，串台照旧',
+     Mutant('frontend/vue_latest/index.html',
+            '<template v-else-if="ecdictMatchesWord">',
+            '<template v-else-if="true">',
+            'index.html 把 ECDICT 的门改成永真'),
+     guard_word_gate,
+     'ecdictMatchesWord')
 
 
 def main(argv):

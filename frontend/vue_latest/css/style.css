@@ -147,7 +147,6 @@ body {
     padding: 10px 14px;
     border: 2px solid #e0e0e0;
     border-radius: 8px;
-    font-size: 14px;
     outline: none;
     transition: border-color 0.3s;
 }
@@ -162,7 +161,6 @@ body {
     color: white;
     border: none;
     border-radius: 8px;
-    font-size: 14px;
     cursor: pointer;
     transition: transform 0.2s, opacity 0.2s;
     white-space: nowrap;
@@ -227,7 +225,6 @@ body {
     border: none;
     padding: 8px 12px;
     border-radius: 5px;
-    font-size: 14px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -344,7 +341,6 @@ body {
 .ex-toggle-btn {
     flex-shrink: 0;
     padding: 4px 10px;
-    font-size: 12px;
     color: #667eea;
     background: #fff;
     border: 1px solid #667eea;
@@ -554,7 +550,6 @@ body {
     background: #f0f2f5;
     border: none;
     border-radius: 6px;
-    font-size: 13px;
     color: #666;
     cursor: pointer;
     transition: all 0.2s;
@@ -576,7 +571,6 @@ body {
     background: #f0f2f5;
     border: none;
     border-radius: 6px;
-    font-size: 13px;
     color: #666;
     cursor: pointer;
     transition: all 0.2s;
@@ -694,7 +688,6 @@ body {
     border: none;
     padding: 0;
     font-family: inherit;
-    font-size: 12px;
     color: #667eea;
     cursor: pointer;
 }
@@ -1085,7 +1078,6 @@ body {
     color: #389e0d;
     padding: 4px 12px;
     border-radius: 14px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -1182,7 +1174,6 @@ body {
     color: #d48806;
     padding: 4px 12px;
     border-radius: 14px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -1425,7 +1416,6 @@ body {
 
 .relation-more-btn {
     padding: 4px 10px;
-    font-size: 12px;
     color: #1f6feb;
     background: #eef4ff;
     border: 1px solid #cfe0ff;
@@ -1472,7 +1462,6 @@ body {
     background: #fff;
     border: 1px solid #d9dce3;
     border-radius: 6px;
-    font-size: 12px;
     color: #555;
     cursor: pointer;
     transition: all 0.2s;
@@ -1669,7 +1658,6 @@ body {
     color: #cf1322;
     border: none;
     border-radius: 6px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -1728,7 +1716,6 @@ body {
     background: none;
     border: none;
     cursor: pointer;
-    font-size: 14px;
     padding: 4px;
     border-radius: 4px;
     transition: all 0.2s;
@@ -1774,7 +1761,6 @@ body {
     background: white;
     border: 1px solid #e0e0e0;
     border-radius: 6px;
-    font-size: 12px;
     color: #666;
     cursor: pointer;
     transition: all 0.2s;
@@ -1823,7 +1809,6 @@ body {
 
 /* 关系类型筛选下拉框 */
 .filter-select {
-    font-size: 12px;
     padding: 6px 10px;
     border: 1px solid #ddd;
     border-radius: 6px;
@@ -1883,7 +1868,6 @@ body {
     background: none;
     border: none;
     color: #fff;
-    font-size: 18px;
     cursor: pointer;
     padding: 0 4px;
     line-height: 1;
@@ -1988,7 +1972,6 @@ body {
     border-radius: 6px;
     background: #fff;
     color: #333;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -2032,7 +2015,6 @@ body {
     padding: 5px 10px;
     border: 1px solid #d9dce2;
     border-radius: 6px;
-    font-size: 13px;
     color: #333;
     background: #fff;
 }
@@ -2251,7 +2233,6 @@ body {
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    font-size: 16px;
     line-height: 1;
     cursor: pointer;
     display: flex;
@@ -2334,7 +2315,6 @@ body {
     color: #fff;
     border: none;
     border-radius: 6px;
-    font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     transition: transform 0.15s, box-shadow 0.15s;
@@ -2412,7 +2392,6 @@ body {
     border: none;
     padding: 5px 12px;
     border-radius: 5px;
-    font-size: 12px;
     cursor: pointer;
     transition: background 0.2s;
 }
@@ -2433,7 +2412,6 @@ body {
     border: none;
     padding: 5px 10px;
     border-radius: 5px;
-    font-size: 14px;
     cursor: pointer;
     transition: background 0.2s;
 }
@@ -2558,7 +2536,6 @@ body {
     border: 1px solid #667eea;
     padding: 6px 12px;
     border-radius: 15px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -2584,7 +2561,6 @@ body {
     padding: 10px 14px;
     border: 1px solid #ddd;
     border-radius: 8px;
-    font-size: 13px;
     font-family: inherit;
     resize: none;
     outline: none;
@@ -2608,7 +2584,6 @@ body {
     border: none;
     padding: 10px 20px;
     border-radius: 8px;
-    font-size: 13px;
     font-weight: 500;
     cursor: pointer;
     transition: transform 0.2s, opacity 0.2s;
@@ -2685,7 +2660,6 @@ body {
     padding: 5px 10px;
     border: 1px solid #ddd;
     border-radius: 5px;
-    font-size: 12px;
     background: white;
     cursor: pointer;
 }
@@ -2696,7 +2670,6 @@ body {
     border: none;
     padding: 6px 12px;
     border-radius: 5px;
-    font-size: 12px;
     cursor: pointer;
     transition: transform 0.2s;
 }
@@ -2723,7 +2696,6 @@ body {
     padding: 8px;
     border: 1px solid #ddd;
     border-radius: 5px;
-    font-size: 12px;
     font-family: inherit;
     resize: vertical;
     box-sizing: border-box;
@@ -2741,7 +2713,6 @@ body {
     border: none;
     padding: 6px 12px;
     border-radius: 5px;
-    font-size: 12px;
     cursor: pointer;
 }
 
@@ -2751,7 +2722,6 @@ body {
     border: none;
     padding: 6px 12px;
     border-radius: 5px;
-    font-size: 12px;
     cursor: pointer;
 }
 
@@ -2942,7 +2912,6 @@ body {
     border: none;
     padding: 4px 8px;
     border-radius: 4px;
-    font-size: 11px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -3000,7 +2969,6 @@ body {
     border: 1px solid #ffa39e;
     padding: 6px 16px;
     border-radius: 5px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -3141,7 +3109,13 @@ body {
     line-height: 1.6 !important;
 }
 
-/* 全局按钮放大 */
+/* 全局按钮放大
+   ★ 这是 `<button>` 字号的**唯一来源**。选择器特异性只有 (0,0,1)，但带 !important，
+     所以任何不带 !important 的 `.xxx-btn { font-size: … }` 都会被它压掉 ——
+     写了也不生效，只会让后来人以为改了有用（V11.129 据此删掉 39 处死声明，
+     那些 11px / 12px / 18px 从来没有生效过，按钮一直是 14px）。
+   要例外必须也是 !important：特异性更高的规则会赢，见 `.search-btn` 那条 15px。
+   ★ 想改所有按钮的字号，改这里；想在某个按钮上改，加 !important。 */
 button {
     font-size: 14px !important;
 }
@@ -3218,7 +3192,6 @@ input, textarea, select {
     background: transparent;
     border: none;
     color: #d9534f;
-    font-size: 11px;
     cursor: pointer;
     padding: 2px 4px;
 }
@@ -3329,7 +3302,6 @@ input, textarea, select {
     border: 1px solid #f0c0be;
     border-radius: 6px;
     color: #d9534f;
-    font-size: 12px;
     padding: 3px 10px;
     cursor: pointer;
     transition: all 0.15s ease;
@@ -3698,7 +3670,6 @@ input, textarea, select {
 
 .import-clear-btn {
     padding: 6px 14px;
-    font-size: 13px;
     color: #666;
     background: #f1f3f5;
     border: 1px solid #dee2e6;
@@ -3727,7 +3698,6 @@ input, textarea, select {
 
 .deck-select {
     padding: 4px 8px;
-    font-size: 12px;
     border: 1px solid #dee2e6;
     border-radius: 6px;
     background: #fff;
@@ -3831,7 +3801,6 @@ input, textarea, select {
 .deck-op-btn {
     flex: 1;
     padding: 3px 0;
-    font-size: 11px;
     color: #555;
     background: #f6f8fa;
     border: 1px solid #e5e7eb;
@@ -3869,7 +3838,6 @@ input, textarea, select {
 
 .deck-name-input {
     padding: 4px 8px;
-    font-size: 12px;
     border: 1px solid #dee2e6;
     border-radius: 6px;
     width: 180px;
@@ -3883,7 +3851,6 @@ input, textarea, select {
 .deck-days-input {
     width: 62px;
     padding: 4px 6px;
-    font-size: 12px;
     border: 1px solid #dee2e6;
     border-radius: 6px;
     margin: 0 4px;
@@ -3945,7 +3912,6 @@ input, textarea, select {
 
 .sync-input {
     padding: 5px 8px;
-    font-size: 12px;
     border: 1px solid #dee2e6;
     border-radius: 6px;
     width: 140px;
@@ -3955,7 +3921,6 @@ input, textarea, select {
 
 .sync-primary-btn {
     padding: 5px 14px;
-    font-size: 12px;
     color: #fff;
     background: #4c8bf5;
     border: none;
@@ -3967,7 +3932,6 @@ input, textarea, select {
 
 .sync-normal-btn {
     padding: 5px 14px;
-    font-size: 12px;
     color: #555;
     background: #f1f3f5;
     border: 1px solid #dee2e6;
@@ -4120,7 +4084,6 @@ input, textarea, select {
 .q-input {
     width: 100%;
     padding: 9px 12px;
-    font-size: 14px;
     border: 1px solid #dee2e6;
     border-radius: 8px;
     box-sizing: border-box;
@@ -4148,7 +4111,6 @@ input, textarea, select {
 .quiz-btn {
     flex: 1;
     padding: 8px 14px;
-    font-size: 13px;
     color: #555;
     background: #f1f3f5;
     border: 1px solid #dee2e6;
@@ -4354,7 +4316,6 @@ input, textarea, select {
     color: #4338ca;
     padding: 4px 12px;
     border-radius: 14px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
     white-space: nowrap;
@@ -4530,7 +4491,6 @@ input, textarea, select {
     color: #666;
     padding: 3px 10px;
     border-radius: 12px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -4543,7 +4503,6 @@ input, textarea, select {
     color: #fff;
     padding: 4px 12px;
     border-radius: 12px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
     white-space: nowrap;
@@ -4667,7 +4626,6 @@ input, textarea, select {
     color: #666;
     padding: 7px;
     border-radius: 8px;
-    font-size: 12px;
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -4713,7 +4671,6 @@ input, textarea, select {
     border: 1px solid #d9dde3;
     background: #fff;
     border-radius: 8px;
-    font-size: 13px;
     color: #444;
     cursor: pointer;
     transition: all 0.2s;
@@ -4755,7 +4712,6 @@ input, textarea, select {
     border: 1px solid #d9dde3;
     background: #fff;
     border-radius: 6px;
-    font-size: 11px;
     color: #555;
     cursor: pointer;
 }
@@ -4833,7 +4789,6 @@ input, textarea, select {
     border: 1px solid #d9dde3;
     background: #fff;
     border-radius: 6px;
-    font-size: 11px;
     color: #666;
     cursor: pointer;
 }
@@ -4864,7 +4819,6 @@ input, textarea, select {
     padding: 6px 8px;
     border: 1px solid #d9dde3;
     border-radius: 6px;
-    font-size: 13px;
     color: #333;
     text-align: center;
 }
@@ -4935,7 +4889,6 @@ input, textarea, select {
 .plan-word-item .word-actions { margin-left: auto; display: flex; gap: 5px; }
 .plan-word-item .action-btn {
     padding: 3px 9px;
-    font-size: 12px;
     border: 1px solid #d9dde3;
     background: #fff;
     border-radius: 6px;
@@ -4974,7 +4927,6 @@ input, textarea, select {
     border: 1px solid #a5b4fc;
     padding: 6px 12px;
     border-radius: 5px;
-    font-size: 12px;
     cursor: pointer;
     transition: background 0.2s, transform 0.2s;
 }
@@ -5106,7 +5058,6 @@ input, textarea, select {
 .cz-actions { margin-top: 8px; }
 .cz-hint-btn {
     padding: 5px 12px;
-    font-size: 12px;
     color: #8d4b00;
     background: #fff8e1;
     border: 1px solid #ffcc80;
@@ -6088,7 +6039,6 @@ input, textarea, select {
     border: 1px solid #e2e6ee;
     padding: 5px 12px;
     border-radius: 6px;
-    font-size: 13px;
     cursor: pointer;
     transition: background .15s, border-color .15s;
 }
@@ -6172,7 +6122,6 @@ input, textarea, select {
     height: 26px;
     border-radius: 6px;
     cursor: pointer;
-    font-size: 13px;
     line-height: 1;
 }
 
@@ -6240,7 +6189,6 @@ input, textarea, select {
 }
 
 .ai-settings-sec-title {
-    font-size: 12.5px;
     font-weight: 600;
     color: #4a5170;
     margin-bottom: 6px;
@@ -6329,7 +6277,6 @@ input, textarea, select {
     border: 1px solid #dfe3ee;
     border-radius: 6px;
     padding: 6px 9px;
-    font-size: 12.5px;
     color: #333;
     background: #fff;
     font-family: inherit;
@@ -6366,7 +6313,6 @@ input, textarea, select {
     color: #3f465e;
     padding: 6px 14px;
     border-radius: 6px;
-    font-size: 12.5px;
     cursor: pointer;
     transition: background .15s, border-color .15s;
 }
@@ -6658,7 +6604,6 @@ input, textarea, select {
     border-radius: 7px;
     background: #667eea;
     color: #fff;
-    font-size: 13.5px;
     cursor: pointer;
     transition: background .15s;
 }
@@ -6678,7 +6623,6 @@ input, textarea, select {
     border-radius: 7px;
     background: #fff;
     color: #6b7280;
-    font-size: 12.5px;
     cursor: pointer;
 }
 
@@ -6709,7 +6653,6 @@ input, textarea, select {
     border: 1px solid #e2e6ee;
     padding: 5px 11px;
     border-radius: 6px;
-    font-size: 13px;
     cursor: pointer;
     transition: background .15s, border-color .15s;
 }
@@ -6789,7 +6732,6 @@ input, textarea, select {
     height: 26px;
     border-radius: 6px;
     cursor: pointer;
-    font-size: 13px;
     line-height: 1;
 }
 
@@ -6823,7 +6765,6 @@ input, textarea, select {
     border-radius: 6px;
     background: #fff;
     color: #5b6478;
-    font-size: 12px;
     cursor: pointer;
 }
 
@@ -6879,7 +6820,6 @@ input, textarea, select {
     border-radius: 5px;
     background: #fff;
     color: #5568d8;
-    font-size: 11.5px;
     cursor: pointer;
 }
 
@@ -6941,7 +6881,6 @@ input, textarea, select {
     border: none;
     background: #fbfcfe;
     color: #2b3040;
-    font-size: 13px;
     text-align: left;
     cursor: pointer;
 }
@@ -6981,7 +6920,6 @@ input, textarea, select {
     border-radius: 6px;
     background: #fff;
     color: #5568d8;
-    font-size: 12.5px;
     cursor: pointer;
 }
 
