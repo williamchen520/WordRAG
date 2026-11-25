@@ -975,37 +975,37 @@
       [
         "/",
         "web_service/web_api.py",
-        374
+        377
       ],
       [
         "/api/ai/config",
         "web_service/routes/ai_routes.py",
-        160
+        169
       ],
       [
         "/api/ai/config",
         "web_service/routes/ai_routes.py",
-        171
+        180
       ],
       [
         "/api/ai/status",
         "web_service/routes/ai_routes.py",
-        134
+        143
       ],
       [
         "/api/analyze_morphology",
         "web_service/routes/ai_routes.py",
-        72
+        75
       ],
       [
         "/api/app/consent",
         "web_service/routes/app.py",
-        156
+        158
       ],
       [
         "/api/app/firstrun",
         "web_service/routes/app.py",
-        151
+        153
       ],
       [
         "/api/app/open-folder",
@@ -1020,7 +1020,7 @@
       [
         "/api/confusables/status",
         "web_service/routes/word.py",
-        325
+        331
       ],
       [
         "/api/data-status",
@@ -1030,32 +1030,32 @@
       [
         "/api/degree-scale/status",
         "web_service/routes/word.py",
-        342
+        348
       ],
       [
         "/api/etymology/story",
         "web_service/routes/ai_routes.py",
-        101
+        107
       ],
       [
         "/api/feedback",
         "web_service/routes/app.py",
-        186
+        190
       ],
       [
         "/api/feedback",
         "web_service/routes/app.py",
-        231
+        240
       ],
       [
         "/api/layout",
         "web_service/routes/graph.py",
-        106
+        120
       ],
       [
         "/api/pron-us/status",
         "web_service/routes/word.py",
-        336
+        342
       ],
       [
         "/api/search",
@@ -1065,7 +1065,7 @@
       [
         "/api/stats",
         "web_service/web_api.py",
-        458
+        462
       ],
       [
         "/api/sysinfo",
@@ -1080,62 +1080,62 @@
       [
         "/api/translate/memory",
         "web_service/web_api.py",
-        419
+        423
       ],
       [
         "/api/translate/stats",
         "web_service/web_api.py",
-        380
+        383
       ],
       [
         "/api/vocab/auth/login",
         "web_service/vocab_sync.py",
-        237
+        252
       ],
       [
         "/api/vocab/auth/register",
         "web_service/vocab_sync.py",
-        207
+        222
       ],
       [
         "/api/vocab/logout",
         "web_service/vocab_sync.py",
-        364
+        404
       ],
       [
         "/api/vocab/state",
         "web_service/vocab_sync.py",
-        254
+        269
       ],
       [
         "/api/vocab/status",
         "web_service/vocab_sync.py",
-        197
+        212
       ],
       [
         "/api/vocab/sync",
         "web_service/vocab_sync.py",
-        289
+        304
       ],
       [
         "/api/word-family/<word>",
         "web_service/word_family.py",
-        1075
+        1113
       ],
       [
         "/api/word-family/<word>/roots",
         "web_service/word_family.py",
-        1086
+        1124
       ],
       [
         "/api/word-family/status",
         "web_service/word_family.py",
-        1017
+        1054
       ],
       [
         "/api/word/<a>/path/<b>",
         "web_service/routes/graph.py",
-        64
+        85
       ],
       [
         "/api/word/<word>",
@@ -1145,57 +1145,57 @@
       [
         "/api/word/<word>/collocations",
         "web_service/routes/word.py",
-        112
+        118
       ],
       [
         "/api/word/<word>/confusables",
         "web_service/routes/word.py",
-        299
+        305
       ],
       [
         "/api/word/<word>/cooccurrence",
         "web_service/routes/word.py",
-        175
+        181
       ],
       [
         "/api/word/<word>/full_network",
         "web_service/routes/graph.py",
-        42
+        59
       ],
       [
         "/api/word/<word>/metadata",
         "web_service/routes/word.py",
-        92
+        94
       ],
       [
         "/api/word/<word>/network",
         "web_service/routes/graph.py",
-        28
+        42
       ],
       [
         "/api/word/<word>/pron-us",
         "web_service/routes/word.py",
-        267
+        273
       ],
       [
         "/api/word/<word>/reference",
         "web_service/routes/word.py",
-        207
+        213
       ],
       [
         "/api/word/<word>/relations",
         "web_service/routes/word.py",
-        102
+        106
       ],
       [
         "/api/word/<word>/wordnet",
         "web_service/routes/word.py",
-        230
+        236
       ],
       [
         "/api/wordnet/status",
         "web_service/routes/word.py",
-        261
+        267
       ]
     ],
     "stats": {
@@ -1334,5 +1334,5 @@
       ]
     }
   },
-  "fingerprint": "4d4d0acecba0adf241f9e7c369172aeae48dbe56b9b31337b89f9f6d95bd3291"
+  "fingerprint": "805fed47587a0d4fd2f469f7a4f37ea093a6f410b1230d25b7293e4efd736473"
 }

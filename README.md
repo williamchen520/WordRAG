@@ -3,7 +3,7 @@
 **输入一个英文单词，把它的词源链、同源词族、语义关系、搭配与真实语料一起摊开。**
 后端是一个只读的 SQLite 词库 + Flask API，前端是一份不需要构建的静态页面。
 
-> 当前版本：**V11.133**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
+> 当前版本：**V11.134**（`frontend/vue_latest/js/app.js` 里的 `APP_VERSION` 是唯一版本源）
 > 许可：**AGPL-3.0-or-later** —— 见 [LICENSE](LICENSE)
 > 🔓 **已解冻（2026-11-25）**：自 V11.122 起恢复开发（当前 V11.133）。这份是桌面主项目代码；安卓版仍另立工程，不改那里的任何一行。
 
@@ -12,8 +12,8 @@
 | 词条 | 2,380,743 行（`words`） |
 | 语义关系 | 4,940,254 条（`relations`）+ 5,156,540 条分类（`relation_categories`） |
 | 主库体积 | 4.32 GiB（`data/unified_db/vocabulary.db`） |
-| 后端 | Python 3 + Flask（54 个 `.py`（含 `ai/` 包 3 个）/ 41 个路由声明、39 条唯一路径） |
-| 前端 | 26 个 `window.createXxxModule` 模块 + `app.js` + `api.js` / `constants.js` / `utils.js`（32 个 JS 文件），**无打包器** |
+| 后端 | Python 3 + Flask（55 个 `.py`（含 `ai/` 包 3 个）/ 45 个路由声明、43 条唯一路径） |
+| 前端 | 29 个 `window.createXxxModule` 模块 + `app.js` + 6 个库文件（36 个 JS 文件），**无打包器** |
 | 前端依赖 | Vue **3.5.44** / Cytoscape **3.28.1**，**本地固定副本**（`frontend/vue_latest/vendor/`）—— 断网可用 |
 | 守卫脚本 | 57 个 `tests/check_*.py` + 12 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
 | 架构护栏 | 后端 `manifest.json` + `codegraph.json`、前端 `frontend_manifest.json` + `frontend_codegraph.json`（码图/架构 JSON 三段式，漂移即红） |
@@ -280,7 +280,7 @@ MSIX 与 Inno 的取舍只有一条：**包绑签名**——`Publisher` 与证�
 
 ```
 etymology-rag\
-├─ web_service\              Flask API（54 个 .py / 41 个路由声明）
+├─ web_service\              Flask API（55 个 .py / 45 个路由声明）
 │  ├─ web_api.py             主服务与全部路由
 │  ├─ launcher.py            桌面入口（打包后的 exe 就是它）
 │  ├─ _stream_shim.py        windowed 下 stdout/stderr 为 None 的兜底
@@ -322,7 +322,7 @@ venv\Scripts\python.exe tests\check_version_sync.py
 :: 契约测试
 venv\Scripts\python.exe tests\test_translate_contract.py
 
-:: 无头前端回归（需要 Node 18+；26 个模块 / 41 个路由的接口面全过一遍）
+:: 无头前端回归（需要 Node 18+；29 个模块 / 45 个路由的接口面全过一遍）
 node tests\verify_frontend_headless.js
 
 :: 架构护栏（后端 + 前端码图/架构 JSON 三段式，架构漂移即红）

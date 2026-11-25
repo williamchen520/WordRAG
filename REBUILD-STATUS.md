@@ -73,12 +73,15 @@ V11.15 曾因候选路径漏了 `rules/` 导致 78 条规则长期加载不到�
 
 ### 2.2 主库三段链（联邦索引层，端到端跑通）
 
+> 2026-11-26 V11.134 按代码审核修 OEWN 词级指针（source 半段）与 kaikki 语言正则后**重新跑过**
+> 三段链；下表是重跑读数。旧读数（4,787,264 关系 / 5,004,732 分类）保留在版本文档里作对照。
+
 ```
-① kaikki 全量 → etymology_db.jsonl       2,880,805,365 B / 476,144 词条
-                                          / 1,914,654 词源关系 / 245,310 词素关系
+① kaikki 全量 → etymology_db.jsonl       2,904,593,711 B / 476,144 词条
+                                          / 1,961,085 词源关系 / 225,282 词素关系
    UniMorph 全量 → unimorph_relations.jsonl  56,874,723 B / 192,829 关系
-   OEWN 2025 ZIP → wordnet.jsonl            83,953,884 B / 135,282 行（新增适配器，不用 nltk）
-② build_unified_index_v2.py → data/unified_index_v2/   5.5 GB / 4,787,264 关系 / 909,596 词
+   OEWN 2025 ZIP → wordnet.jsonl            82,601,679 B / 135,282 行（新增适配器，不用 nltk）
+② build_unified_index_v2.py → data/unified_index_v2/   约 5.5 GB / 4,671,631 关系 / 908,291 词
 ③ build_unified_db.py → data/unified_db/vocabulary.db
    + backfill_sense_tags.py --apply（备份 + 单事务 + 写后自检）
 ```
@@ -88,10 +91,11 @@ V11.15 曾因候选路径漏了 `rules/` 导致 78 条规则长期加载不到�
 | 表 | 行数 |
 |---|---:|
 | `words` | **2,300,362** |
-| `relations` | **4,787,264** |
-| `relation_categories` | **5,004,732** |
+| `relations` | **4,671,631** |
+| `relation_categories` | **4,869,458** |
 | `word_sense_tags` | **1,071,820**（register 196,933 / topic 874,887，覆盖 318,535 个 words 行） |
-| 库大小 | **4,476,399,616 B**（约 4.17 GiB） |
+| 库大小 | **4,459,446,272 B**（约 4.15 GiB） |
+
 
 `db_guard.validate()` 对新建主库返回 `(True, '2300362 行')` —— 运行期五道闸门放行。
 注意：契约里还有一个 `vocabulary.db`（根目录，V10 多方言建库脚本），`db_guard.py` 明确

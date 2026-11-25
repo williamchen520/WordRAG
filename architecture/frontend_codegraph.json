@@ -363,7 +363,7 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 662,
+    "provided_total": 664,
     "read_total": 210,
     "wiring": {
       "created": [
@@ -1157,7 +1157,7 @@
     "translation-module.js": {
       "factory": "Translation",
       "kind": "factory",
-      "lines": 299,
+      "lines": 331,
       "load_index": 33
     },
     "uspron-module.js": {

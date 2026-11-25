@@ -1462,7 +1462,7 @@
       "file": "web_service/web_api.py",
       "handler": "index",
       "layer": "service_entry",
-      "line": 374,
+      "line": 377,
       "methods": [
         "GET"
       ],
@@ -1472,7 +1472,7 @@
       "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_config_get",
       "layer": "service_entry",
-      "line": 160,
+      "line": 169,
       "methods": [
         "GET"
       ],
@@ -1482,7 +1482,7 @@
       "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_config_post",
       "layer": "service_entry",
-      "line": 171,
+      "line": 180,
       "methods": [
         "POST"
       ],
@@ -1492,7 +1492,7 @@
       "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_status",
       "layer": "service_entry",
-      "line": 134,
+      "line": 143,
       "methods": [
         "GET"
       ],
@@ -1502,7 +1502,7 @@
       "file": "web_service/routes/ai_routes.py",
       "handler": "api_analyze_morphology",
       "layer": "service_entry",
-      "line": 72,
+      "line": 75,
       "methods": [
         "POST"
       ],
@@ -1512,7 +1512,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_app_consent",
       "layer": "service_entry",
-      "line": 156,
+      "line": 158,
       "methods": [
         "POST"
       ],
@@ -1522,7 +1522,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_app_firstrun",
       "layer": "service_entry",
-      "line": 151,
+      "line": 153,
       "methods": [
         "GET"
       ],
@@ -1552,7 +1552,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_confusables_status",
       "layer": "service_entry",
-      "line": 325,
+      "line": 331,
       "methods": [
         "GET"
       ],
@@ -1572,7 +1572,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_degree_scale_status",
       "layer": "service_entry",
-      "line": 342,
+      "line": 348,
       "methods": [
         "GET"
       ],
@@ -1582,7 +1582,7 @@
       "file": "web_service/routes/ai_routes.py",
       "handler": "api_etymology_story",
       "layer": "service_entry",
-      "line": 101,
+      "line": 107,
       "methods": [
         "POST"
       ],
@@ -1592,7 +1592,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_submit_feedback",
       "layer": "service_entry",
-      "line": 186,
+      "line": 190,
       "methods": [
         "POST"
       ],
@@ -1602,7 +1602,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_get_feedback",
       "layer": "service_entry",
-      "line": 231,
+      "line": 240,
       "methods": [
         "GET"
       ],
@@ -1612,7 +1612,7 @@
       "file": "web_service/routes/graph.py",
       "handler": "api_calculate_layout",
       "layer": "service_entry",
-      "line": 106,
+      "line": 120,
       "methods": [
         "POST"
       ],
@@ -1622,7 +1622,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_pron_us_status",
       "layer": "service_entry",
-      "line": 336,
+      "line": 342,
       "methods": [
         "GET"
       ],
@@ -1642,7 +1642,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_stats",
       "layer": "service_entry",
-      "line": 458,
+      "line": 462,
       "methods": [
         "GET"
       ],
@@ -1672,7 +1672,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_memory",
       "layer": "service_entry",
-      "line": 419,
+      "line": 423,
       "methods": [
         "GET"
       ],
@@ -1682,7 +1682,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_stats",
       "layer": "service_entry",
-      "line": 380,
+      "line": 383,
       "methods": [
         "GET"
       ],
@@ -1692,7 +1692,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_login",
       "layer": "service_domain",
-      "line": 237,
+      "line": 252,
       "methods": [
         "POST"
       ],
@@ -1702,7 +1702,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_register",
       "layer": "service_domain",
-      "line": 207,
+      "line": 222,
       "methods": [
         "POST"
       ],
@@ -1712,7 +1712,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_logout",
       "layer": "service_domain",
-      "line": 364,
+      "line": 404,
       "methods": [
         "POST"
       ],
@@ -1722,7 +1722,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_get_state",
       "layer": "service_domain",
-      "line": 254,
+      "line": 269,
       "methods": [
         "GET"
       ],
@@ -1732,7 +1732,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_status",
       "layer": "service_domain",
-      "line": 197,
+      "line": 212,
       "methods": [
         "GET"
       ],
@@ -1742,7 +1742,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_sync",
       "layer": "service_domain",
-      "line": 289,
+      "line": 304,
       "methods": [
         "POST"
       ],
@@ -1752,7 +1752,7 @@
       "file": "web_service/word_family.py",
       "handler": "api_family",
       "layer": "service_domain",
-      "line": 1075,
+      "line": 1113,
       "methods": [
         "GET"
       ],
@@ -1762,7 +1762,7 @@
       "file": "web_service/word_family.py",
       "handler": "api_roots",
       "layer": "service_domain",
-      "line": 1086,
+      "line": 1124,
       "methods": [
         "GET"
       ],
@@ -1772,7 +1772,7 @@
       "file": "web_service/word_family.py",
       "handler": "api_family_status",
       "layer": "service_domain",
-      "line": 1017,
+      "line": 1054,
       "methods": [
         "GET"
       ],
@@ -1782,7 +1782,7 @@
       "file": "web_service/routes/graph.py",
       "handler": "api_word_path",
       "layer": "service_entry",
-      "line": 64,
+      "line": 85,
       "methods": [
         "GET"
       ],
@@ -1802,7 +1802,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_collocations",
       "layer": "service_entry",
-      "line": 112,
+      "line": 118,
       "methods": [
         "GET"
       ],
@@ -1812,7 +1812,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_confusables",
       "layer": "service_entry",
-      "line": 299,
+      "line": 305,
       "methods": [
         "GET"
       ],
@@ -1822,7 +1822,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_cooccurrence",
       "layer": "service_entry",
-      "line": 175,
+      "line": 181,
       "methods": [
         "GET"
       ],
@@ -1832,7 +1832,7 @@
       "file": "web_service/routes/graph.py",
       "handler": "api_word_full_network",
       "layer": "service_entry",
-      "line": 42,
+      "line": 59,
       "methods": [
         "GET"
       ],
@@ -1842,7 +1842,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_metadata",
       "layer": "service_entry",
-      "line": 92,
+      "line": 94,
       "methods": [
         "GET"
       ],
@@ -1852,7 +1852,7 @@
       "file": "web_service/routes/graph.py",
       "handler": "api_word_network",
       "layer": "service_entry",
-      "line": 28,
+      "line": 42,
       "methods": [
         "GET"
       ],
@@ -1862,7 +1862,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_pron_us",
       "layer": "service_entry",
-      "line": 267,
+      "line": 273,
       "methods": [
         "GET"
       ],
@@ -1872,7 +1872,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_reference",
       "layer": "service_entry",
-      "line": 207,
+      "line": 213,
       "methods": [
         "GET"
       ],
@@ -1882,7 +1882,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_relations",
       "layer": "service_entry",
-      "line": 102,
+      "line": 106,
       "methods": [
         "GET"
       ],
@@ -1892,7 +1892,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_wordnet",
       "layer": "service_entry",
-      "line": 230,
+      "line": 236,
       "methods": [
         "GET"
       ],
@@ -1902,7 +1902,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_wordnet_status",
       "layer": "service_entry",
-      "line": 261,
+      "line": 267,
       "methods": [
         "GET"
       ],
