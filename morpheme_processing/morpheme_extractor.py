@@ -26,6 +26,7 @@
 """
 
 import json
+import os
 import re
 from typing import List, Dict, Any, Optional
 
@@ -826,9 +827,11 @@ if __name__ == '__main__':
         print(f"  form={m['form']}, type={m['type']}, position={m['position']}")
 
     # 测试3：变体表查找
-    extractor_with_rules = MorphemeExtractor(
-        '/home/user/.doubao/agent_mode/workspace/.sessions/38439288870088706/agents/m_0cwEVtH20Qp/morpheme/morpheme_variant_rules.json'
-    )
+    # 规则表在仓库里只有一份（rules/），不要写死别的机器的绝对路径 ——
+    # V11.15 正是漏了 rules/ 这条候选路径，导致 78 条形态规则一直加载不到。
+    _rules_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               'rules', 'morpheme_variant_rules.json')
+    extractor_with_rules = MorphemeExtractor(_rules_path)
     print("\n=== 测试3: 变体查找 ===")
     for form in ['im-', 'il-', 'ir-', 'in-', 'com-', 'col-', 'suc-']:
         result = extractor_with_rules.lookup_variant(form)

@@ -1,49 +1,44 @@
 #!/usr/bin/env python3
-"""
-从 kaikki JSONL 提取词源数据库 etymology_db.jsonl（方案A）
+# -*- coding: utf-8 -*-
+"""从 kaikki JSONL 提取词源数据库 etymology_db.jsonl（结构化保留版）
 
-输入: data/sources/wiktionary/kaikki.org-dictionary-English.jsonl
-输出: data/sources/etymology_db.jsonl
+2026-11-25 按真实下载文件重写（见 docs/SOURCE-FORMAT-ANALYSIS.md）：
 
-输出格式对齐流水线 extract_from_etymology_db() 的读取结构:
-{
-  "word": <单词>,
-  "pos": <词性>,
-  "definition": <首个释义>,
-  "etymology": {
-    "etymology_text": <词源全文>,
-    "origin_language": <直接来源语言>,
-    "origin_forms": [<直接来源词形>],
-    "language_chain": [<语言演变链>],
-    "pie_root": <PIE 词根（若有）>,
-    "pie_roots": [<PIE 词根列表>],
-    "etymology_relations": [{"relation_type": "etymologically_related_to",
-                              "related_word": <相关词>, "related_language": <语言>}]
-  },
-  "morphemes": [{"form": <词素>, "type": "root|prefix|suffix", "source_language": ""}],
-  "cognates": [],
-  "source": "kaikki"
-}
+  · 真实路径是 `data/sources/kaikki.org-dictionary-English.jsonl`，
+    旧版默认值多了 `wiktionary/` 一层子目录，文件根本不存在；
+  · 真实 dump 是 **1,499,161 行嵌套 JSON**：一行里有 `senses[]`（含 glosses /
+    examples / links / tags / translations …）、`forms[]`、`sounds[]`、`descendants[]`、
+    `translations[]`、`synonyms[]`、`antonyms[]`、`head_templates[]`、
+    `etymology_templates[]`、`etymology_links[]` 等。
+    旧版只取首个 gloss 当 `definition`，其余结构**全丢**；
+  · 本版保留兼容字段（`definition` / `etymology` / `morphemes` / `source`），
+    同时新增 `structured`，把上述嵌套结构原样写入 JSONL，不压平、不截断。
 
-提取逻辑:
-- etymology_text  ← kaikki.etymology_text
-- etymology_relations ← kaikki.etymology_links（[词形, 维基标题]，标题解析语言）
-- morphemes       ← kaikki.etymology_templates.args（*-开头/含连字符的词素形态，
-                    与 build_unified_index_v2.extract_from_kaikki 同一启发式）
-- 同一单词多词性行合并，取首个含词源的条目
+输入：kaikki 英语 Wiktionary JSONL（UTF-8，每行一个 JSON 对象）
+输出：`data/sources/etymology_db.jsonl`，每行一个词条
 
-用法:
-  python build_etymology_db_from_kaikki.py \
-    --kaikki data/sources/wiktionary/kaikki.org-dictionary-English.jsonl \
-    --output data/sources/etymology_db.jsonl
+用法：
+  python data_processing/build_etymology_db_from_kaikki.py --dry-run --limit 20000
+  python data_processing/build_etymology_db_from_kaikki.py
 """
 
 import argparse
 import json
 import os
 import re
+import sys
 import time
 from collections import defaultdict
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_KAIKKI = os.path.join(ROOT, 'data', 'sources',
+                              'kaikki.org-dictionary-English.jsonl')
+DEFAULT_OUTPUT = os.path.join(ROOT, 'data', 'sources', 'etymology_db.jsonl')
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
 
 # 维基标题 → 语言 的解析
 RECONSTRUCTION_RE = re.compile(r'^Reconstruction:([^/]+)/')
@@ -62,6 +57,18 @@ LANGUAGE_NORMALIZE = {
     'ancient greek': 'Ancient Greek',
 }
 
+# 需要无损保留的嵌套字段（实测前 20,001 行的顶层键，按出现频次排序取主要者）
+STRUCTURED_LIST_KEYS = (
+    'senses', 'forms', 'sounds', 'head_templates', 'etymology_templates',
+    'etymology_links', 'descendants', 'derived', 'related', 'translations',
+    'synonyms', 'antonyms', 'hypernyms', 'hyponyms', 'coordinate_terms',
+    'hyphenations', 'categories', 'wikipedia', 'abbreviations', 'meronyms',
+    'holonyms', 'instances', 'troponyms', 'info_templates',
+)
+STRUCTURED_SCALAR_KEYS = (
+    'lang', 'lang_code', 'pos', 'etymology_text', 'etymology_number', 'source',
+)
+
 
 def parse_language(title):
     """从维基链接标题解析语言名"""
@@ -76,7 +83,6 @@ def parse_language(title):
             return ''
         lang = m.group(1)
         lang = LANGUAGE_NORMALIZE.get(lang.lower(), lang)
-    # 语言名规整化（Middle_English → Middle English）
     lang = lang.replace('_', ' ').strip()
     return LANGUAGE_NORMALIZE.get(lang.lower(), lang)
 
@@ -91,11 +97,7 @@ def classify_morpheme(form):
 
 
 def extract_morphemes_from_templates(templates):
-    """从 etymology_templates 的 args 提取词素形态
-
-    启发式（与 build_unified_index_v2.extract_from_kaikki 第405行一致）：
-    值以 * 开头或含 - 的视为词素形态
-    """
+    """从 etymology_templates 的 args 提取词素形态（旧启发式，保持不变）"""
     morphemes = []
     seen = set()
     for t in templates:
@@ -117,19 +119,52 @@ def extract_morphemes_from_templates(templates):
     return morphemes
 
 
-def convert(kaikki_file, output_file):
-    print(f"[输入] {kaikki_file}")
-    print(f"[输出] {output_file}")
-    print()
+def _json_key(x):
+    """结构化列表去重用的稳定键（不改原对象）"""
+    return json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+
+
+def _merge_list(dst, src):
+    if not src:
+        return
+    seen = {_json_key(x) for x in dst}
+    for x in src:
+        k = _json_key(x)
+        if k not in seen:
+            seen.add(k)
+            dst.append(x)
+
+
+def build_structured(d, etymology_text):
+    """从一条 kaikki 记录里抽出无损结构（原样保留，不压平、不截断）。"""
+    out = {}
+    for k in STRUCTURED_SCALAR_KEYS:
+        v = d.get(k, '')
+        if k == 'etymology_text':
+            v = etymology_text
+        out[k] = v
+    for k in STRUCTURED_LIST_KEYS:
+        v = d.get(k)
+        out[k] = v if isinstance(v, list) else []
+    return out
+
+
+def convert(kaikki_file, output_file, dry_run=False, limit=0):
+    print('[输入] %s' % kaikki_file)
+    print('[输出] %s%s' % (output_file, '（干跑，不写文件）' if dry_run else ''))
+    if not os.path.exists(kaikki_file):
+        raise SystemExit('找不到源文件：%s\n'
+                         '应在 data/sources/kaikki.org-dictionary-English.jsonl' % kaikki_file)
 
     start = time.time()
     stats = defaultdict(int)
-
-    # 按 word 聚合（同词多词性合并，取首个含词源的条目）
     agg = {}
 
     with open(kaikki_file, 'r', encoding='utf-8') as f:
         for line_num, line in enumerate(f, 1):
+            if limit and line_num > limit:
+                stats['limited'] += 1
+                break
             try:
                 d = json.loads(line)
                 word = d.get('word', '').lower().strip()
@@ -143,13 +178,8 @@ def convert(kaikki_file, output_file):
                     stats['no_etymology'] += 1
                     continue
 
-                if word in agg and agg[word].get('_done'):
-                    continue
-
-                # 词源文本
                 etymology_text = d.get('etymology_text', '')
 
-                # 词源关系（etymology_links）
                 etymology_relations = []
                 language_chain = []
                 pie_roots = []
@@ -176,7 +206,6 @@ def convert(kaikki_file, output_file):
                         if related_word not in pie_roots:
                             pie_roots.append(related_word)
 
-                # 直接来源：语言链中最近一层非 PIE 的祖先（links 顺序从古到今，取最后一个）
                 origin_language = ''
                 origin_forms = []
                 for rel in reversed(etymology_relations):
@@ -185,11 +214,9 @@ def convert(kaikki_file, output_file):
                         origin_forms = [rel['related_word']]
                         break
 
-                # 词素（etymology_templates）
                 morphemes = extract_morphemes_from_templates(
                     d.get('etymology_templates', []))
 
-                # 首个释义
                 definition = ''
                 for s in d.get('senses', []):
                     if isinstance(s, dict) and s.get('glosses'):
@@ -214,10 +241,11 @@ def convert(kaikki_file, output_file):
                     'morphemes': morphemes,
                     'cognates': [],
                     'source': 'kaikki',
+                    # ↓ 无损结构：kaikki 原始嵌套字段，一行都不压平
+                    'structured': build_structured(d, etymology_text),
                 }
 
                 if word in agg:
-                    # 已有条目：合并补充（如词性不同但都有词源，保留首个，补 relations/morphemes）
                     prev = agg[word]
                     prev_rel = {(r['related_word'], r['related_language'])
                                 for r in prev['etymology']['etymology_relations']}
@@ -231,47 +259,78 @@ def convert(kaikki_file, output_file):
                         if m['form'] not in prev_forms:
                             prev['morphemes'].append(m)
                             prev_forms.add(m['form'])
+                    # 同词多词性：把后续记录的义项/形态等结构合并进来，不丢
+                    new_st = entry['structured']
+                    old_st = prev['structured']
+                    for k in STRUCTURED_LIST_KEYS:
+                        _merge_list(old_st[k], new_st[k])
+                    for k in STRUCTURED_SCALAR_KEYS:
+                        if not old_st.get(k) and new_st.get(k):
+                            old_st[k] = new_st[k]
                 else:
                     agg[word] = entry
                     stats['words'] += 1
 
                 stats['relations'] += len(etymology_relations)
                 stats['morphemes'] += len(morphemes)
+                stats['structured_records'] += 1
 
                 if line_num % 500000 == 0:
-                    print(f"  已处理 {line_num:,} 行，词条 {stats['words']:,}")
+                    print('  已处理 %s 行，词条 %s' % (
+                        format(line_num, ','), format(stats['words'], ',')))
 
             except Exception:
                 stats['errors'] += 1
                 continue
 
-    # 写出
-    os.makedirs(os.path.dirname(output_file), exist_ok=True)
+    elapsed = time.time() - start
+    print('\n' + '=' * 66)
+    print('[完成] etymology_db 提取（%s）' % ('干跑' if dry_run else '写入'))
+    print('  词条数            %s' % format(stats['words'], ','))
+    print('  词源关系数        %s' % format(stats['relations'], ','))
+    print('  词素关系数        %s' % format(stats['morphemes'], ','))
+    print('  无词源行(跳过)    %s' % format(stats['no_etymology'], ','))
+    print('  错误行            %s' % format(stats['errors'], ','))
+    print('  行数上限截断      %s' % ('是（--limit %d）' % limit if limit else '否'))
+    print('  耗时              %.1f 秒' % elapsed)
+    print('=' * 66)
+
+    if dry_run:
+        return agg
+
+    out_dir = os.path.dirname(os.path.abspath(output_file))
+    os.makedirs(out_dir, exist_ok=True)
     with open(output_file, 'w', encoding='utf-8') as f:
         for word in sorted(agg.keys()):
             f.write(json.dumps(agg[word], ensure_ascii=False) + '\n')
-
-    elapsed = time.time() - start
-    print()
-    print("=" * 60)
-    print("[完成] etymology_db 提取完成")
-    print(f"  输出文件: {output_file} ({os.path.getsize(output_file) / 1e6:.1f} MB)")
-    print(f"  词条数: {stats['words']:,}")
-    print(f"  词源关系数: {stats['relations']:,}")
-    print(f"  词素关系数: {stats['morphemes']:,}")
-    print(f"  无词源行(跳过): {stats['no_etymology']:,}")
-    print(f"  错误行: {stats['errors']:,}")
-    print(f"  耗时: {elapsed:.1f}秒")
-    print("=" * 60)
+    print('  输出文件 %s (%.1f MB)' % (
+        output_file, os.path.getsize(output_file) / 1e6))
+    return agg
 
 
 def main():
-    parser = argparse.ArgumentParser(description='从 kaikki JSONL 提取 etymology_db.jsonl')
-    parser.add_argument('--kaikki', default='data/sources/wiktionary/kaikki.org-dictionary-English.jsonl')
-    parser.add_argument('--output', default='data/sources/etymology_db.jsonl')
-    args = parser.parse_args()
-    convert(args.kaikki, args.output)
+    ap = argparse.ArgumentParser(
+        description='从 kaikki JSONL 提取 etymology_db.jsonl（结构化保留版）')
+    ap.add_argument('--kaikki', default=DEFAULT_KAIKKI,
+                    help='kaikki JSONL（默认 data/sources/kaikki.org-dictionary-English.jsonl）')
+    ap.add_argument('--output', default=DEFAULT_OUTPUT)
+    ap.add_argument('--dry-run', action='store_true', help='只统计、不写文件')
+    ap.add_argument('--limit', type=int, default=0, help='只读前 N 行（干跑用，0=全量）')
+    a = ap.parse_args()
+    convert(a.kaikki, a.output, dry_run=a.dry_run, limit=a.limit)
 
 
 if __name__ == '__main__':
     main()
+
+
+# ---------------------------------------------------------------------------
+# 改写记录（2026-11-25）
+#   1) 默认 --kaikki 去掉不存在的 `wiktionary/` 子目录
+#   2) 新增 structured：原样保留 senses / forms / sounds / descendants /
+#      translations / synonyms / antonyms / head_templates / etymology_templates /
+#      etymology_links 等嵌套字段；同词多词性时按 JSON 稳定键去重合并
+#   3) 新增 --dry-run / --limit，便于在 D 盘只跑通解析器
+#   4) 兼容字段（definition / etymology / morphemes / source）保持不变，
+#      下游 extract_from_etymology_db() 不需要改
+# ---------------------------------------------------------------------------

@@ -634,7 +634,9 @@ class KaikkiDataExtractor:
 
 def main():
     parser = argparse.ArgumentParser(description='kaikki.org 英语词典数据提取器 v1.1')
-    parser.add_argument('--input', required=True, help='输入文件（kaikki.org JSONL）')
+    parser.add_argument('--input',
+                        default='data/sources/kaikki.org-dictionary-English.jsonl',
+                        help='输入文件（kaikki.org JSONL，默认已下载的源）')
     parser.add_argument('--relations-output', required=True, help='关系数据输出文件')
     parser.add_argument('--metadata-output', required=True, help='单词元数据输出文件')
     parser.add_argument('--limit', type=int, default=None, help='处理限制（条数）')

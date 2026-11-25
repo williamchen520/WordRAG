@@ -49,6 +49,7 @@ import argparse
 import datetime
 import hashlib
 import io
+import json
 import os
 import sqlite3
 import sys
@@ -238,12 +239,44 @@ def write_db(rows, objective, out_path, stat, src_path):
     return meta
 
 
+def emit_structured(src_path, out_path):
+    """SentiWordNet 每个 synset 的 6 列结构（含 terms[] / gloss）无损写成 JSONL。"""
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    n = 0
+    with io.open(src_path, 'r', encoding='utf-8', newline='') as f, \
+            io.open(out_path, 'w', encoding='utf-8') as out:
+        for line in f:
+            if line.startswith('#') or not line.strip():
+                continue
+            parts = line.rstrip('\r\n').split('\t')
+            if len(parts) < 6 or not parts[2].strip() or not parts[3].strip():
+                continue
+            terms = []
+            for term in parts[4].split():
+                w, _, sn = term.rpartition('#')
+                terms.append({'word': w.lower(),
+                              'sense_no': int(sn) if sn.isdigit() else None,
+                              'raw': term})
+            rec = {'pos': parts[0], 'synset_offset': parts[1],
+                   'pos_score': float(parts[2]), 'neg_score': float(parts[3]),
+                   'terms': terms, 'gloss': parts[5]}
+            out.write(json.dumps(rec, ensure_ascii=False) + '\n')
+            n += 1
+    print('  结构化 sidecar → %s（%s 个 synset，terms[]/gloss 原样保留）'
+          % (out_path, format(n, ',')))
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser(description='构建极性库（V11.38）')
     ap.add_argument('--src', default=DEFAULT_SRC, help='SentiWordNet_3.0.0.txt 路径')
     ap.add_argument('--out', default=DEFAULT_OUT, help='输出库路径')
     ap.add_argument('--apply', action='store_true', help='真写库（默认干跑）')
+    ap.add_argument('--structured-out', default=None,
+                    help='把 synset 级 6 列结构无损写成 JSONL')
     a = ap.parse_args()
+    if a.structured_out:
+        emit_structured(a.src, a.structured_out)
 
     if not os.path.exists(a.src):
         raise SystemExit('缺源文件：%s\n下载命令见 docs/EXTERNAL_DATA_SOURCES.md §7' % a.src)

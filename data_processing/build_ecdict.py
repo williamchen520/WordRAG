@@ -40,6 +40,7 @@ import csv
 import datetime
 import hashlib
 import io
+import json
 import os
 import re
 import sqlite3
@@ -271,13 +272,56 @@ def write_db(entries, edges, out_path, meta):
     os.replace(tmp, out_path)
 
 
+def emit_structured(csv_path, out_path):
+    """ECDICT 13 列 + 拆分后的义项数组 + exchange 映射，无损写成 JSONL。"""
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    n = 0
+    with io.open(csv_path, 'r', encoding='utf-8', newline='') as f, \
+            io.open(out_path, 'w', encoding='utf-8') as out:
+        rd = csv.reader(f)
+        header = next(rd)
+        for row in rd:
+            if len(row) < len(header):
+                continue
+            d = dict(zip(header, row))
+
+            def split_senses(v):
+                # ECDICT 用**字面量** 反斜杠+n 分隔义项，不是真实换行
+                return [x.strip() for x in (v or '').split('\\n') if x.strip()]
+
+            exch = {}
+            for seg in (d.get('exchange') or '').split('/'):
+                if ':' in seg:
+                    k, v = seg.split(':', 1)
+                    exch.setdefault(k.strip(), []).append(v.strip())
+            rec = {
+                'columns': d,
+                'senses': {
+                    'definition': split_senses(d.get('definition')),
+                    'translation': split_senses(d.get('translation')),
+                },
+                'exchange_map': exch,
+                'has_literal_newline': ('\\n' in (d.get('definition') or '')
+                                        or '\\n' in (d.get('translation') or '')),
+            }
+            out.write(json.dumps(rec, ensure_ascii=False) + '\n')
+            n += 1
+    print('  结构化 sidecar → %s（%s 行：13 列 + 义项数组 + exchange 映射）'
+          % (out_path, format(n, ',')))
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser(description='构建 ECDICT 补充库（V11.37）')
     ap.add_argument('--apply', action='store_true', help='真写库（默认干跑）')
     ap.add_argument('--csv', default=DEFAULT_CSV,
                     help='ECDICT 导出文件（默认 data/sources/ecdict.csv）')
     ap.add_argument('--out', default=os.path.join(ROOT, 'data', 'ecdict.db'))
+    ap.add_argument('--structured-out', default=None,
+                    help='把 13 列 + 义项数组 + exchange 映射无损写成 JSONL')
     a = ap.parse_args()
+    if a.structured_out:
+        emit_structured(a.csv, a.structured_out)
 
     if not os.path.exists(a.csv):
         raise SystemExit('找不到 %s\n下载：curl -L -o data/sources/ecdict.csv '

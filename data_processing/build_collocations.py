@@ -31,6 +31,8 @@ import datetime
 import os
 import sqlite3
 import sys
+import json
+import zipfile
 from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -223,17 +225,22 @@ def collect(zip_path=None, window=WINDOW, verbose=True):
     return collect_sentences(lambda: bc.iter_sentences(zip_path), window, verbose)
 
 
-def corpora_factory(oanc_zip=None, written_only=False, brown_zip=None):
+def corpora_factory(oanc_zip=None, written_only=False, brown_zip=None,
+                    no_brown=False):
     """`[(语料名, 工厂函数)]` —— `collect_corpora` 的输入。
 
     ⚠️ 拿多个语料「拼成一个句子流」是不够的：那会让 target 资格由**合并后**的优势词性
     决定，而 Brown 与 OANC 是两套标签体系，不可直接比（见 `target_tag_of` 的注释）。
     必须分语料记账、分语料投票。
     """
-    out = [('brown', lambda: bc.iter_sentences(brown_zip))]
+    out = []
+    if not no_brown:
+        out.append(('brown', lambda: bc.iter_sentences(brown_zip)))
     if oanc_zip:
         out.append(('oanc', lambda: bc.iter_sentences_oanc(oanc_zip,
                                                            written_only=written_only)))
+    if not out:
+        raise SystemExit('至少要有一个语料：去掉 --no-brown 或指定 --oanc')
     return out
 
 
@@ -322,17 +329,23 @@ def main():
     ap.add_argument('--zip', default=None)
     ap.add_argument('--window', type=int, default=WINDOW)
     ap.add_argument('--min-count', type=int, default=MIN_COUNT)
-    ap.add_argument('--oanc', default=None,
-                    help='把 OANC（XCES zip）并进语料；不指定就只扫 Brown')
+    ap.add_argument('--oanc', default=os.path.join(ROOT, 'data', 'sources',
+                                                   'OANC-1.0.1-UTF8.zip'),
+                    help='把 OANC（XCES zip）并进语料；默认就是已下载的 OANC')
+    ap.add_argument('--no-brown', action='store_true',
+                    help='跳过 Brown（brown.zip 未下载，nltk 支链缺失时用）')
     ap.add_argument('--oanc-written-only', action='store_true',
                     help='只接 written_* 体裁（丢掉 3.2M 词口语转写）')
+    ap.add_argument('--structured-out', default=None,
+                    help='把 OANC 文档级结构（genre / 配套标注 / 缺件）写成 JSONL')
     a = ap.parse_args()
 
     corpus_meta = {}
     if a.oanc:
         miss = bc.oanc_missing(a.oanc)
         corpus_meta.update({
-            'corpora': ['brown.zip', 'OANC-1.0.1-UTF8.zip'],
+            'corpora': (['OANC-1.0.1-UTF8.zip'] if a.no_brown
+                        else ['brown.zip', 'OANC-1.0.1-UTF8.zip']),
             'oanc_documents': str(len(bc.oanc_documents(a.oanc))),
             'oanc_missing': str(len(miss)),
             'oanc_mode': 'written-only' if a.oanc_written_only else 'all',
@@ -348,9 +361,30 @@ def main():
                 print('     %s  ← 缺 %s' % (n, why))
     else:
         corpus_meta.update({'corpora': ['brown.zip'], 'tagset': 'brown'})
-    corpus_meta['corpus'] = ('brown.zip+OANC' if a.oanc else 'brown.zip')
+    corpus_meta['corpus'] = ('OANC' if a.no_brown else
+                             ('brown.zip+OANC' if a.oanc else 'brown.zip'))
 
-    factory = corpora_factory(a.oanc, a.oanc_written_only, a.zip)
+    if a.structured_out and a.oanc and os.path.exists(a.oanc):
+        with zipfile.ZipFile(a.oanc) as z:
+            names = set(z.namelist())
+        docs = bc.oanc_documents(a.oanc)
+        os.makedirs(os.path.dirname(os.path.abspath(a.structured_out)), exist_ok=True)
+        with open(a.structured_out, 'w', encoding='utf-8') as fh:
+            for txt in docs:
+                stem = txt[:-len('.txt')]
+                fh.write(json.dumps({
+                    'txt': txt,
+                    'genre': list(bc.oanc_genre_of(txt) or ()),
+                    'hepple_xml': stem + '-hepple.xml',
+                    'sentence_xml': stem + '-s.xml',
+                    'hepple_present': (stem + '-hepple.xml') in names,
+                    'sentence_present': (stem + '-s.xml') in names,
+                }, ensure_ascii=False) + '\n')
+        print('  文档级结构化 sidecar → %s（%s 篇）'
+              % (a.structured_out, format(len(docs), ',')))
+
+    factory = corpora_factory(a.oanc, a.oanc_written_only, a.zip,
+                              no_brown=a.no_brown)
     data = collect_corpora(factory, a.window)
     rows, dropped = build_rows(data, a.min_count)
 

@@ -1,0 +1,100 @@
+{
+  "lock_version": 1,
+  "generated_at": "2026-11-25T11:55:16+0800",
+  "note": "数据不入库，指纹入库。重建时用 --check 校验磁盘文件与本锁一致。含 9 个下载源 + 2 个 tracked 规则 JSON（建库必带，别只搬 data/sources/）。",
+  "manifest": "architecture/sources.json",
+  "files": {
+    "cmudict": {
+      "path": "data/sources/cmudict.dict",
+      "bytes": 3618488,
+      "sha256": "81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22",
+      "fetched_at": "2026-11-25T11:55:12+0800",
+      "source_url": "https://raw.githubusercontent.com/cmusphinx/cmudict/master/cmudict.dict",
+      "version": null
+    },
+    "ecdict": {
+      "path": "data/sources/ecdict.csv",
+      "bytes": 66009548,
+      "sha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+      "fetched_at": "2026-11-25T11:55:12+0800",
+      "source_url": "https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv",
+      "version": null
+    },
+    "kaikki_wiktionary": {
+      "path": "data/sources/kaikki.org-dictionary-English.jsonl",
+      "bytes": 3431211190,
+      "sha256": "ce2b80e5ad1132f14cedd2f531a606e1f0c6aeab422d50515e88db13a16a59a7",
+      "fetched_at": "2026-11-25T11:55:16+0800",
+      "source_url": "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl",
+      "version": "dump 2026-10-30 23:08:49 GMT (Last-Modified)"
+    },
+    "masc_3_0_0": {
+      "path": "data/sources/MASC-3.0.0.zip",
+      "bytes": 36358521,
+      "sha256": "0b300d96016233c7c79b43559b477a6bb0ed16bb416d5c517eccb108a6228493",
+      "fetched_at": "2026-11-25T11:55:16+0800",
+      "source_url": "https://github.com/nancyide/anc-website/releases/download/datasets-2026-09-25/MASC-3.0.0.zip",
+      "version": "3.0.0"
+    },
+    "oanc_1_0_1": {
+      "path": "data/sources/OANC-1.0.1-UTF8.zip",
+      "bytes": 334161342,
+      "sha256": "1a5c37b0227c176d2c5a00f23721e70e7489782e31ba14e58e47f56eff04d24f",
+      "fetched_at": "2026-11-25T11:55:16+0800",
+      "source_url": "https://www.anc.org/OANC/OANC-1.0.1-UTF8.zip",
+      "version": "1.0.1"
+    },
+    "oewn_2025": {
+      "path": "data/sources/english-wordnet-2025.zip",
+      "bytes": 9618697,
+      "sha256": "73355e48f8117a24ca9ebc23ed75b35434e6cd21cc9dd3984e80aff5a5f63636",
+      "fetched_at": "2026-11-25T11:55:16+0800",
+      "source_url": "https://github.com/globalwordnet/english-wordnet/releases/download/2025-edition/english-wordnet-2025.zip",
+      "version": "2025-edition"
+    },
+    "rule__morpheme_variant_rules": {
+      "path": "rules/morpheme_variant_rules.json",
+      "bytes": 15652,
+      "sha256": "9a44170067a2c9305003778546439dfb6655611a2c97049d69868a8ec96c96e9",
+      "fetched_at": null,
+      "source_url": null,
+      "version": "v2.0",
+      "kind": "tracked-in-git",
+      "note": "规则 JSON，随代码入库；建库必带，不下载。"
+    },
+    "rule__unbreakable_words": {
+      "path": "rules/unbreakable_words.json",
+      "bytes": 3472,
+      "sha256": "01ad3f39eb5946a944435833c21b3c1deb1d89384544e1e3c9592a9044511c76",
+      "fetched_at": null,
+      "source_url": null,
+      "version": "v1.0",
+      "kind": "tracked-in-git",
+      "note": "规则 JSON，随代码入库；建库必带，不下载。"
+    },
+    "sentiwordnet_3": {
+      "path": "data/sources/SentiWordNet_3.0.0.txt",
+      "bytes": 13590743,
+      "sha256": "4fc9b253a45a691f3264d6a5063861a6dfa82dc8c2f254802334650b7728762e",
+      "fetched_at": "2026-11-25T11:55:16+0800",
+      "source_url": "https://raw.githubusercontent.com/aesuli/SentiWordNet/master/data/SentiWordNet_3.0.0.txt",
+      "version": "3.0.0"
+    },
+    "unimorph_eng": {
+      "path": "data/sources/unimorph-eng.tsv",
+      "bytes": 18022905,
+      "sha256": "20a191cefdc7cad6fa74b00f49d6f658684f17b14541aae372e5a3d5a8c15c67",
+      "fetched_at": "2026-11-25T11:55:16+0800",
+      "source_url": "https://raw.githubusercontent.com/unimorph/eng/master/eng",
+      "version": null
+    },
+    "wordfreq": {
+      "path": "data/sources/wheels/wordfreq-3.1.1-py3-none-any.whl",
+      "bytes": 56834549,
+      "sha256": "4b1c6ecffc6198be3396d5cf871c4423ca71c907c231348d352dd54d62b97473",
+      "fetched_at": "2026-11-25T11:55:16+0800",
+      "source_url": "pip install wordfreq==3.1.1",
+      "version": "3.1.1"
+    }
+  }
+}

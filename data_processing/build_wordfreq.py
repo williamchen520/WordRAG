@@ -45,6 +45,7 @@ wordfreq 不是项目依赖（只在**建库时**需要）：`pip install --targ
 """
 import argparse
 import datetime
+import json
 import os
 import re
 import sqlite3
@@ -84,17 +85,77 @@ def band_of(zipf):
     return BANDS[-1][1]
 
 
-def load_wordfreq(pkg_path=None):
-    """把临时安装目录塞进 sys.path 再导入 —— wordfreq 不是项目依赖。"""
+DEFAULT_WHEEL = os.path.join(ROOT, 'data', 'sources', 'wheels',
+                             'wordfreq-3.1.1-py3-none-any.whl')
+
+
+class WheelWordfreq:
+    """直接读 wheel 内的 cBpack（不安装、不解压、不依赖 wordfreq 包）。
+
+    cBpack = gzip(msgpack(list))：obj[0] 是 header，obj[1:] 是词桶；
+    桶下标 i 对应 centibel = -i，zipf = (900 + cB) / 100 = 9 - i/100。
+    每个桶内的词按字母序排 —— iter_wordlist 正是按桶顺序 chain 起来的。
+    """
+
+    def __init__(self, wheel_path, lang='en'):
+        import gzip
+        import zipfile
+        import msgpack
+        self.wheel = wheel_path
+        self.lang = lang
+        self.version = '?'
+        self._words = []
+        self._bucket_of = {}
+        if not os.path.exists(wheel_path):
+            raise SystemExit('找不到 wordfreq wheel：%s' % wheel_path)
+        with zipfile.ZipFile(wheel_path) as z:
+            for n in z.namelist():
+                if n.endswith('METADATA'):
+                    for line in z.read(n).decode('utf-8', 'replace').splitlines():
+                        if line.startswith('Version: '):
+                            self.version = line.split(': ', 1)[1].strip()
+                    break
+            name = 'wordfreq/data/large_%s.msgpack.gz' % lang
+            obj = msgpack.unpackb(gzip.decompress(z.read(name)), raw=False)
+        header = obj[0]
+        if not (isinstance(header, dict) and header.get('format') == 'cB'
+                and header.get('version') == 1):
+            raise SystemExit('不是 cBpack v1：%s' % name)
+        for index, bucket in enumerate(obj[1:]):
+            cb = -index
+            zipf = round((cb + 900) / 100.0, 2)
+            for w in bucket:
+                self._bucket_of[w] = (index, cb, zipf)
+                self._words.append(w)
+
+    def iter_wordlist(self, lang):
+        return iter(self._words)
+
+    def zipf_frequency(self, word, lang):
+        # 只认「本身就是词表项」的词：不在词表里返回 0，绝不靠分词拼一个值。
+        hit = self._bucket_of.get(word)
+        return hit[2] if hit else 0.0
+
+    def structured_rows(self):
+        for w, (index, cb, zipf) in self._bucket_of.items():
+            yield {'word': w, 'bucket': index, 'centibel': cb,
+                   'freq': 10 ** (cb / 100.0), 'zipf': zipf,
+                   'source': 'large_%s.msgpack.gz' % self.lang}
+
+
+def load_wordfreq(pkg_path=None, wheel=None):
+    """默认直读已下载的 wheel；--wordfreq-path 保留旧版 pip --target 兼容。"""
+    if wheel:
+        return WheelWordfreq(wheel)
     if pkg_path:
         sys.path.insert(0, os.path.abspath(pkg_path))
     try:
         import wordfreq
     except ImportError:
         raise SystemExit(
-            '导入 wordfreq 失败。它只在**建库时**需要：\n'
-            '  pip install --target /tmp/wf wordfreq==3.1.1\n'
-            '  python data_processing/build_wordfreq.py --wordfreq-path /tmp/wf --apply')
+            '导入 wordfreq 失败。新版默认直读 wheel（不安装、不解压）：\n'
+            '  python data_processing/build_wordfreq.py --wheel data/sources/wheels/wordfreq-3.1.1-py3-none-any.whl\n'
+            '旧版 --wordfreq-path 仍可用（pip install --target /tmp/wf wordfreq==3.1.1）。')
     return wordfreq
 
 
@@ -199,19 +260,35 @@ def main():
     ap = argparse.ArgumentParser(description='构建当代词频库（V11.39，wordfreq）')
     ap.add_argument('--apply', action='store_true', help='真写库（默认干跑）')
     ap.add_argument('--wordfreq-path', default=None,
-                    help='pip --target 装出来的目录（未装进环境时才需要）')
+                    help='旧版兼容：pip --target 装出来的目录')
+    ap.add_argument('--wheel', default=DEFAULT_WHEEL,
+                    help='wordfreq wheel（默认直读 data/sources/wheels/*.whl，不解压）')
+    ap.add_argument('--structured-out', default=None,
+                    help='把完整的 词形→cB/zipf/freq 无损写成 JSONL')
     ap.add_argument('--out', default=DEFAULT_OUT)
     a = ap.parse_args()
 
-    wf = load_wordfreq(a.wordfreq_path)
+    wf = load_wordfreq(a.wordfreq_path, wheel=a.wheel)
     try:
         from importlib.metadata import version as _v
         version = _v('wordfreq')
     except Exception:
-        version = getattr(wf, '__version__', '?')
+        version = getattr(wf, 'version', '?')
+    if version == '?':
+        version = getattr(wf, 'version', '?')
 
     print('wordfreq 版本 %s' % version)
     rows, stat = collect(wf)
+
+    if a.structured_out and hasattr(wf, 'structured_rows'):
+        os.makedirs(os.path.dirname(os.path.abspath(a.structured_out)), exist_ok=True)
+        n = 0
+        with open(a.structured_out, 'w', encoding='utf-8') as fh:
+            for rec in wf.structured_rows():
+                fh.write(json.dumps(rec, ensure_ascii=False) + '\n')
+                n += 1
+        print('结构化 sidecar → %s（%s 条 词形→cB/zipf/freq）'
+              % (a.structured_out, format(n, ',')))
 
     print('\n【词表】总数 %s' % format(stat['list_total'], ','))
     print('  入册（纯 [a-z]+）%s = %.2f%%'

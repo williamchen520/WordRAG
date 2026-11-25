@@ -38,6 +38,7 @@
 """
 
 import json
+import os
 import re
 from typing import List, Dict, Any, Optional, Tuple
 
@@ -566,9 +567,10 @@ class SemanticRouter:
 
 # ============ 快速测试 ============
 if __name__ == '__main__':
-    router = SemanticRouter(
-        '/home/user/.doubao/agent_mode/workspace/.sessions/38439288870088706/agents/m_0cwEVtH20Qp/morpheme/morpheme_variant_rules.json'
-    )
+    # 规则表在仓库里只有一份（rules/），不要写死别的机器的绝对路径。
+    _rules_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               'rules', 'morpheme_variant_rules.json')
+    router = SemanticRouter(_rules_path)
 
     test_cases = [
         # (词素, 词干词性, 期望语义)

@@ -50,8 +50,10 @@ import hashlib
 import json
 import os
 import re
+import contextlib
 import sqlite3
 import sys
+import zipfile
 from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -130,7 +132,17 @@ def parse_gloss(gloss):
     return '; '.join(defn), ex
 
 
-def read_data_file(path, pos):
+def _iter_lines(source):
+    """source 可以是文件路径，也可以是 (ZipFile, 成员名) —— OEWN 不解压直读。"""
+    if isinstance(source, tuple):
+        zf, name = source
+        with zf.open(name) as fh:
+            return fh.read().decode('utf-8', 'replace').splitlines()
+    with open(source, 'r', encoding='utf-8', errors='replace') as fh:
+        return fh.read().splitlines()
+
+
+def read_data_file(source, pos):
     """解析一个 `data.<pos>`。返回 (synsets, stat)。
 
     行格式（WNDB）：
@@ -141,9 +153,7 @@ def read_data_file(path, pos):
     这两个单位不一样，混了就会把 10 个词的 synset 读成 2 个（`0a` 当十进制解析会抛错）。
     """
     synsets, st = [], Counter()
-    if not os.path.exists(path):
-        raise SystemExit('缺文件：%s（这不像 WNDB 包）' % path)
-    with open(path, 'r', encoding='utf-8', errors='replace') as f:
+    with contextlib.nullcontext(_iter_lines(source)) as f:
         for line in f:
             if not line[:1].isdigit():
                 st['skipped_header'] += 1
@@ -188,7 +198,7 @@ def read_data_file(path, pos):
     return synsets, st
 
 
-def read_sense_index(path):
+def read_sense_index(source):
     """`index.sense` → [{sense_key, off, sense_no, tag_cnt}]
 
     行格式：`sense_key  synset_offset  sense_number  tag_cnt`
@@ -196,10 +206,7 @@ def read_sense_index(path):
     ⚠ lemma 里的撇号被转义成 `-apos-`、空格是 `_`。
     """
     rows, st = [], Counter()
-    if not os.path.exists(path):
-        raise SystemExit('缺文件：%s（这是 OEWN 2025 的新增索引，'
-                         'PWN 3.0 没有它）' % path)
-    with open(path, 'r', encoding='utf-8', errors='replace') as f:
+    with contextlib.nullcontext(_iter_lines(source)) as f:
         for line in f:
             t = line.split()
             if len(t) < 4:
@@ -246,18 +253,27 @@ def unescape_sense_lemma(lemma):
     return lemma.replace('--', '-')
 
 
-def _digests(d):
-    """源文件 sha256（只记本脚本真正读的那几个）。"""
+def _digests(d, zf=None):
+    """源文件 sha256（只记本脚本真正读的那几个）。ZIP 直读条目，不解压。"""
     out = {}
     for fn in ('data.noun', 'data.verb', 'data.adj', 'data.adv', 'index.sense'):
-        p = os.path.join(d, fn)
-        if not os.path.exists(p):
-            out[fn] = None
-            continue
         h = hashlib.sha256()
-        with open(p, 'rb') as f:
-            for chunk in iter(lambda: f.read(1 << 20), b''):
-                h.update(chunk)
+        if zf is not None:
+            name = 'oewn2025/' + fn
+            if name not in zf.namelist():
+                out[fn] = None
+                continue
+            with zf.open(name) as f:
+                for chunk in iter(lambda: f.read(1 << 20), b''):
+                    h.update(chunk)
+        else:
+            p = os.path.join(d, fn)
+            if not os.path.exists(p):
+                out[fn] = None
+                continue
+            with open(p, 'rb') as f:
+                for chunk in iter(lambda: f.read(1 << 20), b''):
+                    h.update(chunk)
         out[fn] = h.hexdigest()
     return out
 
@@ -361,17 +377,33 @@ def build(rows_out, out_path, version):
 
 def main():
     ap = argparse.ArgumentParser(description='OEWN 2025 → data/oewn.db')
-    ap.add_argument('--oewn', default=os.path.join(ROOT, 'data', 'sources', 'oewn2025'),
-                    help='解压后的 oewn2025 目录（含 data.noun / index.sense）')
+    ap.add_argument('--oewn', default=os.path.join(ROOT, 'data', 'sources',
+                                                   'english-wordnet-2025.zip'),
+                    help='OEWN 2025 ZIP（默认直读压缩包，不解压）；也兼容旧版解压目录')
     ap.add_argument('--out', default=DEFAULT_OUT)
     ap.add_argument('--apply', action='store_true', help='真正写库（默认干跑只报数）')
     ap.add_argument('--version', default='2025')
+    ap.add_argument('--structured-out', default=None,
+                    help='把解析出的 synset（words/ptrs/gloss）无损写成 JSONL')
     a = ap.parse_args()
 
     d = a.oewn
-    if not os.path.isdir(d):
-        raise SystemExit('找不到 OEWN 目录：%s\n'
-                         '下载：curl -L -o oewn.zip %s' % (d, SOURCE_URL))
+    zf = None
+    if os.path.isdir(d):
+        def src_of(fn):
+            return os.path.join(d, fn)
+    elif zipfile.is_zipfile(d):
+        zf = zipfile.ZipFile(d)
+        names = set(zf.namelist())
+
+        def src_of(fn):
+            name = 'oewn2025/' + fn
+            if name not in names:
+                raise SystemExit('ZIP 里缺条目：%s' % name)
+            return (zf, name)
+    else:
+        raise SystemExit('找不到 OEWN 源：%s\n'
+                         '下载：curl -L -o english-wordnet-2025.zip %s' % (d, SOURCE_URL))
 
     print('=' * 78)
     print('OEWN 2025 → %s' % a.out)
@@ -380,7 +412,7 @@ def main():
     # ---------- §1 解析 data.* ----------
     synsets, st = [], Counter()
     for fn, pos in DATA_FILES:
-        s, x = read_data_file(os.path.join(d, fn), pos)
+        s, x = read_data_file(src_of(fn), pos)
         print('  %-11s synset %8s' % (fn, format(len(s), ',')))
         synsets.extend(s)
         st.update(x)
@@ -388,6 +420,14 @@ def main():
     by_key = {(s['pos'], s['off']): s for s in synsets}
     if len(by_key) != len(synsets):
         raise SystemExit('(pos, offset) 不唯一：%d vs %d' % (len(by_key), len(synsets)))
+
+    if a.structured_out:
+        os.makedirs(os.path.dirname(os.path.abspath(a.structured_out)), exist_ok=True)
+        with open(a.structured_out, 'w', encoding='utf-8') as fh:
+            for s in synsets:
+                fh.write(json.dumps(s, ensure_ascii=False) + '\n')
+        print('  结构化 sidecar → %s（%s 条 synset，words/ptrs/gloss 原样保留）'
+              % (a.structured_out, format(len(synsets), ',')))
 
     print('  synset 合计 %s ；指针 %s ；lemma %s' % (
         format(st['synsets'], ','), format(st['ptrs'], ','), format(st['lemmas'], ',')))
@@ -444,7 +484,7 @@ def main():
         format(gloss_st['examples'], ',')))
 
     # ---------- §4 义项（index.sense） ----------
-    senses, sense_st = read_sense_index(os.path.join(d, 'index.sense'))
+    senses, sense_st = read_sense_index(src_of('index.sense'))
     print('  index.sense 行数 %s ；坏行 %s' % (
         format(sense_st['rows'], ','), format(sense_st['bad'] + sense_st['bad_int'], ',')))
 
@@ -597,7 +637,7 @@ def main():
         'built': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
         # 源文件指纹：换包 / 换 release 时守卫能立刻发现（下载的 9,618,697 B
         # 与调研文档记的 9,616,299 B 差 2,398 B —— release 附件重打过，要可追溯）
-        'source_sha256': json.dumps(_digests(d), sort_keys=True),
+        'source_sha256': json.dumps(_digests(d, zf), sort_keys=True),
         'pos_map': json.dumps(POS_MAP, sort_keys=True),
         # key 必须是**入库的 kind 值**（topic/region/usage），不是 WNDB 的指针符号
         # （`;c`/`;r`/`;u`）—— 查询层直接用 `synset_domain.kind` 去查这张表，

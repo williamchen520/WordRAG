@@ -43,6 +43,7 @@ import argparse
 import datetime
 import hashlib
 import io
+import json
 import os
 import re
 import sqlite3
@@ -179,13 +180,46 @@ def write_db(rows, out_path, meta):
     os.replace(tmp, out_path)
 
 
+def emit_structured(dict_path, out_path):
+    """CMUdict 每行的词形 / 变体号 / 音素 token 数组，无损写成 JSONL。"""
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    n = 0
+    with io.open(dict_path, 'r', encoding='utf-8', newline='') as f, \
+            io.open(out_path, 'w', encoding='utf-8') as out:
+        for line in f:
+            s = line.strip()
+            if not s:
+                continue
+            commented = '#' in s
+            if commented:
+                s = s.split('#', 1)[0].strip()
+            parts = s.split()
+            if len(parts) < 2:
+                continue
+            raw_word, tokens = parts[0], parts[1:]
+            m = _VARIANT.match(raw_word)
+            word, variant = ((m.group(1), int(m.group(2)) - 1) if m
+                             else (raw_word, 0))
+            rec = {'word': word, 'variant': variant, 'phonemes': tokens,
+                   'arpabet': ' '.join(tokens), 'had_inline_comment': commented}
+            out.write(json.dumps(rec, ensure_ascii=False) + '\n')
+            n += 1
+    print('  结构化 sidecar → %s（%s 行，音素数组 + 变体号）'
+          % (out_path, format(n, ',')))
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser(description='构建 CMUdict 美式读音库（V11.41）')
     ap.add_argument('--apply', action='store_true', help='真写库（默认干跑）')
     ap.add_argument('--dict', default=DEFAULT_DICT,
                     help='cmudict.dict 路径（默认 data/sources/cmudict.dict）')
     ap.add_argument('--out', default=os.path.join(ROOT, 'data', 'cmudict.db'))
+    ap.add_argument('--structured-out', default=None,
+                    help='把词形 / 变体号 / 音素数组无损写成 JSONL')
     a = ap.parse_args()
+    if a.structured_out:
+        emit_structured(a.dict, a.structured_out)
 
     if not os.path.exists(a.dict):
         raise SystemExit('找不到 %s\n下载：curl -L -o data/sources/cmudict.dict '

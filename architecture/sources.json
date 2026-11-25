@@ -57,12 +57,12 @@
     "ecdict": {
       "url": "https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv",
       "license": "MIT",
-      "expected_bytes": 65933428,
-      "version_pinned": false,
+      "expected_bytes": 66009548,
+      "version_pinned": true,
       "feeds": [
         "ecdict.db"
       ],
-      "note": "文档记 65,933,428 B；2026-11-25 实测 66,009,548 B（+76,120）→ master 已变动，770,611 行不再是保证值",
+      "note": "2026-11-25 实测 66,009,548 B（旧文档 65,933,428 B 已作废）。770,612 行含表头 = 770,611 数据行；13 列。sha256 见 sources.lock.json。",
       "fetch": {
         "kind": "http",
         "filename": "ecdict.csv"
@@ -73,9 +73,10 @@
       "license": "CC BY-SA 3.0 (Wiktionary)",
       "expected_bytes": 3431211190,
       "expected_records": {
-        "lines": 1492836,
+        "lines": 1499161,
         "senses": 1787236,
-        "approx_bytes": 3300000000
+        "approx_bytes": 3300000000,
+        "_note": "lines 已按 2026-11-25 实测 1,499,161 行回填（全部 JSON 可解析、末字节 0x0A）；senses 仍是旧归档值，未在新 dump 上复算，仅供量级参考"
       },
       "version_pinned": true,
       "feeds": [
@@ -90,7 +91,7 @@
       }
     },
     "masc_3_0_0": {
-      "url": "https://www.anc.org/MASC/MASC-3.0.0.zip",
+      "url": "https://github.com/nancyide/anc-website/releases/download/datasets-2026-09-25/MASC-3.0.0.zip",
       "license": "CC BY 3.0 US",
       "expected_bytes": 36358521,
       "version_pinned": true,
@@ -179,17 +180,18 @@
     "wordfreq": {
       "url": "pip install wordfreq==3.1.1",
       "license": "Apache-2.0 (code) / CC BY-SA (data)",
-      "expected_bytes": 113681111,
+      "expected_bytes": 56834549,
       "version_pinned": true,
       "version": "3.1.1",
       "feeds": [
         "wordfreq.db"
       ],
-      "note": "版本必须钉在 3.1.1，else 词表规模变化会直接改变 289,023 词形",
+      "note": "版本必须钉在 3.1.1，else 词表规模变化会直接改变 289,023 词形。旧值 113,681,111 是 wheel + sdist 之和；--only-binary=:all: 只会拿到 wheel，实测 56,834,549 B。wheel 内 80 个条目，含 wordfreq/data/*.msgpack.gz 全套语种数据。",
       "fetch": {
         "kind": "pip",
         "package": "wordfreq",
-        "version": "3.1.1"
+        "version": "3.1.1",
+        "filename": "wordfreq-3.1.1-py3-none-any.whl"
       }
     },
     "wordnet_relations": {
@@ -269,5 +271,39 @@
       "_note": "统一索引的另一条路，文档未记录行数"
     }
   },
-  "expected_total_bytes": 4026196425
+  "rule_resources": [
+    {
+      "id": "morpheme_variant_rules",
+      "path": "rules/morpheme_variant_rules.json",
+      "bytes": 15652,
+      "sha256": "9a44170067a2c9305003778546439dfb6655611a2c97049d69868a8ec96c96e9",
+      "version": "v2.0",
+      "groups": 25,
+      "slots": 78,
+      "variant_forms": 103,
+      "kind": "tracked-in-git",
+      "consumers": [
+        "morpheme_processing/morpheme_annotator.py",
+        "web_service/ai_helper.py",
+        "web_service/server_main.py"
+      ],
+      "note": "建库必带输入，不是 data/sources/ 里的下载件。V11.15 曾漏配 rules/ 候选路径，导致 78 条形态规则一直加载不到（启动日志『分类槽规则: 未找到』）；V11.77 把候选收成两条资源根路径。D 盘重建时只搬 data/sources/ 会把它落下，故同时写入 sources.lock.json 由 --check 校验。"
+    },
+    {
+      "id": "unbreakable_words",
+      "path": "rules/unbreakable_words.json",
+      "bytes": 3472,
+      "sha256": "01ad3f39eb5946a944435833c21b3c1deb1d89384544e1e3c9592a9044511c76",
+      "version": "v1.0",
+      "words": 20,
+      "kind": "tracked-in-git",
+      "consumers": [
+        "morpheme_processing/morpheme_annotator.py",
+        "morpheme_processing/morpheme_extractor.py"
+      ],
+      "note": "不可拆词黑名单，与变体表成对使用；缺它会产生语义污染。由 MorphemeExtractor 经 --unbreakable-words 载入。"
+    }
+  ],
+  "expected_total_bytes": 3969425983,
+  "_expected_total_note": "2026-11-25 实测九个落盘文件之和（3,969,425,983 B ≈ 3.70 GB），不含 SHA256SUMS（5,007 B），也不含 nltk / morphelex 这两条没有 HTTP 落盘文件的支链。rule_resources 里两份规则 JSON 是仓库内 tracked 资源，不计入下载总量，但一并写入 sources.lock.json 供 --check 校验。旧值 4,026,196,425 因 ECDICT 与 wordfreq 的字节数记错而作废。"
 }
