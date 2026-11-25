@@ -30,6 +30,8 @@ FAMILY_DB_PATH / AI_HELPER / AI_CONFIG / AI_CONFIG_PATH）。P1 把它们搬进
 | SO-06 | `app_state.py` 不 import 任何项目模块 | 又造出一个环 |
 | SO-07 | 指纹基线必须覆盖 `web_api.py::main` | 用"跳过重名"把最该盯的函数放走 |
 | SO-08 | `set_*()` 必须落在存在的对象上（实例 vs 模块别搞混） | 把实例 setter 写成模块函数（真踩过，冒烟看不见，跑 `main()` 才炸） |
+| SO-09 | 转发名不许被任何函数 `global` 写 | 函数内 global 赋值绕过 `__setattr__` → 开关写进副本，**静默失效且冒烟看不出** |
+| SO-10 | 转发名不许有本地副本，写要落到属主模块、回读一致 | import 一份字符串进来当缓存（两个真相，没有守卫能看出分叉） |
 
 `--boot` 是另一种判据：**真跑一遍 `main()`**（不监听端口），验 8 个写点都接上了。
 接口冒烟永远看不见启动装配，而那正是 P1 改的地方。
@@ -232,6 +234,70 @@ def check_baseline_covers_main(data):
     return []
 
 
+def _switch_names(src):
+    """从源码里读 `_SWITCH_ALIASES` 的键（不导入模块也能知道名字）。"""
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name) and tgt.id == '_SWITCH_ALIASES':
+                    if isinstance(node.value, ast.Dict):
+                        return {k.value for k in node.value.keys
+                                if isinstance(k, ast.Constant)}
+    return set()
+
+
+def check_no_global_forwarded(src, names):
+    """SO-09：转发名（住在本模块之外的名字）不许被本模块的函数用 `global` 写。
+
+    为什么这条必须单独存在：`global X` + `X = v` **直接写模块 `__dict__`**，模块类的
+    `__setattr__` 根本不会被调用。P3 把 `WARM_TRANSLATE` 的唯一存储搬到 `warmup.py`
+    时正踩在这上面 —— `main()` 里那句 `global WARM_TRANSLATE` 不改的话，
+    `--warm-translate off` 会写进 web_api 的副本，而 `warmup.start_warmup()` 读的是
+    自己那份 'on'。后果不是报错，是**开关静默失效**；冒烟也测不出来，因为默认值就是 on。
+    所以这条按源码文本判，不靠运行期读数。
+    """
+    bad = []
+    for node in ast.parse(src).body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for sub in ast.walk(node):
+            if not isinstance(sub, ast.Global):
+                continue
+            for n in sub.names:
+                if n in names:
+                    bad.append('SO-09 第 %d 行 `global %s` —— 函数内 global 赋值绕过 '
+                               '__setattr__，会写进本模块副本而不是属主模块' % (sub.lineno, n))
+    return bad
+
+
+def check_forward_roundtrip(read, write, mapping, exports, modules):
+    """SO-10：转发名的读/写都要落在属主模块上，且本模块不许留副本。"""
+    problems = []
+    for name, target in mapping.items():
+        mod_name, attr = target
+        mod = modules.get(mod_name)
+        if mod is None:
+            problems.append('SO-10 转发目标模块 %s 不存在' % mod_name)
+            continue
+        if not hasattr(mod, attr):
+            problems.append('SO-10 %s.%s 不存在（映射写错或那边改名了）' % (mod_name, attr))
+            continue
+        if name in exports:
+            problems.append('SO-10 `%s` 在 web_api 命名空间里有本地副本 —— 两个真相' % name)
+        old = getattr(mod, attr)
+        sentinel = '__probe_%s__' % name
+        try:
+            write(name, sentinel)
+            if getattr(mod, attr) != sentinel:
+                problems.append('SO-10 写 `web_api.%s` 没落到 %s.%s（旧写法成了死赋值）'
+                                % (name, mod_name, attr))
+            elif read(name) != sentinel:
+                problems.append('SO-10 写 `web_api.%s` 后读回来不是刚写的值' % name)
+        finally:
+            setattr(mod, attr, old)
+    return problems
+
+
 # ── 真实输入下的运行 ─────────────────────────────────────────────────────
 
 def static_checks():
@@ -244,6 +310,7 @@ def static_checks():
     # app_state 只依赖标准库，静态阶段可以直接导入它来核对 setter 名字
     import app_state as _as
     problems += check_setters_exist(_read(WEB_API), _as)
+    problems += check_no_global_forwarded(_read(WEB_API), _switch_names(_read(WEB_API)))
     return problems
 
 
@@ -259,6 +326,10 @@ def runtime_checks():
     problems += probe_roundtrip(lambda n: getattr(web_api, n),
                                 lambda n, v: setattr(web_api, n, v),
                                 mapping, app_state.state)
+    problems += check_forward_roundtrip(lambda n: getattr(web_api, n),
+                                        lambda n, v: setattr(web_api, n, v),
+                                        getattr(web_api, '_SWITCH_ALIASES', {}) or {},
+                                        vars(web_api), dict(sys.modules))
     return problems
 
 
@@ -358,6 +429,42 @@ def selftest():
     expect('setter 正确',
            check_setters_exist('def f():\n    state.set_main_db(1)\n', _as), want_red=False)
 
+    # SO-09
+    expect('用 global 写转发名',
+           check_no_global_forwarded('def f():\n    global WARM_TRANSLATE\n'
+                                     '    WARM_TRANSLATE = "off"\n', {'WARM_TRANSLATE'}),
+           tag='SO-09')
+    expect('只读不写转发名（合法）',
+           check_no_global_forwarded('def f():\n    return WARM_TRANSLATE\n',
+                                     {'WARM_TRANSLATE'}), want_red=False)
+
+    # SO-10
+    owner = types.ModuleType('probe_owner')
+    owner.SW = 'on'
+    mods = dict(sys.modules)
+    mods['probe_owner'] = owner
+    fwd = {'SW': ('probe_owner', 'SW')}
+
+    def _w_ok(name, value):
+        setattr(owner, name, value)
+
+    local = {}
+
+    def _w_local(name, value):          # 只写本地副本，属主模块没动
+        local[name] = value
+
+    expect('转发正确',
+           check_forward_roundtrip(lambda n: getattr(owner, n), _w_ok, fwd, {}, mods),
+           want_red=False)
+    expect('只写本地副本',
+           check_forward_roundtrip(lambda n: local[n], _w_local, fwd, {}, mods), tag='SO-10')
+    expect('命名空间里留了副本',
+           check_forward_roundtrip(lambda n: getattr(owner, n), _w_ok, fwd, {'SW': 'on'}, mods),
+           tag='SO-10')
+    expect('转发目标不存在',
+           check_forward_roundtrip(lambda n: None, _w_ok, {'SW': ('nope', 'SW')}, {}, mods),
+           tag='SO-10')
+
     # SO-07
     expect('基线缺 main', check_baseline_covers_main(
         {'functions': [{'name': '_ai_model'}]}), tag='SO-07')
@@ -368,11 +475,17 @@ def selftest():
 
 
 def boot_check(data_dir):
-    """真跑一遍 `main()` 的启动装配（不发请求、不监听端口）。
+    """真跑 `main()` 的启动装配（不发请求、不监听端口）。跑两遍。
 
-    为什么要这一步：8 处写点全在 `main()` 里，而夹具冒烟只打接口、从不走启动。
+    为什么必须跑真的：8 处写点全在 `main()` 里，而夹具冒烟只打接口、从不走启动。
     P1 改的正是这些写点 —— 只靠静态检查，把 `set_ai_config` 写成模块级函数
     也查不出来（真实踩过）。
+
+    第二遍专为 P3 加：`--warm-translate off`，**且不 patch `start_warmup`**。
+    原因是 P3 把 `WARM_TRANSLATE` 的唯一存储搬到 `warmup.py`，而 `main()` 里原来是
+    `global WARM_TRANSLATE`（绕过 `__setattr__`）。这一遍要是开关没真传过去，
+    `warmup` 会看到 'on'，日志打「已启用」而不是「已关闭」—— 静态检查看不出来，
+    第一遍也不看（第一遍 patch 掉了 start_warmup）。
     """
     import tempfile
 
@@ -380,20 +493,59 @@ def boot_check(data_dir):
     if not os.path.isfile(db):
         return ['BOOT 找不到夹具主库 %s（先跑 tests/make_fixture_db.py）' % db]
 
+    problems = []
+    for extra, patch_warmup in ((['--ai', 'off'], True),
+                                (['--ai', 'off', '--warm-translate', 'off'], False)):
+        ok, detail = _run_main_once(db, data_dir, extra, patch_warmup, tempfile)
+        if not ok:
+            problems.append(detail)
+            continue
+        snap, warm = detail
+        for field in ('db_path', 'user_db_path', 'family_db_path',
+                      'ai_config', 'ai_config_path'):
+            if not snap[field]:
+                problems.append('BOOT%s 启动后 %s 仍是空 —— 那个 set_*() 没接上'
+                                % ('' if patch_warmup else '[off]', field))
+        if not snap['ai_helper']:
+            problems.append('BOOT%s 启动后 ai_helper 仍是空'
+                            '（--ai off 只是模式，实例要建）' % ('' if patch_warmup else '[off]'))
+        # 第二遍的核心判据：开关真的进了 warmup.py
+        if not patch_warmup:
+            import warmup
+            if warmup.WARM_TRANSLATE != 'off':
+                problems.append('BOOT[off] `--warm-translate off` 没到 warmup.py'
+                                '（warmup.WARM_TRANSLATE=%r）—— 开关写进了副本'
+                                % warmup.WARM_TRANSLATE)
+            if warm['switch'] != 'off' or warm['state'] != 'off':
+                problems.append('BOOT[off] 预热状态机没按 off 落定（switch=%r / state=%r）'
+                                % (warm['switch'], warm['state']))
+    return problems
+
+
+def _run_main_once(db, data_dir, extra, patch_warmup, tempfile):
+    """跑一次 main()。→ (成功?, snapshot+warmup 快照 | 错误说明)。"""
     old_argv = sys.argv
     old_env = {k: os.environ.get(k) for k in ('ETYMOLOGY_DATA_DIR', 'ETYMOLOGY_USER_DIR')}
     os.environ['ETYMOLOGY_DATA_DIR'] = os.path.abspath(data_dir)
     os.environ['ETYMOLOGY_USER_DIR'] = tempfile.mkdtemp(prefix='state_boot_')
-    sys.argv = ['web_api.py', '--db', db, '--port', '5199', '--ai', 'off']
+    sys.argv = ['web_api.py', '--db', db, '--port', '5199'] + list(extra)
     try:
         import app_state
+        import warmup
         import web_api
 
         app_state.state.reset()
+        warmup.reset_warmup()
+        warmup.WARM_TRANSLATE = 'on'                   # 每遍都从默认值起
         web_api.app.run = lambda *a, **kw: None        # 不真监听
-        web_api.start_warmup = lambda: None            # 不启后台线程
+        if patch_warmup:
+            web_api.start_warmup = lambda: None        # 第一遍不启后台线程
+        else:
+            web_api.start_warmup = warmup.start_warmup  # 第二遍要它真读开关
         web_api.main()
-        snap = app_state.state.snapshot()
+        return True, (app_state.state.snapshot(), warmup.warmup_snapshot())
+    except SystemExit as exc:                          # argparse 出错会 sys.exit
+        return False, 'BOOT 启动装配中途退出（exit %s）—— 看上面的报错' % exc.code
     finally:
         sys.argv = old_argv
         for k, v in old_env.items():
@@ -401,15 +553,6 @@ def boot_check(data_dir):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-
-    problems = []
-    for field in ('db_path', 'user_db_path', 'family_db_path',
-                  'ai_config', 'ai_config_path'):
-        if not snap[field]:
-            problems.append('BOOT 启动后 %s 仍是空 —— 那个 set_*() 没接上' % field)
-    if not snap['ai_helper']:
-        problems.append('BOOT 启动后 ai_helper 仍是空（--ai off 只是模式，实例要建）')
-    return problems
 
 
 def main():

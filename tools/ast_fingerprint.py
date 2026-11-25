@@ -114,7 +114,25 @@ def scan_definitions():
     return found
 
 
-def cmd_freeze():
+def _parse_accept(items):
+    """`--accept 名字:理由` → {名字: 理由}。没写理由的一律拒收。"""
+    out = {}
+    for raw in items or []:
+        # 键本身可能带 `::`（`文件::函数`），所以冒号要从 `::` 之后开始找，
+        # 否则 `web_api.py::main:理由` 会被切成 `web_service/web_api.py` —— 名字没了。
+        base = raw.find('::')
+        at = raw.find(':', base + 2 if base >= 0 else 0)
+        name = raw[:at].strip() if at >= 0 else raw.strip()
+        reason = raw[at + 1:].strip() if at >= 0 else ''
+        sep = at >= 0
+        if not sep or not name or not reason:
+            raise SystemExit('--accept 要写成「名字:理由」（缺理由的放行等于没放行）：%r' % raw)
+        out[name] = reason
+    return out
+
+
+def cmd_freeze(accept=None):
+    accept = accept or {}
     target = os.path.join(ROOT, TARGET)
     if not os.path.isfile(target):
         print('FAIL  找不到 %s' % TARGET)
@@ -133,12 +151,15 @@ def cmd_freeze():
     # **原样继承旧哈希**（不重算 —— 重算等于在冻结时默认接受逻辑改动，
     # 那这条门禁就自己把自己废了）。找不到或找到多份 → 留给 --check 判红。
     carried, lost = [], []
+    old_by_key = {}
+    old = {'functions': []}          # 没有基线时也要有定义：accept 段要读它的 accepted_changes
     if os.path.isfile(BASELINE):
         try:
             old = json.loads(io.open(BASELINE, encoding='utf-8').read())
         except (ValueError, KeyError):
             old = {'functions': []}
         for rec in old.get('functions', []):
+            old_by_key[rec['name']] = rec
             key = rec['name']
             if key in funcs:
                 continue
@@ -179,6 +200,30 @@ def cmd_freeze():
             skipped[name] = others
             del funcs[name]
 
+    # ---- 有意改动：名字必须在基线里，且新旧哈希确实不同；理由写进基线留痕
+    #
+    # 为什么不用 --allow-changed 每次跑都带上：那等于把那个函数的逻辑检测**永久关掉**，
+    # 而它恰恰是最该盯的（P3 改的就是 main 的 3 行）。这里改成「冻结时把新哈希写进去，
+    # 并记下理由」—— 之后任何人对它的再改动仍然会判红，审计线索留在 JSON 里。
+    accepted = []
+    for name, reason in accept.items():
+        key = name if name in funcs else None
+        if key is None:
+            cand = [k for k in funcs if k.split('::')[-1] == name]
+            key = cand[0] if len(cand) == 1 else None
+        if key is None:
+            raise SystemExit('--accept 的名字 %r 不在本次冻结的 %d 个函数里' % (name, len(funcs)))
+        new_sha, new_body = funcs[key][0], funcs[key][1]
+        old_rec = old_by_key.get(key)
+        if old_rec is not None and old_rec['sha256'] == new_sha:
+            print('WARN  --accept %r：哈希其实没变，理由白写了' % name)
+        accepted.append({
+            'name': key,
+            'reason': reason,
+            'sha256_before': (old_rec or {}).get('sha256'),
+            'body_sha256_before': (old_rec or {}).get('body_sha256'),
+        })
+
     sample = sorted(funcs.items(), key=lambda kv: kv[1][3])
     data = {
         '_note': 'web_api.py 顶层函数的 AST 指纹基线。拆分期间每个函数必须哈希不变；'
@@ -194,6 +239,7 @@ def cmd_freeze():
         'qualified': [{'name': n, 'also_in': w} for n, w in qualified],
         'functions': [{'name': n, 'sha256': h, 'body_sha256': bh, 'lines': [a, b]}
                       for n, (h, bh, a, b) in sample],
+        'accepted_changes': list(old.get('accepted_changes') or []) + accepted,
     }
     with io.open(BASELINE, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
@@ -202,6 +248,10 @@ def cmd_freeze():
         print('继承 %d 个已迁走的锚点（不在 web_api.py，仍要核对）：' % len(carried))
         for name, path in sorted(carried):
             print('  %-16s 现居于 %s' % (name, path))
+    if accepted:
+        print('有意改动 %d 个（已写进基线，之后再改仍会判红）：' % len(accepted))
+        for a in accepted:
+            print('  %-16s %s' % (a['name'], a['reason']))
     if lost:
         print('⚠️  %d 个旧锚点找不到唯一位置（已从基线移除，请人工确认）：%s'
               % (len(lost), '、'.join(sorted(lost))))
@@ -326,6 +376,8 @@ def cmd_selftest():
 def main():
     ap = argparse.ArgumentParser(description='AST 指纹：证明重构只搬位置、没改逻辑')
     ap.add_argument('--freeze', action='store_true', help='冻结当前基线')
+    ap.add_argument('--accept', nargs='*', default=[],
+                    help='冻结时接受有意改动，格式「名字:理由」（理由会写进基线）')
     ap.add_argument('--check', action='store_true', help='核对指纹')
     ap.add_argument('--allow-changed', nargs='*', default=[], help='允许逻辑变更的函数名')
     ap.add_argument('--selftest', action='store_true', help='验证判定逻辑本身')
@@ -334,7 +386,7 @@ def main():
     if args.selftest:
         return cmd_selftest()
     if args.freeze:
-        return cmd_freeze()
+        return cmd_freeze(_parse_accept(args.accept))
     return cmd_check(set(args.allow_changed))
 
 

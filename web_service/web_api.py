@@ -43,18 +43,30 @@ import os
 import random
 import sqlite3
 import sys
-import threading
 import time
 import types
 from datetime import datetime
-from flask import Flask, request, jsonify, send_from_directory
-from flask_cors import CORS
+from flask import request, jsonify, send_from_directory
 # V11.76：主库连接的唯一出口（只读打开 + 启动校验）。
 # ⚠️ 主库一律走 db_guard，别再出现裸的 sqlite3.connect(DB_PATH) —— 那等于把
 #    "敲错路径就静默造一个 0 字节空库" 请回来。
 import db_guard
 # P1：启动期可变状态的唯一容器（不 import 本文件，所以拆 handler 时不会成环）
 import app_state
+# P3：app 的创建 / 请求期连接 / 预热状态机 / AI 状态组装 都已下沉到独立模块。
+# 这里整块 import 回来：原有调用点（`app.run` / `get_db()` / `start_warmup()`）
+# 与测试（`web_api.get_db`、`web_api.warmup_snapshot`、`web_api._is_loopback_addr`）
+# 一字不改 —— 对 callers 而言名字还在 web_api 的命名空间里。
+#
+# ⚠️ `WARM_TRANSLATE` 刻意**不在**这张单子里：它是个字符串，import 进来就是副本，
+#    而 `main()` 会改它。走文件末尾的读写转发，仓库里只剩 warmup.py 那一份。
+from flask_app import FRONTEND_DIR, app
+from db_session import get_db
+from warmup import (
+    _WARMUP, _WARMUP_LOCK, reset_warmup, start_warmup, warmup_snapshot,
+)
+from ai_status import _ai_status_payload, _is_loopback_addr, _sys_for_ai
+import warmup
 # P2：查询编排（词条载荷 / 关系 / 网络）已下沉到 query_layer。
 # 这里整块 import 回来，原有调用点与测试（`web_api.query_word_metadata` 等）
 # 一字不改：对 callers 而言名字还在 `web_api` 的命名空间里。
@@ -182,25 +194,11 @@ _MINI_TRANSLATIONS = {
     'overhappy': '过于快乐的', 'semihappy': '半快乐的', 'nonhappy': '不快乐的',
 }
 
-# ============================================================================
-# 前端静态目录
-# 直接指向 frontend/vue_latest（等价于 static_folder='../frontend/vue_latest'），
-# 不复制副本到 web_service/static/，改前端无需同步两份
-#
-# V11.77：三根路径全部改走 `paths`（唯一实现）。以前这里是
-#     _SERVICE_DIR = dirname(abspath(__file__))
-#     _PROJECT_ROOT = dirname(_SERVICE_DIR)
-# 源码模式对，打包后 `__file__` 在 `_internal/` 里、再 dirname 两次就出了安装目录。
-# ============================================================================
-FRONTEND_DIR = paths.resource_path('frontend', 'vue_latest')
 # V11.77：日志落到**用户可写目录**（`%LOCALAPPDATA%\EtymologyRAG\logs`）。
 # V11.76 曾定成「项目根/logs」的绝对路径 —— 那修掉了「日志随 CWD 漂移」，
 # 但把位置钉到安装目录上：装进 `Program Files` 时普通用户建不了 logs/，启动即失败。
 # 同一个函数在源码 / onedir / Program Files 三种部署下都对。
 DEFAULT_LOG_DIR = paths.log_dir()
-
-app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
-CORS(app)
 
 
 # V11.81：请求处理里的未捕获异常 —— Flask 会自己吃掉并转成 500，
@@ -400,15 +398,6 @@ def after_request_log(response):
 
     return response
 
-
-def get_db():
-    """获取主库连接（每个请求一个连接，避免跨线程问题）
-
-    V11.76：改走 `db_guard.connect_ro`。两件事同时成立：
-      ① **只读** —— 主库是 4.2 GB 语料，运行期写它一律是缺陷；
-      ② 路径不对**立刻抛错**，不再由 `sqlite3.connect` 的 create 模式静默造空库。
-    """
-    return db_guard.connect_ro(state.db_path)
 
 
 # ============================================================================
@@ -1392,236 +1381,6 @@ def api_analyze_morphology():
         return jsonify({'error': f'构词法分析失败: {str(e)}'}), 500
 
 
-# ============================================================================
-# V11.70：冷启动预热的状态机
-# ----------------------------------------------------------------------------
-# 为什么要有它：`docs/TRANSLATION_PLAN.md` 里那句「唯一的断崖是冷启动」一直
-# 只写在文档里，没人拆开过。拆开之后（`tests/measure_cold_start.py`）是三件事：
-#
-#     模型加载 · 页缓存冷（开机后第一次）  21,862 ms
-#     模型加载 · 页缓存热（被换出后重载）   6,096 ms
-#     服务进程自己的冷启动                 2.10 s   ← 以前和模型混算在一起
-#
-# 结果就是：模型被换出后第一条真实翻译 **7,396 ms**，热态 462~534 ms。
-# 而这 7 秒里 **6 秒是加载权重**，跟用户那句文本毫无关系。所以这一版做的事
-# 只有一件 —— **把那 6 秒挪到服务刚起来、还没人在等的时候**（实测预热后
-# 第一条翻译 647 ms）。
-#
-# 三条纪律（都有守卫，见 `tests/check_warmup.py`）：
-#   1. **绝不影响服务可用性**：跑在 daemon 线程里，失败只留一个 `failed` 状态；
-#      Ollama 没开 / 模型没拉都不许让它成为启动失败的原因。
-#   2. **可关**：`--warm-translate off` 就一次模型都不碰（显存是别人的）。
-#   3. **不许冒充翻译**：预热直接打 Ollama，不经过 `/api/translate`，
-#      所以账本（`translate_ledger`）和 `request_stats['translate']` 一个数都不许动。
-# ============================================================================
-WARM_TRANSLATE = 'on'          # 'on' / 'off'，由 main() 从 --warm-translate 写入
-
-_WARMUP = {
-    # off（开关关着）/ unavailable（没有 AIHelper）/ pending（线程还没起）/ running
-    # / ready（模型已进显存）/ failed（Ollama 不在或超时 —— 服务照常可用）
-    'state': 'off',
-    'switch': 'on',
-    'started_at': None,
-    'finished_at': None,
-    'load_ms': None,       # Ollama 自报的 load_duration，不是「墙钟减生成」
-    'total_ms': None,
-    'wall_ms': None,
-    'error': None,
-}
-_WARMUP_LOCK = threading.Lock()
-_warmup_thread = None
-
-
-def warmup_snapshot():
-    """预热状态的一份浅拷贝 —— 外面拿到的改不到内部状态。"""
-    with _WARMUP_LOCK:
-        return dict(_WARMUP)
-
-
-def reset_warmup():
-    """把状态机恢复到「还没跑过」（**只给守卫用**；运行时不调）。"""
-    global _warmup_thread
-    with _WARMUP_LOCK:
-        _WARMUP.update({
-            'state': 'off', 'switch': 'on', 'started_at': None, 'finished_at': None,
-            'load_ms': None, 'total_ms': None, 'wall_ms': None, 'error': None,
-        })
-        _warmup_thread = None
-
-
-def _warmup_worker(helper):
-    """后台线程体：只做「叫模型进显存」这一件事，所有失败都吞成状态。"""
-    with _WARMUP_LOCK:
-        _WARMUP['state'] = 'running'
-    try:
-        r = helper.warmup()
-    except Exception as e:      # helper 自己保证不抛；这里是第二道网，防止线程炸掉没痕迹
-        r = {'ok': False, 'load_ms': None, 'total_ms': None, 'wall_ms': None,
-             'error': f'{type(e).__name__}: {e}'}
-    ok = bool(r.get('ok'))
-    with _WARMUP_LOCK:
-        _WARMUP.update({
-            'state': 'ready' if ok else 'failed',
-            'load_ms': r.get('load_ms'),
-            'total_ms': r.get('total_ms'),
-            'wall_ms': r.get('wall_ms'),
-            'error': r.get('error'),
-            'finished_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        })
-    if ok:
-        _load = r.get('load_ms')
-        app.logger.info("  ♻️ 翻译预热: 就绪（加载 %s / 含往返 %.0f ms）—— 第一条翻译不必再等模型"
-                        % ('—' if _load is None else '%.0f ms' % _load,
-                           r.get('wall_ms') or 0))
-    else:
-        # 不是错误，是**降级**：服务照常可用，只是第一次翻译要自己等那 6~22 秒
-        app.logger.warning("  ⚠️ 翻译预热失败（%s）—— 服务不受影响，但第一条翻译仍要等模型加载"
-                           % r.get('error'))
-
-
-def start_warmup():
-    """起后台预热线程（V11.70）。
-
-    **可重复调用**：已经在跑 / 已经跑过就直接返回同一个线程，不会再打一次 Ollama
-    —— 「同一个动作发两次请求」在显存和日志上都是纯浪费（守卫 §6 断言的正是这条）。
-
-    Returns:
-        threading.Thread | None: 起了线程就返回它；开关关着 / 没有 AIHelper 返回 None。
-    """
-    global _warmup_thread
-    if WARM_TRANSLATE != 'on':
-        with _WARMUP_LOCK:
-            _WARMUP['switch'] = WARM_TRANSLATE
-            _WARMUP['state'] = 'off'
-        return None
-    if state.ai_helper is None:
-        with _WARMUP_LOCK:
-            _WARMUP['switch'] = WARM_TRANSLATE
-            _WARMUP['state'] = 'unavailable'
-            _WARMUP['error'] = 'AIHelper 未加载（ai_helper.py 导入失败）'
-        return None
-    # V11.78：预热只对**本地**模型有意义。`off` / 纯在线模式下没有本地模型，
-    # 硬跑一次只会得到一条 `failed` 状态 —— 那会让人以为「预热坏了」。
-    _local = next((p for p in state.ai_helper.chain if p.name == 'local'), None)
-    if _local is None or not _local.configured():
-        with _WARMUP_LOCK:
-            _WARMUP['switch'] = WARM_TRANSLATE
-            _WARMUP['state'] = 'unavailable'
-            _WARMUP['error'] = ('当前模式（%s）没有本地模型，无需预热'
-                                % (state.ai_config.mode if state.ai_config else 'off'))
-        return None
-    with _WARMUP_LOCK:
-        if _warmup_thread is not None:
-            return _warmup_thread
-        _WARMUP.update({
-            'switch': WARM_TRANSLATE,
-            'state': 'pending',
-            'started_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'finished_at': None,
-            'load_ms': None, 'total_ms': None, 'wall_ms': None, 'error': None,
-        })
-        t = threading.Thread(target=_warmup_worker, args=(state.ai_helper,),
-                             name='translate-warmup', daemon=True)
-        _warmup_thread = t
-    t.start()
-    return t
-
-
-def _sys_for_ai():
-    """AI 状态里带的那一小块系统信息（V11.81）。
-
-    前端据此把「本地模型」那一项灰掉。**阈值只从 `sysenv` 来** ——
-    前端再写一个 16 就会两头不一致：界面说能开、后端说不行，或者反过来。
-    """
-    return {
-        'local_ai_allowed': sysenv.local_ai_allowed(),
-        'mem_total_gb': sysenv.total_memory_gb(),
-        'min_local_ai_gb': sysenv.MIN_LOCAL_AI_GB,
-        'reason': sysenv.local_ai_reason(),
-        'win_ok': sysenv.windows_ok(),
-    }
-
-
-def _ai_status_payload(refresh=False):
-    """AI 状态的**唯一**组装处（`/api/ai/status` 与 `/api/ai/config` POST 共用）。
-
-    V11.76 删掉 `api_key_configured`：它读的是 `AIHelper.api_key` —— 那个字段
-    自 V11.1 起**从未参与过任何请求**，于是这个字段只有两种取值：
-    传了 `--api-key`（死参数）= true，没传 = false。两种情况都与"AI 能不能用"无关。
-
-    V11.78 补上**真探活**：以前只报配置（"base_url 写着 11434" 就算启用），
-    而 Ollama 没开的时候用户看到的是「AI 已启用」，点一下等 120 秒超时。
-    现在是 `GET /api/tags` / `GET /v1/models` 的**实际结果**，带 10 秒缓存
-    （前端一进页面就打这个接口，不快不行）。
-    """
-    cfg = state.ai_config
-    sys_block = _sys_for_ai()
-
-    def _notes(base):
-        """配置自带的备注 + 低配机要说的话（不说就等于静默降级）。"""
-        out = list(base or [])
-        if not sys_block['local_ai_allowed'] and sys_block.get('reason'):
-            out.append(sys_block['reason'])
-        return out
-
-    if state.ai_helper is None:
-        # 导入失败：连配置对象都可能没有。形状要和正常路径**一致**，
-        # 否则前端要写两套判据（那正是「两个真相」的开始）。
-        return {
-            'mode': 'off' if cfg is None else cfg.mode,
-            'mode_source': 'default' if cfg is None else cfg.origin_of('mode'),
-            'active': 'off',
-            'enabled': False,
-            'model': None,
-            'backend': None,
-            'ollama_base': None,
-            'degraded': True,
-            'degrade_reason': 'ai_helper 导入失败，AI 能力不可用',
-            'chain': [],
-            'auth_required': False,
-            'config_path': state.ai_config_path,
-            'notes': ['ai_helper 模块导入失败（见启动日志）'],
-            'probe': {'cached': False},
-            'warmup': warmup_snapshot(),
-            'sys': sys_block,
-        }
-
-    res = state.ai_helper.resolution(refresh=refresh)
-    data = res.to_dict()
-    online_configured = bool(cfg and cfg.online_configured())
-    return {
-        # ---- 模式与真实生效者 ----
-        'mode': data['mode'],
-        'mode_source': cfg.origin_of('mode') if cfg else 'default',
-        'active': data['active'],
-        'enabled': data['enabled'],
-        'model': data['model'],
-        # `backend` 保留旧名字（前端/文档已在用），值 = 生效的后端名
-        'backend': data['active'] if data['enabled'] else None,
-        'ollama_base': (cfg.local_base if cfg else None),
-        # ---- 降级必须报出来（静默降级是本项目反复踩的坑）----
-        'degraded': data['degraded'],
-        'degrade_reason': data['reason'],
-        # ---- 链：每个后端**实际探活**的结果，不是配置回显 ----
-        'chain': data['chain'],
-        'auth_required': bool(online_configured and data['active'] == 'online'),
-        'online': {
-            'configured': online_configured,
-            'base_url': cfg.online_base if cfg else '',
-            'model': cfg.online_model if cfg else '',
-            # ⚠️ 只报「有没有」，不报 key 本身（连长度都不报）
-            'key_set': bool(cfg and cfg.key_set()),
-        } if cfg else {'configured': False, 'base_url': '', 'model': '', 'key_set': False},
-        'config_path': state.ai_config_path,
-        'notes': _notes(cfg.notes if cfg else []),
-        'probe': {'cached': data['cached'], 'at': data['probed_at']},
-        # V11.70：`ready` 之前，「翻译慢」这件事是**可解释**的，不用再靠猜
-        'warmup': warmup_snapshot(),
-        # V11.81：内存/系统门禁（前端据此禁用「本地模型」；阈值来自 sysenv）
-        'sys': sys_block,
-    }
-
-
 @app.route('/api/ai/status')
 def api_ai_status():
     """查询 AI 状态（V11.78：四态模式 + 真探活 + 降级链）。
@@ -1789,22 +1548,6 @@ def api_app_consent():
 #      —— 那时局域网里的任何人都能改你的 key 指向（把 base_url 换成他的服务器
 #      就等于拿走你所有提问内容）。这一条不是洁癖，是泄漏面。
 # ============================================================================
-def _is_loopback_addr(addr):
-    """这个来源地址算不算「本机」。
-
-    `request.remote_addr` 在 Flask 里是字符串（IPv4 / IPv6 / None）。
-    `::1` 与 `127.0.0.1` 都要认；`::ffff:127.0.0.1` 是 IPv4-mapped，也要认。
-    """
-    if not addr:
-        return False
-    text = str(addr).strip().lower()
-    if text in ('127.0.0.1', '::1', 'localhost'):
-        return True
-    if text.startswith('::ffff:'):
-        text = text[len('::ffff:'):]
-    return text.startswith('127.')
-
-
 @app.route('/api/ai/config', methods=['GET'])
 def api_ai_config_get():
     """读脱敏配置（**永不回显 key**）。"""
@@ -2150,11 +1893,10 @@ def main():
         print(db_guard.fail_message(_db_detail), file=sys.stderr)
         sys.exit(2)
 
-    global WARM_TRANSLATE
     state.set_main_db(args.db)
     # 开关在解析阶段就已经被 argparse 收敛成 on/off（拼错会直接报错退出，
     # 不会被静默当成 on —— 那样等于偷偷占掉 4.4GB 显存）
-    WARM_TRANSLATE = args.warm_translate
+    warmup.WARM_TRANSLATE = args.warm_translate
 
     # ------------------------------------------------------------------
     # V11.72：`--user-db` / `--family-db` 也并进三态（此前是手写 `if raw == 'off'`，
@@ -2442,7 +2184,7 @@ def main():
     # V11.78：三种状态都要说清（以前只看开关，于是无 AI 模式下也打「已启用」）
     _has_local = bool(state.ai_helper is not None and
                       any(p.name == 'local' and p.configured() for p in state.ai_helper.chain))
-    if WARM_TRANSLATE != 'on':
+    if warmup.WARM_TRANSLATE != 'on':
         app.logger.info("  ♻️ 翻译预热: 已关闭（--warm-translate off）"
                         "—— 模型被换出后第一条翻译要等 6~22s")
     elif not _has_local:
@@ -2483,17 +2225,33 @@ _STATE_ALIASES = {
     'AI_CONFIG_PATH': 'ai_config_path',
 }
 
+# P3：`WARM_TRANSLATE` 的**唯一存储**搬到了 warmup.py（理由见那个文件头）。
+# 它与上面 6 个不同：那 6 个是「值住在对象里」，这个是「值住在另一个模块的全局里」。
+# 为什么不能像它们那样 import 进来就完事：
+#   `main()` 里原本是 `global WARM_TRANSLATE` + 赋值 —— 函数内的 global 赋值**直接写
+#   本模块 __dict__，绕过下面的 __setattr__**。import 一份进来，`--warm-translate off`
+#   会写进副本，而 warmup.start_warmup() 读的是它自己那份 'on' —— 开关静默失效，
+#   而且冒烟测不出来（默认就是 on）。
+#   所以 main 改成显式写 `warmup.WARM_TRANSLATE`（3 行），这里只做**转发**，
+#   不保留本地副本：读永远问 warmup，写永远写 warmup，仓库里只有一份。
+_SWITCH_ALIASES = {
+    'WARM_TRANSLATE': ('warmup', 'WARM_TRANSLATE'),
+}
+
 
 def __getattr__(name):
-    """PEP 562：`web_api.DB_PATH` 读到的就是 app_state 里的那一份。"""
+    """PEP 562：`web_api.DB_PATH` / `web_api.WARM_TRANSLATE` 读到的都是**唯一那份**。"""
     attr = _STATE_ALIASES.get(name)
     if attr is not None:
         return getattr(app_state.state, attr)
+    owner = _SWITCH_ALIASES.get(name)
+    if owner is not None:
+        return getattr(sys.modules[owner[0]], owner[1])
     raise AttributeError('module %r has no attribute %r' % (__name__, name))
 
 
 def __dir__():
-    return sorted(set(globals()) | set(_STATE_ALIASES))
+    return sorted(set(globals()) | set(_STATE_ALIASES) | set(_SWITCH_ALIASES))
 
 
 class _StateCompatModule(types.ModuleType):
@@ -2503,6 +2261,11 @@ class _StateCompatModule(types.ModuleType):
         attr = _STATE_ALIASES.get(name)
         if attr is not None:
             setattr(app_state.state, attr, value)
+            return
+        owner = _SWITCH_ALIASES.get(name)
+        if owner is not None:
+            # 不写本地副本：留一份就是「两个真相」，而这里没有守卫能看出它们分叉
+            setattr(sys.modules[owner[0]], owner[1], value)
             return
         super().__setattr__(name, value)
 

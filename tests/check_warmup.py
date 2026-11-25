@@ -48,6 +48,12 @@ _isolation.tm_off()
 import translate_ledger    # noqa: E402
 
 WEB_API = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P3：预热状态机整块搬到 warmup.py，AI 状态体搬到 ai_status.py。
+# 下面 §8 是按**源码文本**判的，靶文件必须跟着函数走 —— 留在 web_api.py 上查
+# `_warmup_worker` / `_WARMUP` 会直接「找不到」（崩），而崩了很容易被顺手改成
+# `if x is not None:` 一句了事，那等于把这条判据删了。
+WARM_MODULE = os.path.join(ROOT, 'web_service', 'warmup.py')
+AI_STATUS = os.path.join(ROOT, 'web_service', 'ai_status.py')
 AI_HELPER_PY = os.path.join(ROOT, 'web_service', 'ai_helper.py')
 
 PASS = [0]
@@ -388,6 +394,13 @@ def check_static():
     sec('§8 静态：位置、daemon、字段集合（改坏也看不出来的那些）')
     src = open(WEB_API, encoding='utf-8').read()
     tree = ast.parse(src)
+    # 三个宿主文件：入口（main 的位置）/ 预热状态机 / AI 状态体。
+    # 每条判据只打**它真正住着的**那个文件，并额外断言它在别的文件里**没有第二份**
+    # （判据见 §8.14）。
+    warm_src = open(WARM_MODULE, encoding='utf-8').read()
+    warm_tree = ast.parse(warm_src)
+    ai_src = open(AI_STATUS, encoding='utf-8').read()
+    ai_tree = ast.parse(ai_src)
 
     fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'main'), None)
     ok(fn is not None, '§8.1 找不到 main()')
@@ -421,7 +434,7 @@ def check_static():
            '§8.4 main() 第 %r 行出现 .join() —— 同步等待会把「翻译慢」变成「整站开不了」'
            % joins)
 
-    worker = next((n for n in tree.body if isinstance(n, ast.FunctionDef)
+    worker = next((n for n in warm_tree.body if isinstance(n, ast.FunctionDef)
                    and n.name == '_warmup_worker'), None)
     ok(worker is not None, '§8.5 找不到 _warmup_worker()')
     if worker is not None:
@@ -431,14 +444,14 @@ def check_static():
         ok(not bad, '§8.6 _warmup_worker 里调了账本（预热会冒充翻译）')
 
     # 线程关键字里必须有 daemon=True（运行期那条 §5.6 也测了，这里防的是「靠默认值」）
-    daemon_kw = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+    daemon_kw = [n for n in ast.walk(warm_tree) if isinstance(n, ast.Call)
                  and isinstance(n.func, ast.Attribute) and n.func.attr == 'Thread'
                  and any(k.arg == 'daemon' and isinstance(k.value, ast.Constant)
                          and k.value.value is True for k in n.keywords)]
     ok(len(daemon_kw) >= 1, '§8.7 threading.Thread 没写 daemon=True（靠默认值是脆的）')
 
     # 状态字段集合：少一个 = 接口悄悄少一个数
-    assign = next((n for n in tree.body if isinstance(n, ast.Assign)
+    assign = next((n for n in warm_tree.body if isinstance(n, ast.Assign)
                    and any(isinstance(t, ast.Name) and t.id == '_WARMUP' for t in n.targets)), None)
     ok(assign is not None and isinstance(assign.value, ast.Dict), '§8.8 找不到 _WARMUP 字面量')
     if assign is not None and isinstance(assign.value, ast.Dict):
@@ -454,7 +467,7 @@ def check_static():
     # V11.78：状态体搬进了 `_ai_status_payload()`（`/api/ai/config` POST 也要用它），
     # 所以「warmup 必须在响应里」这条判据换个落点：先找 payload 函数里的返回字典，
     # 再补一条**运行期**检查（真打一次接口）—— 结构变了，判据的含义不变。
-    payload_fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef)
+    payload_fn = next((n for n in ai_tree.body if isinstance(n, ast.FunctionDef)
                        and n.name == '_ai_status_payload'), None)
     keys = set()
     if payload_fn is not None:
@@ -480,8 +493,27 @@ def check_static():
         ok(False, '§8.13 调 /api/ai/status 失败：%r' % exc)
 
     # 状态机的「就绪」必须由 ok 决定，不许写死
-    ok("'state': 'ready' if ok else 'failed'" in src,
+    ok("'state': 'ready' if ok else 'failed'" in warm_src,
        '§8.12 状态迁移被改过 —— ready 不该和 warmup() 的结果脱钩')
+
+    # P3 新增：搬完之后「源头只有一份」这件事也得有人看着。
+    # 判据不是"新文件里有"，而是"老文件里没有 + 老名字仍能取到同一个对象"。
+    for name in ('_warmup_worker', 'warmup_snapshot', 'start_warmup'):
+        ok(not any(isinstance(n, ast.FunctionDef) and n.name == name for n in tree.body),
+           '§8.14 `%s` 在 web_api.py 里又长出了第二份定义' % name)
+    ok(not any(isinstance(n, ast.Assign) and any(
+        isinstance(t, ast.Name) and t.id == '_WARMUP' for t in n.targets) for n in tree.body),
+       '§8.15 `_WARMUP` 在 web_api.py 里有第二份字面量')
+    try:
+        import warmup as _w
+
+        import web_api as _a
+        ok(_a.warmup_snapshot is _w.warmup_snapshot,
+           '§8.16 `web_api.warmup_snapshot` 不是 warmup.py 里那一个（旧调用点会看到旧状态）')
+        ok(_a.get_db is __import__('db_session').get_db,
+           '§8.17 `web_api.get_db` 不是 db_session 里那一个')
+    except ImportError as exc:
+        ok(False, '§8.16 导入失败：%r' % exc)
 
 
 def main():

@@ -321,6 +321,18 @@
       "web_service/zipf.py"
     ],
     [
+      "web_service/ai_status.py",
+      "web_service/app_state.py"
+    ],
+    [
+      "web_service/ai_status.py",
+      "web_service/sysenv.py"
+    ],
+    [
+      "web_service/ai_status.py",
+      "web_service/warmup.py"
+    ],
+    [
       "web_service/brown_corpus.py",
       "web_service/paths.py"
     ],
@@ -369,6 +381,14 @@
       "web_service/opendb.py"
     ],
     [
+      "web_service/db_session.py",
+      "web_service/app_state.py"
+    ],
+    [
+      "web_service/db_session.py",
+      "web_service/db_guard.py"
+    ],
+    [
       "web_service/dbkey.py",
       "web_service/paths.py"
     ],
@@ -398,6 +418,10 @@
     ],
     [
       "web_service/ecdict.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/flask_app.py",
       "web_service/paths.py"
     ],
     [
@@ -537,8 +561,20 @@
       "web_service/paths.py"
     ],
     [
+      "web_service/warmup.py",
+      "web_service/app_state.py"
+    ],
+    [
+      "web_service/warmup.py",
+      "web_service/flask_app.py"
+    ],
+    [
       "web_service/web_api.py",
       "web_service/ai_helper.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/ai_status.py"
     ],
     [
       "web_service/web_api.py",
@@ -574,6 +610,10 @@
     ],
     [
       "web_service/web_api.py",
+      "web_service/db_session.py"
+    ],
+    [
+      "web_service/web_api.py",
       "web_service/db_switch.py"
     ],
     [
@@ -587,6 +627,10 @@
     [
       "web_service/web_api.py",
       "web_service/ecdict.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/flask_app.py"
     ],
     [
       "web_service/web_api.py",
@@ -635,6 +679,10 @@
     [
       "web_service/web_api.py",
       "web_service/vocab_sync.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/warmup.py"
     ],
     [
       "web_service/web_api.py",
@@ -737,6 +785,14 @@
       ],
       "layer": "ai"
     },
+    "web_service/ai_status.py": {
+      "imports": [
+        "web_service/app_state.py",
+        "web_service/sysenv.py",
+        "web_service/warmup.py"
+      ],
+      "layer": "service_entry"
+    },
     "web_service/app_state.py": {
       "imports": [],
       "layer": "infra"
@@ -791,6 +847,13 @@
       ],
       "layer": "infra"
     },
+    "web_service/db_session.py": {
+      "imports": [
+        "web_service/app_state.py",
+        "web_service/db_guard.py"
+      ],
+      "layer": "service_entry"
+    },
     "web_service/db_switch.py": {
       "imports": [],
       "layer": "infra"
@@ -830,6 +893,12 @@
     "web_service/etymology_split.py": {
       "imports": [],
       "layer": "query_layer"
+    },
+    "web_service/flask_app.py": {
+      "imports": [
+        "web_service/paths.py"
+      ],
+      "layer": "service_entry"
     },
     "web_service/glossary.py": {
       "imports": [
@@ -943,6 +1012,13 @@
       ],
       "layer": "service_domain"
     },
+    "web_service/warmup.py": {
+      "imports": [
+        "web_service/app_state.py",
+        "web_service/flask_app.py"
+      ],
+      "layer": "service_entry"
+    },
     "web_service/watermark.py": {
       "imports": [],
       "layer": "infra"
@@ -950,6 +1026,7 @@
     "web_service/web_api.py": {
       "imports": [
         "web_service/ai_helper.py",
+        "web_service/ai_status.py",
         "web_service/app_state.py",
         "web_service/collocation.py",
         "web_service/consent.py",
@@ -958,10 +1035,12 @@
         "web_service/crashlog.py",
         "web_service/datacheck.py",
         "web_service/db_guard.py",
+        "web_service/db_session.py",
         "web_service/db_switch.py",
         "web_service/def_template.py",
         "web_service/degree_scale.py",
         "web_service/ecdict.py",
+        "web_service/flask_app.py",
         "web_service/glossary.py",
         "web_service/oewn.py",
         "web_service/opendb.py",
@@ -974,6 +1053,7 @@
         "web_service/translate_ledger.py",
         "web_service/us_pron.py",
         "web_service/vocab_sync.py",
+        "web_service/warmup.py",
         "web_service/watermark.py",
         "web_service/word_family.py",
         "web_service/zipf.py"
@@ -1165,7 +1245,7 @@
       "file": "web_service/web_api.py",
       "handler": "index",
       "layer": "service_entry",
-      "line": 419,
+      "line": 408,
       "methods": [
         "GET"
       ],
@@ -1175,7 +1255,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_ai_config_get",
       "layer": "service_entry",
-      "line": 1809,
+      "line": 1552,
       "methods": [
         "GET"
       ],
@@ -1185,7 +1265,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_ai_config_post",
       "layer": "service_entry",
-      "line": 1820,
+      "line": 1563,
       "methods": [
         "POST"
       ],
@@ -1195,7 +1275,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_ai_status",
       "layer": "service_entry",
-      "line": 1626,
+      "line": 1385,
       "methods": [
         "GET"
       ],
@@ -1205,7 +1285,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_analyze_morphology",
       "layer": "service_entry",
-      "line": 1367,
+      "line": 1356,
       "methods": [
         "POST"
       ],
@@ -1215,7 +1295,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_app_consent",
       "layer": "service_entry",
-      "line": 1759,
+      "line": 1518,
       "methods": [
         "POST"
       ],
@@ -1225,7 +1305,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_app_firstrun",
       "layer": "service_entry",
-      "line": 1754,
+      "line": 1513,
       "methods": [
         "GET"
       ],
@@ -1235,7 +1315,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_open_folder",
       "layer": "service_entry",
-      "line": 1709,
+      "line": 1468,
       "methods": [
         "POST"
       ],
@@ -1245,7 +1325,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_ask",
       "layer": "service_entry",
-      "line": 1330,
+      "line": 1319,
       "methods": [
         "POST"
       ],
@@ -1255,7 +1335,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_data_status",
       "layer": "service_entry",
-      "line": 1669,
+      "line": 1428,
       "methods": [
         "GET"
       ],
@@ -1265,7 +1345,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_degree_scale_status",
       "layer": "service_entry",
-      "line": 674,
+      "line": 663,
       "methods": [
         "GET"
       ],
@@ -1275,7 +1355,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_submit_feedback",
       "layer": "service_entry",
-      "line": 1945,
+      "line": 1688,
       "methods": [
         "POST"
       ],
@@ -1285,7 +1365,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_get_feedback",
       "layer": "service_entry",
-      "line": 1990,
+      "line": 1733,
       "methods": [
         "GET"
       ],
@@ -1295,7 +1375,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_calculate_layout",
       "layer": "service_entry",
-      "line": 1153,
+      "line": 1142,
       "methods": [
         "POST"
       ],
@@ -1305,7 +1385,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_pron_us_status",
       "layer": "service_entry",
-      "line": 668,
+      "line": 657,
       "methods": [
         "GET"
       ],
@@ -1315,7 +1395,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_search",
       "layer": "service_entry",
-      "line": 429,
+      "line": 418,
       "methods": [
         "GET"
       ],
@@ -1325,7 +1405,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_stats",
       "layer": "service_entry",
-      "line": 1916,
+      "line": 1659,
       "methods": [
         "GET"
       ],
@@ -1335,7 +1415,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_sysinfo",
       "layer": "service_entry",
-      "line": 1641,
+      "line": 1400,
       "methods": [
         "GET"
       ],
@@ -1345,7 +1425,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate",
       "layer": "service_entry",
-      "line": 789,
+      "line": 778,
       "methods": [
         "POST"
       ],
@@ -1355,7 +1435,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_memory",
       "layer": "service_entry",
-      "line": 1120,
+      "line": 1109,
       "methods": [
         "GET"
       ],
@@ -1365,7 +1445,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_stats",
       "layer": "service_entry",
-      "line": 1081,
+      "line": 1070,
       "methods": [
         "GET"
       ],
@@ -1465,7 +1545,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_full",
       "layer": "service_entry",
-      "line": 459,
+      "line": 448,
       "methods": [
         "GET"
       ],
@@ -1475,7 +1555,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_collocations",
       "layer": "service_entry",
-      "line": 500,
+      "line": 489,
       "methods": [
         "GET"
       ],
@@ -1485,7 +1565,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_cooccurrence",
       "layer": "service_entry",
-      "line": 544,
+      "line": 533,
       "methods": [
         "GET"
       ],
@@ -1495,7 +1575,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_full_network",
       "layer": "service_entry",
-      "line": 698,
+      "line": 687,
       "methods": [
         "GET"
       ],
@@ -1505,7 +1585,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_metadata",
       "layer": "service_entry",
-      "line": 480,
+      "line": 469,
       "methods": [
         "GET"
       ],
@@ -1515,7 +1595,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_network",
       "layer": "service_entry",
-      "line": 684,
+      "line": 673,
       "methods": [
         "GET"
       ],
@@ -1525,7 +1605,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_pron_us",
       "layer": "service_entry",
-      "line": 636,
+      "line": 625,
       "methods": [
         "GET"
       ],
@@ -1535,7 +1615,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_reference",
       "layer": "service_entry",
-      "line": 576,
+      "line": 565,
       "methods": [
         "GET"
       ],
@@ -1545,7 +1625,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_relations",
       "layer": "service_entry",
-      "line": 490,
+      "line": 479,
       "methods": [
         "GET"
       ],
@@ -1555,7 +1635,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_wordnet",
       "layer": "service_entry",
-      "line": 599,
+      "line": 588,
       "methods": [
         "GET"
       ],
@@ -1565,7 +1645,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_wordnet_status",
       "layer": "service_entry",
-      "line": 630,
+      "line": 619,
       "methods": [
         "GET"
       ],
@@ -1580,8 +1660,8 @@
   "stats": {
     "frontend_fetch_calls": 23,
     "frontend_modules": 24,
-    "import_edges": 108,
-    "py_modules": 43,
+    "import_edges": 120,
+    "py_modules": 47,
     "route_declarations": 41,
     "tables_touched": 28,
     "unique_route_paths": 39
