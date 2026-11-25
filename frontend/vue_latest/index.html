@@ -655,6 +655,11 @@
                                                         （索引 {{ (familyIndexStats.stems / 10000).toFixed(1) }} 万词干）
                                                     </span>
                                                 </span>
+                                                <button
+                                                    class="family-mini-btn family-view-toggle"
+                                                    @click="toggleFamilyView()"
+                                                    :title="familyViewMode === 'list' ? '切换为词族树视图' : '切换为列表视图'"
+                                                >{{ familyViewMode === 'list' ? '🌳 树视图' : '☰ 列表' }}</button>
                                                 <button class="family-mini-btn" @click="setFamilyPickAll(true)">全选</button>
                                                 <button class="family-mini-btn" @click="setFamilyPickAll(false)">清空</button>
                                                 <button
@@ -676,7 +681,16 @@
                                                 <strong>语料</strong>是 Brown + OANC 书面语料的出现次数。<strong>只用来排序，不相加</strong>；
                                                 「当代无」表示当代词表里没有这个词，<strong>不等于</strong>它罕见。
                                             </p>
-                                            <div class="family-list">
+                                            <!-- V11.122：词族树视图（独立 Cytoscape 实例，坐标由 family-tree.js 纯函数算好） -->
+                                            <div v-show="familyViewMode === 'tree'" class="family-tree-wrap">
+                                                <div id="cy-family-tree" class="family-tree-canvas"></div>
+                                                <p class="family-tree-hint">
+                                                    节点越大 = 当代词频越高（Zipf 越高越常用）；红 = 查询词，蓝 = 词根，灰 = 词频未收录。
+                                                    点节点可拖拽/缩放，不影响下方列表勾选。
+                                                </p>
+                                            </div>
+
+                                            <div v-show="familyViewMode === 'list'" class="family-list">
                                                 <div
                                                     v-for="m in familyMembers"
                                                     :key="'fm-' + m.word"
@@ -3033,6 +3047,7 @@
     <script src="js/morphology-module.js"></script>
     <script src="js/radial-layout.js"></script>   <!-- V11.108：径向布局（纯函数，第 2 步接线） -->
     <script src="js/radial-categories.js"></script>    <!-- V11.116：径向类别整形（按关系类型分类；旧状态机已删） -->
+    <script src="js/family-tree.js"></script>          <!-- V11.122：词族树布局（纯函数，词族面板树视图用） -->
     <!-- V11.121 后：关系面板（从 app.js setup 拆出；graph-module 的悬停/径向用其 relationTypeName） -->
     <script src="js/relation-module.js"></script>
     <script src="js/graph-module.js"></script>

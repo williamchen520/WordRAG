@@ -15,6 +15,7 @@
       "js/morphology-module.js",
       "js/radial-layout.js",
       "js/radial-categories.js",
+      "js/family-tree.js",
       "js/relation-module.js",
       "js/graph-module.js",
       "js/vocab-sync.js",
@@ -1273,5 +1274,5 @@
       ]
     }
   },
-  "fingerprint": "51ec91d989b1624b17f13c79a7db9ecf5c2f48b0ccb96cea283ad624bc172066"
+  "fingerprint": "3eb4438189cd53aaaf0f4688ecbcb01125ca1b075607a149aebdbd21b19d7f2d"
 }

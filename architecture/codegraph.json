@@ -130,6 +130,7 @@
     "js/morphology-module.js",
     "js/radial-layout.js",
     "js/radial-categories.js",
+    "js/family-tree.js",
     "js/relation-module.js",
     "js/graph-module.js",
     "js/vocab-sync.js",

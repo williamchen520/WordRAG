@@ -30,9 +30,9 @@
     {
       "id": "globals",
       "kinds": ["globals"],
-      "files": ["utils.js", "radial-layout.js", "radial-categories.js"],
+      "files": ["utils.js", "radial-layout.js", "radial-categories.js", "family-tree.js"],
       "may_depend_on": ["constants"],
-      "note": "文件级全局函数库。utils.js 的约定是「缩进包裹、脚本顶层仍为全局 var」（既成事实，非推荐模式）；radial-*.js 是径向布局/分类的纯函数。它们不经 ctx，被模块裸调用。"
+      "note": "文件级全局函数库。utils.js 的约定是「缩进包裹、脚本顶层仍为全局 var」（既成事实，非推荐模式）；radial-*.js 是径向布局/分类的纯函数；family-tree.js 是词族树纯几何布局（V11.122）。它们不经 ctx，被模块裸调用。"
     },
     {
       "id": "modules",

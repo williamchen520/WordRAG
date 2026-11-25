@@ -378,6 +378,8 @@ createApp({
         var familyIgnored = ref([]);          // 被判掉、没拿来算词族的词根 [{stem,size,reason}]
         // V11.39：这一族两个词频信号各覆盖多少 + 排序规则的中文说明（文案由接口下发，前端不存映射表）
         var familySignals = ref(null);
+        // V11.122：词族视图切换（list 列表 / tree 词族树），树用 family-tree.js 的纯函数布局
+        var familyViewMode = ref('list');
         // V11.36：搭配网络（collocation-module.js）
         var collocations = ref({});           // 接口原样响应（含 left/right/stats）
         var collocLoading = ref(false);
@@ -1257,6 +1259,7 @@ createApp({
             familyKind: familyKind,
             familyIgnored: familyIgnored,
             familySignals: familySignals,
+            familyViewMode: familyViewMode,
             // V11.36：搭配网络
             collocations: collocations,
             collocLoading: collocLoading,
@@ -1860,6 +1863,7 @@ createApp({
             familyKind: familyKind,
             familyIgnored: familyIgnored,
             familySignals: familySignals,
+            familyViewMode: familyViewMode,
             // V11.36：搭配网络
             collocations: collocations,
             collocLoading: collocLoading,

@@ -37,6 +37,7 @@ window.createFamilyModule = function(ctx) {
     var familyKind = ctx.familyKind;                 // V11.28：root / affix / none
     var familyIgnored = ctx.familyIgnored;           // V11.28：被判掉的词根 [{stem,size,reason}]
     var familySignals = ctx.familySignals;           // V11.39：两个词频信号的覆盖情况 + 排序说明
+    var familyViewMode = ctx.familyViewMode;         // V11.122：'list' 列表 / 'tree' 词族树
     var searchWord = ctx.searchWord;
     var wordInfo = ctx.wordInfo;
 
@@ -97,6 +98,9 @@ window.createFamilyModule = function(ctx) {
         familyLimit.value = PAGE_SIZE;
         familyKind.value = '';
         familyIgnored.value = [];
+        // V11.122：换词时清树实例，并退回列表视图
+        destroyFamilyTree();
+        if (familyViewMode) familyViewMode.value = 'list';
     };
 
     var _findMember = function(w) {
@@ -267,6 +271,120 @@ window.createFamilyModule = function(ctx) {
         return (s && s.ranking_text) || '';
     });
 
+    // ---- V11.122：词族树视图（纯几何布局，渲染用独立 Cytoscape 实例）----
+    // 布局由 family-tree.js 的 computeFamilyTreeLayout 算（纯函数、可无头测），
+    // 这里只做「把布局结果灌进 cytoscape」这一件接线的事。
+    var familyTreeLayout = Vue.computed(function() {
+        if (typeof computeFamilyTreeLayout !== 'function') return null;
+        if (!familyWord.value) return null;
+        return computeFamilyTreeLayout({
+            center: familyWord.value,
+            roots: familyRoots.value || [],
+            members: familyMembers.value || [],
+        });
+    });
+
+    var _ftCy = null;   // 词族树自己的 cytoscape 实例（与 graph-module 的 ctx.cy 分开）
+
+    var toggleFamilyView = function(mode) {
+        familyViewMode.value = mode || (familyViewMode.value === 'list' ? 'tree' : 'list');
+        if (familyViewMode.value === 'tree') {
+            // 切到树视图时，下一帧再画（等 Vue 把树容器挂上 DOM）
+            Vue.nextTick(renderFamilyTree);
+        }
+    };
+
+    var renderFamilyTree = function() {
+        if (typeof cytoscape === 'undefined') {
+            console.error('Cytoscape.js 未加载');
+            return;
+        }
+        var el = document.getElementById('cy-family-tree');
+        if (!el) {
+            // 容器还没挂上（视图未切换/还没 nextTick）—— 静默返回，不算错误
+            return;
+        }
+        var layout = familyTreeLayout.value;
+        if (!layout || !layout.nodes.length) return;
+
+        var elements = [];
+        layout.nodes.forEach(function(n) {
+            elements.push({
+                group: 'nodes',
+                data: { id: n.id, label: n.label, kind: n.kind, band: n.band },
+                position: { x: n.x, y: n.y },
+            });
+        });
+        layout.edges.forEach(function(e, i) {
+            elements.push({
+                group: 'edges',
+                data: { id: 'e' + i, source: e.source, target: e.target },
+            });
+        });
+
+        if (_ftCy) { _ftCy.destroy(); _ftCy = null; }
+        _ftCy = cytoscape({
+            container: el,
+            pixelRatio: 'auto',
+            elements: elements,
+            layout: { name: 'preset' },   // 坐标由纯函数算好，cytoscape 不重排
+            style: [
+                {
+                    selector: 'node',
+                    style: {
+                        'shape': 'round-rectangle',
+                        'background-color': function(ele) {
+                            var k = ele.data('kind');
+                            if (k === 'center') return '#ff4757';
+                            if (k === 'root') return '#48dbfb';
+                            // 成员按 band 深浅：band 越高颜色越深（常用词更醒目）
+                            var b = ele.data('band');
+                            if (b === null || b === undefined || b < 0) return '#c8d6e5';
+                            var shades = ['#dfe6ee', '#b8c9dc', '#7f9ab8', '#4a6fa5', '#2c3e50'];
+                            return shades[b] || shades[0];
+                        },
+                        'label': 'data(label)',
+                        'color': '#000000',
+                        'font-size': '11px',
+                        'text-valign': 'center',
+                        'text-halign': 'center',
+                        'width': function(ele) {
+                            var k = ele.data('kind');
+                            if (k === 'center') return 92;
+                            if (k === 'root') return 76;
+                            var r = ele.data('band');
+                            return (r !== null && r !== undefined && r >= 0) ? (40 + r * 12) : 40;
+                        },
+                        'height': function(ele) {
+                            var k = ele.data('kind');
+                            if (k === 'center') return 44;
+                            if (k === 'root') return 36;
+                            var r = ele.data('band');
+                            return (r !== null && r !== undefined && r >= 0) ? (32 + r * 8) : 32;
+                        },
+                    },
+                },
+                {
+                    selector: 'edge',
+                    style: {
+                        'width': 1.5,
+                        'line-color': '#b0bec5',
+                        'curve-style': 'bezier',
+                        'target-arrow-shape': 'none',
+                    },
+                },
+            ],
+            userZoomingEnabled: true,
+            userPanningEnabled: true,
+        });
+        _ftCy.fit(undefined, 40);
+    };
+
+    // 切回列表或换词时，清掉树实例（避免残留 DOM 引用）
+    var destroyFamilyTree = function() {
+        if (_ftCy) { _ftCy.destroy(); _ftCy = null; }
+    };
+
     // 「显示更多」：families 大到 20 个装不下时，把窗口放大再查一次
     var loadMoreFamily = function() {
         if (familyLimit.value >= MAX_LIMIT) return Promise.resolve(false);
@@ -324,6 +442,10 @@ window.createFamilyModule = function(ctx) {
         addPickedFamily: addPickedFamily,
         openFamilyWord: openFamilyWord,
         checkFamilyIndex: ensureIndexChecked,
+        toggleFamilyView: toggleFamilyView,
+        renderFamilyTree: renderFamilyTree,
+        destroyFamilyTree: destroyFamilyTree,
+        familyTreeLayout: familyTreeLayout,
         familyZipfBadge: familyZipfBadge,
         familyZipfBand: familyZipfBand,
         familyZipfTitle: familyZipfTitle,

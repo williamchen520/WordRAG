@@ -94,7 +94,7 @@ def classify_module(name, src):
         app           app.js —— 唯一装配点，var ctx 上帝对象
         facade        api.js —— 唯一 HTTP 门面
         constants     constants.js —— 文件级常量
-        globals       utils.js / radial-layout.js / radial-categories.js —— 文件级全局函数
+        globals       utils.js / radial-layout.js / radial-categories.js / family-tree.js —— 文件级全局函数
         factory       window.create<Name>Module(ctx) 工厂模块
     """
     if name == 'app.js':
@@ -103,7 +103,7 @@ def classify_module(name, src):
         return 'facade'
     if name == 'constants.js':
         return 'constants'
-    if name in ('utils.js', 'radial-layout.js', 'radial-categories.js'):
+    if name in ('utils.js', 'radial-layout.js', 'radial-categories.js', 'family-tree.js'):
         return 'globals'
     if re.search(r'window\.create[A-Za-z0-9_]*Module\s*=\s*(?:function|\()', src):
         return 'factory'
