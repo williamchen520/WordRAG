@@ -4,6 +4,31 @@
  * 纯工具函数：不依赖 setup 闭包，直接以文件级全局函数提供。
  */
 
+        // V11.127：请求票据 —— 换词竞态（stale response）的**唯一**实现，前端不许各写一套。
+        //
+        // 要防的是「迟到的旧响应覆盖新状态」：连点两个词时，先发出的慢请求后到，
+        // 会把 A 的释义 / 搭配写到 B 名下；多个子面板还会互相错位
+        // （wordInfo 已经换成 B，搭配面板还是 A 的）。
+        //
+        // 为什么不用 AbortController：本地 Flask 后端 abort 只省一次 JSON 解析，
+        // 而 abort 与「响应已在途中」是赛跑，各浏览器行为不一致；
+        // 真正要保证的是**赋值那一刻的时序**，票据能确定性地做到。
+        //
+        // 用法：var t = ticket.next();        // 领票（同时作废此前所有在途请求）
+        //       ...async...
+        //       if (ticket.isStale(t)) return;   // 这张票已被新请求作废 → 丢弃本次结果
+        //
+        // ⚠️ 一张票只能守**一条**请求链。并行且彼此独立的请求（如搭配 / 共现）必须各用一张，
+        //    否则它们会互相作废 —— 表现为「只有一个面板能出数据」。
+        var createSeqTicket = function() {
+            var seq = 0;
+            return {
+                next: function() { seq += 1; return seq; },
+                current: function() { return seq; },
+                isStale: function(t) { return t !== seq; }
+            };
+        };
+
         var getTodayStr = function() {
             var d = new Date();
             return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');

@@ -38,6 +38,11 @@
  *   第四种是**有意的严格口径**，不是缺数据。
  */
 window.createCollocationModule = function(ctx) {
+    // V11.127：搭配与共现是**并行、彼此独立**的两条请求链，必须各用一张票 ——
+    // 共用一张会互相作废，表现为「只有一个面板出得来数据」。
+    var _collocSeq = createSeqTicket();
+    var _coocSeq = createSeqTicket();
+
     var collocations = ctx.collocations;      // 接口原样响应
     var collocLoading = ctx.collocLoading;
     var collocError = ctx.collocError;
@@ -63,11 +68,13 @@ window.createCollocationModule = function(ctx) {
     var loadCollocations = function(word) {
         var w = (word || (ctx.searchWord && ctx.searchWord.value) || '').trim().toLowerCase();
         if (!w) return Promise.resolve(null);
+        var ticket = _collocSeq.next();       // 领票：此前在途的搭配请求就地作废
         collocLoading.value = true;
         collocError.value = '';
         return fetch('/api/word/' + encodeURIComponent(w) + '/collocations')
             .then(function(r) { return _json(r); })
             .then(function(d) {
+                if (_collocSeq.isStale(ticket)) return null;   // 迟到的旧响应：不写任何状态
                 // 后端的降级不算错：available=false 是「库还没建」
                 collocations.value = d || {};
                 collocWord.value = w;
@@ -75,6 +82,7 @@ window.createCollocationModule = function(ctx) {
                 return d;
             })
             .catch(function(e) {
+                if (_collocSeq.isStale(ticket)) return null;   // 旧请求的失败不许写成新词的错误
                 // 网络/解析失败才是错 —— 静默成「没有搭配」会让用户以为数据就是这样
                 collocations.value = {};
                 collocWord.value = w;
@@ -98,17 +106,20 @@ window.createCollocationModule = function(ctx) {
     var loadCooccurrence = function(word) {
         var w = (word || (ctx.searchWord && ctx.searchWord.value) || '').trim().toLowerCase();
         if (!w) return Promise.resolve(null);
+        var ticket = _coocSeq.next();         // 领票：此前在途的共现请求就地作废
         coocLoading.value = true;
         coocError.value = '';
         return fetch('/api/word/' + encodeURIComponent(w) + '/cooccurrence')
             .then(function(r) { return _json(r); })
             .then(function(d) {
+                if (_coocSeq.isStale(ticket)) return null;      // 迟到的旧响应：不写任何状态
                 cooccurrence.value = d || {};
                 coocWord.value = w;
                 coocLoading.value = false;
                 return d;
             })
             .catch(function(e) {
+                if (_coocSeq.isStale(ticket)) return null;      // 旧请求的失败不许写成新词的错误
                 cooccurrence.value = {};
                 coocWord.value = w;
                 coocLoading.value = false;

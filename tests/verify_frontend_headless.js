@@ -5314,6 +5314,185 @@ async function checkConfusables() {
         'resetConfusables 清空数据与分组');
 }
 
+// ============================================================ §39
+// V11.127：换词竞态。桩住 fetch 让请求**悬停**，由用例决定谁先回来 ——
+// 这是唯一能测出「迟到响应覆盖新状态」的办法：改数据假装乱序不算。
+async function checkWordRace() {
+    say('\n=== 39) 换词竞态：迟到的旧响应不许覆盖新词（V11.127）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+    const check = (cond, msg) => { if (cond) { say('  OK   ' + msg); } else { say('  FAIL ' + msg); ok = false; } };
+
+    // ---- 39.1 票据原语本身（各模块不许各写一套）----
+    if (typeof createSeqTicket !== 'function') {
+        say('  FAIL utils.js 里没有 createSeqTicket（判据会被各模块复制成多份）');
+        ok = false;
+        return;
+    }
+    const tk = createSeqTicket();
+    const a1 = tk.next(), a2 = tk.next();
+    check(a1 === 1 && a2 === 2 && tk.current() === 2, '票据自增，current 指向最新一张');
+    check(tk.isStale(a1) === true && tk.isStale(a2) === false, '领新票后旧票判过期、新票有效');
+
+    const realFetch = global.fetch;
+    let pending = [];
+    global.fetch = (url) => new Promise((resolve, reject) => {
+        pending.push({ url: String(url), resolve, reject });
+    });
+    const flush = () => new Promise(r => setTimeout(r, 0));
+    const take = (pred) => {
+        const i = pending.findIndex(pred);
+        return i < 0 ? null : pending.splice(i, 1)[0];
+    };
+    const answer = async (needle, body) => {
+        const p = take(x => x.url.endsWith(needle));
+        if (!p) {
+            say('  FAIL 找不到待应答请求 ' + needle + '；在途：' + pending.map(x => x.url).join(' , '));
+            ok = false; return;
+        }
+        p.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+        await flush();
+    };
+    const fail = async (needle) => {
+        const p = take(x => x.url.endsWith(needle));
+        if (!p) { say('  FAIL 找不到待失败请求 ' + needle); ok = false; return; }
+        p.reject(new Error('boom'));
+        await flush();
+    };
+
+    try {
+        // ---- 39.2 迟到的成功响应必须整条丢弃 ----
+        ex.resetEcdict();
+        const r1 = ex.loadEcdict('bank');       // 先发
+        const r2 = ex.loadEcdict('bunk');       // 后发（用户已经换词）
+        await answer('/api/word/bunk/reference', { word: 'bunk', available: true, found: true });
+        await answer('/api/word/bank/reference', { word: 'bank', available: true, found: true });
+        await Promise.all([r1, r2]);
+        check(ex.ecdict.value && ex.ecdict.value.word === 'bunk',
+            '先发的 bank 后到 → 不覆盖新词 bunk（实际 ' + ((ex.ecdict.value || {}).word) + '）');
+        check(ex.ecdictWord.value === 'bunk', 'ecdictWord 也保持 bunk（不写旧词）');
+
+        // ---- 39.3 旧请求的**失败**同样不许落地 ----
+        ex.resetEcdict();
+        const s1 = ex.loadEcdict('bank');
+        const s2 = ex.loadEcdict('bunk');
+        await fail('/api/word/bank/reference');
+        check(ex.ecdictError.value === '',
+            '旧请求失败不写成新词的错误框（实际 "' + ex.ecdictError.value + '"）');
+        await answer('/api/word/bunk/reference', { word: 'bunk', available: true, found: true });
+        await Promise.all([s1, s2]);
+        check(ex.ecdict.value.word === 'bunk', '新词数据正常落地');
+
+        // ---- 39.4 loading 由最新请求收尾 ----
+        ex.resetEcdict();
+        const l1 = ex.loadEcdict('bank');
+        const l2 = ex.loadEcdict('bunk');
+        check(ex.ecdictLoading.value === true, '两个请求在途时 loading = true');
+        await answer('/api/word/bunk/reference', { word: 'bunk' });
+        check(ex.ecdictLoading.value === false, '新请求完成后 loading 归位');
+        await answer('/api/word/bank/reference', { word: 'bank' });
+        await Promise.all([l1, l2]);
+        check(ex.ecdictLoading.value === false && ex.ecdict.value.word === 'bunk',
+            '旧请求回来后不改变状态（数据仍是 bunk、loading 仍为 false）');
+
+        // ---- 39.5 并行独立的两条链必须各用一张票（共用会互相作废）----
+        ex.resetCollocations();
+        const c1 = ex.loadCollocations('bank');
+        const c2 = ex.loadCooccurrence('bank');
+        await answer('/api/word/bank/collocations',
+            { word: 'bank', available: true, found: true, content: [], function: [], content_total: 0, function_total: 0 });
+        check((ex.collocations.value || {}).word === 'bank',
+            '搭配的结果没被并行的共现请求作废（共用一张票时会这样）');
+        await answer('/api/word/bank/cooccurrence',
+            { word: 'bank', available: true, found: true, edges: [], stats: {} });
+        await Promise.all([c1, c2]);
+        check((ex.cooccurrence.value || {}).word === 'bank', '共现也没被搭配请求作废（两链独立）');
+
+        // ---- 39.6 主查询：连搜两个词，旧的慢响应后到 ----
+        // 用**全新实例**做这一段（无头里已有先例）：前面用例把共用实例的 ex.cy 换成了
+        // 半截桩，renderGraph 会在 ctx.cy.elements().remove() 上抛错、被 app 的 catch
+        // 把 wordInfo 置空 —— 那是桩的缺陷，会盖掉本用例真正要看的判据。
+        // 新实例没 mount 过，ctx.cy 为 null，renderGraph 按设计早退（`if (!ctx.cy) return`）。
+        const fresh = captured.setup();
+        fresh.wordInfo.value = null;
+        fresh.searchWord.value = 'bank';
+        fresh.handleSearch();
+        fresh.searchWord.value = 'bunk';
+        fresh.handleSearch();
+        await answer('/api/word/bunk', { word: 'bunk' });
+        await answer('/api/word/bank', { word: 'bank' });
+        check(fresh.wordInfo.value && fresh.wordInfo.value.word === 'bunk',
+            '搜了 bunk 而 bank 后到 → wordInfo 保持 bunk（实际 ' + ((fresh.wordInfo.value || {}).word) + '）');
+        check(fresh.searchHistory.value[0] === 'bunk',
+            '旧词被丢弃时不入搜索历史（历史首项应是 bunk，实际 ' + fresh.searchHistory.value[0] + '）');
+
+        // ---- 39.7 词源故事：换词要能接管，同词仍防连点 ----
+        if (ex.askEtymologyStory && ex.etymologyStory) {
+            ex.resetEtymologyStory();
+            ex.askEtymologyStory('bank');
+            ex.askEtymologyStory('bunk');                       // 换词：必须能接管
+            const storyReqs = () => pending.filter(x => x.url.endsWith('/api/etymology/story'));
+            check(storyReqs().length === 2,
+                '换词时词源故事不被「防连点」挡掉（旧行为会静默拒绝，实际 ' + storyReqs().length + ' 个在途）');
+            ex.askEtymologyStory('bunk');                       // 同词重复点：仍要防连点
+            check(storyReqs().length === 2, '同一个词在途时仍然防连点，不重复打接口');
+
+            const [oldReq, newReq] = storyReqs();
+            newReq.resolve({ ok: true, status: 200, json: () => Promise.resolve({ story: 'BUNK-STORY', chain: [] }) });
+            await flush();
+            check(ex.etymologyStory.value === 'BUNK-STORY', '新词叙事落地');
+            oldReq.resolve({ ok: true, status: 200, json: () => Promise.resolve({ story: 'BANK-STORY', chain: [] }) });
+            await flush();
+            check(ex.etymologyStory.value === 'BUNK-STORY',
+                '旧词叙事后到也不覆盖（实际 ' + ex.etymologyStory.value + '）');
+            pending = pending.filter(x => !x.url.endsWith('/api/etymology/story'));
+        }
+
+        // ---- 39.8 两词路径：换了端点再查，旧的慢响应后到 ----
+        if (ex.findPath && ex.pathB) {
+            ex.resetPath();
+            ex.pathA.value = 'bank';
+            ex.pathB.value = 'aaa';
+            ex.findPath();
+            ex.pathB.value = 'bbb';
+            ex.findPath();
+            const pathReqs = () => pending.filter(x => x.url.includes('/path/'));
+            check(pathReqs().length === 2, '两次查路径都在途');
+            const [oldP, newP] = pathReqs();
+            newP.resolve({ ok: true, status: 200, json: () => Promise.resolve({ a: 'bank', b: 'bbb', reachable: false, reason: 'x' }) });
+            await flush();
+            check((ex.pathResult.value || {}).b === 'bbb', '新端点的结果落地');
+            oldP.resolve({ ok: true, status: 200, json: () => Promise.resolve({ a: 'bank', b: 'aaa', reachable: false, reason: 'x' }) });
+            await flush();
+            check((ex.pathResult.value || {}).b === 'bbb',
+                '旧端点结果后到也不覆盖（实际 ' + ((ex.pathResult.value || {}).b) + '）');
+            pending = pending.filter(x => !x.url.includes('/path/'));
+        }
+
+        // ---- 39.9 易混词：旧词的查询后到 ----
+        if (ex.loadConfusables) {
+            ex.resetConfusables();
+            const f1 = ex.loadConfusables('bank');
+            const f2 = ex.loadConfusables('bunk');
+            await answer('/api/word/bunk/confusables',
+                { word: 'bunk', available: true, found: true, groups: [], counts: { both: 0, form: 0, phon: 0, total: 0 } });
+            await answer('/api/word/bank/confusables',
+                { word: 'bank', available: true, found: true, groups: [], counts: { both: 0, form: 0, phon: 0, total: 0 } });
+            await Promise.all([f1, f2]);
+            check((ex.confusablesData.value || {}).word === 'bunk',
+                '易混词同理：旧词后到不覆盖（实际 ' + ((ex.confusablesData.value || {}).word) + '）');
+        }
+    } finally {
+        pending = [];
+        global.fetch = realFetch;
+        if (ex.resetEcdict) ex.resetEcdict();
+        if (ex.resetCollocations) ex.resetCollocations();
+        if (ex.resetConfusables) ex.resetConfusables();
+        if (ex.resetEtymologyStory) ex.resetEtymologyStory();
+        if (ex.resetPath) ex.resetPath();
+    }
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -5337,6 +5516,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkEtymologyTree)
     .then(checkGraphLayers)
     .then(checkConfusables)
+    .then(checkWordRace)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

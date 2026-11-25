@@ -25,6 +25,8 @@
  * 不伪装成「这个词没有读音」。
  */
 window.createUsPronModule = function(ctx) {
+    var _seq = createSeqTicket();               // V11.127：换词竞态票据（说明见 utils.js）
+
     var usPron = ctx.usPron;                    // 接口原样响应
     var usPronLoading = ctx.usPronLoading;
     var usPronError = ctx.usPronError;
@@ -38,17 +40,20 @@ window.createUsPronModule = function(ctx) {
     var loadUsPron = function(word) {
         var w = (word || (ctx.searchWord && ctx.searchWord.value) || '').trim().toLowerCase();
         if (!w) return Promise.resolve(null);
+        var ticket = _seq.next();               // 领票：此前在途的请求就地作废
         usPronLoading.value = true;
         usPronError.value = '';
         return fetch('/api/word/' + encodeURIComponent(w) + '/pron-us')
             .then(function(r) { return _json(r); })
             .then(function(d) {
+                if (_seq.isStale(ticket)) return null;   // 迟到的旧响应：不写任何状态
                 usPron.value = d || {};
                 usPronWord.value = w;
                 usPronLoading.value = false;
                 return d;
             })
             .catch(function(e) {
+                if (_seq.isStale(ticket)) return null;   // 旧请求的失败不许写成新词的错误
                 // 网络失败不能显示成「没有美式读音」—— 那会让人以为 CMUdict 里就是没有
                 usPron.value = {};
                 usPronWord.value = w;

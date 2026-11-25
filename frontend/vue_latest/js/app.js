@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.126';
+var APP_VERSION = 'V11.127';
 
 // ==================== 图谱配置常量 ====================
 
@@ -56,6 +56,7 @@ createApp({
 
         // 搜索相关
         var searchWord = ref('');
+        var wordSeq = createSeqTicket();   // V11.127：主查询的换词票据（说明见 utils.js）
         var loading = ref(false);
         var error = ref('');
         var wordInfo = ref(null);
@@ -794,11 +795,15 @@ createApp({
                 error.value = '请输入要查询的单词';
                 return;
             }
+            // V11.127：领票。换词后旧票作废 —— 迟到的旧响应不许写 wordInfo，
+            // 也不许入搜索历史 / 重绘图谱（否则「搜了 B 却显示 A」会连带污染历史与图谱）。
+            var ticket = wordSeq.next();
             loading.value = true;
             error.value = '';
 
             WordAPI.getWordInfo(word)
                 .then(function(data) {
+                    if (wordSeq.isStale(ticket)) return;
                     wordInfo.value = data;
                     // V11.3：换词后重置双语缓存与例句折叠
                     resetDetailTranslation();
@@ -829,11 +834,14 @@ createApp({
                     if (ctx.loadUsPron) ctx.loadUsPron(word);
                 })
                 .catch(function(err) {
+                    if (wordSeq.isStale(ticket)) return;   // 旧词失败不许写成新词的错误
                     error.value = '查询失败：' + err.message;
                     wordInfo.value = null;
                 })
                 .finally(function() {
-                    loading.value = false;
+                    // loading 由**最新**那个请求收尾。两个请求在途时，先回来的把 loading
+                    // 关掉会让界面提前结束「查询中」，后面的数据再悄悄冒出来。
+                    if (!wordSeq.isStale(ticket)) loading.value = false;
                 });
         };
 

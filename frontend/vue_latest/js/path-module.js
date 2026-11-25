@@ -16,6 +16,8 @@
  *    显示名走 ctx.relationTypeName（graph-module 已有的唯一一份）。
  */
 window.createPathModule = function(ctx) {
+    var _seq = createSeqTicket();   // V11.127：换词/换端点竞态票据（说明见 utils.js）
+
     var searchWord = ctx.searchWord;
     var relationTypeName = ctx.relationTypeName;
 
@@ -51,6 +53,7 @@ window.createPathModule = function(ctx) {
             return Promise.resolve(false);
         }
 
+        var ticket = _seq.next();   // 领票：上一次「查路径」就地作废
         pathLoading.value = true;
         pathError.value = '';
         pathResult.value = null;
@@ -61,6 +64,7 @@ window.createPathModule = function(ctx) {
                 return _json(r).then(function(d) { return { status: r.status, body: d }; });
             })
             .then(function(res) {
+                if (_seq.isStale(ticket)) return false;   // 迟到的旧响应：不写任何状态
                 var d = res.body || {};
                 if (res.status !== 200) {
                     pathError.value = d.error || ('查询失败: ' + res.status);
@@ -72,6 +76,7 @@ window.createPathModule = function(ctx) {
                 return true;
             })
             .catch(function(e) {
+                if (_seq.isStale(ticket)) return false;   // 旧请求的失败不许写成新词的错误
                 pathError.value = '查询路径失败：' + (e && e.message ? e.message : e);
                 pathLoading.value = false;
                 return false;

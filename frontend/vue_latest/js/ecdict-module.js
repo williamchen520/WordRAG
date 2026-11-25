@@ -24,6 +24,8 @@
  * 「ECDICT 里没有这个词」，不伪装成「没有补充信息」。
  */
 window.createEcdictModule = function(ctx) {
+    var _seq = createSeqTicket();             // V11.127：换词竞态票据（说明见 utils.js）
+
     var ecdict = ctx.ecdict;                  // 接口原样响应
     var ecdictLoading = ctx.ecdictLoading;
     var ecdictError = ctx.ecdictError;
@@ -37,17 +39,20 @@ window.createEcdictModule = function(ctx) {
     var loadEcdict = function(word) {
         var w = (word || (ctx.searchWord && ctx.searchWord.value) || '').trim().toLowerCase();
         if (!w) return Promise.resolve(null);
+        var ticket = _seq.next();             // 领票：此前在途的请求就地作废
         ecdictLoading.value = true;
         ecdictError.value = '';
         return fetch('/api/word/' + encodeURIComponent(w) + '/reference')
             .then(function(r) { return _json(r); })
             .then(function(d) {
+                if (_seq.isStale(ticket)) return null;   // 迟到的旧响应：不写任何状态
                 ecdict.value = d || {};
                 ecdictWord.value = w;
                 ecdictLoading.value = false;
                 return d;
             })
             .catch(function(e) {
+                if (_seq.isStale(ticket)) return null;   // 旧请求的失败不许写成新词的错误
                 // 网络失败不能显示成「没有补充信息」—— 那会让用户以为 ECDICT 里就是没有
                 ecdict.value = {};
                 ecdictWord.value = w;

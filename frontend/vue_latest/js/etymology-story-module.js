@@ -21,6 +21,9 @@
 window.createEtymologyStoryModule = function(ctx) {
     var searchWord = ctx.searchWord;          // 当前搜索词（取词入口）
 
+    var _seq = createSeqTicket();               // V11.127：换词竞态票据（说明见 utils.js）
+    var _askedWord = '';                        // 上一次真的发出去的词（用于「同词防连点」）
+
     var etymologyStory = Vue.ref('');            // AI 叙事文本（有 AI 时）
     var etymologyStoryChain = Vue.ref([]);        // 结构化词源链内容行（后端拼好）
     var etymologyStoryLoading = Vue.ref(false);
@@ -38,7 +41,12 @@ window.createEtymologyStoryModule = function(ctx) {
             etymologyStoryError.value = '没有指定要讲词源故事的单词';
             return Promise.resolve(false);
         }
-        if (etymologyStoryLoading.value) return Promise.resolve(false);  // 防连点
+        // V11.127：原来是「只要在途就一律拒绝」（防连点）。但那会让**换词**也点不动 ——
+        // 旧词的叙事还在路上时点新词没反应，随后旧词的叙事挂到新词下面（比不显示更糟）。
+        // 现在只对**同一个词**防连点；换词则接管，旧请求被票据作废。
+        if (etymologyStoryLoading.value && w === _askedWord) return Promise.resolve(false);
+        _askedWord = w;
+        var ticket = _seq.next();
 
         etymologyStoryOpen.value = true;
         etymologyStoryLoading.value = true;
@@ -56,6 +64,7 @@ window.createEtymologyStoryModule = function(ctx) {
                 return _json(r).then(function(d) { return { status: r.status, body: d }; });
             })
             .then(function(res) {
+                if (_seq.isStale(ticket)) return false;   // 迟到的旧响应：不写任何状态
                 var d = res.body || {};
                 if (res.status !== 200) {
                     etymologyStoryError.value = d.error || ('请求失败: ' + res.status);
@@ -76,6 +85,7 @@ window.createEtymologyStoryModule = function(ctx) {
                 return true;
             })
             .catch(function(e) {
+                if (_seq.isStale(ticket)) return false;   // 旧请求的失败不许写成新词的错误
                 etymologyStoryError.value = '词源故事请求失败：' + (e && e.message ? e.message : e);
                 etymologyStoryLoading.value = false;
                 return false;

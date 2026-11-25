@@ -20,6 +20,8 @@
 window.createConfusablesModule = function(ctx) {
     var searchWord = ctx.searchWord;
 
+    var _seq = createSeqTicket();             // V11.127：换词竞态票据（说明见 utils.js）
+
     var confusablesData = Vue.ref(null);       // 接口原样响应
     var confusablesLoading = Vue.ref(false);
     var confusablesError = Vue.ref('');
@@ -91,6 +93,7 @@ window.createConfusablesModule = function(ctx) {
             confusablesError.value = '请先输入或搜索一个单词';
             return;
         }
+        var ticket = _seq.next();              // 领票：上一个词的查询就地作废
         confusablesLoading.value = true;
         confusablesError.value = '';
         // ⚠️ URL 的 `/api` 字面量必须**在 fetch 括号内**：`build_frontend_codegraph.py`
@@ -106,14 +109,16 @@ window.createConfusablesModule = function(ctx) {
                 return _json(resp);
             })
             .then(function(data) {
+                if (_seq.isStale(ticket)) return;   // 迟到的旧响应：不写任何状态
                 confusablesData.value = data || null;
             })
             .catch(function(err) {
+                if (_seq.isStale(ticket)) return;   // 旧请求的失败不许写成新词的错误
                 confusablesData.value = null;
                 confusablesError.value = '查询失败：' + (err && err.message ? err.message : err);
             })
             .then(function() {
-                confusablesLoading.value = false;
+                if (!_seq.isStale(ticket)) confusablesLoading.value = false;
             });
     };
 

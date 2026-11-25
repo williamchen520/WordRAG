@@ -26,6 +26,8 @@
  * 全量覆盖 5.25%）→ 说明「词网没收录这个词」，**不写成「这个词没有义项」**。
  */
 window.createWordnetModule = function(ctx) {
+    var _seq = createSeqTicket();           // V11.127：换词竞态票据（说明见 utils.js）
+
     var wordnet = ctx.wordnet;              // 接口原样响应
     var wordnetLoading = ctx.wordnetLoading;
     var wordnetError = ctx.wordnetError;
@@ -39,17 +41,20 @@ window.createWordnetModule = function(ctx) {
     var loadWordnet = function(word) {
         var w = (word || (ctx.searchWord && ctx.searchWord.value) || '').trim().toLowerCase();
         if (!w) return Promise.resolve(null);
+        var ticket = _seq.next();           // 领票：此前在途的请求就地作废
         wordnetLoading.value = true;
         wordnetError.value = '';
         return fetch('/api/word/' + encodeURIComponent(w) + '/wordnet')
             .then(function(r) { return _json(r); })
             .then(function(d) {
+                if (_seq.isStale(ticket)) return null;   // 迟到的旧响应：不写任何状态
                 wordnet.value = d || {};
                 wordnetWord.value = w;
                 wordnetLoading.value = false;
                 return d;
             })
             .catch(function(e) {
+                if (_seq.isStale(ticket)) return null;   // 旧请求的失败不许写成新词的错误
                 // 网络失败不许显示成「词网没收录」—— 那会让用户以为 WordNet 里没有
                 wordnet.value = {};
                 wordnetWord.value = w;

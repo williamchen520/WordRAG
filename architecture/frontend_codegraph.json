@@ -633,6 +633,7 @@
       "addDays",
       "backupCorruptStore",
       "buildHoverTipHtml",
+      "createSeqTicket",
       "daysBetween",
       "downloadTextFile",
       "escapeHtml",
@@ -680,6 +681,9 @@
       "WordAPI": [
         "api.js"
       ],
+      "createSeqTicket": [
+        "utils.js"
+      ],
       "fallbackCopy": [
         "utils.js"
       ],
@@ -701,9 +705,29 @@
         "utils.js"
       ]
     },
+    "collocation-module.js": {
+      "createSeqTicket": [
+        "utils.js"
+      ]
+    },
+    "confusables-module.js": {
+      "createSeqTicket": [
+        "utils.js"
+      ]
+    },
     "consent-module.js": {
       "ConsentAPI": [
         "api.js"
+      ]
+    },
+    "ecdict-module.js": {
+      "createSeqTicket": [
+        "utils.js"
+      ]
+    },
+    "etymology-story-module.js": {
+      "createSeqTicket": [
+        "utils.js"
       ]
     },
     "family-module.js": {
@@ -771,6 +795,11 @@
         "api.js"
       ]
     },
+    "path-module.js": {
+      "createSeqTicket": [
+        "utils.js"
+      ]
+    },
     "plan-module.js": {
       "addDays": [
         "utils.js"
@@ -818,6 +847,11 @@
     "translation-module.js": {
       "WordAPI": [
         "api.js"
+      ]
+    },
+    "uspron-module.js": {
+      "createSeqTicket": [
+        "utils.js"
       ]
     },
     "utils.js": {
@@ -870,6 +904,11 @@
       "writeStoreJson": [
         "utils.js"
       ]
+    },
+    "wordnet-module.js": {
+      "createSeqTicket": [
+        "utils.js"
+      ]
     }
   },
   "global_popularity": {
@@ -890,6 +929,7 @@
     "buildRadialCategories": 1,
     "computeFamilyTreeLayout": 1,
     "computeRadialTreeLayout": 1,
+    "createSeqTicket": 8,
     "daysBetween": 1,
     "downloadTextFile": 3,
     "extractRelationType": 1,
@@ -988,7 +1028,7 @@
     "app.js": {
       "factory": "Vocab",
       "kind": "app",
-      "lines": 1931,
+      "lines": 1939,
       "load_index": 35
     },
     "cloze-module.js": {
@@ -1000,13 +1040,13 @@
     "collocation-module.js": {
       "factory": "Collocation",
       "kind": "factory",
-      "lines": 535,
+      "lines": 546,
       "load_index": 21
     },
     "confusables-module.js": {
       "factory": "Confusables",
       "kind": "factory",
-      "lines": 143,
+      "lines": 148,
       "load_index": 28
     },
     "consent-module.js": {
@@ -1030,13 +1070,13 @@
     "ecdict-module.js": {
       "factory": "Ecdict",
       "kind": "factory",
-      "lines": 191,
+      "lines": 196,
       "load_index": 22
     },
     "etymology-story-module.js": {
       "factory": "EtymologyStory",
       "kind": "factory",
-      "lines": 111,
+      "lines": 121,
       "load_index": 26
     },
     "etymology-tree-module.js": {
@@ -1084,7 +1124,7 @@
     "path-module.js": {
       "factory": "Path",
       "kind": "factory",
-      "lines": 143,
+      "lines": 148,
       "load_index": 34
     },
     "plan-module.js": {
@@ -1144,13 +1184,13 @@
     "uspron-module.js": {
       "factory": "UsPron",
       "kind": "factory",
-      "lines": 187,
+      "lines": 192,
       "load_index": 24
     },
     "utils.js": {
       "factory": "",
       "kind": "globals",
-      "lines": 280,
+      "lines": 305,
       "load_index": 1
     },
     "vocab-module-v2.js": {
@@ -1168,7 +1208,7 @@
     "wordnet-module.js": {
       "factory": "Wordnet",
       "kind": "factory",
-      "lines": 189,
+      "lines": 194,
       "load_index": 23
     }
   },
@@ -1181,8 +1221,8 @@
     "ctx_peer_points": 67,
     "factory_modules": 29,
     "fetch_calls": 26,
-    "global_dep_points": 60,
-    "global_symbols": 46,
+    "global_dep_points": 68,
+    "global_symbols": 47,
     "js_files": 36
   }
 }
