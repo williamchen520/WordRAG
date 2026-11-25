@@ -61,7 +61,7 @@ web_service/
                         （不能叫 ai.py：`web_service/ai/` 是包，`import ai` 会撞名）
     app.py              /api/app/* + sysinfo + data-status + stats + feedback       ≈ 280 行
   web_api.py            只剩：import、app 创建、错误处理、注册、__main__ 转发  ≈ 250 行
-                        —— **P3 实做 971 行**，差额就是 P4 的 main()
+                        —— **P3 实做 970 行**，差额就是 P4 的 main()
 ```
 
 拆分后单文件最大的是 `query_graph.py`（890 行），仍高于 500 行警戒线，可再按 word / graph 分两个；
@@ -174,15 +174,17 @@ PEP 562 `__getattr__`（读）+ 模块类 `__setattr__`（写），让仓库里 
 按 `/api` 第二段拆成 5 个 blueprint。handler 函数体一字不改，只加 `bp = Blueprint(...)` 与
 `@bp.route` 替换 `@app.route`。
 
-实际结果：`web_api.py` **2277 → 971 行**，新增 `routes/` 6 个文件（`__init__` + 5 个蓝图）：
+实际结果：`web_api.py` **2277 → 970 行**，新增 `routes/` 6 个文件（`__init__` + 5 个蓝图，
+合计 **1533 行**）。行数按 `splitlines()` 复算，别用 `wc -l` 对 CRLF 文件（会差 1）：
 
 | 文件 | 行数 | handler | 组 |
 |---|---|---|---|
-| `routes/word.py` | 289 | 12 | 查词 / 联想 / 词源 / 词族 |
-| `routes/graph.py` | 237 | 3 | 语义图 / 共现 |
-| `routes/translate.py` | 425 | 5（含 4 个私有助手） | 翻译 / 术语库 |
-| `routes/ai_routes.py` | 227 | 5 | AI 状态 / 深度分析 |
+| `routes/word.py` | 291 | 12 | 查词 / 联想 / 词源 / 词族 |
+| `routes/graph.py` | 238 | 3 | 语义图 / 共现 |
+| `routes/translate.py` | 427 | 5（含 4 个私有助手） | 翻译 / 术语库 |
+| `routes/ai_routes.py` | 229 | 5 | AI 状态 / 深度分析 |
 | `routes/app.py` | 277 | 7 | 元信息 / 数据状态 / 反馈 |
+| `routes/__init__.py` | 71 | — | `register_blueprints()` + `handler_exports()` |
 
 判据与实际值：
 

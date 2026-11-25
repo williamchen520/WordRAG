@@ -489,7 +489,7 @@ python tests/run_fixture_smoke.py --data .tmp_fixture/data --freeze  # 行为**�
 ```
 
 **为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（收口前 3302 行 → P1 后 3359 行 →
-P2 后 2516 行 + `query_graph.py` 890 行 → P3a 后 2277 行 → **P3b 后 971 行 + `routes/` 6 个文件 1455 行**；
+P2 后 2516 行 + `query_graph.py` 890 行 → P3a 后 2277 行 → **P3b 后 970 行 + `routes/` 6 个文件 1533 行**；
 6 个可变全局经 AST 实测是 80 处参照）。
 路由契约只能证"路由还在"，AST 指纹只能证"函数体没动"。
 只有夹具冒烟能回答"把 `DB_PATH` 收进 `app_state` 之后，`/api/word/bank` 的响应是不是还一样"。
