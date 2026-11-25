@@ -155,6 +155,7 @@
     {
       "id": "ARCH-005", "kind": "unique_exit", "severity": "block",
       "params": {"pattern": "os.environ platform branching", "only_in": ["web_service/paths.py"]},
+      "checked_by": "tests/check_architecture.py（AST 判 os.environ / getenv / expandvars 的字面量键；注释与文档字符串不算）",
       "fix": {"action": "route_through_paths", "hint": "路径推导一律用 paths.*，不要在业务模块里自己拼 APPDATA / LOCALAPPDATA。"}
     },
     {
@@ -183,13 +184,15 @@
       "fix": {"action": "sync_loader_order", "hint": "顺序就是依赖顺序；改完 index.html 要重新生成 codegraph。"}
     },
     {
-      "id": "ARCH-011", "kind": "graph_freshness", "severity": "block", "status": "planned",
-      "params": {"regenerate": "python tools/build_codegraph.py", "require": "zero_diff"},
+      "id": "ARCH-011", "kind": "graph_freshness", "severity": "block", "status": "active",
+      "params": {"regenerate": "python tools/build_codegraph.py", "require": "zero_diff", "compare": "结构字段零差异。图内不含时间戳与行数，所以改代码不会误报；误报一次，这个门禁三天内就会被关掉。"},
+      "checked_by": "tests/check_architecture.py",
       "fix": {"action": "regenerate_codegraph", "hint": "图过期即视为红：重新生成并复核差异，不要手改 codegraph.json。"}
     },
     {
       "id": "ARCH-012", "kind": "unique_exit", "severity": "warn", "status": "backlog",
       "params": {"pattern": "fetch(", "only_in": ["frontend/vue_latest/js/api.js"]},
+      "checked_by": "tests/check_architecture.py",
       "fix": {"action": "move_fetch_into_api_js", "hint": "把请求收进 api.js，模块只调 WordAPI / AIConfigAPI 等门面；当前 10 个文件直连，见 known_debt。"}
     }
   ],
@@ -234,6 +237,13 @@
       "verified": "AST 复算：query_layer → ai 边 0 处、ARCH-001 违规 0 条、冻结例外 0 条；65 条夹具重构前后逐字段零差异；tests/check_relation_label.py 43/43 通过。",
       "guards_updated": "tests/check_ai_context.py（7 条断言改钉 morph_shape.py + 3 条新增「不许长第二份」反向断言）；tests/_falsify_v1154/1155/1156.py（落点改 morph + 9 条片段重写，并修好 V11.57 起就失效的 3 条陈旧片段）。",
       "note": "本项删除时 edges.known_exceptions 已清空。新增债务请另开 id，不要复用 DEBT-004。"
+    },
+    {
+      "id": "ARCH-005-VIOLATION",
+      "closed_at": "2026-11-25",
+      "was": "launcher.py 自己读 os.environ['LOCALAPPDATA'] 拼 %LOCALAPPDATA%\\Programs\\<APP_DIR_NAME>\\data，在 paths.py 这个唯一出口旁边开了第二个平台分支入口。ARCH-005 由 codegraph 闸门首次运行时抓出。",
+      "fixed_by": "web_service/paths.py 新增 legacy_programs_dir()，把那次环境变量读取收回出口；launcher.data_candidates() 改为调用它。环境变量缺失返回 None，与原 `if local:` 行为等价。",
+      "verified": "ARCH-005 违规 1 处 → 0 处；tests/check_defense.py 114 PASS 0 FAIL；tests/check_data_pack.py 56 PASS（3 条 FAIL 均为 data/ 缺库，与本次改动无关）。"
     }
   ]
 }

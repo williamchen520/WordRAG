@@ -1,0 +1,1701 @@
+{
+  "_note": "机器生成的事实，不许手改。过期由 tests/check_architecture.py 的 ARCH-011 判红。不含时间戳与行数：否则每次改代码都会“过期”，门禁会被关掉。",
+  "frontend_fetch": [
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/ai-advice-module.js",
+      "target": "/api/ask"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/ai-module.js",
+      "target": "/api/ai/status"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/ai-module.js",
+      "target": "/api/ask"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/ai/config"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/ai/config"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/analyze_morphology"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/app/consent"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/app/firstrun"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/app/open-folder"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/search?q="
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/sysinfo"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/translate"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/api.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/collocation-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/collocation-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/ecdict-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/family-module.js",
+      "target": "/api/word-family/"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/family-module.js",
+      "target": "/api/word-family/status"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/graph-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/uspron-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/vocab-sync.js",
+      "target": "/api/vocab/logout"
+    },
+    {
+      "dynamic": true,
+      "file": "frontend/vue_latest/js/wordnet-module.js",
+      "target": "/api/word/"
+    }
+  ],
+  "frontend_load_order": [
+    "vendor/vue.global.prod.js",
+    "vendor/cytoscape.min.js",
+    "js/constants.js",
+    "js/utils.js",
+    "js/api.js",
+    "js/vocab-module-v2.js",
+    "js/anki-module.js",
+    "js/speech-module.js",
+    "js/ai-module.js",
+    "js/morphology-module.js",
+    "js/radial-layout.js",
+    "js/radial-categories.js",
+    "js/graph-module.js",
+    "js/vocab-sync.js",
+    "js/cloze-module.js",
+    "js/quiz-module.js",
+    "js/report-module.js",
+    "js/plan-module.js",
+    "js/ai-advice-module.js",
+    "js/family-module.js",
+    "js/sense-tag-module.js",
+    "js/collocation-module.js",
+    "js/ecdict-module.js",
+    "js/wordnet-module.js",
+    "js/uspron-module.js",
+    "js/origin-module.js",
+    "js/etymology-tree-module.js",
+    "js/degree-scale-module.js",
+    "js/ai-settings-module.js",
+    "js/consent-module.js",
+    "js/help-module.js",
+    "js/app.js"
+  ],
+  "frontend_modules": [
+    {
+      "factory": "createAIAdviceModule",
+      "file": "frontend/vue_latest/js/ai-advice-module.js"
+    },
+    {
+      "factory": "createAIModule",
+      "file": "frontend/vue_latest/js/ai-module.js"
+    },
+    {
+      "factory": "createAISettingsModule",
+      "file": "frontend/vue_latest/js/ai-settings-module.js"
+    },
+    {
+      "factory": "createAnkiModule",
+      "file": "frontend/vue_latest/js/anki-module.js"
+    },
+    {
+      "factory": "createClozeModule",
+      "file": "frontend/vue_latest/js/cloze-module.js"
+    },
+    {
+      "factory": "createCollocationModule",
+      "file": "frontend/vue_latest/js/collocation-module.js"
+    },
+    {
+      "factory": "createConsentModule",
+      "file": "frontend/vue_latest/js/consent-module.js"
+    },
+    {
+      "factory": "createDegreeScaleModule",
+      "file": "frontend/vue_latest/js/degree-scale-module.js"
+    },
+    {
+      "factory": "createEcdictModule",
+      "file": "frontend/vue_latest/js/ecdict-module.js"
+    },
+    {
+      "factory": "createEtymologyTreeModule",
+      "file": "frontend/vue_latest/js/etymology-tree-module.js"
+    },
+    {
+      "factory": "createFamilyModule",
+      "file": "frontend/vue_latest/js/family-module.js"
+    },
+    {
+      "factory": "createGraphModule",
+      "file": "frontend/vue_latest/js/graph-module.js"
+    },
+    {
+      "factory": "createHelpModule",
+      "file": "frontend/vue_latest/js/help-module.js"
+    },
+    {
+      "factory": "createMorphologyModule",
+      "file": "frontend/vue_latest/js/morphology-module.js"
+    },
+    {
+      "factory": "createOriginModule",
+      "file": "frontend/vue_latest/js/origin-module.js"
+    },
+    {
+      "factory": "createPlanModule",
+      "file": "frontend/vue_latest/js/plan-module.js"
+    },
+    {
+      "factory": "createQuizModule",
+      "file": "frontend/vue_latest/js/quiz-module.js"
+    },
+    {
+      "factory": "createReportModule",
+      "file": "frontend/vue_latest/js/report-module.js"
+    },
+    {
+      "factory": "createSenseTagModule",
+      "file": "frontend/vue_latest/js/sense-tag-module.js"
+    },
+    {
+      "factory": "createSpeechModule",
+      "file": "frontend/vue_latest/js/speech-module.js"
+    },
+    {
+      "factory": "createUsPronModule",
+      "file": "frontend/vue_latest/js/uspron-module.js"
+    },
+    {
+      "factory": "createVocabModule",
+      "file": "frontend/vue_latest/js/vocab-module-v2.js"
+    },
+    {
+      "factory": "createVocabSyncModule",
+      "file": "frontend/vue_latest/js/vocab-sync.js"
+    },
+    {
+      "factory": "createWordnetModule",
+      "file": "frontend/vue_latest/js/wordnet-module.js"
+    }
+  ],
+  "generator": "tools/build_codegraph.py",
+  "graph_version": 1,
+  "import_edges": [
+    [
+      "web_service/_stream_shim.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/ai/__init__.py",
+      "web_service/ai/config.py"
+    ],
+    [
+      "web_service/ai/__init__.py",
+      "web_service/ai/providers.py"
+    ],
+    [
+      "web_service/ai/config.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/ai/providers.py",
+      "web_service/ai/config.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/collocation.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/console_io.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/db_guard.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/ecdict.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/morph_shape.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/oewn.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/polarity.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/prefix_search.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/us_pron.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/word_family.py"
+    ],
+    [
+      "web_service/ai_helper.py",
+      "web_service/zipf.py"
+    ],
+    [
+      "web_service/brown_corpus.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/collocation.py",
+      "web_service/brown_corpus.py"
+    ],
+    [
+      "web_service/collocation.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/collocation.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/collocation.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/consent.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/cooccurrence.py",
+      "web_service/brown_corpus.py"
+    ],
+    [
+      "web_service/cooccurrence.py",
+      "web_service/collocation.py"
+    ],
+    [
+      "web_service/cooccurrence.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/cooccurrence.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/crashlog.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/db_guard.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/dbkey.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/def_template.py",
+      "web_service/glossary.py"
+    ],
+    [
+      "web_service/degree_scale.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/degree_scale.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/degree_scale.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/ecdict.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/ecdict.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/ecdict.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/glossary.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/launcher.py",
+      "web_service/_stream_shim.py"
+    ],
+    [
+      "web_service/launcher.py",
+      "web_service/crashlog.py"
+    ],
+    [
+      "web_service/launcher.py",
+      "web_service/datacheck.py"
+    ],
+    [
+      "web_service/launcher.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/launcher.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/launcher.py",
+      "web_service/sysenv.py"
+    ],
+    [
+      "web_service/launcher.py",
+      "web_service/watermark.py"
+    ],
+    [
+      "web_service/launcher.py",
+      "web_service/web_api.py"
+    ],
+    [
+      "web_service/oewn.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/oewn.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/oewn.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/oewn.py",
+      "web_service/pos_norm.py"
+    ],
+    [
+      "web_service/opendb.py",
+      "web_service/dbkey.py"
+    ],
+    [
+      "web_service/polarity.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/polarity.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/polarity.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/relation_label.py",
+      "web_service/morph_shape.py"
+    ],
+    [
+      "web_service/tm_store.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/tm_store.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/tm_store.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/us_pron.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/us_pron.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/us_pron.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/vocab_sync.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/vocab_sync.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/vocab_sync.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/ai_helper.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/collocation.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/consent.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/console_io.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/cooccurrence.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/crashlog.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/datacheck.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/db_guard.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/def_template.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/degree_scale.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/ecdict.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/etymology_origin.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/etymology_split.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/glossary.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/oewn.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/polarity.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/pos_norm.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/prefix_search.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/register_taxonomy.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/relation_label.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/sysenv.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/tm_store.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/translate_ledger.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/us_pron.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/vocab_sync.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/watermark.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/word_family.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/zipf.py"
+    ],
+    [
+      "web_service/word_family.py",
+      "web_service/brown_corpus.py"
+    ],
+    [
+      "web_service/word_family.py",
+      "web_service/console_io.py"
+    ],
+    [
+      "web_service/word_family.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/word_family.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/word_family.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/word_family.py",
+      "web_service/zipf.py"
+    ],
+    [
+      "web_service/zipf.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/zipf.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/zipf.py",
+      "web_service/paths.py"
+    ]
+  ],
+  "limits": {
+    "frontend": "factory 只认 window.createXModule = function 形式；fetch 只认以 /api 开头的字符串字面量，完全动态拼接的 URL 会漏。",
+    "imports": "只解析仓库内 web_service/ 下的目标；外部包不计边。",
+    "tables": "只统计字面量 SQL 里的表名；f-string 拼出来的表名、以及经变量拼装的语句会漏。所以 tables 是下界，不是全集 —— 判「某表被谁写」时不要拿它当完整证据。"
+  },
+  "modules": {
+    "web_service/__init__.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/_stream_shim.py": {
+      "imports": [
+        "web_service/paths.py"
+      ],
+      "layer": "infra"
+    },
+    "web_service/ai/__init__.py": {
+      "imports": [
+        "web_service/ai/config.py",
+        "web_service/ai/providers.py"
+      ],
+      "layer": "ai"
+    },
+    "web_service/ai/config.py": {
+      "imports": [
+        "web_service/paths.py"
+      ],
+      "layer": "ai"
+    },
+    "web_service/ai/providers.py": {
+      "imports": [
+        "web_service/ai/config.py"
+      ],
+      "layer": "ai"
+    },
+    "web_service/ai_helper.py": {
+      "imports": [
+        "web_service/collocation.py",
+        "web_service/console_io.py",
+        "web_service/db_guard.py",
+        "web_service/db_switch.py",
+        "web_service/ecdict.py",
+        "web_service/morph_shape.py",
+        "web_service/oewn.py",
+        "web_service/polarity.py",
+        "web_service/prefix_search.py",
+        "web_service/us_pron.py",
+        "web_service/word_family.py",
+        "web_service/zipf.py"
+      ],
+      "layer": "ai"
+    },
+    "web_service/brown_corpus.py": {
+      "imports": [
+        "web_service/paths.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/collocation.py": {
+      "imports": [
+        "web_service/brown_corpus.py",
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/consent.py": {
+      "imports": [
+        "web_service/paths.py"
+      ],
+      "layer": "infra"
+    },
+    "web_service/console_io.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/cooccurrence.py": {
+      "imports": [
+        "web_service/brown_corpus.py",
+        "web_service/collocation.py",
+        "web_service/db_switch.py",
+        "web_service/opendb.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/crashlog.py": {
+      "imports": [
+        "web_service/paths.py"
+      ],
+      "layer": "infra"
+    },
+    "web_service/datacheck.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/db_guard.py": {
+      "imports": [
+        "web_service/opendb.py"
+      ],
+      "layer": "infra"
+    },
+    "web_service/db_switch.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/dbkey.py": {
+      "imports": [
+        "web_service/paths.py"
+      ],
+      "layer": "infra"
+    },
+    "web_service/def_template.py": {
+      "imports": [
+        "web_service/glossary.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/degree_scale.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/ecdict.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/etymology_origin.py": {
+      "imports": [],
+      "layer": "query_layer"
+    },
+    "web_service/etymology_split.py": {
+      "imports": [],
+      "layer": "query_layer"
+    },
+    "web_service/glossary.py": {
+      "imports": [
+        "web_service/paths.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/launcher.py": {
+      "imports": [
+        "web_service/_stream_shim.py",
+        "web_service/crashlog.py",
+        "web_service/datacheck.py",
+        "web_service/opendb.py",
+        "web_service/paths.py",
+        "web_service/sysenv.py",
+        "web_service/watermark.py",
+        "web_service/web_api.py"
+      ],
+      "layer": "service_entry"
+    },
+    "web_service/morph_shape.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/oewn.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py",
+        "web_service/pos_norm.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/opendb.py": {
+      "imports": [
+        "web_service/dbkey.py"
+      ],
+      "layer": "infra"
+    },
+    "web_service/paths.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/polarity.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/pos_norm.py": {
+      "imports": [],
+      "layer": "query_layer"
+    },
+    "web_service/prefix_search.py": {
+      "imports": [],
+      "layer": "query_layer"
+    },
+    "web_service/register_taxonomy.py": {
+      "imports": [],
+      "layer": "query_layer"
+    },
+    "web_service/relation_label.py": {
+      "imports": [
+        "web_service/morph_shape.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/sysenv.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/tm_store.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py"
+      ],
+      "layer": "infra"
+    },
+    "web_service/translate_ledger.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/us_pron.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py"
+      ],
+      "layer": "query_layer"
+    },
+    "web_service/vocab_sync.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py"
+      ],
+      "layer": "service_domain"
+    },
+    "web_service/watermark.py": {
+      "imports": [],
+      "layer": "infra"
+    },
+    "web_service/web_api.py": {
+      "imports": [
+        "web_service/ai_helper.py",
+        "web_service/collocation.py",
+        "web_service/consent.py",
+        "web_service/console_io.py",
+        "web_service/cooccurrence.py",
+        "web_service/crashlog.py",
+        "web_service/datacheck.py",
+        "web_service/db_guard.py",
+        "web_service/db_switch.py",
+        "web_service/def_template.py",
+        "web_service/degree_scale.py",
+        "web_service/ecdict.py",
+        "web_service/etymology_origin.py",
+        "web_service/etymology_split.py",
+        "web_service/glossary.py",
+        "web_service/oewn.py",
+        "web_service/opendb.py",
+        "web_service/paths.py",
+        "web_service/polarity.py",
+        "web_service/pos_norm.py",
+        "web_service/prefix_search.py",
+        "web_service/register_taxonomy.py",
+        "web_service/relation_label.py",
+        "web_service/sysenv.py",
+        "web_service/tm_store.py",
+        "web_service/translate_ledger.py",
+        "web_service/us_pron.py",
+        "web_service/vocab_sync.py",
+        "web_service/watermark.py",
+        "web_service/word_family.py",
+        "web_service/zipf.py"
+      ],
+      "layer": "service_entry"
+    },
+    "web_service/word_family.py": {
+      "imports": [
+        "web_service/brown_corpus.py",
+        "web_service/console_io.py",
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py",
+        "web_service/zipf.py"
+      ],
+      "layer": "service_domain"
+    },
+    "web_service/zipf.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py"
+      ],
+      "layer": "query_layer"
+    }
+  },
+  "route_owners": {
+    "/": [
+      "web_service/web_api.py"
+    ],
+    "/api/ai/config": [
+      "web_service/web_api.py"
+    ],
+    "/api/ai/status": [
+      "web_service/web_api.py"
+    ],
+    "/api/analyze_morphology": [
+      "web_service/web_api.py"
+    ],
+    "/api/app/consent": [
+      "web_service/web_api.py"
+    ],
+    "/api/app/firstrun": [
+      "web_service/web_api.py"
+    ],
+    "/api/app/open-folder": [
+      "web_service/web_api.py"
+    ],
+    "/api/ask": [
+      "web_service/web_api.py"
+    ],
+    "/api/data-status": [
+      "web_service/web_api.py"
+    ],
+    "/api/degree-scale/status": [
+      "web_service/web_api.py"
+    ],
+    "/api/feedback": [
+      "web_service/web_api.py"
+    ],
+    "/api/layout": [
+      "web_service/web_api.py"
+    ],
+    "/api/pron-us/status": [
+      "web_service/web_api.py"
+    ],
+    "/api/search": [
+      "web_service/web_api.py"
+    ],
+    "/api/stats": [
+      "web_service/web_api.py"
+    ],
+    "/api/sysinfo": [
+      "web_service/web_api.py"
+    ],
+    "/api/translate": [
+      "web_service/web_api.py"
+    ],
+    "/api/translate/memory": [
+      "web_service/web_api.py"
+    ],
+    "/api/translate/stats": [
+      "web_service/web_api.py"
+    ],
+    "/api/vocab/auth/login": [
+      "web_service/vocab_sync.py"
+    ],
+    "/api/vocab/auth/register": [
+      "web_service/vocab_sync.py"
+    ],
+    "/api/vocab/logout": [
+      "web_service/vocab_sync.py"
+    ],
+    "/api/vocab/state": [
+      "web_service/vocab_sync.py"
+    ],
+    "/api/vocab/status": [
+      "web_service/vocab_sync.py"
+    ],
+    "/api/vocab/sync": [
+      "web_service/vocab_sync.py"
+    ],
+    "/api/word-family/<word>": [
+      "web_service/word_family.py"
+    ],
+    "/api/word-family/<word>/roots": [
+      "web_service/word_family.py"
+    ],
+    "/api/word-family/status": [
+      "web_service/word_family.py"
+    ],
+    "/api/word/<word>": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/collocations": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/cooccurrence": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/full_network": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/metadata": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/network": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/pron-us": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/reference": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/relations": [
+      "web_service/web_api.py"
+    ],
+    "/api/word/<word>/wordnet": [
+      "web_service/web_api.py"
+    ],
+    "/api/wordnet/status": [
+      "web_service/web_api.py"
+    ]
+  },
+  "route_paths": [
+    "/",
+    "/api/ai/config",
+    "/api/ai/status",
+    "/api/analyze_morphology",
+    "/api/app/consent",
+    "/api/app/firstrun",
+    "/api/app/open-folder",
+    "/api/ask",
+    "/api/data-status",
+    "/api/degree-scale/status",
+    "/api/feedback",
+    "/api/layout",
+    "/api/pron-us/status",
+    "/api/search",
+    "/api/stats",
+    "/api/sysinfo",
+    "/api/translate",
+    "/api/translate/memory",
+    "/api/translate/stats",
+    "/api/vocab/auth/login",
+    "/api/vocab/auth/register",
+    "/api/vocab/logout",
+    "/api/vocab/state",
+    "/api/vocab/status",
+    "/api/vocab/sync",
+    "/api/word-family/<word>",
+    "/api/word-family/<word>/roots",
+    "/api/word-family/status",
+    "/api/word/<word>",
+    "/api/word/<word>/collocations",
+    "/api/word/<word>/cooccurrence",
+    "/api/word/<word>/full_network",
+    "/api/word/<word>/metadata",
+    "/api/word/<word>/network",
+    "/api/word/<word>/pron-us",
+    "/api/word/<word>/reference",
+    "/api/word/<word>/relations",
+    "/api/word/<word>/wordnet",
+    "/api/wordnet/status"
+  ],
+  "routes": [
+    {
+      "file": "web_service/web_api.py",
+      "handler": "index",
+      "layer": "service_entry",
+      "line": 433,
+      "methods": [
+        "GET"
+      ],
+      "path": "/"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_ai_config_get",
+      "layer": "service_entry",
+      "line": 2656,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/ai/config"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_ai_config_post",
+      "layer": "service_entry",
+      "line": 2667,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/ai/config"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_ai_status",
+      "layer": "service_entry",
+      "line": 2473,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/ai/status"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_analyze_morphology",
+      "layer": "service_entry",
+      "line": 2214,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/analyze_morphology"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_app_consent",
+      "layer": "service_entry",
+      "line": 2606,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/app/consent"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_app_firstrun",
+      "layer": "service_entry",
+      "line": 2601,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/app/firstrun"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_open_folder",
+      "layer": "service_entry",
+      "line": 2556,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/app/open-folder"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_ask",
+      "layer": "service_entry",
+      "line": 2177,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/ask"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_data_status",
+      "layer": "service_entry",
+      "line": 2516,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/data-status"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_degree_scale_status",
+      "layer": "service_entry",
+      "line": 688,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/degree-scale/status"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_submit_feedback",
+      "layer": "service_entry",
+      "line": 2793,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/feedback"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_get_feedback",
+      "layer": "service_entry",
+      "line": 2838,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/feedback"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_calculate_layout",
+      "layer": "service_entry",
+      "line": 2000,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/layout"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_pron_us_status",
+      "layer": "service_entry",
+      "line": 682,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/pron-us/status"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_search",
+      "layer": "service_entry",
+      "line": 443,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/search"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_stats",
+      "layer": "service_entry",
+      "line": 2764,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/stats"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_sysinfo",
+      "layer": "service_entry",
+      "line": 2488,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sysinfo"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_translate",
+      "layer": "service_entry",
+      "line": 803,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/translate"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_translate_memory",
+      "layer": "service_entry",
+      "line": 1134,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/translate/memory"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_translate_stats",
+      "layer": "service_entry",
+      "line": 1095,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/translate/stats"
+    },
+    {
+      "file": "web_service/vocab_sync.py",
+      "handler": "api_login",
+      "layer": "service_domain",
+      "line": 237,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vocab/auth/login"
+    },
+    {
+      "file": "web_service/vocab_sync.py",
+      "handler": "api_register",
+      "layer": "service_domain",
+      "line": 207,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vocab/auth/register"
+    },
+    {
+      "file": "web_service/vocab_sync.py",
+      "handler": "api_logout",
+      "layer": "service_domain",
+      "line": 364,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vocab/logout"
+    },
+    {
+      "file": "web_service/vocab_sync.py",
+      "handler": "api_get_state",
+      "layer": "service_domain",
+      "line": 254,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vocab/state"
+    },
+    {
+      "file": "web_service/vocab_sync.py",
+      "handler": "api_status",
+      "layer": "service_domain",
+      "line": 197,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vocab/status"
+    },
+    {
+      "file": "web_service/vocab_sync.py",
+      "handler": "api_sync",
+      "layer": "service_domain",
+      "line": 289,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vocab/sync"
+    },
+    {
+      "file": "web_service/word_family.py",
+      "handler": "api_family",
+      "layer": "service_domain",
+      "line": 1075,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word-family/<word>"
+    },
+    {
+      "file": "web_service/word_family.py",
+      "handler": "api_roots",
+      "layer": "service_domain",
+      "line": 1086,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word-family/<word>/roots"
+    },
+    {
+      "file": "web_service/word_family.py",
+      "handler": "api_family_status",
+      "layer": "service_domain",
+      "line": 1017,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word-family/status"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_full",
+      "layer": "service_entry",
+      "line": 473,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_collocations",
+      "layer": "service_entry",
+      "line": 514,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/collocations"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_cooccurrence",
+      "layer": "service_entry",
+      "line": 558,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/cooccurrence"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_full_network",
+      "layer": "service_entry",
+      "line": 712,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/full_network"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_metadata",
+      "layer": "service_entry",
+      "line": 494,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/metadata"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_network",
+      "layer": "service_entry",
+      "line": 698,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/network"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_pron_us",
+      "layer": "service_entry",
+      "line": 650,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/pron-us"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_reference",
+      "layer": "service_entry",
+      "line": 590,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/reference"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_relations",
+      "layer": "service_entry",
+      "line": 504,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/relations"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_word_wordnet",
+      "layer": "service_entry",
+      "line": 613,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/wordnet"
+    },
+    {
+      "file": "web_service/web_api.py",
+      "handler": "api_wordnet_status",
+      "layer": "service_entry",
+      "line": 644,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/wordnet/status"
+    }
+  ],
+  "sources": {
+    "frontend_js": "frontend/vue_latest/js/*.js",
+    "frontend_load_order": "frontend/vue_latest/index.html",
+    "python": "web_service/**/*.py"
+  },
+  "stats": {
+    "frontend_fetch_calls": 23,
+    "frontend_modules": 24,
+    "import_edges": 104,
+    "py_modules": 41,
+    "route_declarations": 41,
+    "tables_touched": 28,
+    "unique_route_paths": 39
+  },
+  "table_writers": {
+    "family_stems": [
+      "web_service/word_family.py"
+    ],
+    "vocab_decks": [
+      "web_service/vocab_sync.py"
+    ],
+    "vocab_settings": [
+      "web_service/vocab_sync.py"
+    ],
+    "vocab_users": [
+      "web_service/vocab_sync.py"
+    ],
+    "vocab_words": [
+      "web_service/vocab_sync.py"
+    ],
+    "word_freq": [
+      "web_service/word_family.py"
+    ]
+  },
+  "tables": {
+    "web_service/collocation.py": {
+      "reads": [
+        "collocations",
+        "meta"
+      ],
+      "writes": []
+    },
+    "web_service/cooccurrence.py": {
+      "reads": [
+        "collocations",
+        "targets"
+      ],
+      "writes": []
+    },
+    "web_service/db_guard.py": {
+      "reads": [
+        "sqlite_master"
+      ],
+      "writes": []
+    },
+    "web_service/degree_scale.py": {
+      "reads": [
+        "members",
+        "meta",
+        "scales"
+      ],
+      "writes": []
+    },
+    "web_service/ecdict.py": {
+      "reads": [
+        "entries",
+        "inflections",
+        "meta"
+      ],
+      "writes": []
+    },
+    "web_service/etymology_origin.py": {
+      "reads": [
+        "words"
+      ],
+      "writes": []
+    },
+    "web_service/oewn.py": {
+      "reads": [
+        "antonym",
+        "meta",
+        "sense",
+        "sqlite_master",
+        "synset",
+        "synset_domain",
+        "synset_example",
+        "synset_word"
+      ],
+      "writes": []
+    },
+    "web_service/opendb.py": {
+      "reads": [
+        "sqlite_master"
+      ],
+      "writes": []
+    },
+    "web_service/polarity.py": {
+      "reads": [
+        "meta",
+        "objective_word",
+        "word_polarity"
+      ],
+      "writes": []
+    },
+    "web_service/us_pron.py": {
+      "reads": [
+        "meta",
+        "pron"
+      ],
+      "writes": []
+    },
+    "web_service/vocab_sync.py": {
+      "reads": [
+        "vocab_decks",
+        "vocab_settings",
+        "vocab_users",
+        "vocab_words"
+      ],
+      "writes": [
+        "vocab_decks",
+        "vocab_settings",
+        "vocab_users",
+        "vocab_words"
+      ]
+    },
+    "web_service/web_api.py": {
+      "reads": [
+        "relation_categories",
+        "relations",
+        "word_sense_tags",
+        "words"
+      ],
+      "writes": []
+    },
+    "web_service/word_family.py": {
+      "reads": [
+        "family_stems",
+        "relations",
+        "word_freq",
+        "words"
+      ],
+      "writes": [
+        "family_stems",
+        "word_freq"
+      ]
+    },
+    "web_service/zipf.py": {
+      "reads": [
+        "meta",
+        "word_zipf"
+      ],
+      "writes": []
+    }
+  },
+  "unlayered": []
+}
