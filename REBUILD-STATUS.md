@@ -81,7 +81,7 @@ V11.15 曾因候选路径漏了 `rules/` 导致 78 条规则长期加载不到�
                                           / 1,961,085 词源关系 / 225,282 词素关系
    UniMorph 全量 → unimorph_relations.jsonl  56,874,723 B / 192,829 关系
    OEWN 2025 ZIP → wordnet.jsonl            82,601,679 B / 135,282 行（新增适配器，不用 nltk）
-② build_unified_index_v2.py → data/unified_index_v2/   约 5.5 GB / 4,671,631 关系 / 908,291 词
+② build_unified_index_v2.py → data/unified_index_v2/   约 5.5 GB / 4,671,564 关系 / 908,290 词
 ③ build_unified_db.py → data/unified_db/vocabulary.db
    + backfill_sense_tags.py --apply（备份 + 单事务 + 写后自检）
 ```
@@ -91,10 +91,10 @@ V11.15 曾因候选路径漏了 `rules/` 导致 78 条规则长期加载不到�
 | 表 | 行数 |
 |---|---:|
 | `words` | **2,300,362** |
-| `relations` | **4,671,631** |
-| `relation_categories` | **4,869,458** |
+| `relations` | **4,671,564** |
+| `relation_categories` | **4,869,308** |
 | `word_sense_tags` | **1,071,820**（register 196,933 / topic 874,887，覆盖 318,535 个 words 行） |
-| 库大小 | **4,530,184,192 B**（约 4.22 GiB；含 `word_sense_tags` 回填后的增量） |
+| 库大小 | **4,555,849,728 B**（约 4.24 GiB；含 `word_sense_tags` 回填与反义分类槽重写后的增量） |
 
 
 `db_guard.validate()` 对新建主库返回 `(True, '2300362 行')` —— 运行期五道闸门放行。

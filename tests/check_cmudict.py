@@ -494,11 +494,13 @@ def sec_api():
         d = c.get('/api/word/%s/pron-us' % w).get_json()
         check(set(d) == {'word', 'available', 'found', 'reason', 'scheme',
                          'scheme_short', 'ipa', 'readings', 'count',
-                         'stress_note', 'stats'},
+                         'stress_note', 'stats', 'syllables', 'stress_labels',
+                         'syllable_count', 'syllable_note'},
               '%s 的顶层字段变了：%r' % (w, sorted(d)))
         for r in d['readings']:
-            check(set(r) == {'variant', 'ipa'},
-                  '%s 的读音元素只许有 variant/ipa，实际 %r' % (w, sorted(r)))
+            # V11.123 起每个读音多带 syllables（音节边界），这是给前端着色用的
+            check(set(r) == {'variant', 'ipa', 'syllables'},
+                  '%s 的读音元素只许有 variant/ipa/syllables，实际 %r' % (w, sorted(r)))
             # IPA 里出现大写 ASCII 就说明 ARPAbet 漏出来了（IPA 串没有大写字母）
             check(not re.search(r'[A-Z]', r['ipa']),
                   '%s 的 IPA %r 里出现了大写字母（ARPAbet token 漏出来了）'

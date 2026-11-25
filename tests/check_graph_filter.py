@@ -27,6 +27,7 @@ MAIN_DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
 CONSTANTS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'constants.js')
 APPJS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 GRAPH = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'graph-module.js')
+RELATION = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'relation-module.js')
 INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 
 ok_all = True
@@ -107,9 +108,12 @@ def main():
     sect('§5 app.js：ref + 按组 computed')
     a = read(APPJS)
     ok('var graphRelationTypes = ref([])' in a, 'graphRelationTypes 是 ref')
-    ok('var relationGroupOptions = computed(' in a, 'relationGroupOptions 是 computed')
-    ok('typeGroup(t)' in a, '分组走 typeGroup()（与画布同源）')
-    ok('NODE_GROUP_COLORS[key]' in a, '组色取 NODE_GROUP_COLORS（与画布同源）')
+    # V11.128 起 relationGroupOptions 搬进 relation-module.js（模块自己的 computed）
+    rel = read(RELATION)
+    ok('relationGroupOptions = Vue.computed(' in rel,
+       'relationGroupOptions 是 computed（relation-module）')
+    ok('typeGroup(t)' in rel, '分组走 typeGroup()（与画布同源）')
+    ok('NODE_GROUP_COLORS[' in rel, '组色取 NODE_GROUP_COLORS（与画布同源）')
 
     sect('§6 勾选语义（V11.106）：勾上=显示、取消=隐藏，空≠全显示')
     ok('var filterActive = ref(false)' in a, 'filterActive 是 ref（区分「没筛过」与「显式选 0 个」）')

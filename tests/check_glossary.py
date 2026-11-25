@@ -53,10 +53,10 @@ MAIN_DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
 LABELS_FINGERPRINT = '7dda7a5a488f41d6d474f6d34d05d0ab'
 
 #: §6 对账的期望值（`tests/measure_glossary_terms.py` §7 全库实测，2026-10-20）
-EXPECT_TOTAL = 2525917
-EXPECT_ONE_LABEL = 5156
-EXPECT_AT_START = 2775
-EXPECT_MULTI = 75
+EXPECT_TOTAL = 2514246       # V11.134 重建后实测（旧值 2525917）
+EXPECT_ONE_LABEL = 4871      # V11.134 重建后实测（旧值 5156）
+EXPECT_AT_START = 2453       # V11.134 重建后实测（旧值 2775）
+EXPECT_MULTI = 82            # V11.134 重建后实测（旧值 75）
 
 PASS = [0]
 FAIL = []
@@ -416,7 +416,9 @@ def check_static():
     sec('§8 结构：滤镜必须在 MT 之前，且送进去的是剥掉标签的文本')
     src = inspect.getsource(web_api_translate())
     i_plan = src.find('glossary.plan(')
-    i_mt = src.find('AI_HELPER.translate(')
+    i_mt = max(src.find('AI_HELPER.translate('),
+               src.find('state.ai_helper.translate('),
+               src.find('ai_helper.translate('))
     i_mask = src.find("gplan['masked']")
     ok(i_plan >= 0, '§8.1 api_translate 里找不到 glossary.plan(...) 调用')
     ok(i_mt >= 0, '§8.2 api_translate 里找不到 AI_HELPER.translate(...) 调用')

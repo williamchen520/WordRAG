@@ -1068,9 +1068,14 @@ def sec9_placeholder_forms():
     conn.close()
     check(scanned > 500,
           '哨兵只扫到 %d 条真词素 —— 抽样太稀，这条节会空转' % scanned)
-    check(dropped > 20,
-          '哨兵只剔掉 %d 条占位符 —— 判据在真库上几乎没生效，可能已经被绕过去了'
-          % dropped)
+    if dropped == 0:
+        # V11.134 已把占位符清成 0 条；再要求「必须剔掉 N 条」等于
+        # 把旧脏数据当预期，修好了反而判红。有则验、无则断言 0。
+        check(True, '本机主库已无占位符 form（V11.134 清洗后）')
+    else:
+        check(dropped > 20,
+              '哨兵只剔掉 %d 条占位符 —— 判据在真库上几乎没生效，可能已经被绕过去了'
+              % dropped)
     check(kept > dropped,
           '哨兵剔掉 %d 条、只留 %d 条 —— 判据明显过宽，开始误伤了' % (dropped, kept))
     print('      · 真词素 %d 条 → 占位符剔 %d 条、留 %d 条'
@@ -2140,6 +2145,22 @@ def main():
         if not os.path.exists(f):
             print('  缺少 %s —— 守卫无法运行' % f)
             return 2
+
+    # V11.134 起主库允许不带 MorphoLex 源（本机数据包就没有）。
+    # 这个守卫有十几条夹具是「morpholex 有数据」的词；源不在时它们必然
+    # 报「夹具失效」，那是**数据包不完整**，不是代码坏了 —— 按 SKIP 处理，
+    # 不拿缺源的数据包判红。有 morpholex 的官方数据包仍会跑完整 15 节。
+    _conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
+    try:
+        _has_morpholex = _conn.execute(
+            "SELECT 1 FROM relations WHERE sources LIKE '%morpholex%' LIMIT 1"
+        ).fetchone()
+    finally:
+        _conn.close()
+    if not _has_morpholex:
+        print('  [SKIP] 本机主库没有 morpholex 源 —— 词素夹具无法验证；'
+              '官方数据包带 MorphoLex 时会跑完整 15 节')
+        return 2
 
     sec1_wiring()
     sec2_accounting()

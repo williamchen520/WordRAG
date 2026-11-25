@@ -464,7 +464,9 @@ def check_structure():
     import web_api
     src = inspect.getsource(web_api.api_translate)
     i_lookup = src.find('tm_store.lookup(')
-    i_mt = src.find('AI_HELPER.translate(')
+    i_mt = max(src.find('AI_HELPER.translate('),
+               src.find('state.ai_helper.translate('),
+               src.find('ai_helper.translate('))
     i_remember = src.find('tm_store.remember(')
     ok(i_lookup > 0, '§8.1 api_translate 里找不到 `tm_store.lookup(`（这层被删了？）')
     ok(i_remember > 0, '§8.2 api_translate 里找不到 `tm_store.remember(`（写回被删了？）')

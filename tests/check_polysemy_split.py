@@ -243,6 +243,8 @@ def sec_section7():
     says('§7 前端契约：分组必须由 entries 驱动，且「前 5 条」的老写法必须消失')
     app = open(os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js'),
                encoding='utf-8').read()
+    trans = open(os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'translation-module.js'),
+                 encoding='utf-8').read()
     html = open(os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html'),
                 encoding='utf-8').read()
     need_app = [
@@ -255,7 +257,9 @@ def sec_section7():
         ("ensureDefTranslations", 'app.js 没有按下标补翻的函数'),
     ]
     for token, msg in need_app:
-        check(token in app, '§7 ' + msg)
+        # V11.127 起按可见下标补翻的函数搬进 translation-module.js
+        hay = trans if token == 'ensureDefTranslations' else app
+        check(token in hay, '§7 ' + msg)
     check('definitionsList.slice(0, 5)' not in app and
           'definitionsList.slice(0, 5)' not in html,
           '§7 还有 definitionsList.slice(0, 5) —— 老口径没删干净')

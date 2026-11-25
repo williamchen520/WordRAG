@@ -405,7 +405,9 @@ def check_static():
     import web_api
     src = inspect.getsource(web_api.api_translate)
     i_dict = src.find('lookup_translation(')
-    i_ai = src.find('AI_HELPER.translate(')
+    i_ai = max(src.find('AI_HELPER.translate('),
+               src.find('state.ai_helper.translate('),
+               src.find('ai_helper.translate('))
     ok(i_dict > 0, '§9.1 api_translate 里找不到 lookup_translation（本节失效）')
     ok(i_ai > 0, '§9.2 api_translate 里找不到 AI_HELPER.translate（本节失效）')
     if i_dict > 0 and i_ai > 0:
