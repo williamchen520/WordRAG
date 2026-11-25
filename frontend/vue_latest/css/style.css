@@ -917,6 +917,71 @@ body {
     font-size: 11px;
 }
 
+/* V11.125：AI 词源叙事（三档功能 ⑦）。
+   按钮 + 展开的故事区块；无 AI 时退化为结构化词源链原始数据视图。 */
+.etymology-story-block {
+    margin-top: 10px;
+}
+.etymology-story-btn {
+    background: #f7f3e8;
+    border: 1px solid #e0d8bd;
+    color: #6b5a2e;
+}
+.etymology-story-btn:hover {
+    background: #efe8d4;
+}
+.etymology-story-body {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: #fbfaf4;
+    border: 1px dashed #e8e2c8;
+}
+.etymology-story-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+}
+.etymology-story-title {
+    font-weight: 600;
+    color: #6b5a2e;
+    font-size: 13px;
+}
+.etymology-story-loading {
+    color: #b0a878;
+    font-size: 12px;
+    margin: 0;
+}
+.etymology-story-error {
+    color: #c0392b;
+    font-size: 12px;
+    margin: 0;
+}
+.etymology-story-text {
+    color: #3a3322;
+    font-size: 13px;
+    line-height: 1.9;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.etymology-story-chain {
+    margin: 0;
+}
+.etymology-story-chain-note {
+    color: #8a7a4e;
+    font-size: 12px;
+    margin: 0 0 6px 0;
+}
+.etymology-story-chain-line {
+    color: #5a4e2e;
+    font-size: 12px;
+    line-height: 1.8;
+    margin: 2px 0;
+}
+
+
 /* V11.73：程度级阶面板。
    一条链一行：表头（来源 + 第几档）→ 档位序列（词可点）。
    刻意做得比词源散文更「表格化」：级阶本身是结构化数据，不读故事。 */

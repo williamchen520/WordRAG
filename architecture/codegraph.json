@@ -87,6 +87,11 @@
       "target": "/api/word/"
     },
     {
+      "dynamic": false,
+      "file": "frontend/vue_latest/js/etymology-story-module.js",
+      "target": "/api/etymology/story"
+    },
+    {
       "dynamic": true,
       "file": "frontend/vue_latest/js/family-module.js",
       "target": "/api/word-family/"
@@ -151,6 +156,7 @@
     "js/wordnet-module.js",
     "js/uspron-module.js",
     "js/origin-module.js",
+    "js/etymology-story-module.js",
     "js/etymology-tree-module.js",
     "js/degree-scale-module.js",
     "js/ai-settings-module.js",
@@ -196,6 +202,10 @@
     {
       "factory": "createEcdictModule",
       "file": "frontend/vue_latest/js/ecdict-module.js"
+    },
+    {
+      "factory": "createEtymologyStoryModule",
+      "file": "frontend/vue_latest/js/etymology-story-module.js"
     },
     {
       "factory": "createEtymologyTreeModule",
@@ -1332,6 +1342,9 @@
     "/api/degree-scale/status": [
       "web_service/routes/word.py"
     ],
+    "/api/etymology/story": [
+      "web_service/routes/ai_routes.py"
+    ],
     "/api/feedback": [
       "web_service/routes/app.py"
     ],
@@ -1434,6 +1447,7 @@
     "/api/ask",
     "/api/data-status",
     "/api/degree-scale/status",
+    "/api/etymology/story",
     "/api/feedback",
     "/api/layout",
     "/api/pron-us/status",
@@ -1480,7 +1494,7 @@
       "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_config_get",
       "layer": "service_entry",
-      "line": 127,
+      "line": 160,
       "methods": [
         "GET"
       ],
@@ -1490,7 +1504,7 @@
       "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_config_post",
       "layer": "service_entry",
-      "line": 138,
+      "line": 171,
       "methods": [
         "POST"
       ],
@@ -1500,7 +1514,7 @@
       "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_status",
       "layer": "service_entry",
-      "line": 101,
+      "line": 134,
       "methods": [
         "GET"
       ],
@@ -1575,6 +1589,16 @@
         "GET"
       ],
       "path": "/api/degree-scale/status"
+    },
+    {
+      "file": "web_service/routes/ai_routes.py",
+      "handler": "api_etymology_story",
+      "layer": "service_entry",
+      "line": 101,
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/etymology/story"
     },
     {
       "file": "web_service/routes/app.py",
@@ -1893,13 +1917,13 @@
     "python": "web_service/**/*.py"
   },
   "stats": {
-    "frontend_fetch_calls": 24,
-    "frontend_modules": 27,
+    "frontend_fetch_calls": 25,
+    "frontend_modules": 28,
     "import_edges": 153,
     "py_modules": 54,
-    "route_declarations": 42,
+    "route_declarations": 43,
     "tables_touched": 28,
-    "unique_route_paths": 40
+    "unique_route_paths": 41
   },
   "table_writers": {
     "family_stems": [

@@ -506,6 +506,35 @@
                                     </div>
                                     <div class="etymology-chain-note">{{ etymologyChainOrderNote }}</div>
                                 </div>
+                                <!-- V11.125：AI 词源叙事（三档功能 ⑦）。
+                                     点「词源故事」调 /api/etymology/story；有 AI 时展示叙事，
+                                     story_available=false 时展示结构化词源链原始数据（无 AI 是正常状态，
+                                     不报错）。 -->
+                                <div class="etymology-story-block">
+                                    <button
+                                        v-if="!etymologyStoryOpen"
+                                        class="btn btn-sm etymology-story-btn"
+                                        @click="askEtymologyStory(searchWord)"
+                                    >📖 词源故事</button>
+                                    <div v-if="etymologyStoryOpen" class="etymology-story-body">
+                                        <div class="etymology-story-head">
+                                            <span class="etymology-story-title">📖 词源故事</span>
+                                            <button class="btn btn-xs" @click="closeEtymologyStory">收起</button>
+                                        </div>
+                                        <p v-if="etymologyStoryLoading" class="etymology-story-loading">正在生成词源故事…</p>
+                                        <p v-if="etymologyStoryError" class="etymology-story-error">{{ etymologyStoryError }}</p>
+                                        <!-- 有 AI 叙事 -->
+                                        <p v-if="etymologyStoryAvailable && etymologyStory" class="etymology-story-text">{{ etymologyStory }}</p>
+                                        <!-- 无 AI（正常状态）：展示结构化词源链原始数据 -->
+                                        <div v-else-if="!etymologyStoryLoading && !etymologyStoryError && etymologyStoryChain.length" class="etymology-story-chain">
+                                            <p class="etymology-story-chain-note">当前无可用 AI，以下为数据库中该词的词源链原始数据：</p>
+                                            <p v-for="(line, i) in etymologyStoryChain" :key="i" class="etymology-story-chain-line">{{ line }}</p>
+                                        </div>
+                                        <p v-else-if="!etymologyStoryLoading && !etymologyStoryError" class="etymology-story-chain-note">
+                                            数据库中没有该词的词源链数据（涉及语言 / PIE 形式 / 直接来源）。
+                                        </p>
+                                    </div>
+                                </div>
                                 <p
                                     v-if="showBilingual && translatedEtymology"
                                     :class="['etymology-translation', { failed: isTranslationFailed(translatedEtymology) }]"
@@ -3186,6 +3215,9 @@
     <script src="js/uspron-module.js"></script>
     <!-- V11.71：跨语言来源（「借自 / 同源」两行；句子由后端拼好，本模块只取字段） -->
     <script src="js/origin-module.js"></script>
+    <!-- V11.125：AI 词源叙事（三档功能 ⑦；打 /api/etymology/story，无 AI 时展示
+         结构化词源链原始数据） -->
+    <script src="js/etymology-story-module.js"></script>
     <!-- V11.97：词源树折叠（把压平的 Etymology tree 收起来） -->
     <script src="js/etymology-tree-module.js"></script>
     <!-- V11.73：程度级阶（只读 ctx.wordInfo.metadata.degree_scale） -->

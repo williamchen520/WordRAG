@@ -853,6 +853,89 @@ class AIHelper:
         }
 
     # ------------------------------------------------------------------
+    # V11.125：词源叙事（三档⑦）—— 复用 build_context 的 etymology_story 分支
+    # ------------------------------------------------------------------
+
+    def etymology_story(self, word):
+        """把词的词源链编成一段科普叙事（基于真实词源数据，不杜撰）。
+
+        复用 `build_context` 里**早已存在**的 `etymology_story` 专用系统提示词
+        （`detect_question_type` 的第 1 类），做法与 `_build_morphology_prompt`
+        完全同构：构造一条必命中该分支的问题 → `build_context` 产出完整上下文
+        （含 V11.5 严格性总纲 + 结构化词源链 + 数据边界）→ 交给 LLM。
+
+        `--ai off` / 后端全挂时**不编故事**，但把结构化词源链原样下发
+        （`chain` 内容行 + `etymology_detail_by_source` 原始数据），
+        前端据此渲染「涉及语言 / PIE 重建形式 / 直接来源」的原始数据视图。
+
+        Args:
+            word: 单词
+
+        Returns:
+            dict:
+                - word: 单词
+                - story: AI 生成的词源叙事（无 AI 时为 None）
+                - story_available: story 是否可用（前端据此切「故事/原始数据」视图）
+                - chain: 结构化词源链内容行（`_render_etymology_chain` 的返回值，
+                         「有没有词源链数据」的唯一判据）
+                - etymology_detail: 原始 `etymology_detail_by_source`（无 AI 时前端渲染用）
+                - query_time / model / ai
+        """
+        start_time = time.time()
+
+        # 1. 查库
+        word_info = self.query_word_info(word)
+
+        # 2. 结构化词源链：唯一判据 `_render_etymology_chain`（铁律 1 —— 不许另判
+        #    `bool(etymology_detail_by_source)`，那列 100% 非空，V11.50 的坑）。
+        etym_detail_by_source = {}
+        if word_info and isinstance(word_info.get('metadata'), dict):
+            etym_detail_by_source = (
+                word_info['metadata'].get('etymology_detail_by_source', {}) or {})
+        chain = self._render_etymology_chain(etym_detail_by_source)
+
+        # 3. 问题必命中 etymology_story 分支（`detect_question_type` 第 1 类）。
+        question = ("请讲一下 %s 的词源故事，基于数据库数据分析它的词源演变脉络、"
+                    "涉及语言与原始印欧语重建形式。" % word)
+
+        # 4. 与 /api/ask 完全相同的上下文（含严格性总纲 + 词源链 + 数据边界）
+        context = self.build_context(
+            question, [word], [word_info] if word_info else [])
+
+        # 5. V11.125：没有可用 AI 时**不编故事**，但词源链照常下发。
+        self._last_route = None
+        ai = self.ai_block()
+        if not ai['enabled']:
+            return {
+                'word': word,
+                'story': None,
+                'story_available': False,
+                'chain': chain,
+                'etymology_detail': etym_detail_by_source,
+                'query_time': round(time.time() - start_time, 2),
+                'model': None,
+                'ai': ai,
+            }
+
+        # 6. 调 LLM 生成叙事
+        story = self.call_qwen_api(context)
+        if self._last_route:
+            ai['active'] = self._last_route
+            ai['model'] = self.active_model
+
+        # 7. 返回
+        return {
+            'word': word,
+            'story': story,
+            'story_available': not str(story).lstrip().startswith('⚠️'),
+            'chain': chain,
+            'etymology_detail': etym_detail_by_source,
+            'query_time': round(time.time() - start_time, 2),
+            'model': ai['model'],
+            'ai': ai,
+        }
+
+    # ------------------------------------------------------------------
     # V11.96：形态规则进 prompt —— /api/ask 与 /api/analyze_morphology 共用
     # ------------------------------------------------------------------
 

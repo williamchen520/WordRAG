@@ -144,7 +144,7 @@ from ai import config as ai_config
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.124'
+API_VERSION = 'V11.125'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 
@@ -324,7 +324,7 @@ def after_request_log(response):
     elif '/network' in path or '/full_network' in path:
         req_type = 'network'
         request_stats['network'] += 1
-    elif '/api/ask' in path:
+    elif '/api/ask' in path or '/api/etymology/story' in path:
         req_type = 'ai_ask'
         request_stats['ai_ask'] += 1
     # ⚠️ 必须**精确**匹配：原来是 `'/api/translate' in path`，于是

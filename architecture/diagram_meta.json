@@ -31,6 +31,7 @@
       "js/wordnet-module.js",
       "js/uspron-module.js",
       "js/origin-module.js",
+      "js/etymology-story-module.js",
       "js/etymology-tree-module.js",
       "js/degree-scale-module.js",
       "js/ai-settings-module.js",
@@ -50,6 +51,7 @@
       "frontend/vue_latest/js/consent-module.js",
       "frontend/vue_latest/js/degree-scale-module.js",
       "frontend/vue_latest/js/ecdict-module.js",
+      "frontend/vue_latest/js/etymology-story-module.js",
       "frontend/vue_latest/js/etymology-tree-module.js",
       "frontend/vue_latest/js/family-module.js",
       "frontend/vue_latest/js/graph-module.js",
@@ -948,17 +950,17 @@
       [
         "/api/ai/config",
         "web_service/routes/ai_routes.py",
-        127
+        160
       ],
       [
         "/api/ai/config",
         "web_service/routes/ai_routes.py",
-        138
+        171
       ],
       [
         "/api/ai/status",
         "web_service/routes/ai_routes.py",
-        101
+        134
       ],
       [
         "/api/analyze_morphology",
@@ -994,6 +996,11 @@
         "/api/degree-scale/status",
         "web_service/routes/word.py",
         304
+      ],
+      [
+        "/api/etymology/story",
+        "web_service/routes/ai_routes.py",
+        101
       ],
       [
         "/api/feedback",
@@ -1152,13 +1159,13 @@
       ]
     ],
     "stats": {
-      "frontend_fetch_calls": 24,
-      "frontend_modules": 27,
+      "frontend_fetch_calls": 25,
+      "frontend_modules": 28,
       "import_edges": 153,
       "py_modules": 54,
-      "route_declarations": 42,
+      "route_declarations": 43,
       "tables_touched": 28,
-      "unique_route_paths": 40
+      "unique_route_paths": 41
     },
     "tables": {
       "web_service/collocation.py": [
@@ -1281,5 +1288,5 @@
       ]
     }
   },
-  "fingerprint": "e29a97e16863af992a8378ada180ec93daffb5bac337a4fc4a993a24763ad991"
+  "fingerprint": "95666ed3287dc47ac2ac07c7c19c8ec62b0ccaf53301fd7f2d81498d105ef20d"
 }

@@ -39,6 +39,7 @@
       "renderGraph": "graph-module.js",
       "resetCollocations": "collocation-module.js",
       "resetEcdict": "ecdict-module.js",
+      "resetEtymologyStory": "etymology-story-module.js",
       "resetMorphologyAnalysis": "morphology-module.js",
       "resetPath": "path-module.js",
       "resetRadialHistory": "graph-module.js",
@@ -94,6 +95,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 204,
+  "hub_baseline": 205,
   "dangling_must_be_empty": true
 }

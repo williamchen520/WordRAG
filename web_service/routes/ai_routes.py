@@ -97,6 +97,39 @@ def api_analyze_morphology():
         return jsonify({'error': f'构词法分析失败: {str(e)}'}), 500
 
 
+@bp.route('/api/etymology/story', methods=['POST'])
+def api_etymology_story():
+    """AI 词源叙事（V11.125，三档⑦）。
+
+    与 `api_analyze_morphology` 同构：无 AI 时不编故事，但把结构化词源链
+    （`chain` 内容行 + `etymology_detail` 原始数据）原样下发，前端据此渲染
+    「涉及语言 / PIE 重建形式 / 直接来源」的原始数据视图。
+    """
+    if state.ai_helper is None:
+        return jsonify({
+            'error': 'AI 模块导入失败（ai_helper 不可用），这不是「无 AI 模式」。'
+                     '请看启动日志里的 ImportError。'
+        }), 400
+
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请提供单词'}), 400
+
+        word = data.get('word', '').strip()
+        if not word:
+            return jsonify({'error': '单词不能为空'}), 400
+
+        result = state.ai_helper.etymology_story(word)
+
+        return jsonify(result)
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'error': f'词源叙事失败: {str(e)}'}), 500
+
+
 @bp.route('/api/ai/status')
 def api_ai_status():
     """查询 AI 状态（V11.78：四态模式 + 真探活 + 降级链）。
