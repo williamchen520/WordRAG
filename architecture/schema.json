@@ -1,0 +1,2361 @@
+{
+  "databases": {
+    "cmudict.db": {
+      "builders": [
+        "data_processing/build_cmudict.py"
+      ],
+      "dialects": [
+        "sqlite"
+      ],
+      "indexes": [],
+      "tables": {
+        "meta": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "key",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "value",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "key TEXT PRIMARY KEY, value TEXT",
+              "without_rowid": true
+            }
+          }
+        },
+        "pron": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "variant",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "arpabet",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "phones",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "PRIMARY KEY (word, variant)"
+              ],
+              "raw": "word TEXT NOT NULL, variant INTEGER NOT NULL, arpabet TEXT NOT NULL, phones INTEGER NOT NULL, PRIMARY KEY (word, variant)",
+              "without_rowid": true
+            }
+          }
+        }
+      },
+      "virtual_tables": []
+    },
+    "collocations.db": {
+      "builders": [
+        "data_processing/build_collocations.py"
+      ],
+      "dialects": [
+        "sqlite"
+      ],
+      "indexes": [],
+      "tables": {
+        "collocations": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TARGET",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "'L'",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "搭配词的小写词形",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "共现次数（窗口内）",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "点互信息（BIT）",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "搭配词的",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "搭配词在全语料的频次（守卫要用它独立复算",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "word TEXT NOT NULL, -- target 的小写词形 side TEXT NOT NULL, -- 'L' 左 / 'R' 右 colloc TEXT NOT NULL, -- 搭配词的小写词形 count INTEGER NOT NULL, -- 共现次数（窗口内） pmi REAL NOT NULL, -- 点互信息（bit） pos TEXT NOT NULL, -- 搭配词的 Brown 基础词性 colloc_freq INTEGER NOT NULL, -- 搭配词在全语料的频次（守卫要用它独立复算 PMI） PRIMARY KEY (word, side, colloc)",
+              "without_rowid": true
+            }
+          }
+        },
+        "meta": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "key",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "value",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "key TEXT PRIMARY KEY, value TEXT NOT NULL",
+              "without_rowid": false
+            }
+          }
+        },
+        "targets": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "freq",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "word TEXT PRIMARY KEY, freq INTEGER NOT NULL, pos TEXT NOT NULL",
+              "without_rowid": true
+            }
+          }
+        }
+      },
+      "virtual_tables": []
+    },
+    "degree_scale.db": {
+      "builders": [
+        "data_processing/build_degree_scale.py"
+      ],
+      "dialects": [
+        "sqlite"
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "form_key"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_members_key",
+          "table": "members",
+          "unique": false
+        },
+        {
+          "columns": [
+            "scale_id",
+            "rank",
+            "variant_pos"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_members_scale",
+          "table": "members",
+          "unique": false
+        },
+        {
+          "columns": [
+            "source"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_scales_source",
+          "table": "scales",
+          "unique": false
+        }
+      ],
+      "tables": {
+        "members": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "scale_id",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "rank",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "variant_pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "form",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "form_key",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "scale_id INTEGER NOT NULL, rank INTEGER NOT NULL, variant_pos INTEGER NOT NULL, form TEXT NOT NULL, form_key TEXT NOT NULL",
+              "without_rowid": false
+            }
+          }
+        },
+        "meta": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "key",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "value",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "key TEXT PRIMARY KEY, value TEXT",
+              "without_rowid": false
+            }
+          }
+        },
+        "scales": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "source",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "name",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pole",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": "0",
+                  "name": "pole_in_chain",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "n_levels",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "n_forms",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id INTEGER PRIMARY KEY, source TEXT NOT NULL, name TEXT NOT NULL, pole TEXT, pole_in_chain INTEGER NOT NULL DEFAULT 0, n_levels INTEGER NOT NULL, n_forms INTEGER NOT NULL",
+              "without_rowid": false
+            }
+          }
+        }
+      },
+      "virtual_tables": []
+    },
+    "ecdict.db": {
+      "builders": [
+        "data_processing/build_ecdict.py"
+      ],
+      "dialects": [
+        "sqlite"
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "form"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_inflections_form",
+          "table": "inflections",
+          "unique": false
+        }
+      ],
+      "tables": {
+        "entries": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "phonetic",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "translation",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "definition",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "bnc_rank",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "frq_rank",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "collins",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "oxford",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "tag",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "word TEXT PRIMARY KEY, phonetic TEXT, translation TEXT, definition TEXT, bnc_rank INTEGER, frq_rank INTEGER, collins INTEGER, oxford INTEGER, tag TEXT",
+              "without_rowid": true
+            }
+          }
+        },
+        "inflections": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "lemma",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "form",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "kind",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "PRIMARY KEY (lemma, form, kind)"
+              ],
+              "raw": "lemma TEXT NOT NULL, form TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY (lemma, form, kind)",
+              "without_rowid": true
+            }
+          }
+        },
+        "meta": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "key",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "value",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "key TEXT PRIMARY KEY, value TEXT",
+              "without_rowid": true
+            }
+          }
+        }
+      },
+      "virtual_tables": []
+    },
+    "oewn.db": {
+      "builders": [
+        "data_processing/build_oewn.py"
+      ],
+      "dialects": [
+        "sqlite"
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "pos",
+            "off"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_ant_synset",
+          "table": "antonym",
+          "unique": false
+        },
+        {
+          "columns": [
+            "t_word"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_ant_tword",
+          "table": "antonym",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_ant_word",
+          "table": "antonym",
+          "unique": false
+        },
+        {
+          "columns": [
+            "pos",
+            "off"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_dom_synset",
+          "table": "synset_domain",
+          "unique": false
+        },
+        {
+          "columns": [
+            "kind",
+            "label"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_dom_word",
+          "table": "synset_domain",
+          "unique": false
+        },
+        {
+          "columns": [
+            "pos",
+            "off"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_sense_off",
+          "table": "sense",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word",
+            "pos"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_synset_word",
+          "table": "synset_word",
+          "unique": false
+        }
+      ],
+      "tables": {
+        "antonym": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "off",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "t_pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "t_off",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "t_word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "pos TEXT NOT NULL, off INTEGER NOT NULL, word TEXT NOT NULL, t_pos TEXT NOT NULL, t_off INTEGER NOT NULL, t_word TEXT NOT NULL",
+              "without_rowid": false
+            }
+          }
+        },
+        "meta": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "key",
+                  "not_null": true,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "value",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL",
+              "without_rowid": true
+            }
+          }
+        },
+        "sense": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "ss_type",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "lex_id",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "sense_no",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "head",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "off",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "sense_key",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "tag_cnt",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "PRIMARY KEY (word, pos, ss_type, lex_id, sense_no)"
+              ],
+              "raw": "word TEXT NOT NULL, pos TEXT NOT NULL, ss_type TEXT NOT NULL, lex_id INTEGER NOT NULL, sense_no INTEGER NOT NULL, head TEXT NOT NULL, off INTEGER NOT NULL, sense_key TEXT NOT NULL, tag_cnt INTEGER NOT NULL, PRIMARY KEY (word, pos, ss_type, lex_id, sense_no)",
+              "without_rowid": true
+            }
+          }
+        },
+        "synset": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "off",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "lex_filenum",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "ss_type",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "gloss",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "PRIMARY KEY (pos, off)"
+              ],
+              "raw": "pos TEXT NOT NULL, off INTEGER NOT NULL, lex_filenum INTEGER NOT NULL, ss_type TEXT NOT NULL, gloss TEXT NOT NULL, PRIMARY KEY (pos, off)",
+              "without_rowid": true
+            }
+          }
+        },
+        "synset_domain": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "off",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "kind",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "label",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "pos TEXT NOT NULL, off INTEGER NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL",
+              "without_rowid": false
+            }
+          }
+        },
+        "synset_example": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "off",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "idx",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "text",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "PRIMARY KEY (pos, off, idx)"
+              ],
+              "raw": "pos TEXT NOT NULL, off INTEGER NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (pos, off, idx)",
+              "without_rowid": true
+            }
+          }
+        },
+        "synset_word": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "off",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "rank",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "raw",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "lex_id",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "PRIMARY KEY (pos, off, rank)"
+              ],
+              "raw": "pos TEXT NOT NULL, off INTEGER NOT NULL, rank INTEGER NOT NULL, word TEXT NOT NULL, raw TEXT NOT NULL, lex_id INTEGER NOT NULL, PRIMARY KEY (pos, off, rank)",
+              "without_rowid": true
+            }
+          }
+        }
+      },
+      "virtual_tables": []
+    },
+    "polarity.db": {
+      "builders": [
+        "data_processing/build_polarity.py"
+      ],
+      "dialects": [
+        "sqlite"
+      ],
+      "indexes": [],
+      "tables": {
+        "meta": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "key",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "value",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "key TEXT PRIMARY KEY, value TEXT NOT NULL",
+              "without_rowid": true
+            }
+          }
+        },
+        "objective_word": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "word TEXT PRIMARY KEY -- 词典里有、但**所有义项极性都为 0** 的词形",
+              "without_rowid": true
+            }
+          }
+        },
+        "word_polarity": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "小写词形，单个",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "非零义项按",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "该词形在",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "--",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "其中极性非零的义项数",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "word TEXT PRIMARY KEY, -- 小写词形，单个 token polarity REAL NOT NULL, -- 非零义项按 1/N 加权平均，范围 -1..1 n_senses INTEGER NOT NULL, -- 该词形在 SentiWordNet 里的总义项数（跨 POS） n_polar INTEGER NOT NULL, -- 其中极性非零的义项数 share REAL NOT NULL -- n_polar / n_senses，冗余存储供独立复算",
+              "without_rowid": true
+            }
+          }
+        }
+      },
+      "virtual_tables": []
+    },
+    "unified.db": {
+      "builders": [
+        "data_processing/build_unified_db.py"
+      ],
+      "dialects": [
+        "sqlite"
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "category"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_categories_category",
+          "table": "relation_categories",
+          "unique": false
+        },
+        {
+          "columns": [
+            "detail_category"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_categories_detail",
+          "table": "relation_categories",
+          "unique": false
+        },
+        {
+          "columns": [
+            "relation_id"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_categories_relation",
+          "table": "relation_categories",
+          "unique": false
+        },
+        {
+          "columns": [
+            "source"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_categories_source",
+          "table": "relation_categories",
+          "unique": false
+        },
+        {
+          "columns": [
+            "source",
+            "category",
+            "sub_category"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_categories_source_cat",
+          "table": "relation_categories",
+          "unique": false
+        },
+        {
+          "columns": [
+            "sub_category"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_categories_sub",
+          "table": "relation_categories",
+          "unique": false
+        },
+        {
+          "columns": [
+            "target"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_relations_target",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "relation_type"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_relations_type",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_relations_word",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word",
+            "relation_type"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_relations_word_type",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "source"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_words_source",
+          "table": "words",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_words_word",
+          "table": "words",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word",
+            "source"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_words_word_source",
+          "table": "words",
+          "unique": false
+        }
+      ],
+      "tables": {
+        "relation_categories": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "relation_id",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "source",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "category",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "sub_category",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "detail_category",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "extra",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "FOREIGN KEY (relation_id) REFERENCES relations(id)"
+              ],
+              "raw": "id INTEGER PRIMARY KEY AUTOINCREMENT, relation_id INTEGER NOT NULL, source TEXT NOT NULL, category TEXT, sub_category TEXT, detail_category TEXT, extra TEXT, FOREIGN KEY (relation_id) REFERENCES relations(id)",
+              "without_rowid": false
+            }
+          }
+        },
+        "relations": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "target",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "relation_type",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "sources",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "refs",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": "CURRENT_TIMESTAMP",
+                  "name": "created_at",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TIMESTAMP",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, target TEXT NOT NULL, relation_type TEXT NOT NULL, sources TEXT, refs TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+              "without_rowid": false
+            }
+          }
+        },
+        "words": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "source",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pos_list",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pronunciation",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "definitions",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "examples",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "etymology_text",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "etymology_detail",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "morphemes",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "cognates",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "line_num",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": "CURRENT_TIMESTAMP",
+                  "name": "created_at",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TIMESTAMP",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, source TEXT NOT NULL, pos_list TEXT, pronunciation TEXT, definitions TEXT, examples TEXT, etymology_text TEXT, etymology_detail TEXT, morphemes TEXT, cognates TEXT, line_num INTEGER, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+              "without_rowid": false
+            }
+          }
+        }
+      },
+      "virtual_tables": []
+    },
+    "vocabulary.db": {
+      "builders": [
+        "data_processing/build_vocabulary_db.py",
+        "data_processing/build_vocabulary_db_multi.py"
+      ],
+      "dialects": [
+        "postgresql",
+        "sqlite"
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "word_id"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_definitions_word",
+          "table": "definitions",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_definitions_word",
+          "table": "definitions",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_examples_word",
+          "table": "examples",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_examples_word",
+          "table": "examples",
+          "unique": false
+        },
+        {
+          "columns": [
+            "morpheme"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_morphemes_morpheme",
+          "table": "morphemes",
+          "unique": false
+        },
+        {
+          "columns": [
+            "morpheme"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_morphemes_morpheme",
+          "table": "morphemes",
+          "unique": false
+        },
+        {
+          "columns": [
+            "target_word_id"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_relations_target",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "target_word_id"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_relations_target",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "relation_type"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_relations_type",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "relation_type"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_relations_type",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_relations_word",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_relations_word",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id",
+            "relation_type"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_relations_word_type",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id",
+            "relation_type"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_relations_word_type",
+          "table": "relations",
+          "unique": false
+        },
+        {
+          "columns": [
+            "morpheme_id"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_word_morphemes_morpheme",
+          "table": "word_morphemes",
+          "unique": false
+        },
+        {
+          "columns": [
+            "morpheme_id"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_word_morphemes_morpheme",
+          "table": "word_morphemes",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_word_morphemes_word",
+          "table": "word_morphemes",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word_id"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_word_morphemes_word",
+          "table": "word_morphemes",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word"
+          ],
+          "dialect": "postgresql",
+          "name": "idx_words_word",
+          "table": "words",
+          "unique": false
+        },
+        {
+          "columns": [
+            "word"
+          ],
+          "dialect": "sqlite",
+          "name": "idx_words_word",
+          "table": "words",
+          "unique": false
+        }
+      ],
+      "tables": {
+        "definitions": {
+          "variants": {
+            "postgresql": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "SERIAL",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "definition",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id SERIAL PRIMARY KEY, word_id INTEGER, pos TEXT, definition TEXT",
+              "without_rowid": false
+            },
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pos",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "definition",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "FOREIGN KEY (word_id) REFERENCES words(id)"
+              ],
+              "raw": "id INTEGER PRIMARY KEY, word_id INTEGER, pos TEXT, definition TEXT, FOREIGN KEY (word_id) REFERENCES words(id)",
+              "without_rowid": false
+            }
+          }
+        },
+        "examples": {
+          "variants": {
+            "postgresql": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "SERIAL",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "example",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id SERIAL PRIMARY KEY, word_id INTEGER, example TEXT",
+              "without_rowid": false
+            },
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "example",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "FOREIGN KEY (word_id) REFERENCES words(id)"
+              ],
+              "raw": "id INTEGER PRIMARY KEY, word_id INTEGER, example TEXT, FOREIGN KEY (word_id) REFERENCES words(id)",
+              "without_rowid": false
+            }
+          }
+        },
+        "morphemes": {
+          "variants": {
+            "postgresql": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "SERIAL",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "morpheme",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": true
+                },
+                {
+                  "default": null,
+                  "name": "type",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "standard_form",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "semantic",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id SERIAL PRIMARY KEY, morpheme TEXT UNIQUE NOT NULL, type TEXT, standard_form TEXT, semantic TEXT",
+              "without_rowid": false
+            },
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "morpheme",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": true
+                },
+                {
+                  "default": null,
+                  "name": "type",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "standard_form",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "semantic",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id INTEGER PRIMARY KEY, morpheme TEXT UNIQUE NOT NULL, type TEXT, standard_form TEXT, semantic TEXT",
+              "without_rowid": false
+            }
+          }
+        },
+        "relations": {
+          "variants": {
+            "postgresql": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "SERIAL",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "target_word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "relation_type",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "tags",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": "0",
+                  "name": "is_phrase",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id SERIAL PRIMARY KEY, word_id INTEGER, target_word_id INTEGER, relation_type TEXT, tags TEXT, is_phrase INTEGER DEFAULT 0",
+              "without_rowid": false
+            },
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "target_word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "relation_type",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "tags",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": "0",
+                  "name": "is_phrase",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "FOREIGN KEY (word_id) REFERENCES words(id)",
+                "FOREIGN KEY (target_word_id) REFERENCES words(id)"
+              ],
+              "raw": "id INTEGER PRIMARY KEY, word_id INTEGER, target_word_id INTEGER, relation_type TEXT, tags TEXT, is_phrase INTEGER DEFAULT 0, FOREIGN KEY (word_id) REFERENCES words(id), FOREIGN KEY (target_word_id) REFERENCES words(id)",
+              "without_rowid": false
+            }
+          }
+        },
+        "word_morphemes": {
+          "variants": {
+            "postgresql": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "SERIAL",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "morpheme_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id SERIAL PRIMARY KEY, word_id INTEGER, morpheme_id INTEGER",
+              "without_rowid": false
+            },
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "morpheme_id",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "FOREIGN KEY (word_id) REFERENCES words(id)",
+                "FOREIGN KEY (morpheme_id) REFERENCES morphemes(id)"
+              ],
+              "raw": "id INTEGER PRIMARY KEY, word_id INTEGER, morpheme_id INTEGER, FOREIGN KEY (word_id) REFERENCES words(id), FOREIGN KEY (morpheme_id) REFERENCES morphemes(id)",
+              "without_rowid": false
+            }
+          }
+        },
+        "words": {
+          "variants": {
+            "postgresql": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "SERIAL",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": true
+                },
+                {
+                  "default": null,
+                  "name": "pos_list",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pronunciation",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "etymology_text",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id SERIAL PRIMARY KEY, word TEXT UNIQUE NOT NULL, pos_list TEXT, pronunciation TEXT, etymology_text TEXT",
+              "without_rowid": false
+            },
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "id",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "word",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": true
+                },
+                {
+                  "default": null,
+                  "name": "pos_list",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "pronunciation",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "etymology_text",
+                  "not_null": false,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "id INTEGER PRIMARY KEY, word TEXT UNIQUE NOT NULL, pos_list TEXT, pronunciation TEXT, etymology_text TEXT",
+              "without_rowid": false
+            }
+          }
+        }
+      },
+      "virtual_tables": [
+        {
+          "dialect": "sqlite",
+          "name": "words_fts",
+          "using": "fts5"
+        },
+        {
+          "dialect": "sqlite",
+          "name": "words_fts",
+          "using": "fts5"
+        }
+      ]
+    },
+    "wordfreq.db": {
+      "builders": [
+        "data_processing/build_wordfreq.py"
+      ],
+      "dialects": [
+        "sqlite"
+      ],
+      "indexes": [],
+      "tables": {
+        "meta": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "key",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "value",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "key TEXT PRIMARY KEY, value TEXT NOT NULL",
+              "without_rowid": true
+            }
+          }
+        },
+        "word_zipf": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "'",
+                  "not_null": false,
+                  "primary_key": true,
+                  "type": "'WORD",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "zipf",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "REAL",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "band",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                }
+              ],
+              "constraints": [],
+              "raw": "' 'word TEXT PRIMARY KEY, zipf REAL NOT NULL, band TEXT NOT NULL' '",
+              "without_rowid": true
+            }
+          }
+        }
+      },
+      "virtual_tables": []
+    }
+  },
+  "generated_by": "tools/extract_schema.py",
+  "note": "本文件是生成物。改建库脚本后必须重跑 tools/extract_schema.py --apply，否则 tests/check_schema_contract.py 会判红。",
+  "schema_version": 2,
+  "source_glob": "data_processing/build_*.py"
+}

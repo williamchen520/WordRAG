@@ -1,0 +1,273 @@
+{
+  "sources_version": 1,
+  "purpose": "重算 data/ 的源清单与验收锚点。批次 A 产出，批次 C 使用。",
+  "note": "本文件是**记录**不是门禁：sha256 全部为空，因为原库已不存在、无法离线校验。逐个源下载后必须回填 sha256 与字节数，才算可复算。",
+  "known_gaps": [
+    {
+      "id": "SRC-GAP-1",
+      "severity": "block",
+      "claim": "kaikki dump 的版本/日期/URL 在仓库与文档中**均无记录**",
+      "impact": "从 kaikki 重算 vocabulary.db 出来的行数必然与旧库不同，且无法判断是「重算错了」还是「语料换了版」。与 spec_exec 的 source_commit 死字段同型，只是落在数据侧。",
+      "next": "重建前先确定并写死一份 dump（含下载日期），回填本文件 url + sha256"
+    },
+    {
+      "id": "SRC-GAP-2",
+      "severity": "warn",
+      "claim": "「主库有音标的词形数」在文档里有两个数：139,948 与 98,797",
+      "impact": "不是矛盾，是口径不同：139,948/2,380,743 行 = 5.88%（行级）；98,797/1,412,855 词形 = 6.99%（词形级）。两者不能互相校验，误当同一个数会得出反的结论。",
+      "next": "对账表里必须把「分母」与「是否去重」一起写出来"
+    },
+    {
+      "id": "SRC-GAP-3",
+      "severity": "block",
+      "claim": "morphelex 的来源与路径完全无记录，且 convert_morphelex_to_jsonl.py 无 --input 参数",
+      "impact": "主库那条支链无法逐字节重建；重建结果会缺 morphelex 贡献的那部分派生关系，且无法判断缺多少",
+      "next": "找到原始 morphelex 文件与申请记录，或明确宣告该支链放弃重建并在对账表里扣减"
+    }
+  ],
+  "sources": {
+    "brown_corpus": {
+      "url": "nltk brown (nltk.download('brown'))",
+      "license": "public domain 系",
+      "expected_bytes": null,
+      "version_pinned": false,
+      "feeds": [
+        "collocations.db"
+      ],
+      "note": "仅在 OANC 书面部分之外作补充；文档称已由 OANC 取代",
+      "fetch": {
+        "kind": "nltk",
+        "corpus": "brown"
+      }
+    },
+    "cmudict": {
+      "url": "https://raw.githubusercontent.com/cmusphinx/cmudict/master/cmudict.dict",
+      "license": "BSD-style (CMU)",
+      "expected_bytes": 3618488,
+      "version_pinned": false,
+      "feeds": [
+        "cmudict.db"
+      ],
+      "note": "master 分支在动，需记录下载日期",
+      "fetch": {
+        "kind": "http",
+        "filename": "cmudict.dict"
+      }
+    },
+    "ecdict": {
+      "url": "https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv",
+      "license": "MIT",
+      "expected_bytes": 65933428,
+      "version_pinned": false,
+      "feeds": [
+        "ecdict.db"
+      ],
+      "note": "文档记 65,933,428 B；2026-11-25 实测 66,009,548 B（+76,120）→ master 已变动，770,611 行不再是保证值",
+      "fetch": {
+        "kind": "http",
+        "filename": "ecdict.csv"
+      }
+    },
+    "kaikki_wiktionary": {
+      "url": "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl",
+      "license": "CC BY-SA 3.0 (Wiktionary)",
+      "expected_bytes": 3431211190,
+      "expected_records": {
+        "lines": 1492836,
+        "senses": 1787236,
+        "approx_bytes": 3300000000
+      },
+      "version_pinned": true,
+      "feeds": [
+        "vocabulary.db"
+      ],
+      "note": "2026-11-25 实测：Content-Length 3,431,211,190 / Last-Modified 2026-10-30 23:08:49 GMT / ETag 6ae52381-cc8420b6。kaikki.org 只保留最新构建，无历史档，故版本锚点只能是 Last-Modified + sha256。",
+      "version": "dump 2026-10-30 23:08:49 GMT (Last-Modified)",
+      "fetch": {
+        "kind": "http",
+        "filename": "kaikki.org-dictionary-English.jsonl",
+        "workers": 8
+      }
+    },
+    "masc_3_0_0": {
+      "url": "https://www.anc.org/MASC/MASC-3.0.0.zip",
+      "license": "CC BY 3.0 US",
+      "expected_bytes": 36358521,
+      "version_pinned": true,
+      "version": "3.0.0",
+      "feeds": [
+        "collocations.db"
+      ],
+      "fetch": {
+        "kind": "http",
+        "filename": "MASC-3.0.0.zip"
+      },
+      "sha256_official": "0b300d96016233c7c79b43559b477a6bb0ed16bb416d5c517eccb108a6228493",
+      "sha256_source": "https://github.com/nancyide/anc-website/releases/download/datasets-2026-09-25/SHA256SUMS"
+    },
+    "morphelex": {
+      "url": null,
+      "license": "学术用途（需申请）",
+      "expected_bytes": null,
+      "version_pinned": false,
+      "feeds": [
+        "vocabulary.db"
+      ],
+      "note": "data_processing/convert_morphelex_to_jsonl.py 的输入，但该脚本无 --input 参数，来源与路径均未记录 → 归入 known_gaps",
+      "fetch": null
+    },
+    "oanc_1_0_1": {
+      "url": "https://www.anc.org/OANC/OANC-1.0.1-UTF8.zip",
+      "license": "OANC 开放（含商用）",
+      "expected_bytes": 334161342,
+      "version_pinned": true,
+      "version": "1.0.1",
+      "feeds": [
+        "collocations.db"
+      ],
+      "note": "官方提供 SHA256SUMS，可离线校验 —— 全套源里唯一自带校验值的",
+      "fetch": {
+        "kind": "http",
+        "filename": "OANC-1.0.1-UTF8.zip"
+      },
+      "sha256_official": "1a5c37b0227c176d2c5a00f23721e70e7489782e31ba14e58e47f56eff04d24f",
+      "sha256_source": "https://github.com/nancyide/anc-website/releases/download/datasets-2026-09-25/SHA256SUMS"
+    },
+    "oewn_2025": {
+      "url": "https://github.com/globalwordnet/english-wordnet/releases/download/2025-edition/english-wordnet-2025.zip",
+      "license": "CC BY 4.0",
+      "expected_bytes": 9618697,
+      "version_pinned": true,
+      "version": "2025-edition",
+      "feeds": [
+        "oewn.db"
+      ],
+      "note": "en-word.net 那条链接给的是旧版，必须走 GitHub release",
+      "fetch": {
+        "kind": "http",
+        "filename": "english-wordnet-2025.zip"
+      }
+    },
+    "sentiwordnet_3": {
+      "url": "https://raw.githubusercontent.com/aesuli/SentiWordNet/master/data/SentiWordNet_3.0.0.txt",
+      "license": "CC BY-SA 4.0",
+      "expected_bytes": 13590743,
+      "version_pinned": true,
+      "version": "3.0.0",
+      "feeds": [
+        "polarity.db"
+      ],
+      "fetch": {
+        "kind": "http",
+        "filename": "SentiWordNet_3.0.0.txt"
+      }
+    },
+    "unimorph_eng": {
+      "url": "https://raw.githubusercontent.com/unimorph/eng/master/eng",
+      "license": "CC BY-SA 3.0",
+      "expected_bytes": 18022905,
+      "version_pinned": false,
+      "feeds": [
+        "vocabulary.db"
+      ],
+      "note": "data_processing/convert_unimorph_to_jsonl.py 的输入（三列 TSV）。master 在动，靠 sha256 钉。",
+      "fetch": {
+        "kind": "http",
+        "filename": "unimorph-eng.tsv"
+      }
+    },
+    "wordfreq": {
+      "url": "pip install wordfreq==3.1.1",
+      "license": "Apache-2.0 (code) / CC BY-SA (data)",
+      "expected_bytes": 113681111,
+      "version_pinned": true,
+      "version": "3.1.1",
+      "feeds": [
+        "wordfreq.db"
+      ],
+      "note": "版本必须钉在 3.1.1，else 词表规模变化会直接改变 289,023 词形",
+      "fetch": {
+        "kind": "pip",
+        "package": "wordfreq",
+        "version": "3.1.1"
+      }
+    },
+    "wordnet_relations": {
+      "url": null,
+      "license": "WordNet License (BSD-like)",
+      "expected_bytes": null,
+      "expected_records": {
+        "entries": 12520
+      },
+      "version_pinned": false,
+      "feeds": [
+        "vocabulary.db"
+      ],
+      "note": "文档只提到「WordNet 12,520 词条」用于判「带前缀那侧在不在词条库」，未记版本",
+      "fetch": {
+        "kind": "nltk",
+        "corpus": "wordnet",
+        "note": "convert_wordnet_to_jsonl.py 读 nltk 语料，不经 HTTP"
+      }
+    }
+  },
+  "expected_rowcounts": {
+    "_note": "全部来自旧库实测（docs/EXTERNAL_DATA_SOURCES.md）。**重算不保证相等**，因为 kaikki/cmudict 未钉版本。用途是量级对账，不是逐行相等。",
+    "vocabulary.db": {
+      "words": 2380743,
+      "distinct_wordforms": 1412855,
+      "with_ipa_rows": 139948,
+      "with_ipa_rows_pct": 5.88,
+      "with_ipa_wordforms": 98797,
+      "with_ipa_wordforms_pct": 6.99,
+      "with_examples_rows": 327172,
+      "with_examples_pct": 13.74,
+      "antonym_rows": 23689
+    },
+    "ecdict.db": {
+      "entries": 770611,
+      "inflection_edges": 81177,
+      "dangling_pointers": 1260,
+      "raw_phonetic_strings": 23
+    },
+    "polarity.db": {
+      "word_polarity": 29721,
+      "objective_word": 53089,
+      "union": 82810
+    },
+    "wordfreq.db": {
+      "wordforms": 289023,
+      "meta_keys": 21
+    },
+    "oewn.db": {
+      "synset": 107519,
+      "sense": 185129,
+      "synset_word": 185129,
+      "distinct_wordforms": 127311,
+      "antonym": 7988,
+      "synset_example": 48707,
+      "synset_domain": 14699,
+      "meta_keys": 27
+    },
+    "cmudict.db": {
+      "pron": 135166,
+      "wordforms": 126052,
+      "variants": 9114,
+      "meta_keys": 22
+    },
+    "collocations.db": {
+      "targets_oanc": 40997,
+      "targets_oanc_with_collocations": 40743,
+      "targets_oanc_pmi_ge_1": 39680,
+      "targets_brown": 11282,
+      "targets_brown_with_collocations": 10628
+    },
+    "degree_scale.db": {
+      "_note": "文档未记录行数，重算后首次填"
+    },
+    "unified.db": {
+      "_note": "统一索引的另一条路，文档未记录行数"
+    }
+  },
+  "expected_total_bytes": 4026196425
+}
