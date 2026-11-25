@@ -457,13 +457,13 @@
                                 >
                                     <p class="example-text">{{ ex }}</p>
                                     <p
-                                        v-if="showBilingual"
+                                        v-if="showBilingual && exampleTranslationText(index)"
                                         :class="['example-translation', {
-                                            pending: !getExampleTranslation(index),
+                                            pending: exampleTranslationPending(index),
                                             failed: isTranslationFailed(getExampleTranslation(index))
                                         }]"
                                         v-press @click="retryFailedTranslations"
-                                    >{{ getExampleTranslation(index) || '翻译中…' }}</p>
+                                    >{{ exampleTranslationText(index) }}</p>
                                 </div>
                                 <div
                                     v-if="!examplesExpanded && hiddenExamplesCount > 0"
@@ -1406,7 +1406,7 @@
                             </div>
 
                             <!-- 关系词（可展开） -->
-                            <div v-if="relationsCount > 0" class="section">
+                            <div v-if="relationItems.length > 0" class="section">
                                 <h3>🔗 关系词 <span class="relation-count">（共 {{ relationsCount }} 个）</span><span v-if="hiddenRelationCount > 0" class="relation-hidden-note" title="这些条目的“反义词”是 Wiki 模板或义项注解被误当成词（例如 antonym(s) of …、by choice），不是词形，故不展示。数据仍在库里，只是不显示。">另有 {{ hiddenRelationCount }} 条无效条目已隐藏</span></h3>
 
                                 <!-- 筛选面板：数据源 / 分类槽 / 标签 -->
@@ -1457,6 +1457,14 @@
                                             >{{ t }}</span>
                                         </div>
                                     </div>
+                                </div>
+
+                                <!-- 筛选到 0 条时**保留整个区块**（含「清空筛选」）：
+                                     旧版 v-if 用的是筛选后的 relationsCount，一旦 AND
+                                     组合命中 0 条，区块连同清空按钮一起消失，用户只能
+                                     去左侧栏取消勾选。 -->
+                                <div v-if="relationsCount === 0" class="relation-hidden-note">
+                                    当前筛选没有匹配的关系词；点上面的「清空筛选」可恢复
                                 </div>
 
                                 <!-- 视图一：按大类折叠（V11.2 默认） -->

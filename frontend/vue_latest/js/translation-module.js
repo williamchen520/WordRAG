@@ -39,6 +39,10 @@ window.createTranslationModule = function(ctx) {
     var alwaysHidden = Vue.ref(false);         // 总是：本词是否临时收起中文（不改变模式）
     var isDetailTranslating = Vue.ref(false);
     var translatedDefs = Vue.ref({});
+    // V11.134：换词票据。translate 请求在飞的时候换词，旧响应**不许**写进新词
+    // 的缓存 —— 旧版按 `def_<index>` 存、resetTranslation 只换对象，晚到的
+    // `.then` 会写进新对象，旧词的中文就出现在新词下面（词源更糟：只有一个槽）。
+    var wordToken = 0;
     // V11.34：正在翻译中的释义下标（"翻译中…"只在该显示的时候显示）
     var pendingDefs = Vue.ref({});
     var translatedExamples = Vue.ref({});
@@ -145,6 +149,7 @@ window.createTranslationModule = function(ctx) {
     // 翻译「当前可见」的例句：折叠时只翻前 2 条，展开后翻到上限
     function translateVisibleExamples() {
         var list = ctx.examplesList.value;
+        var token = wordToken;
         var limit = ctx.examplesExpanded.value
             ? Math.min(ctx.EX_TRANSLATE_LIMIT, list.length)
             : Math.min(ctx.EXAMPLES_PREVIEW_COUNT, list.length);
@@ -157,9 +162,11 @@ window.createTranslationModule = function(ctx) {
                     promises.push(
                         WordAPI.translate(ex)
                             .then(function(result) {
+                                if (token !== wordToken) return;
                                 translatedExamples.value[exKey] = result;
                             })
                             .catch(function() {
+                                if (token !== wordToken) return;
                                 translatedExamples.value[exKey] = TRANSLATION_FAIL_TEXT;
                             })
                     );
@@ -170,6 +177,7 @@ window.createTranslationModule = function(ctx) {
     }
 
     function translateDetailContent() {
+        var token = wordToken;
         var allPromises = [];
 
         // 翻译释义：翻**当前可见**的那些。V11.34 起可见集合由分组决定。
@@ -186,9 +194,11 @@ window.createTranslationModule = function(ctx) {
             allPromises.push(
                 WordAPI.translate(etySource)
                     .then(function(result) {
+                        if (token !== wordToken) return;
                         translatedEtymology.value = result;
                     })
                     .catch(function() {
+                        if (token !== wordToken) return;
                         translatedEtymology.value = TRANSLATION_FAIL_TEXT;
                     })
             );
@@ -199,9 +209,9 @@ window.createTranslationModule = function(ctx) {
         isDetailTranslating.value = true;
         // V11.19：返回 Promise —— 调用方（含无头测试）可以 await 到翻译真正落地。
         return Promise.all(allPromises).then(function() {
-            isDetailTranslating.value = false;
+            if (token === wordToken) isDetailTranslating.value = false;
         }).catch(function() {
-            isDetailTranslating.value = false;
+            if (token === wordToken) isDetailTranslating.value = false;
         });
     }
 
@@ -213,6 +223,7 @@ window.createTranslationModule = function(ctx) {
     function ensureDefTranslations(indices) {
         var promises = [];
         var list = ctx.definitionsList.value;
+        var token = wordToken;
         for (var i = 0; i < indices.length; i++) {
             (function(index) {
                 var def = list[index];
@@ -224,13 +235,16 @@ window.createTranslationModule = function(ctx) {
                 promises.push(
                     WordAPI.translate(def.text)
                         .then(function(result) {
+                            if (token !== wordToken) return;
                             translatedDefs.value[key] = result;
                         })
                         .catch(function() {
+                            if (token !== wordToken) return;
                             translatedDefs.value[key] = TRANSLATION_FAIL_TEXT;
                         })
                         .then(function() {
-                            delete pendingDefs.value[key];
+                            // 旧请求链不许删新词的 pending 标记
+                            if (token === wordToken) delete pendingDefs.value[key];
                         })
                 );
             })(indices[i]);
@@ -240,13 +254,14 @@ window.createTranslationModule = function(ctx) {
 
     // 翻了才有东西可显示 —— 展开分组时调用
     function translateVisibleDefinitions() {
+        var token = wordToken;
         var promises = ensureDefTranslations(ctx.visibleDefinitionIndices.value);
         if (!promises.length) return;
         isDetailTranslating.value = true;
         Promise.all(promises).then(function() {
-            isDetailTranslating.value = false;
+            if (token === wordToken) isDetailTranslating.value = false;
         }).catch(function() {
-            isDetailTranslating.value = false;
+            if (token === wordToken) isDetailTranslating.value = false;
         });
     }
 
@@ -258,9 +273,24 @@ window.createTranslationModule = function(ctx) {
         return translatedExamples.value['ex_' + index] || '';
     }
 
+    // V11.134：只有「在翻译上限内、且还没有结果」的例句才显示「翻译中…」。
+    // 旧模板把「没有译文」一律当 pending：超过 EX_TRANSLATE_LIMIT 的例句
+    // 永远不会被请求，于是第 21 条起永远显示「翻译中…」，点重试也没用。
+    function exampleTranslationPending(index) {
+        return !getExampleTranslation(index) && index < ctx.EX_TRANSLATE_LIMIT;
+    }
+
+    function exampleTranslationText(index) {
+        var text = getExampleTranslation(index);
+        if (text) return text;
+        return exampleTranslationPending(index) ? '翻译中…' : '';
+    }
+
     // V11.3：切换单词时清空上一个词的翻译缓存。
     // 拆成独立方法，供 app.js 的 resetDetailTranslation（换词重置编排者）调用。
     function resetTranslation() {
+        // 先作废在途请求：旧响应即使晚到也不许写进新词的缓存
+        wordToken++;
         translatedDefs.value = {};
         pendingDefs.value = {};
         translatedExamples.value = {};
@@ -293,6 +323,8 @@ window.createTranslationModule = function(ctx) {
         translateVisibleDefinitions: translateVisibleDefinitions,
         getDefTranslation: getDefTranslation,
         getExampleTranslation: getExampleTranslation,
+        exampleTranslationPending: exampleTranslationPending,
+        exampleTranslationText: exampleTranslationText,
         resetTranslation: resetTranslation,
     };
 };
