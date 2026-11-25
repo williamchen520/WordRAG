@@ -367,8 +367,16 @@ def load_contract() -> dict:
 
 
 def contract_sha256() -> str:
+    """契约内容的指纹（**CRLF 归一后**）。
+
+    为什么不能直接哈希文件字节：仓库 `core.autocrlf=true`，同一份 schema.json
+    在这台机器的工作区是 CRLF、在 HEAD 里是 LF、在别人的 clone 里又是 CRLF。
+    按字节哈希会让「换行符状态」冒充「契约变了」—— 实测踩过：把几个文件
+    转回 CRLF 之后，夹具立刻报「契约已变」，而契约一个字没改。
+    所以先归一成 LF 再算，口径与 `sdd_audit` 的 C-02 一致。
+    """
     with open(CONTRACT, 'rb') as fh:
-        return hashlib.sha256(fh.read()).hexdigest()
+        return hashlib.sha256(fh.read().replace(b'\r\n', b'\n')).hexdigest()
 
 
 def _sqlite_variant(contract: dict, db: str, table: str) -> dict:

@@ -41,6 +41,9 @@ from web_service.console_io import make_console_safe  # noqa: E402
 BASELINE = os.path.join(ROOT, 'architecture', 'ast_baseline.json')
 SCAN_DIRS = ('web_service',)
 TARGET = 'web_service/web_api.py'
+# 这些名字在别处也有定义，但**必须**被冻结（按「文件::函数」核对）。
+# `main` 是 400 行的启动装配：P2/P3 一定会动它，跳过等于把最该盯的留在盲区。
+QUALIFIED = {'main'}
 
 
 def rel(path):
@@ -97,11 +100,20 @@ def cmd_freeze():
     # 通用名（main / setup / run）在多个模块里都存在，按名字跨模块核对必然误报。
     # 冻结时就跳过它们并明确列出 —— 不许等到核对时才"容忍重名"，
     # 那会把真正的"同一逻辑长两份"一起放过去。
+    #
+    # 例外是 QUALIFIED 里那几个：`web_api.main()` 是 400 行的启动装配，P2/P3
+    # 一定会动它，跳过等于把最该盯的函数留在盲区。它们按「文件::函数」冻结，
+    # 核对时只在这一个文件里找 —— 别处的同名函数不影响。
     found = scan_definitions()
     skipped = {}
+    qualified = []
     for name in list(funcs):
         others = [p for p, _h, _a in found.get(name, []) if p != TARGET]
         if others:
+            if name in QUALIFIED:
+                funcs['%s::%s' % (TARGET, name)] = funcs.pop(name)
+                qualified.append((name, others))
+                continue
             skipped[name] = others
             del funcs[name]
 
@@ -109,15 +121,21 @@ def cmd_freeze():
     data = {
         '_note': 'web_api.py 顶层函数的 AST 指纹基线。拆分期间每个函数必须哈希不变；'
                  '确需改逻辑时用 --allow-changed 显式放行，并在提交信息里写理由。'
+                 '键里的 `文件::函数` 表示该名字在别处也有定义，只能按文件核对。'
                  '由 tools/ast_fingerprint.py --freeze 生成，不许手改。',
         'source': TARGET,
         'count': len(funcs),
         'skipped_ambiguous': skipped,
+        'qualified': [{'name': n, 'also_in': w} for n, w in qualified],
         'functions': [{'name': n, 'sha256': h, 'lines': [a, b]} for n, (h, a, b) in sample],
     }
     with io.open(BASELINE, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
     print('已冻结 %d 个顶层函数 → %s' % (len(funcs), rel(BASELINE)))
+    if qualified:
+        print('按文件名冻结 %d 个通用名（别处也有同名定义）：' % len(qualified))
+        for name, where in sorted(qualified):
+            print('  %-16s %s::%s  也存在于 %s' % (name, TARGET, name, '、'.join(where)))
     if skipped:
         print('跳过 %d 个通用名（别处已有同名定义，按名字核对会误报）：' % len(skipped))
         for name, where in sorted(skipped.items()):
@@ -135,24 +153,34 @@ def cmd_check(allow):
 
     problems, moved, ok = [], [], 0
     for name, want in sorted(expected.items()):
-        hits = found.get(name, [])
+        # `文件::函数` 的键：只在该文件里找同名定义（别处的同名字不算"两份实现"）
+        if '::' in name:
+            path_t, fn = name.split('::', 1)
+            candidates = found.get(fn, [])
+            at = [c for c in candidates if c[0] == path_t]
+            hits = at or candidates      # 该文件里没有 → 可能整体搬走了，按剩下的判"移动"
+            label = name
+        else:
+            hits = found.get(name, [])
+            label = name
         if not hits:
-            problems.append('%s：全仓库都找不到这个函数（被删了或改名了）' % name)
+            problems.append('%s：全仓库都找不到这个函数（被删了或改名了）' % label)
             continue
         if len(hits) > 1:
             where = '、'.join(h[0] for h in hits)
-            problems.append('%s：出现 %d 份定义（%s）—— 同一逻辑不许长两份' % (name, len(hits), where))
+            problems.append('%s：出现 %d 份定义（%s）—— 同一逻辑不许长两份'
+                            % (label, len(hits), where))
             continue
         path, got, _ = hits[0]
         if got != want:
-            if name in allow:
-                print('  info  %s 指纹变了（已显式放行）：%s' % (name, path))
+            if label in allow or name in allow:
+                print('  info  %s 指纹变了（已显式放行）：%s' % (label, path))
                 continue
             problems.append('%s：指纹变了（%s）—— 逻辑被改过，或基线过期；'
-                            '确认是有意改动后用 --allow-changed %s' % (name, path, name))
+                            '确认是有意改动后用 --allow-changed %s' % (label, path, name))
             continue
         if path != data['source']:
-            moved.append((name, path))
+            moved.append((label, path))
         ok += 1
 
     print('AST 指纹：基线 %d 个函数 / 哈希一致 %d 个 / 换了位置 %d 个'

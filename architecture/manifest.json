@@ -51,10 +51,10 @@
         "web_service/db_switch.py", "web_service/dbkey.py", "web_service/opendb.py",
         "web_service/paths.py", "web_service/sysenv.py", "web_service/watermark.py",
         "web_service/consent.py", "web_service/tm_store.py", "web_service/translate_ledger.py",
-        "web_service/morph_shape.py"
+        "web_service/morph_shape.py", "web_service/app_state.py"
       ],
       "may_depend_on": ["infra", "query_layer"],
-      "note": "基础设施与唯一出口的宿主。允许：infra 内部互依 + 读 query_layer 的只读判据（如 datacheck 对表结构、console_io 对词形归一）。仍禁止反向依赖 entry / domain / ai —— 唯一出口一旦依赖业务编排就会被业务细节污染。需要别的边时走 edges.allowed_extra 并写理由（留痕，不阻断），不要在 may_depend_on 里悄悄放开。另：morph_shape.py 是「词素书写形式」的纯判据（只 import re），放这一层是因为它被 ai 与 query_layer 同时使用、且自身无依赖。"
+      "note": "基础设施与唯一出口的宿主。允许：infra 内部互依 + 读 query_layer 的只读判据（如 datacheck 对表结构、console_io 对词形归一）。仍禁止反向依赖 entry / domain / ai —— 唯一出口一旦依赖业务编排就会被业务细节污染。需要别的边时走 edges.allowed_extra 并写理由（留痕，不阻断），不要在 may_depend_on 里悄悄放开。另：morph_shape.py 是「词素书写形式」的纯判据（只 import re），放这一层是因为它被 ai 与 query_layer 同时使用、且自身无依赖。app_state.py 是启动期可变状态的唯一容器（P1 收口，原来散在 web_api 的 6 个模块全局里）：放这一层是因为**拆 handler 时它必须能被 routes/*.py 直接 import**，若留在 entry 层就会造出 routes → web_api 的环。它同样零项目依赖（守门见 tests/check_state_ownership.py）。"
     },
     {
       "id": "build_time",
@@ -229,6 +229,15 @@
     }
   ],
   "resolved_debt": [
+    {
+      "id": "P1-GLOBALS",
+      "closed_at": "2026-11-25",
+      "was": "web_api.py 里 6 个启动期可变全局（DB_PATH / USER_DB_PATH / FAMILY_DB_PATH / AI_HELPER / AI_CONFIG / AI_CONFIG_PATH）：8 处赋值分散在 main() 的四个段落与一个 POST handler 里，60 处读取散在 13 个函数里。拆分 handler 时这些读写会断（from 导入是快照、import web_api 会成环）。",
+      "fixed_by": "状态搬进 web_service/app_state.py（零项目依赖，因此可被未来的 routes/*.py 直接 import）；web_api 只读属性、写走 state.set_*()；对外用 PEP 562 __getattr__ + 模块类 __setattr__ 做兼容层，让仓库里 16 个测试 / 47 处 `web_api.DB_PATH = ...` 继续生效（只做读代理会让这些写变成静默死赋值）。",
+      "verified": "行为：夹具冒烟 28 条用例 / 49 项非空覆盖，重构前后读数逐字节相同；启动：--boot 真跑 main() 装配，6 个字段全部落定且旧写法回读一致。静态：AST 指纹判变的函数集合 = 源码里碰到 state 的函数集合（13 个，零多余）；裸名与 global 声明 0 处。",
+      "guards_updated": "新增 tests/check_state_ownership.py（SO-01~SO-08 + --boot，自证 18/18，每条都喂过人造违规）；tools/ast_fingerprint.py 新增 QUALIFIED：main 按「文件::函数」冻结，不再因重名被跳过；tests/make_fixture_db.py 的契约指纹改为 CRLF 归一后哈希（换行符状态不再冒充「契约变了」）。",
+      "note": "兼容层是**过渡物**：等 4.2GB 主库重建完（docs/REBUILD-DOWNLOAD.md 那条线）、那 16 个测试能真跑，再把这 47 处改成 state.set_*() 并删掉 _StateCompatModule。在此之前删它 = 47 处静默失效。"
+    },
     {
       "id": "DEBT-004",
       "closed_at": "2026-11-24",

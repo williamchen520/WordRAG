@@ -448,14 +448,22 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 
 ```powershell
 # 声明层（人写意图）→ 事实层（代码图）→ 门禁（一致性判定）
-python tools/build_codegraph.py --check      # 图与代码零差异；41 模块 / 104 边 / 41 路由
+python tools/build_codegraph.py --check      # 图与代码零差异；42 模块 / 105 边 / 41 路由
 python tests/check_architecture.py           # 按 manifest 复算 ARCH-001~012；warn 9 处是有意留的
 python tests/check_schema_contract.py --selftest
 #   schema 契约 = 9 库 / 33 表 / 39 方言变体；SC-05 让 **sqlite3 自己**解析 raw 再比列，
 #   不靠抽取器自证；--selftest 12/12 造违规必须变红（含"注释吞列""拼接引号""主键列序"）
 python tools/extract_schema.py --apply       # 只在**改过建库脚本**后跑；产物过期 check 会红
 python tests/check_route_table.py            # 41 条路由冻结（取自 Flask url_map，不是手抄）
-python tools/ast_fingerprint.py --check      # 59 个顶层函数的 AST 哈希；搬位置不算改逻辑
+python tools/ast_fingerprint.py --check      # 62 个顶层函数的 AST 哈希；搬位置不算改逻辑
+#   `web_api.py::main` 按「文件::函数」冻结（它和 launcher/word_family 重名，早先被跳过 → 400 行在盲区）
+
+# 启动期状态收口守卫（P1）：6 个全局只剩一份 + 旧写法必须真穿透
+python tests/check_state_ownership.py --selftest   # 静态判据，不需要 flask；自证 18/18
+python tests/check_state_ownership.py --boot       # 要 flask；额外**真跑一遍 main()** 的启动装配
+#   SO-03 拦的是最隐蔽的一种：只做读代理时 `web_api.DB_PATH = x` 会变成**没人读的模块属性**，
+#   16 个旧测试照旧"通过"、实际跑的是生产库。兼容层 `_StateCompatModule` 就是为这个存在，
+#   **别删**（除非先改掉那 47 处赋值）。
 
 # 没有 4.03 GB 的 data/ 也能把接口真跑一遍（夹具库：10 库 / 108 行，来自 schema 契约）
 python tests/make_fixture_db.py --out .tmp_fixture/data
@@ -466,7 +474,7 @@ python tests/run_fixture_smoke.py --data .tmp_fixture/data --freeze  # 行为**�
 #   ⚠️ 夹具是几百行，证"结构没变"不证"数字对"；数字要真库
 ```
 
-**为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（3302 行、6 个可变
+**为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（收口前 3302 行 / 收口后 3359 行、6 个可变
 全局 92 处参照）。路由契约只能证"路由还在"，AST 指纹只能证"函数体没动"。
 只有夹具冒烟能回答"把 `DB_PATH` 收进 `app_state` 之后，`/api/word/bank` 的响应是不是还一样"。
 
@@ -483,6 +491,11 @@ python tests/run_fixture_smoke.py --data .tmp_fixture/data --freeze  # 行为**�
 | 引用了没定义的函数 | CodeBuddy 中断留下的半成品曾导致 `toggleVocabBook is not defined`，setup 阶段 ReferenceError，**整站白屏**。新增引用务必确认函数体存在。 |
 | 探针猜错接口名会造假阴性 | 验证脚本若用错方法名（如把 `submitAnswer` 写成 `answerQuiz`），会得到"未生成题目"之类的**假失败**，反过来也会漏掉真问题。写完先核一遍真实导出名。 |
 | `.gitignore` 曾被存成 UTF-16 | git 会把 UTF-16 的 .gitignore 当二进制，规则**静默失效**。已修为 UTF-8（2026-10-16）。改这个文件后务必用 `git status` 确认规则真的生效。 |
+| **模块级 `__getattr__` 管读不管写** | P1 把 6 个全局搬进 `app_state` 后，`web_api.DB_PATH = x` 若只靠 PEP 562 的 `__getattr__`，会变成一个**没人读的模块属性**：测试照旧通过、实际跑生产库。必须同时换掉模块类（`sys.modules[__name__].__class__ = ...`）才有 `__setattr__`。判据：写进去再读回来，比**身份**不比等值（`is` 而非 `==`）—— 值相等可能只是"恰好都是 None"。 |
+| **`spring_layout(seed=42)` 跨进程不可复现** | 注释写着"保证结果可复现"，实测同一份输入在两个进程里坐标差 10~20 px（节点迭代顺序依赖 str 哈希种子，`PYTHONHASHSEED` 每个进程不同；同进程内两次一致）。所以 `/api/layout` 的冒烟用例只比结构不比坐标。 |
+| **哈希口径要先归一换行符** | 仓库 `core.autocrlf=true`：同一份文件在工作区是 CRLF、HEAD 里是 LF。按字节算 sha 会让"换行符状态"冒充"文件变了"（夹具的契约指纹就这样假红过一次）。凡是要跨机器/跨 checkout 比对的哈希，先 `
+ → 
+` 再算。 |
 | **输出被重定向时 `print` 中文/emoji 会崩** | 本机 stdout 编码是 cp1252，只有"真实控制台"才走 UTF-8。写日志文件 / 后台任务 / 管道时 `print("中文")` 直接抛 `UnicodeEncodeError`。**在 `except` 分支里 print 更致命** —— 处理器自己抛出后就没有任何降级路径（V11.16 的 P1 就是这样把整个服务弄死的）。入口模块用 `console_io.make_console_safe()`，异常分支用 `console_io.safe_print()`。`logging` 不受影响（它会自己吞掉编码异常）。 |
 | 服务端口上常有**旧进程** | 2026-10-16 在 5000 端口先后发现过 V11.13、V11.15 的僵尸进程（python 进程启动时不重启就不读新代码）。起服务前用**功能探针**验：`/api/word-family/status` 里有没有 `"ranking":"corpus-freq"`。**别只信 `/api/stats` 的 version** —— 它随后端递增，纯前端版本不会动它，看起来"落后"可能是正常的。 |
 | **从 `.py` 源码文本里正则抠 SQL 会抠错** | `tools/extract_schema.py` 第一版就是 `re.finditer` 扫源码：①DDL 里的 `-- 中文注释` 在换行被压平后**吞掉本行后面所有列**（`collocations` 8 列变 1 列 + 6 个叫 `--` 的幽灵列）；②隐式字符串拼接（`'CREATE TABLE x ('` 换行 `'a TEXT'`）会把 Python 的 `'` 漏进列名（`word_zipf` 首列变成 `'`）。两种都**静默**，而守卫"重抽再比"用的同一个解析器 → 同错两次 = 绿。正解：DDL 从 **AST 的字符串常量**取（拼接已合并、引号不漏），注释在**压平之前**剥掉，再让 **sqlite3 自己**建表来核对（SC-05）。 |

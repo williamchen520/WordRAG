@@ -45,6 +45,7 @@ import sqlite3
 import sys
 import threading
 import time
+import types
 from collections import defaultdict
 from datetime import datetime
 from flask import Flask, request, jsonify, send_from_directory
@@ -53,6 +54,8 @@ from flask_cors import CORS
 # ⚠️ 主库一律走 db_guard，别再出现裸的 sqlite3.connect(DB_PATH) —— 那等于把
 #    "敲错路径就静默造一个 0 字节空库" 请回来。
 import db_guard
+# P1：启动期可变状态的唯一容器（不 import 本文件，所以拆 handler 时不会成环）
+import app_state
 # V11.34：词性别名/中文标签/排序权重**唯一一份**在 pos_norm.py（前端不另留表）
 from pos_norm import normalize_pos, normalize_pos_list, pos_label, pos_rank_of_list
 # V11.35：语域/主题的收敛表**唯一一份**在 register_taxonomy.py（前端同样不另留表）
@@ -266,22 +269,17 @@ except ImportError as _e:
 if WORD_FAMILY_AVAILABLE:
     app.register_blueprint(word_family_bp)
 
-# 全局数据库路径
-DB_PATH = None
-
-# V11.11：单词本同步库路径
-USER_DB_PATH = None
-
-# V11.15：词族反查库路径
-FAMILY_DB_PATH = None
-
-# 全局 AI 助手实例
-AI_HELPER = None
-
-# V11.78：AI 配置（四态模式 + 在线配置）+ 它来自哪个文件
-# `main()` 里写入；`/api/ai/config` POST 之后也会替换这两个（不重启服务）
-AI_CONFIG = None
-AI_CONFIG_PATH = None
+# ---------------------------------------------------------------------------
+# 启动期状态（P1 收口）
+#
+# 这 6 个值原来是本文件的模块全局：DB_PATH / USER_DB_PATH / FAMILY_DB_PATH /
+# AI_HELPER / AI_CONFIG / AI_CONFIG_PATH。它们搬到 app_state.py 了，理由在那边
+# 文件头写着（核心一条：P2/P3 把 handler 搬到别的模块后，模块全局就断了）。
+#
+# 本文件里的规矩：**只读属性、只调 set_*() 写**。不出现 `state.x = ...`
+# —— `tests/check_state_ownership.py` 会把那种写法判红。
+# ---------------------------------------------------------------------------
+state = app_state.state
 
 # ============================================================================
 # 日志配置
@@ -422,7 +420,7 @@ def get_db():
       ① **只读** —— 主库是 4.2 GB 语料，运行期写它一律是缺陷；
       ② 路径不对**立刻抛错**，不再由 `sqlite3.connect` 的 create 模式静默造空库。
     """
-    return db_guard.connect_ro(DB_PATH)
+    return db_guard.connect_ro(state.db_path)
 
 
 # ============================================================================
@@ -763,9 +761,9 @@ def _warn_tm_down_once(why):
 # ============================================================================
 def _ai_available():
     """现在有没有可用后端（`off` / 全部探活失败都是 False）。"""
-    if AI_HELPER is None:
+    if state.ai_helper is None:
         return False
-    fn = getattr(AI_HELPER, 'ai_available', None)
+    fn = getattr(state.ai_helper, 'ai_available', None)
     if fn is None:
         return True                  # 鸭子类型：只实现 translate 的桩 = 可用
     try:
@@ -781,16 +779,16 @@ def _ai_model():
     `active_model` 是**运行期真实值**（降级到在线时不是本地模型名）；
     老桩没有这个属性时退回它自己的 `model` 字段。
     """
-    if AI_HELPER is None:
+    if state.ai_helper is None:
         return None
-    return getattr(AI_HELPER, 'active_model', None) or getattr(AI_HELPER, 'model', None)
+    return getattr(state.ai_helper, 'active_model', None) or getattr(state.ai_helper, 'model', None)
 
 
 def _ai_block():
     """响应里的 `ai` 块（没有就返回 None，调用方不塞这个字段）。"""
-    if AI_HELPER is None:
+    if state.ai_helper is None:
         return None
-    fn = getattr(AI_HELPER, 'ai_block', None)
+    fn = getattr(state.ai_helper, 'ai_block', None)
     if not callable(fn):
         return None
     try:
@@ -962,7 +960,7 @@ def api_translate():
     # 一直静默退回下面那个只有几十个单词的迷你词典（句子原样返回英文）。
     # 与 /api/ask 保持一致，改为只判断「有没有可用后端」（V11.78：`_ai_available()`）。
     ai_error = None
-    if AI_HELPER is not None:
+    if state.ai_helper is not None:
         try:
             if gplan is not None and not gplan['masked']:
                 # 整条输入只有一个括号（`(law)` 这种）：没有散文要翻，
@@ -999,7 +997,7 @@ def api_translate():
                 for _attempt in (1, 2):
                     _mt_t0 = time.time()
                     try:
-                        translation = AI_HELPER.translate(
+                        translation = state.ai_helper.translate(
                             mt_input, source_lang=source_lang, target_lang=target_lang)
                     finally:
                         translate_ledger.note_mt((time.time() - _mt_t0) * 1000)
@@ -2186,7 +2184,7 @@ def api_ask():
     后者返回 `answer: None` + `answer_available: false` + `ai` 块，
     而 `citations` / `morphology` / `keywords` 一个不少。
     """
-    if AI_HELPER is None:
+    if state.ai_helper is None:
         return jsonify({
             'error': 'AI 模块导入失败（ai_helper 不可用），这不是「无 AI 模式」。'
                      '请看启动日志里的 ImportError。'
@@ -2202,7 +2200,7 @@ def api_ask():
             return jsonify({'error': '问题不能为空'}), 400
 
         # 调用 AI 助手回答问题（无 AI 时它自己降级成「只给库内数据」）
-        result = AI_HELPER.ask(question)
+        result = state.ai_helper.ask(question)
 
         return jsonify(result)
 
@@ -2213,7 +2211,7 @@ def api_ask():
 @app.route('/api/analyze_morphology', methods=['POST'])
 def api_analyze_morphology():
     """基于分类槽的构词法分析（V11.78：无 AI 时给槽位与同槽词，不给 AI 分析）"""
-    if AI_HELPER is None:
+    if state.ai_helper is None:
         return jsonify({
             'error': 'AI 模块导入失败（ai_helper 不可用），这不是「无 AI 模式」。'
                      '请看启动日志里的 ImportError。'
@@ -2229,7 +2227,7 @@ def api_analyze_morphology():
             return jsonify({'error': '单词不能为空'}), 400
 
         # 调用构词法分析
-        result = AI_HELPER.analyze_morphology(word)
+        result = state.ai_helper.analyze_morphology(word)
 
         return jsonify(result)
 
@@ -2341,7 +2339,7 @@ def start_warmup():
             _WARMUP['switch'] = WARM_TRANSLATE
             _WARMUP['state'] = 'off'
         return None
-    if AI_HELPER is None:
+    if state.ai_helper is None:
         with _WARMUP_LOCK:
             _WARMUP['switch'] = WARM_TRANSLATE
             _WARMUP['state'] = 'unavailable'
@@ -2349,13 +2347,13 @@ def start_warmup():
         return None
     # V11.78：预热只对**本地**模型有意义。`off` / 纯在线模式下没有本地模型，
     # 硬跑一次只会得到一条 `failed` 状态 —— 那会让人以为「预热坏了」。
-    _local = next((p for p in AI_HELPER.chain if p.name == 'local'), None)
+    _local = next((p for p in state.ai_helper.chain if p.name == 'local'), None)
     if _local is None or not _local.configured():
         with _WARMUP_LOCK:
             _WARMUP['switch'] = WARM_TRANSLATE
             _WARMUP['state'] = 'unavailable'
             _WARMUP['error'] = ('当前模式（%s）没有本地模型，无需预热'
-                                % (AI_CONFIG.mode if AI_CONFIG else 'off'))
+                                % (state.ai_config.mode if state.ai_config else 'off'))
         return None
     with _WARMUP_LOCK:
         if _warmup_thread is not None:
@@ -2367,7 +2365,7 @@ def start_warmup():
             'finished_at': None,
             'load_ms': None, 'total_ms': None, 'wall_ms': None, 'error': None,
         })
-        t = threading.Thread(target=_warmup_worker, args=(AI_HELPER,),
+        t = threading.Thread(target=_warmup_worker, args=(state.ai_helper,),
                              name='translate-warmup', daemon=True)
         _warmup_thread = t
     t.start()
@@ -2401,7 +2399,7 @@ def _ai_status_payload(refresh=False):
     现在是 `GET /api/tags` / `GET /v1/models` 的**实际结果**，带 10 秒缓存
     （前端一进页面就打这个接口，不快不行）。
     """
-    cfg = AI_CONFIG
+    cfg = state.ai_config
     sys_block = _sys_for_ai()
 
     def _notes(base):
@@ -2411,7 +2409,7 @@ def _ai_status_payload(refresh=False):
             out.append(sys_block['reason'])
         return out
 
-    if AI_HELPER is None:
+    if state.ai_helper is None:
         # 导入失败：连配置对象都可能没有。形状要和正常路径**一致**，
         # 否则前端要写两套判据（那正是「两个真相」的开始）。
         return {
@@ -2426,14 +2424,14 @@ def _ai_status_payload(refresh=False):
             'degrade_reason': 'ai_helper 导入失败，AI 能力不可用',
             'chain': [],
             'auth_required': False,
-            'config_path': AI_CONFIG_PATH,
+            'config_path': state.ai_config_path,
             'notes': ['ai_helper 模块导入失败（见启动日志）'],
             'probe': {'cached': False},
             'warmup': warmup_snapshot(),
             'sys': sys_block,
         }
 
-    res = AI_HELPER.resolution(refresh=refresh)
+    res = state.ai_helper.resolution(refresh=refresh)
     data = res.to_dict()
     online_configured = bool(cfg and cfg.online_configured())
     return {
@@ -2459,7 +2457,7 @@ def _ai_status_payload(refresh=False):
             # ⚠️ 只报「有没有」，不报 key 本身（连长度都不报）
             'key_set': bool(cfg and cfg.key_set()),
         } if cfg else {'configured': False, 'base_url': '', 'model': '', 'key_set': False},
-        'config_path': AI_CONFIG_PATH,
+        'config_path': state.ai_config_path,
         'notes': _notes(cfg.notes if cfg else []),
         'probe': {'cached': data['cached'], 'at': data['probed_at']},
         # V11.70：`ready` 之前，「翻译慢」这件事是**可解释**的，不用再靠猜
@@ -2508,7 +2506,7 @@ def api_sysinfo():
     # V11.83：词库形态（明文/密文）+ 驱动 + **密钥来自哪里**（不报值）。
     # 售后最常碰到的一句话是「我的词库打不开」—— 这一行能直接区分
     # 「装了加密版但没拿到密钥」「密钥放错位置」「词库文件被杀毒删了」。
-    data['db'] = opendb.describe(DB_PATH)
+    data['db'] = opendb.describe(state.db_path)
     return jsonify(data)
 
 
@@ -2542,7 +2540,7 @@ def api_data_status():
         'size_mismatch': rep.get('size_mismatch'),
         'elapsed_ms': rep.get('elapsed_ms'),
         'data_root': paths.data_root(),
-        'db_path': DB_PATH,
+        'db_path': state.db_path,
         # 接口自证：这里**没有** hash_mismatch —— 没算 sha256 就不该有那个字段，
         # 否则读的人会以为「内容验过了」。
         'hash_verified': False,
@@ -2655,10 +2653,10 @@ def _is_loopback_addr(addr):
 @app.route('/api/ai/config', methods=['GET'])
 def api_ai_config_get():
     """读脱敏配置（**永不回显 key**）。"""
-    if AI_CONFIG is None:
+    if state.ai_config is None:
         return jsonify({'error': 'AI 配置尚未初始化（服务可能未通过 main() 启动）'}), 503
-    payload = AI_CONFIG.describe()
-    payload['config_path'] = AI_CONFIG_PATH
+    payload = state.ai_config.describe()
+    payload['config_path'] = state.ai_config_path
     payload['status'] = _ai_status_payload()
     return jsonify(payload)
 
@@ -2675,22 +2673,20 @@ def api_ai_config_post():
          "clear_key": true,          // 清掉已存的 key
          "persist": true}            // 是否写盘（默认 true）
     """
-    global AI_CONFIG
-
     if not _is_loopback_addr(request.remote_addr):
         return jsonify({
             'error': '只允许本机修改 AI 配置（当前来源 %s）。'
                      '需要远程管理请显式开启反向代理鉴权，别把改 key 的接口开放到网络。'
                      % request.remote_addr
         }), 403
-    if AI_CONFIG is None:
+    if state.ai_config is None:
         return jsonify({'error': 'AI 配置尚未初始化'}), 503
 
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({'error': '请求体必须是 JSON 对象'}), 400
 
-    new_cfg = AI_CONFIG.copy()
+    new_cfg = state.ai_config.copy()
 
     if 'mode' in body:
         mode = ai_config.normalize_mode(body.get('mode'))
@@ -2736,15 +2732,16 @@ def api_ai_config_post():
     saved_to = None
     if body.get('persist', True):
         try:
-            saved_to = ai_config.save_config(new_cfg, AI_CONFIG_PATH,
+            saved_to = ai_config.save_config(new_cfg, state.ai_config_path,
                                             persist_key=True)
         except OSError as e:
             return jsonify({'error': '配置保存失败（%s）：%s —— 本次修改未生效'
-                                     % (AI_CONFIG_PATH, e)}), 500
+                                     % (state.ai_config_path, e)}), 500
 
-    AI_CONFIG = new_cfg
-    if AI_HELPER is not None:
-        AI_HELPER.reconfigure(new_cfg)
+    # P1：换配置对象走 setter（路径不动 —— 落盘位置在这次请求里没变）
+    state.set_ai_config(new_cfg)
+    if state.ai_helper is not None:
+        state.ai_helper.reconfigure(new_cfg)
         # 换模式之后预热状态要重来：off/online 模式下没有本地模型可预热
         if new_cfg.mode == ai_config.MODE_OFF:
             with _WARMUP_LOCK:
@@ -2753,7 +2750,7 @@ def api_ai_config_post():
     app.logger.info('AI 配置已更新：mode=%s（写入 %s）'
                     % (new_cfg.mode, saved_to or '内存（persist=false）'))
     payload = new_cfg.describe()
-    payload['config_path'] = AI_CONFIG_PATH
+    payload['config_path'] = state.ai_config_path
     payload['saved_to'] = saved_to
     payload['status'] = _ai_status_payload(refresh=True)
     return jsonify(payload)
@@ -2972,10 +2969,16 @@ def main():
     # `--warm-translate` 拼错一样，立刻退出并说清原因，而不是带病启动。
     # ⚠️ 优先级只有 `ai_config.apply_cli()` 一处实现 —— 这里不写 `if args.ai`。
     # ------------------------------------------------------------------
-    global AI_CONFIG, AI_CONFIG_PATH
-    AI_CONFIG_PATH = args.ai_config or ai_config.default_config_path()
+    # ------------------------------------------------------------------
+    # P1：配置与路径**一次写入**（原来先写路径、再写配置，中间夹着可能
+    # parser.error() 的 load_config —— 若那里退出，旧的路径会留在状态里，
+    # 而 /api/ai/config 的响应会把它当成"生效中的配置路径"报出去）。
+    # ------------------------------------------------------------------
+    _ai_cfg_path = args.ai_config or ai_config.default_config_path()
     try:
-        AI_CONFIG = ai_config.apply_cli(ai_config.load_config(AI_CONFIG_PATH), args)
+        state.set_ai_config(
+            ai_config.apply_cli(ai_config.load_config(_ai_cfg_path), args),
+            path=_ai_cfg_path)
     except ValueError as e:
         parser.error(str(e))
 
@@ -2992,8 +2995,8 @@ def main():
         print(db_guard.fail_message(_db_detail), file=sys.stderr)
         sys.exit(2)
 
-    global DB_PATH, AI_HELPER, USER_DB_PATH, FAMILY_DB_PATH, WARM_TRANSLATE
-    DB_PATH = args.db
+    global WARM_TRANSLATE
+    state.set_main_db(args.db)
     # 开关在解析阶段就已经被 argparse 收敛成 on/off（拼错会直接报错退出，
     # 不会被静默当成 on —— 那样等于偷偷占掉 4.4GB 显存）
     WARM_TRANSLATE = args.warm_translate
@@ -3009,9 +3012,10 @@ def main():
     _user_db = db_switch.resolve(getattr(args, 'user_db', None))
     if VOCAB_SYNC_AVAILABLE:
         vocab_sync_set_db(_user_db)
-        USER_DB_PATH = vocab_sync_db_path()
+        state.set_user_db(vocab_sync_db_path())
     else:
-        USER_DB_PATH = None
+        # 注意这里的 None 是「关闭后端持久化」，不是「还没配」—— 见 app_state 注释
+        state.set_user_db(None)
 
     # V11.15：词族反查库（独立小库，需要先跑 word_family.py --build 建索引）
     #
@@ -3023,11 +3027,11 @@ def main():
     if WORD_FAMILY_AVAILABLE:
         # 主库**总是**设上：它与词族开关无关，是词族索引的原料库。
         # 以前只在词族库可用时才设，于是 `--family-db off` 连主库一起没了。
-        wf_set_main_db(DB_PATH)
+        wf_set_main_db(state.db_path)
         wf_set_family_db(_family_db if _family_db is not None else wf_default_family_db())
-        FAMILY_DB_PATH = wf_family_db_path()
+        state.set_family_db(wf_family_db_path())
     else:
-        FAMILY_DB_PATH = None
+        state.set_family_db(None)
 
     # ------------------------------------------------------------------
     # V11.36~41：六个小库（每个都是独立小库，需先跑各自的 data_processing/build_*.py --apply）。
@@ -3145,36 +3149,36 @@ def main():
                 variant_rules_path = p
                 break
 
-        AI_HELPER = AIHelper(
+        state.set_ai_helper(AIHelper(
             # V11.76：不再传 api_key —— 那个参数自 V11.1 起在 AIHelper 里 0 处使用，
             # 传进去只会让 `/api/ai/status` 谎报"已配置"。
             db_path=args.db,
             # V11.78：模式 / 在线配置全部走 config；`model` / `ollama_base` 两个
             # 旧参数**不再传** —— 它们现在只在「不传 config」的旧调用里生效。
-            config=AI_CONFIG,
+            config=state.ai_config,
             variant_rules_path=variant_rules_path,
             extra_db=EXTRA_DB_FOR_AI,      # V11.49：6 个小库 + 词族库
-        )
+        ))
         app.logger.info("=" * 60)
         app.logger.info("🤖 AI 智能问答功能已加载（V11.78 - 三种模式 + 降级链）")
         # V11.78：模式、来源、链、每个后端的状态**全部打出来**。
         # 少了这几行，「为什么没走本地」只能靠猜 —— 而配置来源正是最容易看错的东西。
         app.logger.info("  模式: %s（来源: %s）"
-                        % (AI_CONFIG.mode, AI_CONFIG.origin_of('mode')))
+                        % (state.ai_config.mode, state.ai_config.origin_of('mode')))
         app.logger.info("  降级链: %s"
-                        % ' → '.join(p.name for p in AI_HELPER.chain))
+                        % ' → '.join(p.name for p in state.ai_helper.chain))
         app.logger.info("  本地: %s / %s（%s）"
-                        % (AI_CONFIG.local_base, AI_CONFIG.local_model,
-                           AI_CONFIG.origin_of('local_base')))
-        if AI_CONFIG.online_configured():
+                        % (state.ai_config.local_base, state.ai_config.local_model,
+                           state.ai_config.origin_of('local_base')))
+        if state.ai_config.online_configured():
             app.logger.info("  在线: %s / %s（key %s）"
-                            % (AI_CONFIG.online_base, AI_CONFIG.online_model,
-                               '已配置' if AI_CONFIG.key_set() else '未配置（无鉴权服务可留空）'))
+                            % (state.ai_config.online_base, state.ai_config.online_model,
+                               '已配置' if state.ai_config.key_set() else '未配置（无鉴权服务可留空）'))
         else:
             app.logger.info("  在线: 未配置（需要 --ai-base-url 与 --ai-online-model）")
-        for _n in AI_CONFIG.notes:
+        for _n in state.ai_config.notes:
             app.logger.warning("  ⚠️ AI 配置: %s" % _n)
-        if AI_CONFIG.mode == ai_config.MODE_OFF:
+        if state.ai_config.mode == ai_config.MODE_OFF:
             app.logger.warning("  无 AI 模式：翻译只走受控层/术语表/记忆/迷你词典，"
                                "问答只返回库内数据 —— 词典主功能不受影响")
         app.logger.info("  接口: POST /api/ask")
@@ -3184,7 +3188,7 @@ def main():
         #    后者只在「命令行显式传了参数」时才有内容，平时是空字典，
         #    遍历它会打印出「已启用 0/7」这种自相矛盾的日志（第一版就是这么骗过自己的）。
         _ai_extra_on = [k for k in EXTRA_SOURCE_ORDER
-                        if AI_HELPER.extra_source_enabled(k)]
+                        if state.ai_helper.extra_source_enabled(k)]
         _ai_extra_off = [k for k in EXTRA_SOURCE_ORDER if k not in _ai_extra_on]
         app.logger.info(f"  V11.49 补充库接入: 已启用 {len(_ai_extra_on)}/{len(EXTRA_SOURCE_ORDER)}"
                         + (f"（{', '.join(_ai_extra_on)}）" if _ai_extra_on else "")
@@ -3203,28 +3207,28 @@ def main():
         app.logger.info("💡 AI 智能问答功能未启用（ai_helper.py 未能导入）")
         app.logger.warning("  ⚠️ 这是**导入失败**，不是「没接 AI」——"
                            "没接 AI 是指 --ai off（此时 AI_HELPER 存在，只是没有后端）")
-        app.logger.info(f"  本地模式可启动 Ollama：ollama serve; ollama pull {AI_CONFIG.local_model}")
+        app.logger.info(f"  本地模式可启动 Ollama：ollama serve; ollama pull {state.ai_config.local_model}")
         app.logger.info("=" * 60)
 
     app.logger.info("=" * 60)
     app.logger.info(f"🔧 词源智能RAG - Web API 服务（{API_VERSION} - 多源联合检索架构版）")
     app.logger.info("  五源：kaikki / wordnet / etymology_db / unimorph / morpholex")
     app.logger.info("=" * 60)
-    app.logger.info(f"  数据库: {DB_PATH}")
+    app.logger.info(f"  数据库: {state.db_path}")
     # V11.77：把「资源从哪来、用户数据写哪」一次打全。
     # 打包 / 装进 Program Files 之后，"日志怎么没了""单词本怎么空了"这类问题
     # 全都归结为这两个根 —— 让日志第一屏就回答它，别让人去猜。
     _p = paths.describe()
     app.logger.info(f"  资源根: {_p['resource_root']}{'（打包）' if _p['frozen'] else '（源码）'}")
     app.logger.info(f"  用户目录: {_p['user_dir']}")
-    app.logger.info(f"  单词本: {USER_DB_PATH if USER_DB_PATH else '仅本地（未启用后端持久化）'}")
-    if WORD_FAMILY_AVAILABLE and FAMILY_DB_PATH:
+    app.logger.info(f"  单词本: {state.user_db_path if state.user_db_path else '仅本地（未启用后端持久化）'}")
+    if WORD_FAMILY_AVAILABLE and state.family_db_path:
         try:
             import word_family as _wf
             _ready = _wf.is_ready()
         except Exception:
             _ready = False
-        app.logger.info(f"  词族: {FAMILY_DB_PATH}（{'已建索引' if _ready else '未建索引，需跑 word_family.py --build'}）")
+        app.logger.info(f"  词族: {state.family_db_path}（{'已建索引' if _ready else '未建索引，需跑 word_family.py --build'}）")
     else:
         app.logger.info("  词族: 未启用")
     # V11.73：程度级阶库 —— 三种状态都打一行。
@@ -3261,11 +3265,11 @@ def main():
     app.logger.info("    GET  /api/word/<word>/network       查询单词网络")
     app.logger.info("    GET  /api/stats                      查看请求统计")
     app.logger.info("    GET  /api/translate/memory          查看翻译记忆账本（V11.68）")
-    if USER_DB_PATH:
+    if state.user_db_path:
         app.logger.info("    POST /api/vocab/auth/register        注册单词本账号")
         app.logger.info("    GET  /api/vocab/state                拉取单词本（含词表）")
         app.logger.info("    POST /api/vocab/sync                 上传单词本（含词表）")
-    if AI_HELPER:
+    if state.ai_helper:
         app.logger.info("    POST /api/ask                        AI 智能问答")
     app.logger.info("=" * 60)
     app.logger.info("服务启动中... 详细请求日志将写入文件，终端保持干净")
@@ -3281,21 +3285,74 @@ def main():
     # 把「翻译慢」换成「整个站开不了」，那是更糟的交换。
     # ------------------------------------------------------------------
     # V11.78：三种状态都要说清（以前只看开关，于是无 AI 模式下也打「已启用」）
-    _has_local = bool(AI_HELPER is not None and
-                      any(p.name == 'local' and p.configured() for p in AI_HELPER.chain))
+    _has_local = bool(state.ai_helper is not None and
+                      any(p.name == 'local' and p.configured() for p in state.ai_helper.chain))
     if WARM_TRANSLATE != 'on':
         app.logger.info("  ♻️ 翻译预热: 已关闭（--warm-translate off）"
                         "—— 模型被换出后第一条翻译要等 6~22s")
     elif not _has_local:
         app.logger.info("  ♻️ 翻译预热: 跳过（当前模式 %s 没有本地模型）"
-                        % (AI_CONFIG.mode if AI_CONFIG else 'off'))
-    elif AI_HELPER is None:
+                        % (state.ai_config.mode if state.ai_config else 'off'))
+    elif state.ai_helper is None:
         app.logger.info("  ♻️ 翻译预热: 跳过（ai_helper 导入失败）")
     else:
         app.logger.info("  ♻️ 翻译预热: 已启用（后台加载模型，服务立刻可用）")
     start_warmup()
 
     app.run(host=args.host, port=args.port, debug=False, threaded=True)
+
+
+# ============================================================================
+# 兼容层：让 `web_api.DB_PATH = x` 这类旧写法继续穿透到 app_state（P1）
+#
+# 为什么必须有**写**代理，而不只是读：
+#   仓库里有 16 个测试、47 处是这么给假库/假 AI 的 —— `web_api.DB_PATH = '<tmp>'`、
+#   `web_api.AI_HELPER = EchoAI()`。如果只做读代理（PEP 562 只覆盖读），这些赋值
+#   会变成一个**没人读的模块属性**：测试照旧"通过"，实际跑的是生产库、真 AI。
+#   这正是本项目最怕的那种假绿 —— 不报错、数字还好看。
+#
+# 为什么不是「把 47 处全改掉」：
+#   那 16 个测试全都要真库（4.2GB，本机没有），改完**没法跑**。改一批不能验证的
+#   调用点，比留一个有守卫的兼容层危险得多。等数据回来（重建批次 B）再统一迁。
+#
+# 这层自己也被守卫盯着：`tests/check_state_ownership.py` 会实测
+#   setattr(web_api, 'DB_PATH', v) → app_state.state.db_path == v
+# 映射表少一项就判红。
+# ============================================================================
+_STATE_ALIASES = {
+    'DB_PATH': 'db_path',
+    'USER_DB_PATH': 'user_db_path',
+    'FAMILY_DB_PATH': 'family_db_path',
+    'AI_HELPER': 'ai_helper',
+    'AI_CONFIG': 'ai_config',
+    'AI_CONFIG_PATH': 'ai_config_path',
+}
+
+
+def __getattr__(name):
+    """PEP 562：`web_api.DB_PATH` 读到的就是 app_state 里的那一份。"""
+    attr = _STATE_ALIASES.get(name)
+    if attr is not None:
+        return getattr(app_state.state, attr)
+    raise AttributeError('module %r has no attribute %r' % (__name__, name))
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_STATE_ALIASES))
+
+
+class _StateCompatModule(types.ModuleType):
+    """把 6 个旧名字上的赋值转成 `setattr(app_state.state, ...)`。"""
+
+    def __setattr__(self, name, value):
+        attr = _STATE_ALIASES.get(name)
+        if attr is not None:
+            setattr(app_state.state, attr, value)
+            return
+        super().__setattr__(name, value)
+
+
+sys.modules[__name__].__class__ = _StateCompatModule
 
 
 if __name__ == '__main__':

@@ -2,6 +2,9 @@
 
 > 被测对象：`web_service/web_api.py`，3302 行，HEAD `bdf77db`，测量日期 2026-11-25。
 > 本文所有数字都由 `ast` 直接统计得出，可用同样方法复算。
+>
+> **P1 已完成**（2026-11-25，见第四节）：状态收口后 3359 行，`app_state.py` 另 110 行。
+> 下面的切分是**收口前**的实测，用来定 P2/P3 要搬多少 —— 不是当前行数。
 
 ## 一、它现在装了三件不同的事
 
@@ -23,15 +26,20 @@
 
 | 变量 | 读取 | 写入 | 说明 |
 |---|---|---|---|
-| `AI_HELPER` | 37 | 2 | 全库最热的全局，几乎每个 AI 相关 handler 都读 |
+| `AI_HELPER` | 26 | 2 | 全库最热的全局，几乎每个 AI 相关 handler 都读 |
 | `AI_CONFIG` | 22 | 3 | `/api/ai/config` POST 会替换它（不重启即生效） |
-| `AI_CONFIG_PATH` | 10 | 2 | 与上一项同源 |
-| `DB_PATH` | 9 | 2 | 主库路径 |
-| `USER_DB_PATH` | 7 | 3 | 单词本库 |
-| `FAMILY_DB_PATH` | 7 | 3 | 词族库 |
+| `AI_CONFIG_PATH` | 7 | 2 | 与上一项同源 |
+| `DB_PATH` | 5 | 2 | 主库路径 |
+| `USER_DB_PATH` | 3 | 3 | 单词本库 |
+| `FAMILY_DB_PATH` | 2 | 3 | 词族库 |
 
-合计 **92 处参照、6 处 `global`**。只要 handler 还留在 `web_api.py`，这 6 个全局还能用；一旦 handler 搬进
-独立的 blueprint 模块，`global` 就跨不过去 —— 所以**状态收口必须先做**，否则后面每一步都走不通。
+合计 **80 处引用（65 读 / 15 写）**、分布在 13 个函数里。只要 handler 还留在 `web_api.py`，
+这 6 个全局还能用；一旦 handler 搬进独立的 blueprint 模块，`global` 就跨不过去 ——
+所以**状态收口必须先做**，否则后面每一步都走不通。
+
+（早先这里写的是「92 处参照、6 处 global」，那是 `grep -c` 数出来的：把注释和日志文案里的
+同名也算进去了。上表的数字是 AST 实测 —— 只有 `ast.Name` 才算引用。口径见
+`tests/check_state_ownership.py`，它数的就是这个。）
 
 这是全案的钥匙，也是唯一无法用"纯搬运"完成的阶段（见第四节 P1 的风险）。
 
@@ -64,20 +72,35 @@ web_service/
 - `tools/build_codegraph.py` + `architecture/codegraph.json`：41 模块 / 104 边 / 41 路由声明
 - `tests/check_route_table.py` + `tests/route_contract.json`：**41 条路由冻结**，取自 Flask 的 `url_map`
   （运行期真值），并与 codegraph 的 AST 抽取互校 —— 两份独立实现互相校对
-- `tools/ast_fingerprint.py` + `architecture/ast_baseline.json`：**59 个顶层函数的 AST 指纹**
+- `tools/ast_fingerprint.py` + `architecture/ast_baseline.json`：**62 个顶层函数的 AST 指纹**（含 `web_api.py::main`）
 
-### P1 状态收口（唯一"改逻辑"的阶段）
+### P1 状态收口（已完成，2026-11-25）
 
-新建 `web_service/app_state.py`，把 6 个全局改为经它读写；92 处参照逐个替换。
+`web_service/app_state.py` 持有这 6 个值；65 处读取改成 `state.x`，15 处写入改成
+`state.set_*()`（`state` 是 `app_state.state` 的别名）。对外保留兼容层：
+PEP 562 `__getattr__`（读）+ 模块类 `__setattr__`（写），让仓库里 **16 个测试、47 处**
+`web_api.DB_PATH = ...` 继续生效 —— 那些测试全都要真库，本机跑不了，改一批不能验证的
+调用点比留一个有守卫的兼容层危险。
 
-判据：
-- 路由契约 41 条零差异
-- `grep -c "^\s*global "` 从 6 降到 0（`request_stats`、`_warmup_thread` 另算，它们不跨模块）
-- 每个被改的函数 diff 必须**只有**变量替换，没有别的改动
+判据（全部实测通过）：
 
-风险（必须说清）：**AST 指纹在这一阶段帮不上忙** —— 指纹证明的是"函数体一字未动"，而这里必须动。
-只能靠逐点复核 + 后续把库装回来跑真实请求补上。这是全案唯一的"无证明"环节，所以它要单独一次提交，
-以便出问题时能整段回退。
+- 路由契约 41 条零差异；`codegraph --check` 一致（42 模块 / 105 边）
+- `web_api.py` 里 6 个裸名与 `global` 声明 **0 处**（AST 全扫）
+- AST 指纹判变的函数集合 = 源码里碰到 `state` 的函数集合（13 个，零多余、零遗漏）
+- 夹具冒烟 **28 条用例 / 49 项非空覆盖**，重构前后读数逐字节相同
+- `--boot` 真跑一遍 `main()`，6 个字段全部落定，旧写法回读一致
+
+风险登记：**P2/P3 的指纹证明在这一阶段用不上**（这一阶段必须改函数体，指纹只能用来
+圈定"改了哪 13 个"）。真正兜底的是冒烟与启动探针 —— 所以 P1 单独一次提交，
+出问题可整段回退。
+
+`main()` 的指纹覆盖：它此前因重名（`launcher.py` / `word_family.py` 也有 `main`）
+被指纹工具**跳过**，400 行启动装配一直在盲区。这次给 `tools/ast_fingerprint.py`
+加了 `QUALIFIED`，按「文件::函数」冻结；已用探针验证（把 `debug=True` 塞进 `app.run`，
+指纹立刻判红）。
+
+兼容层是过渡物：等主库重建完、那 16 个测试能真跑，再把 47 处改成 `state.set_*()`
+并删掉 `_StateCompatModule`。**在那之前删它 = 47 处静默失效**（守卫 SO-03 就是拦这个）。
 
 ### P2 SQL 下沉（纯搬运，指纹可证）
 
@@ -117,7 +140,8 @@ web_service/
 | 判据 | 能证明 | 不能证明 |
 |---|---|---|
 | 路由契约（41 条） | HTTP 契约没变：路径、方法、数量 | handler 内部行为 |
-| AST 指纹（59 个） | 函数体一字未动（P2/P3） | P1 的引用替换是否正确 |
+| AST 指纹（62 个） | 函数体一字未动（P2/P3）；改了的函数**只有**那 13 个 | 改的理由对不对 |
+| 状态守卫（SO-01~08 + `--boot`） | 状态只有一份、旧写法读写都穿透、启动装配能跑 | 状态里的值对不对（那要靠真库） |
 | codegraph `--check` | 图的数字与代码一致 | 图抽得对不对（只覆盖字面量 SQL，f-string 表名全漏） |
 | ARCH-001~012 | 层间依赖方向没被拆坏 | 层内职责是否合理 |
 
