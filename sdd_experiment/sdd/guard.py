@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
-from .agent import Artifact, kind_of
+from .agent import Artifact, kind_for_path
 from .config import PipelineConfig
 from .contract import ContractModel
 from .delta import Delta
@@ -132,7 +132,8 @@ def read_artifacts_from_disk(
             return
         seen.add(relative)
         artifacts.append(
-            Artifact(path=relative, content=content, kind=kind_of(target_id), target_id=target_id)
+            Artifact(path=relative, content=content,
+                     kind=kind_for_path(relative, target_id), target_id=target_id)
         )
 
     for plan in plans:
@@ -147,7 +148,8 @@ def read_artifacts_from_disk(
                 continue
             if SKIP_DIRS & set(path.parts):
                 continue
-            add(path.relative_to(config.root).as_posix(), by_path.get("", ""))
+            relative = path.relative_to(config.root).as_posix()
+            add(relative, by_path.get(relative, ""))
 
     for relative in extra_paths:
         add(relative, by_path.get(relative, ""))

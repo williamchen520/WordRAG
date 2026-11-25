@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .utils import read_json
+from .delta import test_name_for
 
 BLOCK = "block"
 WARN = "warn"
@@ -282,7 +283,7 @@ def _acceptance_coverage(rule: Rule, ctx: dict[str, Any]) -> Findings:
         case_id = str(case.get("id", ""))
         if not case_id:
             continue
-        fn = prefix + re.sub(r"[^A-Za-z0-9_]", "_", case_id)
+        fn = test_name_for(case_id, prefix)
         if fn not in names:
             out.append(
                 (

@@ -82,24 +82,44 @@ def _compare_schema(
 
     b_enum = set(b.get("enum") or [])
     a_enum = set(a.get("enum") or [])
-    removed_enum = b_enum - a_enum
-    added_enum = a_enum - b_enum
-    if removed_enum:
+    b_has_enum = "enum" in b
+    a_has_enum = "enum" in a
+    if a_has_enum and not b_has_enum:
+        # 从「无枚举」到「有枚举」是**收窄**：以前什么字符串都收，现在只收白名单。
         emit(
             BREAKING,
-            "schema.enum_value_removed",
-            f"{label}: 枚举值移除 {sorted(removed_enum)}",
-            sorted(removed_enum),
+            "schema.enum_added",
+            f"{label}: 新增枚举约束（值域收窄）",
             None,
+            sorted(a_enum),
         )
-    if added_enum:
+    elif b_has_enum and not a_has_enum:
         emit(
             ADDITIVE,
-            "schema.enum_value_added",
-            f"{label}: 枚举值新增 {sorted(added_enum)}",
+            "schema.enum_removed",
+            f"{label}: 移除枚举约束（值域放宽）",
+            sorted(b_enum),
             None,
-            sorted(added_enum),
         )
+    else:
+        removed_enum = b_enum - a_enum
+        added_enum = a_enum - b_enum
+        if removed_enum:
+            emit(
+                BREAKING,
+                "schema.enum_value_removed",
+                f"{label}: 枚举值移除 {sorted(removed_enum)}",
+                sorted(removed_enum),
+                None,
+            )
+        if added_enum:
+            emit(
+                ADDITIVE,
+                "schema.enum_value_added",
+                f"{label}: 枚举值新增 {sorted(added_enum)}",
+                None,
+                sorted(added_enum),
+            )
 
     b_req = set(b.get("required") or [])
     a_req = set(a.get("required") or [])
@@ -134,12 +154,58 @@ def _compare_schema(
     if "items" in b or "items" in a:
         found.extend(_compare_schema(b.get("items"), a.get("items"), f"{label}[]"))
 
+    # 数值约束：新增上限/下限都算收紧（旧版只在「两边都有」时比，新增 minLength
+    # 或 maxLength 会完全看不见）。
     for key in ("minLength", "minimum", "exclusiveMinimum", "minItems"):
-        if key in b and key in a and a[key] > b[key]:
-            emit(BREAKING, "schema.constraint_tightened", f"{label}: {key} 收紧 {b[key]} → {a[key]}", b[key], a[key])
+        if key in a and key not in b:
+            emit(BREAKING, "schema.constraint_tightened",
+                 f"{label}: 新增 {key}={a[key]}", None, a[key])
+        elif key in b and key not in a:
+            emit(ADDITIVE, "schema.constraint_loosened",
+                 f"{label}: 移除 {key}={b[key]}", b[key], None)
+        elif key in b and a[key] > b[key]:
+            emit(BREAKING, "schema.constraint_tightened",
+                 f"{label}: {key} 收紧 {b[key]} → {a[key]}", b[key], a[key])
+        elif key in b and a[key] < b[key]:
+            emit(ADDITIVE, "schema.constraint_loosened",
+                 f"{label}: {key} 放宽 {b[key]} → {a[key]}", b[key], a[key])
     for key in ("maxLength", "maximum", "exclusiveMaximum", "maxItems"):
-        if key in b and key in a and a[key] < b[key]:
-            emit(BREAKING, "schema.constraint_tightened", f"{label}: {key} 收紧 {b[key]} → {a[key]}", b[key], a[key])
+        if key in a and key not in b:
+            emit(BREAKING, "schema.constraint_tightened",
+                 f"{label}: 新增 {key}={a[key]}", None, a[key])
+        elif key in b and key not in a:
+            emit(ADDITIVE, "schema.constraint_loosened",
+                 f"{label}: 移除 {key}={b[key]}", b[key], None)
+        elif key in b and a[key] < b[key]:
+            emit(BREAKING, "schema.constraint_tightened",
+                 f"{label}: {key} 收紧 {b[key]} → {a[key]}", b[key], a[key])
+        elif key in b and a[key] > b[key]:
+            emit(ADDITIVE, "schema.constraint_loosened",
+                 f"{label}: {key} 放宽 {b[key]} → {a[key]}", b[key], a[key])
+
+    # pattern / multipleOf：旧版 normalize 保留了、diff 却不看 —— 新增一条
+    # pattern 是实打实的破坏性变更（实测返回 0 条变更）。
+    for key in ("pattern", "multipleOf"):
+        if key in a and key not in b:
+            emit(BREAKING, "schema.constraint_tightened",
+                 f"{label}: 新增 {key}={a[key]!r}", None, a[key])
+        elif key in b and key not in a:
+            emit(ADDITIVE, "schema.constraint_loosened",
+                 f"{label}: 移除 {key}={b[key]!r}", b[key], None)
+        elif key in b and a[key] != b[key]:
+            emit(BREAKING, "schema.constraint_changed",
+                 f"{label}: {key} 变化 {b[key]!r} → {a[key]!r}", b[key], a[key])
+
+    # additionalProperties 缺省是 True（OpenAPI/JSON Schema 默认）。
+    b_ap = b.get("additionalProperties", True)
+    a_ap = a.get("additionalProperties", True)
+    if b_ap != a_ap:
+        if a_ap is False:
+            emit(BREAKING, "schema.additional_properties_forbidden",
+                 f"{label}: 禁止额外字段（收窄）", b_ap, a_ap)
+        else:
+            emit(ADDITIVE, "schema.additional_properties_allowed",
+                 f"{label}: 允许额外字段（放宽）", b_ap, a_ap)
 
     if b.get("_description") != a.get("_description"):
         emit(INFO, "schema.docs_changed", f"{label}: 描述文本变化", b.get("_description"), a.get("_description"))

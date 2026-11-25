@@ -61,6 +61,26 @@ def kind_of(target_id: str) -> str:
     return "code"
 
 
+def kind_for_path(path: str, target_id: str = "") -> str:
+    """没有 plan 的产物（磁盘扫描出来的额外文件）按**路径**推类别。
+
+    旧版 `read_artifacts_from_disk` 把这类文件的 target_id 传成 `""`，
+    `kind_of("")` 一律返回 `code` —— 验收测试文件因此不被算进
+    `collect_test_names`，ACC-002 可能假红/假绿。
+    """
+    if target_id:
+        return kind_of(target_id)
+    rel = "/" + str(path).replace("\\", "/").lstrip("/")
+    base = rel.rsplit("/", 1)[-1]
+    if "/tests/" in rel or base.startswith("test_"):
+        return "test"
+    if rel.endswith(".md") or "/docs/" in rel:
+        return "doc"
+    if "/models/" in rel:
+        return "model"
+    return "code"
+
+
 def _acceptance_tests(operation: str, delta: Delta) -> str:
     """把 delta 的验收用例渲染成可执行测试骨架，用例 id 与函数名一一对应。"""
     lines = [
@@ -208,11 +228,12 @@ class LocalAgent(AgentAdapter):
 class CommandAgent(AgentAdapter):
     """外部命令实现：读取 prompt 路径，输出 JSON 产物列表。用于接入真实大模型。"""
 
-    def __init__(self, spec: AgentSpec, command: str) -> None:
+    def __init__(self, spec: AgentSpec, command: str, allow_exec: bool = False) -> None:
         self.id = spec.id
         self.version = spec.version
         self.model = spec.model
         self.command = command
+        self.allow_exec = allow_exec
 
     def generate(
         self,
@@ -225,6 +246,12 @@ class CommandAgent(AgentAdapter):
     ) -> list[Artifact]:
         import tempfile
 
+        # allow_exec 也必须管住 agent 自身：旧实现只在 per-target 的
+        # generator.py 里检查，agent.kind=command 这条路径完全不受约束。
+        if not self.allow_exec:
+            raise RuntimeError("external command disabled (allow_exec=false)")
+
+        plan_targets = {plan.relative: plan.target_id for plan in plans}
         with tempfile.TemporaryDirectory(prefix="sdd-agent-") as tmp:
             prompt_path = Path(tmp) / "prompt.md"
             prompt_path.write_text(bundle_prompt, encoding="utf-8")
@@ -234,15 +261,21 @@ class CommandAgent(AgentAdapter):
         if completed.returncode != 0:
             raise RuntimeError(f"agent command failed: {completed.stderr.strip()[:400]}")
         payload = json.loads(completed.stdout or "[]")
-        return [
-            Artifact(
-                path=str(item["path"]),
-                content=str(item["content"]),
-                kind=str(item.get("kind", "code")),
-                target_id=str(item.get("target_id", "")),
+        artifacts = []
+        for item in payload:
+            path = str(item["path"])
+            target_id = plan_targets.get(path, "")
+            # kind 由 plan / 路径推导，**不采信被审对象自报的 kind**：
+            # 否则把 model 文件标成 code 就能跳过 SCH-001。
+            artifacts.append(
+                Artifact(
+                    path=path,
+                    content=str(item["content"]),
+                    kind=kind_for_path(path, target_id),
+                    target_id=target_id,
+                )
             )
-            for item in payload
-        ]
+        return artifacts
 
 
 def build_agent(config: PipelineConfig) -> AgentAdapter:
@@ -254,5 +287,5 @@ def build_agent(config: PipelineConfig) -> AgentAdapter:
                 f"agent.kind=command 需要环境变量 {ENV_AGENT_CMD}，例如 "
                 f'{ENV_AGENT_CMD}="python my_llm_agent.py"'
             )
-        return CommandAgent(spec, command)
+        return CommandAgent(spec, command, allow_exec=config.allow_exec)
     return LocalAgent(spec)

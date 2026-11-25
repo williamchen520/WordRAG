@@ -18,6 +18,21 @@ CHANGE_KINDS = ("added", "modified", "removed")
 CASE_KINDS = ("positive", "negative")
 
 
+def test_name_for(case_id: str, prefix: str = "test_accept_") -> str:
+    """用例 id → 测试函数名（**唯一实现**）。
+
+    只保留 ASCII 字母数字/下划线，其余一律替换成 `_`。生成器与
+    ACC-002 门禁必须用同一个函数：旧版生成器用 `isalnum()`（允许中文）、
+    门禁用 `[^A-Za-z0-9_]`，中文 id 会生成 `test_accept_用例_1` 而门禁找
+    `test_accept____1`，误报「用例没有对应测试」。
+    """
+    safe = "".join(
+        ch if (ch.isascii() and (ch.isalnum() or ch == "_")) else "_"
+        for ch in str(case_id)
+    )
+    return prefix + safe
+
+
 @dataclass(frozen=True)
 class AcceptanceCase:
     id: str
@@ -27,8 +42,7 @@ class AcceptanceCase:
     reason: str = ""
 
     def test_name(self, prefix: str = "test_accept_") -> str:
-        safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in self.id)
-        return prefix + safe
+        return test_name_for(self.id, prefix)
 
     def as_dict(self) -> dict[str, Any]:
         return {
