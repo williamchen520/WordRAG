@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "baseline": "V11.121",
+  "written_by": "human",
+  "_note": "前端架构意图清单。只写约束与规则，不抄任何事实：模块清单、全局符号、依赖边、ctx 契约、fetch 点都在 frontend_codegraph.json 里，由 tools/build_frontend_codegraph.py 生成。本文件与前端代码的任何不一致，由 tests/check_frontend_architecture.py 判红。",
+  "_why": "后端已有 manifest.json + codegraph.json + check_architecture.py 三段式；前端只有一张偏粗的 codegraph 片段（factory/fetch/load_order）和一张测试快照（ctx_peer_contract.json）。前端模块之间有后端 import 边覆盖不到的三种正交依赖（ctx 键 / 文件级全局符号 / HTTP fetch），任何一套漂移都是真实事故（已实测 switchTab 改名全绿、utils 缩进函数实为全局被 7 文件裸调用）。所以事实归事实（生成），意图归意图（人写），与后端同构。",
+  "_measured_at": "2026-11-25",
+  "layers": [
+    {
+      "id": "entry",
+      "kinds": ["app"],
+      "files": ["app.js"],
+      "may_depend_on": ["facade", "constants", "globals", "modules"],
+      "note": "唯一装配点。持有 var ctx 上帝对象，把各模块工厂建出来、合进 ctx、摊进 setup 的 return。app.js 是全局符号的最大消费方，也是 ctx 的唯一提供方。"
+    },
+    {
+      "id": "facade",
+      "kinds": ["facade"],
+      "files": ["api.js"],
+      "may_depend_on": [],
+      "note": "唯一 HTTP 门面（WordAPI / AIConfigAPI / SysInfoAPI / ConsentAPI）。fetch 只许在这里；其它模块要发请求必须调这些门面。"
+    },
+    {
+      "id": "constants",
+      "kinds": ["constants"],
+      "files": ["constants.js"],
+      "may_depend_on": [],
+      "note": "文件级常量（GRAPH_CONFIG / NODE_COLORS / RELATION_GROUPS 等）。被模块裸读，是事实上的公共 API，改名即事故。"
+    },
+    {
+      "id": "globals",
+      "kinds": ["globals"],
+      "files": ["utils.js", "radial-layout.js", "radial-categories.js"],
+      "may_depend_on": ["constants"],
+      "note": "文件级全局函数库。utils.js 的约定是「缩进包裹、脚本顶层仍为全局 var」（既成事实，非推荐模式）；radial-*.js 是径向布局/分类的纯函数。它们不经 ctx，被模块裸调用。"
+    },
+    {
+      "id": "modules",
+      "kinds": ["factory"],
+      "may_depend_on": ["facade", "constants", "globals"],
+      "note": "window.create<Name>Module(ctx) 工厂模块，前端业务主体。模块之间只能经 ctx 通信（ARCH-F-003），不许互读文件级全局符号之外的私有变量。"
+    }
+  ],
+  "edges": {
+    "same_layer": "allowed",
+    "_precedence": "判定顺序：forbidden → allowed_extra → known_exceptions → may_depend_on。forbidden 永远压过 allowlist。",
+    "forbidden": [
+      {
+        "from": "modules",
+        "to": "modules",
+        "reason": "模块工厂之间不许直接依赖。模块间协作只能经 ctx（ARCH-F-003）；文件级全局符号只许来自 constants/globals/facade，不许一个工厂定义全局 var 供另一个工厂读。"
+      },
+      {
+        "from": "facade",
+        "to": "*",
+        "reason": "api.js 是唯一 HTTP 门面，不许反向依赖任何业务模块或工厂。"
+      },
+      {
+        "from": "constants",
+        "to": "*",
+        "reason": "constants.js 是最底层常量，不许依赖任何文件。"
+      }
+    ],
+    "allowed_extra": [],
+    "known_exceptions": []
+  },
+  "unique_exits": [
+    {
+      "id": "fetch",
+      "pattern": "fetch(",
+      "only_in": ["api.js"],
+      "kind": "unique_exit",
+      "severity": "warn",
+      "fix": {
+        "action": "move_fetch_into_api_js",
+        "hint": "把请求收进 api.js 门面，模块只调 WordAPI / AIConfigAPI 等。当前有直连债务，见 known_debt。"
+      }
+    },
+    {
+      "id": "http_only",
+      "pattern": "前端不 import 任何 Python 模块",
+      "kind": "unique_exit",
+      "severity": "block",
+      "fix": {
+        "action": "n/a",
+        "hint": "前端是静态页，只能经 HTTP 访问后端。此条由后端 ARCH 的 forbidden(frontend→*) 覆盖，这里只作声明。"
+      }
+    }
+  ],
+  "invariants": [
+    {
+      "id": "ARCH-F-001",
+      "kind": "kind_classification",
+      "severity": "block",
+      "params": {
+        "require": "exactly_one_kind",
+        "no_unknown": true
+      },
+      "fix": {
+        "action": "classify_module",
+        "hint": "每个 frontend/vue_latest/js/*.js 都必须被 build_frontend_codegraph 归入一种形态（app/facade/constants/globals/factory）；出现 unknown 说明加了新文件没归类。"
+      }
+    },
+    {
+      "id": "ARCH-F-002",
+      "kind": "layer_edge",
+      "severity": "block",
+      "params": {
+        "scope": "global_deps",
+        "allow": "layers[].may_depend_on",
+        "deny": "edges.forbidden"
+      },
+      "fix": {
+        "action": "remove_disallowed_global_dep",
+        "hint": "文件级全局符号的依赖边必须落在允许集合内：模块可依赖 constants/globals/facade，但模块之间不许经全局 var 互依；facade/constants 不许依赖任何文件。"
+      }
+    },
+    {
+      "id": "ARCH-F-003",
+      "kind": "ctx_contract",
+      "severity": "block",
+      "params": {
+        "dangling_must_be_empty": true,
+        "delegate_to": "tests/check_ctx_contract.py",
+        "snapshot": "tests/ctx_peer_contract.json"
+      },
+      "fix": {
+        "action": "review_peer_dependency",
+        "hint": "前端模块只能经 ctx 通信；悬空读必须为空；模块↔模块依赖面变化要人工复核后重新 --freeze。此条与后端 ARCH-007 同源，由 check_ctx_contract.py 实判，这里复核 frontend_codegraph 与快照一致。"
+      }
+    },
+    {
+      "id": "ARCH-F-004",
+      "kind": "loader_order",
+      "severity": "block",
+      "params": {
+        "source": "frontend/vue_latest/index.html",
+        "last_must_be": "js/app.js",
+        "every_js_loaded": true
+      },
+      "fix": {
+        "action": "sync_loader_order",
+        "hint": "每个 js/*.js 都必须出现在 index.html 的加载序里（漏载 = 运行时 ReferenceError）；最后加载的必须是 app.js（它消费所有全局符号与工厂）。"
+      }
+    },
+    {
+      "id": "ARCH-F-005",
+      "kind": "graph_freshness",
+      "severity": "block",
+      "params": {
+        "regenerate": "python tools/build_frontend_codegraph.py",
+        "require": "zero_diff"
+      },
+      "fix": {
+        "action": "regenerate_frontend_codegraph",
+        "hint": "前端码图过期即视为红：重新生成并复核差异，不要手改 frontend_codegraph.json。"
+      }
+    }
+  ],
+  "known_debt": [
+    {
+      "id": "DEBT-F-001",
+      "note": "fetch 直连债务：若干模块绕过 api.js 直连 /api。见 ARCH-F 的 fetch 唯一出口（warn），数量与文件清单由 frontend_codegraph.json#fetch 实时给出，不在这里手抄。"
+    },
+    {
+      "id": "DEBT-F-002",
+      "note": "utils.js 的函数带缩进包裹但实为全局 var（被 7 个文件裸调用）。这是既成事实，靠 global_deps 显性化，不在本版改成显式 window.Utils 命名空间。"
+    },
+    {
+      "id": "DEBT-F-003",
+      "note": "ctx 是事实上的上帝对象：模块经 ctx 读 app.js 核心 ref/方法的 hub 依赖点数量，由 frontend_codegraph.json#ctx_contract.hub 实时给出，只报数不设阈值，防悄悄膨胀。"
+    }
+  ],
+  "resolved_debt": []
+}

@@ -335,7 +335,7 @@ def chk_fetch_exit(man, graph, root):
 
 
 def chk_delegated(man, graph, root):
-    """ARCH-007/008：委托给现成守卫，这里只确认被委托的脚本存在。"""
+    """ARCH-007/008/014：委托给现成守卫，这里只确认被委托的脚本存在。"""
     out = []
     for rule in man['invariants']:
         if rule['kind'] != 'delegated_guard':
@@ -358,7 +358,7 @@ CHECKS = [
     ('ARCH-011', 'graph_freshness', 'block', chk_graph_fresh),
     ('ARCH-013', 'diagram_freshness', 'block', chk_diagram_fresh),
     ('ARCH-012', 'unique_exit:fetch', 'warn', chk_fetch_exit),
-    ('ARCH-007/008', 'delegated_guard', 'block', chk_delegated),
+    ('ARCH-007/008/014', 'delegated_guard', 'block', chk_delegated),
 ]
 
 
@@ -421,8 +421,6 @@ def selftest(man):
         return g
 
     fn_of = {c[0]: c[3] for c in CHECKS}
-    fn_of['ARCH-007/008'] = fn_of.get('ARCH-007/008') or dict(
-        (c[0].split('/')[0], c[3]) for c in CHECKS)['ARCH-007']
 
     cases = []
     for rid, label, root in (

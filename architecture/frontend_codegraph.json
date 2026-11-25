@@ -1,0 +1,1108 @@
+{
+  "_note": "机器生成的事实，不许手改。过期由 tests/check_frontend_architecture.py 判红。不含时间戳（时间戳会让「重新生成」变成唯一解法）。三种依赖形态正交：global_deps=文件级全局符号（形态 B），ctx_contract=模块工厂间经 ctx 的依赖（形态 A），fetch=/api 直连点（形态 C）。",
+  "ctx_contract": {
+    "dangling": [],
+    "hub": {
+      "ai-advice-module.js": {
+        "activeDeckId": "app.js",
+        "adviceError": "app.js",
+        "adviceKind": "app.js",
+        "adviceLoading": "app.js",
+        "adviceOpen": "app.js",
+        "advicePrompt": "app.js",
+        "adviceScope": "app.js",
+        "adviceText": "app.js",
+        "aiEnabled": "app.js",
+        "quizResults": "app.js",
+        "tipError": "app.js",
+        "tipLoading": "app.js",
+        "tipText": "app.js",
+        "tipWord": "app.js",
+        "vocabDecks": "app.js"
+      },
+      "ai-module.js": {
+        "activeTab": "app.js",
+        "aiEnabled": "app.js",
+        "aiInput": "app.js",
+        "aiLoading": "app.js",
+        "aiMessages": "app.js",
+        "aiModel": "app.js",
+        "aiStatus": "app.js",
+        "audioContext": "app.js",
+        "loading": "app.js",
+        "searchWord": "app.js",
+        "soundEnabled": "app.js",
+        "wordInfo": "app.js"
+      },
+      "ai-settings-module.js": {
+        "aiSettings": "app.js"
+      },
+      "anki-module.js": {
+        "activeDeckId": "app.js",
+        "ankiExportErr": "app.js",
+        "ankiExportMsg": "app.js",
+        "vocabDecks": "app.js"
+      },
+      "cloze-module.js": {
+        "ankiExportErr": "app.js",
+        "ankiExportMsg": "app.js",
+        "clozeErr": "app.js",
+        "clozeHintUsed": "app.js",
+        "clozeItems": "app.js",
+        "clozeLoading": "app.js",
+        "clozeMsg": "app.js",
+        "clozeProgress": "app.js",
+        "clozeSkipped": "app.js"
+      },
+      "collocation-module.js": {
+        "collocError": "app.js",
+        "collocLoading": "app.js",
+        "collocWord": "app.js",
+        "collocations": "app.js",
+        "coocError": "app.js",
+        "coocLoading": "app.js",
+        "coocWord": "app.js",
+        "cooccurrence": "app.js",
+        "searchWord": "app.js"
+      },
+      "consent-module.js": {
+        "consent": "app.js"
+      },
+      "degree-scale-module.js": {
+        "handleSearch": "app.js",
+        "searchWord": "app.js",
+        "wordInfo": "app.js"
+      },
+      "ecdict-module.js": {
+        "ecdict": "app.js",
+        "ecdictError": "app.js",
+        "ecdictLoading": "app.js",
+        "ecdictWord": "app.js",
+        "searchWord": "app.js"
+      },
+      "etymology-tree-module.js": {
+        "etymologyText": "app.js",
+        "wordInfo": "app.js"
+      },
+      "family-module.js": {
+        "activeDeckId": "app.js",
+        "familyAddMsg": "app.js",
+        "familyError": "app.js",
+        "familyIgnored": "app.js",
+        "familyIndexHint": "app.js",
+        "familyIndexReady": "app.js",
+        "familyIndexStats": "app.js",
+        "familyKind": "app.js",
+        "familyLimit": "app.js",
+        "familyLoading": "app.js",
+        "familyMembers": "app.js",
+        "familyPicked": "app.js",
+        "familyPickedCount": "app.js",
+        "familyRoots": "app.js",
+        "familySignals": "app.js",
+        "familyWord": "app.js",
+        "handleSearch": "app.js",
+        "searchWord": "app.js",
+        "vocabDecks": "app.js",
+        "wordInfo": "app.js"
+      },
+      "graph-module.js": {
+        "currentCenterWord": "app.js",
+        "cy": "app.js",
+        "displayDepth": "app.js",
+        "draggingNode": "app.js",
+        "edgeFocusMode": "app.js",
+        "edgeStyle": "app.js",
+        "error": "app.js",
+        "expandedNodeSet": "app.js",
+        "filterActive": "app.js",
+        "filterRelationType": "app.js",
+        "fisheyeEnabled": "app.js",
+        "fisheyeMousePos": "app.js",
+        "fullNetworkMode": "app.js",
+        "graphExportErr": "app.js",
+        "graphExportMsg": "app.js",
+        "graphReady": "app.js",
+        "graphRelationTypes": "app.js",
+        "graphStats": "app.js",
+        "lastCollisionTime": "app.js",
+        "loading": "app.js",
+        "nodeDepthMap": "app.js",
+        "nodeInfoData": "app.js",
+        "nodeInfoLoading": "app.js",
+        "nodeInfoPosition": "app.js",
+        "nodeInfoVisible": "app.js",
+        "physicsEnabled": "app.js",
+        "quickSearch": "app.js",
+        "radialCanGoBack": "app.js",
+        "radialCrumb": "app.js",
+        "radialMode": "app.js",
+        "searchWord": "app.js",
+        "selectedRelationTypes": "app.js",
+        "wordInfo": "app.js"
+      },
+      "help-module.js": {
+        "help": "app.js"
+      },
+      "morphology-module.js": {
+        "morphologyAnalysis": "app.js",
+        "morphologyError": "app.js",
+        "morphologyLoading": "app.js",
+        "morphologySlots": "app.js",
+        "morphologyTime": "app.js",
+        "searchWord": "app.js",
+        "wordInfo": "app.js"
+      },
+      "origin-module.js": {
+        "wordInfo": "app.js"
+      },
+      "plan-module.js": {
+        "activeDeckId": "app.js",
+        "planErr": "app.js",
+        "planFormDailyNew": "app.js",
+        "planMsg": "app.js",
+        "vocabDecks": "app.js",
+        "vocabSettings": "app.js",
+        "vocabWords": "app.js"
+      },
+      "quiz-module.js": {
+        "activeDeckId": "app.js",
+        "clozeErr": "app.js",
+        "clozeHintUsed": "app.js",
+        "clozeItems": "app.js",
+        "clozeLoading": "app.js",
+        "clozeMsg": "app.js",
+        "clozeProgress": "app.js",
+        "clozeSkipped": "app.js",
+        "quizActive": "app.js",
+        "quizAnswered": "app.js",
+        "quizFinished": "app.js",
+        "quizIndex": "app.js",
+        "quizInput": "app.js",
+        "quizLastCorrect": "app.js",
+        "quizMode": "app.js",
+        "quizPicked": "app.js",
+        "quizQuestions": "app.js",
+        "quizResults": "app.js",
+        "quizStartedAt": "app.js",
+        "vocabDecks": "app.js",
+        "vocabWords": "app.js"
+      },
+      "relation-module.js": {
+        "graphRelationTypes": "app.js",
+        "relationsViewMode": "app.js",
+        "showRelationTagFilter": "app.js",
+        "slotFilter": "app.js",
+        "sourceFilter": "app.js",
+        "tagFilter": "app.js",
+        "wordInfo": "app.js"
+      },
+      "report-module.js": {
+        "activeDeckId": "app.js",
+        "vocabDecks": "app.js",
+        "vocabSettings": "app.js",
+        "vocabWords": "app.js"
+      },
+      "sense-tag-module.js": {
+        "wordInfo": "app.js"
+      },
+      "speech-module.js": {
+        "aiInput": "app.js",
+        "handleSearch": "app.js",
+        "isAIRecording": "app.js",
+        "isSearchRecording": "app.js",
+        "searchWord": "app.js",
+        "speechRecognition": "app.js"
+      },
+      "translation-module.js": {
+        "EXAMPLES_PREVIEW_COUNT": "app.js",
+        "EX_TRANSLATE_LIMIT": "app.js",
+        "definitionsList": "app.js",
+        "etymologyText": "app.js",
+        "examplesExpanded": "app.js",
+        "examplesList": "app.js",
+        "visibleDefinitionIndices": "app.js"
+      },
+      "uspron-module.js": {
+        "searchWord": "app.js",
+        "usPron": "app.js",
+        "usPronError": "app.js",
+        "usPronLoading": "app.js",
+        "usPronWord": "app.js"
+      },
+      "vocab-module-v2.js": {
+        "activeDeckId": "app.js",
+        "addStorageNotice": "app.js",
+        "importBlockedReason": "app.js",
+        "vocabDecks": "app.js",
+        "vocabSettings": "app.js",
+        "vocabWords": "app.js"
+      },
+      "vocab-sync.js": {
+        "addStorageNotice": "app.js",
+        "syncLastAt": "app.js",
+        "syncMessage": "app.js",
+        "syncPanelOpen": "app.js",
+        "syncPass": "app.js",
+        "syncStatus": "app.js",
+        "syncUser": "app.js",
+        "vocabDecks": "app.js",
+        "vocabSettings": "app.js",
+        "vocabWords": "app.js"
+      },
+      "wordnet-module.js": {
+        "searchWord": "app.js",
+        "wordnet": "app.js",
+        "wordnetError": "app.js",
+        "wordnetLoading": "app.js",
+        "wordnetWord": "app.js"
+      }
+    },
+    "peer": {
+      "ai-advice-module.js": {
+        "getStudyReport": "report-module.js"
+      },
+      "ai-settings-module.js": {
+        "checkAIStatus": "ai-module.js"
+      },
+      "anki-module.js": {
+        "wordsInActiveDeck": "vocab-module-v2.js"
+      },
+      "app.js": {
+        "addToVocabBook": "vocab-module-v2.js",
+        "applyTranslateModeOnWordLoad": "translation-module.js",
+        "checkAIStatus": "ai-module.js",
+        "clearRelationFilters": "relation-module.js",
+        "clozeRejectReason": "anki-module.js",
+        "createDeck": "vocab-module-v2.js",
+        "describeVocabFile": "anki-module.js",
+        "getDailyQuota": "vocab-module-v2.js",
+        "getForgettingCurve": "vocab-module-v2.js",
+        "getWordProgressList": "vocab-module-v2.js",
+        "importWordsFromText": "vocab-module-v2.js",
+        "initGraph": "graph-module.js",
+        "isDetailTranslating": "translation-module.js",
+        "isInVocabBook": "vocab-module-v2.js",
+        "loadCollocations": "collocation-module.js",
+        "loadConsent": "consent-module.js",
+        "loadCooccurrence": "collocation-module.js",
+        "loadEcdict": "ecdict-module.js",
+        "loadUsPron": "uspron-module.js",
+        "loadVocab": "vocab-module-v2.js",
+        "loadWordnet": "wordnet-module.js",
+        "migrateLegacyFavorites": "vocab-module-v2.js",
+        "parseWordList": "vocab-module-v2.js",
+        "removeFromVocabBook": "vocab-module-v2.js",
+        "renderGraph": "graph-module.js",
+        "resetCollocations": "collocation-module.js",
+        "resetEcdict": "ecdict-module.js",
+        "resetMorphologyAnalysis": "morphology-module.js",
+        "resetRadialHistory": "graph-module.js",
+        "resetRelationLimits": "relation-module.js",
+        "resetTranslation": "translation-module.js",
+        "resetWordFamily": "family-module.js",
+        "scheduleSync": "vocab-sync.js",
+        "setActiveDeck": "vocab-module-v2.js",
+        "showBilingual": "translation-module.js",
+        "syncInit": "vocab-sync.js",
+        "syncPlanForm": "plan-module.js",
+        "translateVisibleDefinitions": "translation-module.js",
+        "translateVisibleExamples": "translation-module.js"
+      },
+      "cloze-module.js": {
+        "ankiFileName": "anki-module.js",
+        "buildAnkiClozeTsv": "anki-module.js",
+        "currentScopeName": "anki-module.js"
+      },
+      "family-module.js": {
+        "addToVocabBook": "vocab-module-v2.js",
+        "isInVocabBook": "vocab-module-v2.js",
+        "switchTab": "ai-module.js"
+      },
+      "graph-module.js": {
+        "relationTypeName": "relation-module.js"
+      },
+      "help-module.js": {
+        "openAISettings": "ai-settings-module.js"
+      },
+      "plan-module.js": {
+        "countNewLearnedToday": "vocab-module-v2.js",
+        "countReviewedToday": "vocab-module-v2.js",
+        "getTodayNewWords": "vocab-module-v2.js",
+        "getTodayReviewWords": "vocab-module-v2.js",
+        "saveVocab": "vocab-module-v2.js"
+      },
+      "quiz-module.js": {
+        "clozeAnswerMatches": "cloze-module.js",
+        "clozeCoverageText": "cloze-module.js",
+        "clozeEmptyReason": "cloze-module.js",
+        "fetchClozeSentences": "cloze-module.js",
+        "markWordReviewed": "vocab-module-v2.js"
+      },
+      "translation-module.js": {
+        "etymologyTranslationSource": "etymology-tree-module.js"
+      },
+      "vocab-module-v2.js": {
+        "clozeRejectReason": "anki-module.js",
+        "parseVocabText": "anki-module.js"
+      }
+    },
+    "provided_total": 599,
+    "read_total": 206,
+    "wiring": {
+      "created": [
+        "vocabModule",
+        "ankiModule",
+        "speechModule",
+        "aiModule",
+        "morphologyModule",
+        "senseTagModule",
+        "relationModule",
+        "graphModule",
+        "syncModule",
+        "clozeModule",
+        "quizModule",
+        "reportModule",
+        "planModule",
+        "aiAdviceModule",
+        "familyModule",
+        "collocationModule",
+        "ecdictModule",
+        "wordnetModule",
+        "usPronModule",
+        "originModule",
+        "degreeScaleModule",
+        "etymologyTreeModule",
+        "aiSettingsModule",
+        "consentModule",
+        "helpModule",
+        "translationModule"
+      ],
+      "merged": [
+        "aiAdviceModule",
+        "aiModule",
+        "aiSettingsModule",
+        "ankiModule",
+        "clozeModule",
+        "collocationModule",
+        "consentModule",
+        "degreeScaleModule",
+        "ecdictModule",
+        "etymologyTreeModule",
+        "familyModule",
+        "graphModule",
+        "helpModule",
+        "morphologyModule",
+        "originModule",
+        "planModule",
+        "quizModule",
+        "relationModule",
+        "reportModule",
+        "senseTagModule",
+        "speechModule",
+        "syncModule",
+        "translationModule",
+        "usPronModule",
+        "vocabModule",
+        "wordnetModule"
+      ],
+      "not_merged": [],
+      "not_spread": [],
+      "spread": [
+        "aiAdviceModule",
+        "aiModule",
+        "aiSettingsModule",
+        "ankiModule",
+        "clozeModule",
+        "collocationModule",
+        "consentModule",
+        "degreeScaleModule",
+        "ecdictModule",
+        "etymologyTreeModule",
+        "familyModule",
+        "graphModule",
+        "helpModule",
+        "morphologyModule",
+        "originModule",
+        "planModule",
+        "quizModule",
+        "relationModule",
+        "reportModule",
+        "senseTagModule",
+        "speechModule",
+        "syncModule",
+        "translationModule",
+        "usPronModule",
+        "vocabModule",
+        "wordnetModule"
+      ]
+    }
+  },
+  "fetch": [
+    {
+      "dynamic": false,
+      "file": "ai-advice-module.js",
+      "target": "/api/ask"
+    },
+    {
+      "dynamic": false,
+      "file": "ai-module.js",
+      "target": "/api/ai/status"
+    },
+    {
+      "dynamic": false,
+      "file": "ai-module.js",
+      "target": "/api/ask"
+    },
+    {
+      "dynamic": false,
+      "file": "api.js",
+      "target": "/api/ai/config"
+    },
+    {
+      "dynamic": false,
+      "file": "api.js",
+      "target": "/api/ai/config"
+    },
+    {
+      "dynamic": false,
+      "file": "api.js",
+      "target": "/api/analyze_morphology"
+    },
+    {
+      "dynamic": false,
+      "file": "api.js",
+      "target": "/api/app/consent"
+    },
+    {
+      "dynamic": false,
+      "file": "api.js",
+      "target": "/api/app/firstrun"
+    },
+    {
+      "dynamic": false,
+      "file": "api.js",
+      "target": "/api/app/open-folder"
+    },
+    {
+      "dynamic": true,
+      "file": "api.js",
+      "target": "/api/search?q="
+    },
+    {
+      "dynamic": false,
+      "file": "api.js",
+      "target": "/api/sysinfo"
+    },
+    {
+      "dynamic": false,
+      "file": "api.js",
+      "target": "/api/translate"
+    },
+    {
+      "dynamic": true,
+      "file": "api.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "api.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "collocation-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "collocation-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "ecdict-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "family-module.js",
+      "target": "/api/word-family/"
+    },
+    {
+      "dynamic": false,
+      "file": "family-module.js",
+      "target": "/api/word-family/status"
+    },
+    {
+      "dynamic": true,
+      "file": "graph-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "uspron-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": false,
+      "file": "vocab-sync.js",
+      "target": "/api/vocab/logout"
+    },
+    {
+      "dynamic": true,
+      "file": "wordnet-module.js",
+      "target": "/api/word/"
+    }
+  ],
+  "generator": "tools/build_frontend_codegraph.py",
+  "global_declarations": {
+    "api.js": [
+      "AIConfigAPI",
+      "API_BASE",
+      "ConsentAPI",
+      "SysInfoAPI",
+      "WordAPI"
+    ],
+    "constants.js": [
+      "EDGE_COLORS",
+      "EDGE_GROUP_COLORS",
+      "GRAPH_CONFIG",
+      "HIDDEN_RELATION_SUB_CATEGORIES",
+      "NODE_COLORS",
+      "NODE_GROUP_COLORS",
+      "RELATION_GROUPS",
+      "RELATION_TYPE_NAMES"
+    ],
+    "radial-categories.js": [
+      "RADIAL_CATEGORY_DEFAULTS",
+      "buildRadialCategories",
+      "radialNodeWidth"
+    ],
+    "radial-layout.js": [
+      "RADIAL_TREE_DEFAULTS",
+      "computeRadialTreeLayout"
+    ],
+    "utils.js": [
+      "addDays",
+      "backupCorruptStore",
+      "buildHoverTipHtml",
+      "daysBetween",
+      "downloadTextFile",
+      "escapeHtml",
+      "extractRelationType",
+      "extractWord",
+      "fallbackCopy",
+      "getEdgeColor",
+      "getNodeBorderColor",
+      "getNodeColor",
+      "getNodeWidth",
+      "getTodayStr",
+      "isPlainObject",
+      "nameOf",
+      "readStoreJson",
+      "sanitizeFileName",
+      "storeProblemText",
+      "storeShapeName",
+      "triggerDownload",
+      "typeGroup",
+      "variantKey",
+      "writeStoreJson"
+    ]
+  },
+  "global_deps": {
+    "ai-settings-module.js": {
+      "AIConfigAPI": [
+        "api.js"
+      ]
+    },
+    "anki-module.js": {
+      "downloadTextFile": [
+        "utils.js"
+      ],
+      "sanitizeFileName": [
+        "utils.js"
+      ]
+    },
+    "app.js": {
+      "GRAPH_CONFIG": [
+        "constants.js"
+      ],
+      "SysInfoAPI": [
+        "api.js"
+      ],
+      "WordAPI": [
+        "api.js"
+      ],
+      "fallbackCopy": [
+        "utils.js"
+      ],
+      "readStoreJson": [
+        "utils.js"
+      ],
+      "storeProblemText": [
+        "utils.js"
+      ],
+      "writeStoreJson": [
+        "utils.js"
+      ]
+    },
+    "cloze-module.js": {
+      "WordAPI": [
+        "api.js"
+      ],
+      "downloadTextFile": [
+        "utils.js"
+      ]
+    },
+    "consent-module.js": {
+      "ConsentAPI": [
+        "api.js"
+      ]
+    },
+    "graph-module.js": {
+      "GRAPH_CONFIG": [
+        "constants.js"
+      ],
+      "NODE_COLORS": [
+        "constants.js"
+      ],
+      "WordAPI": [
+        "api.js"
+      ],
+      "buildHoverTipHtml": [
+        "utils.js"
+      ],
+      "buildRadialCategories": [
+        "radial-categories.js"
+      ],
+      "computeRadialTreeLayout": [
+        "radial-layout.js"
+      ],
+      "downloadTextFile": [
+        "utils.js"
+      ],
+      "extractRelationType": [
+        "utils.js"
+      ],
+      "extractWord": [
+        "utils.js"
+      ],
+      "getEdgeColor": [
+        "utils.js"
+      ],
+      "getNodeColor": [
+        "utils.js"
+      ],
+      "getNodeWidth": [
+        "utils.js"
+      ],
+      "sanitizeFileName": [
+        "utils.js"
+      ],
+      "triggerDownload": [
+        "utils.js"
+      ],
+      "typeGroup": [
+        "utils.js"
+      ],
+      "variantKey": [
+        "utils.js"
+      ]
+    },
+    "help-module.js": {
+      "SysInfoAPI": [
+        "api.js"
+      ]
+    },
+    "morphology-module.js": {
+      "WordAPI": [
+        "api.js"
+      ]
+    },
+    "plan-module.js": {
+      "addDays": [
+        "utils.js"
+      ],
+      "daysBetween": [
+        "utils.js"
+      ],
+      "getTodayStr": [
+        "utils.js"
+      ]
+    },
+    "quiz-module.js": {
+      "getTodayStr": [
+        "utils.js"
+      ]
+    },
+    "relation-module.js": {
+      "HIDDEN_RELATION_SUB_CATEGORIES": [
+        "constants.js"
+      ],
+      "NODE_COLORS": [
+        "constants.js"
+      ],
+      "NODE_GROUP_COLORS": [
+        "constants.js"
+      ],
+      "RELATION_TYPE_NAMES": [
+        "constants.js"
+      ],
+      "extractWord": [
+        "utils.js"
+      ],
+      "typeGroup": [
+        "utils.js"
+      ]
+    },
+    "report-module.js": {
+      "addDays": [
+        "utils.js"
+      ],
+      "getTodayStr": [
+        "utils.js"
+      ]
+    },
+    "translation-module.js": {
+      "WordAPI": [
+        "api.js"
+      ]
+    },
+    "utils.js": {
+      "EDGE_COLORS": [
+        "constants.js"
+      ],
+      "EDGE_GROUP_COLORS": [
+        "constants.js"
+      ],
+      "GRAPH_CONFIG": [
+        "constants.js"
+      ],
+      "NODE_COLORS": [
+        "constants.js"
+      ],
+      "NODE_GROUP_COLORS": [
+        "constants.js"
+      ],
+      "RELATION_GROUPS": [
+        "constants.js"
+      ]
+    },
+    "vocab-module-v2.js": {
+      "addDays": [
+        "utils.js"
+      ],
+      "getTodayStr": [
+        "utils.js"
+      ],
+      "isPlainObject": [
+        "utils.js"
+      ],
+      "readStoreJson": [
+        "utils.js"
+      ],
+      "storeProblemText": [
+        "utils.js"
+      ],
+      "writeStoreJson": [
+        "utils.js"
+      ]
+    },
+    "vocab-sync.js": {
+      "isPlainObject": [
+        "utils.js"
+      ],
+      "storeShapeName": [
+        "utils.js"
+      ],
+      "writeStoreJson": [
+        "utils.js"
+      ]
+    }
+  },
+  "global_popularity": {
+    "AIConfigAPI": 1,
+    "ConsentAPI": 1,
+    "EDGE_COLORS": 1,
+    "EDGE_GROUP_COLORS": 1,
+    "GRAPH_CONFIG": 3,
+    "HIDDEN_RELATION_SUB_CATEGORIES": 1,
+    "NODE_COLORS": 3,
+    "NODE_GROUP_COLORS": 2,
+    "RELATION_GROUPS": 1,
+    "RELATION_TYPE_NAMES": 1,
+    "SysInfoAPI": 2,
+    "WordAPI": 5,
+    "addDays": 3,
+    "buildHoverTipHtml": 1,
+    "buildRadialCategories": 1,
+    "computeRadialTreeLayout": 1,
+    "daysBetween": 1,
+    "downloadTextFile": 3,
+    "extractRelationType": 1,
+    "extractWord": 2,
+    "fallbackCopy": 1,
+    "getEdgeColor": 1,
+    "getNodeColor": 1,
+    "getNodeWidth": 1,
+    "getTodayStr": 4,
+    "isPlainObject": 2,
+    "readStoreJson": 2,
+    "sanitizeFileName": 2,
+    "storeProblemText": 2,
+    "storeShapeName": 1,
+    "triggerDownload": 1,
+    "typeGroup": 2,
+    "variantKey": 1,
+    "writeStoreJson": 3
+  },
+  "graph_version": 1,
+  "limits": {
+    "ctx_contract": "来自 tests/measure_ctx_surface.py（单一实现）。读=去噪后 ctx.name；提供=最后一个 return { 顶层键（app.js 另加 var ctx = { 键）。",
+    "fetch": "只认以 /api 开头的字符串字面量；完全动态拼接的 URL 会漏。",
+    "global_deps": "只认顶层 var 声明的文件级全局符号；utils.js 例外（缩进包裹但仍是全局）按 var name = function 捞。字符串字面量里的同名仍会命中，属上限口径。",
+    "kind": "unknown 表示既非已知全局库也非工厂，需人在 frontend_manifest.json 归类。"
+  },
+  "load_order": [
+    "js/constants.js",
+    "js/utils.js",
+    "js/api.js",
+    "js/vocab-module-v2.js",
+    "js/anki-module.js",
+    "js/speech-module.js",
+    "js/ai-module.js",
+    "js/morphology-module.js",
+    "js/radial-layout.js",
+    "js/radial-categories.js",
+    "js/relation-module.js",
+    "js/graph-module.js",
+    "js/vocab-sync.js",
+    "js/cloze-module.js",
+    "js/quiz-module.js",
+    "js/report-module.js",
+    "js/plan-module.js",
+    "js/ai-advice-module.js",
+    "js/family-module.js",
+    "js/sense-tag-module.js",
+    "js/collocation-module.js",
+    "js/ecdict-module.js",
+    "js/wordnet-module.js",
+    "js/uspron-module.js",
+    "js/origin-module.js",
+    "js/etymology-tree-module.js",
+    "js/degree-scale-module.js",
+    "js/ai-settings-module.js",
+    "js/consent-module.js",
+    "js/help-module.js",
+    "js/translation-module.js",
+    "js/app.js"
+  ],
+  "modules": {
+    "ai-advice-module.js": {
+      "factory": "AIAdvice",
+      "kind": "factory",
+      "lines": 343,
+      "load_index": 17
+    },
+    "ai-module.js": {
+      "factory": "AI",
+      "kind": "factory",
+      "lines": 364,
+      "load_index": 6
+    },
+    "ai-settings-module.js": {
+      "factory": "AISettings",
+      "kind": "factory",
+      "lines": 352,
+      "load_index": 27
+    },
+    "anki-module.js": {
+      "factory": "Anki",
+      "kind": "factory",
+      "lines": 521,
+      "load_index": 4
+    },
+    "api.js": {
+      "factory": "",
+      "kind": "facade",
+      "lines": 239,
+      "load_index": 2
+    },
+    "app.js": {
+      "factory": "Vocab",
+      "kind": "app",
+      "lines": 1906,
+      "load_index": 31
+    },
+    "cloze-module.js": {
+      "factory": "Cloze",
+      "kind": "factory",
+      "lines": 483,
+      "load_index": 13
+    },
+    "collocation-module.js": {
+      "factory": "Collocation",
+      "kind": "factory",
+      "lines": 435,
+      "load_index": 20
+    },
+    "consent-module.js": {
+      "factory": "Consent",
+      "kind": "factory",
+      "lines": 258,
+      "load_index": 28
+    },
+    "constants.js": {
+      "factory": "",
+      "kind": "constants",
+      "lines": 209,
+      "load_index": 0
+    },
+    "degree-scale-module.js": {
+      "factory": "DegreeScale",
+      "kind": "factory",
+      "lines": 86,
+      "load_index": 26
+    },
+    "ecdict-module.js": {
+      "factory": "Ecdict",
+      "kind": "factory",
+      "lines": 191,
+      "load_index": 21
+    },
+    "etymology-tree-module.js": {
+      "factory": "EtymologyTree",
+      "kind": "factory",
+      "lines": 83,
+      "load_index": 25
+    },
+    "family-module.js": {
+      "factory": "Family",
+      "kind": "factory",
+      "lines": 337,
+      "load_index": 18
+    },
+    "graph-module.js": {
+      "factory": "Graph",
+      "kind": "factory",
+      "lines": 2256,
+      "load_index": 11
+    },
+    "help-module.js": {
+      "factory": "Help",
+      "kind": "factory",
+      "lines": 326,
+      "load_index": 29
+    },
+    "morphology-module.js": {
+      "factory": "Morphology",
+      "kind": "factory",
+      "lines": 52,
+      "load_index": 7
+    },
+    "origin-module.js": {
+      "factory": "Origin",
+      "kind": "factory",
+      "lines": 59,
+      "load_index": 24
+    },
+    "plan-module.js": {
+      "factory": "Plan",
+      "kind": "factory",
+      "lines": 379,
+      "load_index": 16
+    },
+    "quiz-module.js": {
+      "factory": "Quiz",
+      "kind": "factory",
+      "lines": 315,
+      "load_index": 14
+    },
+    "radial-categories.js": {
+      "factory": "",
+      "kind": "globals",
+      "lines": 125,
+      "load_index": 9
+    },
+    "radial-layout.js": {
+      "factory": "",
+      "kind": "globals",
+      "lines": 198,
+      "load_index": 8
+    },
+    "relation-module.js": {
+      "factory": "Relation",
+      "kind": "factory",
+      "lines": 522,
+      "load_index": 10
+    },
+    "report-module.js": {
+      "factory": "Report",
+      "kind": "factory",
+      "lines": 200,
+      "load_index": 15
+    },
+    "sense-tag-module.js": {
+      "factory": "SenseTag",
+      "kind": "factory",
+      "lines": 140,
+      "load_index": 19
+    },
+    "speech-module.js": {
+      "factory": "Speech",
+      "kind": "factory",
+      "lines": 111,
+      "load_index": 5
+    },
+    "translation-module.js": {
+      "factory": "Translation",
+      "kind": "factory",
+      "lines": 299,
+      "load_index": 30
+    },
+    "uspron-module.js": {
+      "factory": "UsPron",
+      "kind": "factory",
+      "lines": 153,
+      "load_index": 23
+    },
+    "utils.js": {
+      "factory": "",
+      "kind": "globals",
+      "lines": 280,
+      "load_index": 1
+    },
+    "vocab-module-v2.js": {
+      "factory": "Vocab",
+      "kind": "factory",
+      "lines": 774,
+      "load_index": 3
+    },
+    "vocab-sync.js": {
+      "factory": "VocabSync",
+      "kind": "factory",
+      "lines": 250,
+      "load_index": 12
+    },
+    "wordnet-module.js": {
+      "factory": "Wordnet",
+      "kind": "factory",
+      "lines": 189,
+      "load_index": 22
+    }
+  },
+  "sources": {
+    "html": "frontend/vue_latest/index.html",
+    "js": "frontend/vue_latest/js/*.js"
+  },
+  "stats": {
+    "ctx_hub_points": 202,
+    "ctx_peer_points": 63,
+    "factory_modules": 26,
+    "fetch_calls": 23,
+    "global_dep_points": 59,
+    "global_symbols": 42,
+    "js_files": 32
+  }
+}

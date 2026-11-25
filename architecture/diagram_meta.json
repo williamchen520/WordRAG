@@ -15,6 +15,7 @@
       "js/morphology-module.js",
       "js/radial-layout.js",
       "js/radial-categories.js",
+      "js/relation-module.js",
       "js/graph-module.js",
       "js/vocab-sync.js",
       "js/cloze-module.js",
@@ -34,6 +35,7 @@
       "js/ai-settings-module.js",
       "js/consent-module.js",
       "js/help-module.js",
+      "js/translation-module.js",
       "js/app.js"
     ],
     "frontend_modules": [
@@ -54,9 +56,11 @@
       "frontend/vue_latest/js/origin-module.js",
       "frontend/vue_latest/js/plan-module.js",
       "frontend/vue_latest/js/quiz-module.js",
+      "frontend/vue_latest/js/relation-module.js",
       "frontend/vue_latest/js/report-module.js",
       "frontend/vue_latest/js/sense-tag-module.js",
       "frontend/vue_latest/js/speech-module.js",
+      "frontend/vue_latest/js/translation-module.js",
       "frontend/vue_latest/js/uspron-module.js",
       "frontend/vue_latest/js/vocab-module-v2.js",
       "frontend/vue_latest/js/vocab-sync.js",
@@ -1141,7 +1145,7 @@
     ],
     "stats": {
       "frontend_fetch_calls": 23,
-      "frontend_modules": 24,
+      "frontend_modules": 26,
       "import_edges": 153,
       "py_modules": 54,
       "route_declarations": 41,
@@ -1269,5 +1273,5 @@
       ]
     }
   },
-  "fingerprint": "040d8dfe2e269ad54bf6b66a9b65cf89e296c42ed1a31598953d9b3e07889897"
+  "fingerprint": "51ec91d989b1624b17f13c79a7db9ecf5c2f48b0ccb96cea283ad624bc172066"
 }

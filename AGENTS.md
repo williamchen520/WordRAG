@@ -496,6 +496,18 @@ python tests/run_fixture_smoke.py --data .tmp_fixture/data --freeze  # 行为**�
 #   ⚠️ 冒烟要 flask + networkx + **numpy**（`spring_layout` 依赖它，只装 networkx 会 500）
 #   ⚠️ `/api/layout` 只比结构不比坐标：`spring_layout(seed=42)` 跨进程不可复现
 #   ⚠️ 夹具是几百行，证"结构没变"不证"数字对"；数字要真库
+
+# 前端三段式（2026-11-25 补）：与后端 manifest/codegraph/check 完全同构，覆盖后端 import 边够不到的三类依赖
+python tools/build_frontend_codegraph.py --check   # 前端码图零差异；30 文件 / 24 工厂 / 42 全局符号 / 58 依赖点
+python tests/check_frontend_architecture.py        # 按 frontend_manifest 复算 ARCH-F-001~005；fetch 直连 warn 9 处是有意留的
+#   三类正交依赖（前端模块之间后端 import 边这套抽象覆盖不到）：
+#     A) ctx 键      模块工厂间经 ctx 读别人导出的键（复用 tests/measure_ctx_surface.py，单一实现）
+#     B) 文件级全局符号  constants/utils/api/radial 用顶层 var 暴露，被模块裸调用
+#        —— 提供方只认 kinds∈{constants,globals,facade}；factory 的顶层 var 是私有实现，
+#           app.js 的 `var computed = Vue.computed` 若算全局会误判 12 个文件（已排除）
+#     C) HTTP fetch  /api 直连点（唯一出口在 api.js，现状 9 文件直连 = DEBT-001）
+#   ARCH-F-005（fresh）靠真实重算，自证里诚实标注「由 zero_diff 主流程覆盖」，不造假绿
+#   挂进后端：manifest.json 的 ARCH-014（delegated_guard → check_frontend_architecture.py）
 ```
 
 **为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（收口前 3302 行 → P1 后 3359 行 →

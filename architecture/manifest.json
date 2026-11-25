@@ -200,13 +200,29 @@
       "id": "ARCH-012", "kind": "unique_exit", "severity": "warn", "status": "backlog",
       "params": {"pattern": "fetch(", "only_in": ["frontend/vue_latest/js/api.js"]},
       "checked_by": "tests/check_architecture.py",
-      "fix": {"action": "move_fetch_into_api_js", "hint": "把请求收进 api.js，模块只调 WordAPI / AIConfigAPI 等门面；当前 10 个文件直连，见 known_debt。"}
+      "fix": {"action": "move_fetch_into_api_js", "hint": "把请求收进 api.js，模块只调 WordAPI / AIConfigAPI 等门面；当前 9 个文件直连，见 known_debt。"}
     },
     {
       "id": "ARCH-013", "kind": "diagram_freshness", "severity": "block",
       "params": {"regenerate": "python tools/build_architecture_diagram.py", "require": "fingerprint_match", "meta": "architecture/diagram_meta.json", "png": "architecture/architecture.png", "compare": "meta 里的内容指纹（层清单/颜色/模块/边/路由/表/stats/frontend 模块）必须与实时重算一致；不含时间戳，改了层、颜色、模块、边、路由或表任一项都会让指纹过期。"},
       "checked_by": "tests/check_architecture.py",
       "fix": {"action": "regenerate_diagram", "hint": "架构图 PNG 是 codegraph + manifest 的派生可视化，架构一变就要重跑 tools/build_architecture_diagram.py，不要手改 PNG 或 meta。"}
+    },
+    {
+      "id": "ARCH-014",
+      "kind": "delegated_guard",
+      "severity": "block",
+      "params": {
+        "delegate_to": "tests/check_frontend_architecture.py",
+        "facts": "architecture/frontend_codegraph.json",
+        "intent": "architecture/frontend_manifest.json",
+        "regenerate": "python tools/build_frontend_codegraph.py"
+      },
+      "checked_by": "tests/check_architecture.py（确认被委托脚本存在）",
+      "fix": {
+        "action": "run_frontend_architecture_guard",
+        "hint": "前端有独立的三段式（frontend_manifest 意图 / frontend_codegraph 事实 / check_frontend_architecture 比对），覆盖后端 import 边够不到的三类依赖：ctx 键（ARCH-F-003）、文件级全局符号（ARCH-F-002）、HTTP fetch（fetch 唯一出口）。前端架构漂移由那个守卫判红，这里只确认入口存在。"
+      }
     }
   ],
   "known_debt": [
@@ -221,9 +237,9 @@
     {
       "id": "DEBT-001",
       "what": "前端 HTTP 访问未收口：api.js 之外还有 9 个模块各自 fetch",
-      "evidence": "grep -l \"fetch(\" frontend/vue_latest/js/*.js → 10 个文件",
+      "evidence": "frontend_codegraph.json#fetch → 9 个文件（api.js 之外）",
       "affected": ["ai-advice-module.js", "ai-module.js", "collocation-module.js", "ecdict-module.js", "family-module.js", "graph-module.js", "uspron-module.js", "vocab-sync.js", "wordnet-module.js"],
-      "gate": "ARCH-012（warn，不阻断）",
+      "gate": "ARCH-F（fetch 唯一出口，warn 不阻断）；ARCH-012 同源",
       "why_not_blocking": "现状已存在，先冻结为已知项、只挡新增；收口属于独立改造。"
     },
     {
