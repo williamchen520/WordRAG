@@ -42,7 +42,9 @@ AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建�
 ```
 frontend/vue_latest/   当前前端（V11.x，CDN Vue + Cytoscape.js）
 archive/              遗留代码快照（V10 旧前端 / query_engine / 旧入口），勿引用
-web_service/           Flask 后端（web_api.py 主入口；app.py 是旧入口，勿用）
+web_service/           Flask 后端（`web_api.py` 主入口；`flask_app.py` 建 app；
+                       `routes/` 5 个蓝图放 32 个 handler。⚠️ `archive/` 里那个 app.py 是旧入口，勿用
+                       —— 别和 `routes/app.py`（元信息/数据状态/反馈蓝图）混了）
 docs/ARCHITECTURE.md     显式架构 —— 模块边界 / 数据流 / 禁止事项
 docs/VERSION_HISTORY.md  版本历史 —— 最重要的上下文来源
 docs/HANDOFF.md          交接板 —— 开工前必读
@@ -448,24 +450,34 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 
 ```powershell
 # 声明层（人写意图）→ 事实层（代码图）→ 门禁（一致性判定）
-python tools/build_codegraph.py --check      # 图与代码零差异；43 模块 / 108 边 / 41 路由
+python tools/build_codegraph.py --check      # 图与代码零差异；53 模块 / 150 边 / 41 路由
 python tests/check_architecture.py           # 按 manifest 复算 ARCH-001~012；warn 9 处是有意留的
 python tests/check_schema_contract.py --selftest
 #   schema 契约 = 9 库 / 33 表 / 39 方言变体；SC-05 让 **sqlite3 自己**解析 raw 再比列，
 #   不靠抽取器自证；--selftest 12/12 造违规必须变红（含"注释吞列""拼接引号""主键列序"）
 python tools/extract_schema.py --apply       # 只在**改过建库脚本**后跑；产物过期 check 会红
-python tests/check_route_table.py            # 41 条路由冻结（取自 Flask url_map，不是手抄）
-python tools/ast_fingerprint.py --check      # 62 个顶层函数的 AST 哈希；**搬家不算改逻辑**
+python tests/check_route_table.py            # 41 条路由冻结（取自 Flask url_map，不是手抄）+ 32 个 handler 名字还在 web_api 上解析得到
+python tools/ast_fingerprint.py --check      # 62 个顶层函数；**每个函数算两把哈希**（见下）
 #   `web_api.py::main` 按「文件::函数」冻结（它和 launcher/word_family 重名，早先被跳过 → 400 行在盲区）
-#   P2 后它会打印 `info <函数> 已迁至 web_service/query_graph.py（逻辑未变）` ——
-#   那是**通过**，不是放行：哈希一模一样，只是位置变了（`--allow-changed` 是另一件事）
+#   ⚠️ 两把哈希不能合并成一把：`sha256` 是整节点 dump（**含 `decorator_list`**），
+#      `body_sha256` 深拷贝后清空装饰器再 dump。判据落在 **body** 上，因为
+#      `@app.route` → `@bp.route` 会让整节点哈希全变（P3 拆蓝图时 32 个函数一起变），
+#      而函数逻辑一个字符都没动。装饰器变化降级为 `info`，那是路由契约该管的事。
+#   搬家会打印 `info <函数> 已迁至 web_service/routes/xxx.py（逻辑未变）` ——
+#   那是**通过**，不是放行：body 哈希一模一样，只是位置变了（`--allow-changed` 是另一件事）
+#   `--freeze` 会**继承**旧基线里已搬走的锚点（不重算），否则覆盖数会从 62 掉到 51
+#   有意改逻辑才 `--freeze --accept 名字:理由`，理由会写进 JSON 留痕
 
 # 启动期状态收口守卫（P1）：6 个全局只剩一份 + 旧写法必须真穿透
-python tests/check_state_ownership.py --selftest   # 静态判据，不需要 flask；自证 18/18
-python tests/check_state_ownership.py --boot       # 要 flask；额外**真跑一遍 main()** 的启动装配
+python tests/check_state_ownership.py --selftest   # 静态判据，不需要 flask；自证 24/24
+python tests/check_state_ownership.py --boot       # 要 flask；额外**真跑两遍 main()** 的启动装配
 #   SO-03 拦的是最隐蔽的一种：只做读代理时 `web_api.DB_PATH = x` 会变成**没人读的模块属性**，
 #   16 个旧测试照旧"通过"、实际跑的是生产库。兼容层 `_StateCompatModule` 就是为这个存在，
 #   **别删**（除非先改掉那 47 处赋值）。
+#   SO-09 / SO-10 拦的是 P3 才发现的一种：**函数级 `global X` 会直接写模块 `__dict__`，
+#   绕过模块类的 `__setattr__`** —— 于是 `global WARM_TRANSLATE; WARM_TRANSLATE = v`
+#   写进一个没人读的本地副本，`--warm-translate off` 静默失效，而冒烟看不见（默认就是 on）。
+#   `--boot` 因此跑两趟（第二趟带 `--warm-translate off` 且不打桩），断言值真的落到宿主模块。
 
 # 没有 4.03 GB 的 data/ 也能把接口真跑一遍（夹具库：10 库 / 108 行，来自 schema 契约）
 python tests/make_fixture_db.py --out .tmp_fixture/data
@@ -477,7 +489,8 @@ python tests/run_fixture_smoke.py --data .tmp_fixture/data --freeze  # 行为**�
 ```
 
 **为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（收口前 3302 行 → P1 后 3359 行 →
-P2 后 2516 行 + `query_graph.py` 890 行；6 个可变全局经 AST 实测是 80 处参照）。
+P2 后 2516 行 + `query_graph.py` 890 行 → P3a 后 2277 行 → **P3b 后 971 行 + `routes/` 6 个文件 1455 行**；
+6 个可变全局经 AST 实测是 80 处参照）。
 路由契约只能证"路由还在"，AST 指纹只能证"函数体没动"。
 只有夹具冒烟能回答"把 `DB_PATH` 收进 `app_state` 之后，`/api/word/bank` 的响应是不是还一样"。
 
@@ -486,6 +499,17 @@ P2 之后多一条规矩：**守卫/假绿脚本里凡是按源码文本断言�
 `check_etymology_split` §5、`_falsify_v1134/1135/1162/1163/1171/1173/1190` 就打哪；
 留在 `web_api.py` 上查，结果只有两种：崩（`index()` 找不到）或者绿（断言恒真）——
 后者是假绿，比崩危险得多。
+
+P3 把 32 个 handler 搬出 `web_api.py` 之后，这条规矩扩成两种**定位方式**（按名字找不到才算错）：
+
+| 场景 | 用法 | 例子 |
+|---|---|---|
+| 断一个**函数**的行为 | 按函数名找宿主，找不到 / 多处定义都判红 | `check_datacheck.find_handler('api_data_status')` |
+| 断一条**路由**的行为 | 按路径字面量找注册它的函数，再在函数体里数调用点 | `check_prefix_search.route_handlers('/api/search')` |
+| 断"后端某处有这个" | 整体扫 `web_api.py` + `routes/*.py` | `check_defense.backend_src()`、`check_watermark.backend_src()` |
+
+⚠️ 第三种只在"**存在性**"断言上成立。想断"这个 handler 走了唯一出口"，用前两种 ——
+按文件整体扫会假绿（别的接口也调同一个函数，于是 handler 里那行删了都不报）。
 
 ---
 

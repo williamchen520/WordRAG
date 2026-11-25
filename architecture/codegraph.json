@@ -525,6 +525,162 @@
       "web_service/morph_shape.py"
     ],
     [
+      "web_service/routes/__init__.py",
+      "web_service/routes/ai_routes.py"
+    ],
+    [
+      "web_service/routes/__init__.py",
+      "web_service/routes/app.py"
+    ],
+    [
+      "web_service/routes/__init__.py",
+      "web_service/routes/graph.py"
+    ],
+    [
+      "web_service/routes/__init__.py",
+      "web_service/routes/translate.py"
+    ],
+    [
+      "web_service/routes/__init__.py",
+      "web_service/routes/word.py"
+    ],
+    [
+      "web_service/routes/ai_routes.py",
+      "web_service/ai_status.py"
+    ],
+    [
+      "web_service/routes/ai_routes.py",
+      "web_service/app_state.py"
+    ],
+    [
+      "web_service/routes/ai_routes.py",
+      "web_service/flask_app.py"
+    ],
+    [
+      "web_service/routes/ai_routes.py",
+      "web_service/sysenv.py"
+    ],
+    [
+      "web_service/routes/ai_routes.py",
+      "web_service/warmup.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/app_state.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/consent.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/crashlog.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/datacheck.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/flask_app.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/sysenv.py"
+    ],
+    [
+      "web_service/routes/app.py",
+      "web_service/watermark.py"
+    ],
+    [
+      "web_service/routes/graph.py",
+      "web_service/db_session.py"
+    ],
+    [
+      "web_service/routes/graph.py",
+      "web_service/query_graph.py"
+    ],
+    [
+      "web_service/routes/translate.py",
+      "web_service/app_state.py"
+    ],
+    [
+      "web_service/routes/translate.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/routes/translate.py",
+      "web_service/def_template.py"
+    ],
+    [
+      "web_service/routes/translate.py",
+      "web_service/ecdict.py"
+    ],
+    [
+      "web_service/routes/translate.py",
+      "web_service/flask_app.py"
+    ],
+    [
+      "web_service/routes/translate.py",
+      "web_service/glossary.py"
+    ],
+    [
+      "web_service/routes/translate.py",
+      "web_service/tm_store.py"
+    ],
+    [
+      "web_service/routes/translate.py",
+      "web_service/translate_ledger.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/collocation.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/cooccurrence.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/db_session.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/degree_scale.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/ecdict.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/oewn.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/polarity.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/prefix_search.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/query_graph.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/us_pron.py"
+    ],
+    [
       "web_service/tm_store.py",
       "web_service/db_switch.py"
     ],
@@ -586,23 +742,11 @@
     ],
     [
       "web_service/web_api.py",
-      "web_service/consent.py"
-    ],
-    [
-      "web_service/web_api.py",
       "web_service/console_io.py"
     ],
     [
       "web_service/web_api.py",
-      "web_service/cooccurrence.py"
-    ],
-    [
-      "web_service/web_api.py",
       "web_service/crashlog.py"
-    ],
-    [
-      "web_service/web_api.py",
-      "web_service/datacheck.py"
     ],
     [
       "web_service/web_api.py",
@@ -618,10 +762,6 @@
     ],
     [
       "web_service/web_api.py",
-      "web_service/def_template.py"
-    ],
-    [
-      "web_service/web_api.py",
       "web_service/degree_scale.py"
     ],
     [
@@ -634,15 +774,7 @@
     ],
     [
       "web_service/web_api.py",
-      "web_service/glossary.py"
-    ],
-    [
-      "web_service/web_api.py",
       "web_service/oewn.py"
-    ],
-    [
-      "web_service/web_api.py",
-      "web_service/opendb.py"
     ],
     [
       "web_service/web_api.py",
@@ -654,15 +786,7 @@
     ],
     [
       "web_service/web_api.py",
-      "web_service/prefix_search.py"
-    ],
-    [
-      "web_service/web_api.py",
       "web_service/query_graph.py"
-    ],
-    [
-      "web_service/web_api.py",
-      "web_service/sysenv.py"
     ],
     [
       "web_service/web_api.py",
@@ -683,10 +807,6 @@
     [
       "web_service/web_api.py",
       "web_service/warmup.py"
-    ],
-    [
-      "web_service/web_api.py",
-      "web_service/watermark.py"
     ],
     [
       "web_service/web_api.py",
@@ -980,6 +1100,75 @@
       ],
       "layer": "query_layer"
     },
+    "web_service/routes/__init__.py": {
+      "imports": [
+        "web_service/routes/ai_routes.py",
+        "web_service/routes/app.py",
+        "web_service/routes/graph.py",
+        "web_service/routes/translate.py",
+        "web_service/routes/word.py"
+      ],
+      "layer": "service_entry"
+    },
+    "web_service/routes/ai_routes.py": {
+      "imports": [
+        "web_service/ai_status.py",
+        "web_service/app_state.py",
+        "web_service/flask_app.py",
+        "web_service/sysenv.py",
+        "web_service/warmup.py"
+      ],
+      "layer": "service_entry"
+    },
+    "web_service/routes/app.py": {
+      "imports": [
+        "web_service/app_state.py",
+        "web_service/consent.py",
+        "web_service/crashlog.py",
+        "web_service/datacheck.py",
+        "web_service/flask_app.py",
+        "web_service/opendb.py",
+        "web_service/paths.py",
+        "web_service/sysenv.py",
+        "web_service/watermark.py"
+      ],
+      "layer": "service_entry"
+    },
+    "web_service/routes/graph.py": {
+      "imports": [
+        "web_service/db_session.py",
+        "web_service/query_graph.py"
+      ],
+      "layer": "service_entry"
+    },
+    "web_service/routes/translate.py": {
+      "imports": [
+        "web_service/app_state.py",
+        "web_service/db_switch.py",
+        "web_service/def_template.py",
+        "web_service/ecdict.py",
+        "web_service/flask_app.py",
+        "web_service/glossary.py",
+        "web_service/tm_store.py",
+        "web_service/translate_ledger.py"
+      ],
+      "layer": "service_entry"
+    },
+    "web_service/routes/word.py": {
+      "imports": [
+        "web_service/collocation.py",
+        "web_service/cooccurrence.py",
+        "web_service/db_session.py",
+        "web_service/degree_scale.py",
+        "web_service/ecdict.py",
+        "web_service/oewn.py",
+        "web_service/polarity.py",
+        "web_service/prefix_search.py",
+        "web_service/query_graph.py",
+        "web_service/us_pron.py"
+      ],
+      "layer": "service_entry"
+    },
     "web_service/sysenv.py": {
       "imports": [],
       "layer": "infra"
@@ -1029,32 +1218,23 @@
         "web_service/ai_status.py",
         "web_service/app_state.py",
         "web_service/collocation.py",
-        "web_service/consent.py",
         "web_service/console_io.py",
-        "web_service/cooccurrence.py",
         "web_service/crashlog.py",
-        "web_service/datacheck.py",
         "web_service/db_guard.py",
         "web_service/db_session.py",
         "web_service/db_switch.py",
-        "web_service/def_template.py",
         "web_service/degree_scale.py",
         "web_service/ecdict.py",
         "web_service/flask_app.py",
-        "web_service/glossary.py",
         "web_service/oewn.py",
-        "web_service/opendb.py",
         "web_service/paths.py",
         "web_service/polarity.py",
-        "web_service/prefix_search.py",
         "web_service/query_graph.py",
-        "web_service/sysenv.py",
         "web_service/tm_store.py",
         "web_service/translate_ledger.py",
         "web_service/us_pron.py",
         "web_service/vocab_sync.py",
         "web_service/warmup.py",
-        "web_service/watermark.py",
         "web_service/word_family.py",
         "web_service/zipf.py"
       ],
@@ -1085,52 +1265,52 @@
       "web_service/web_api.py"
     ],
     "/api/ai/config": [
-      "web_service/web_api.py"
+      "web_service/routes/ai_routes.py"
     ],
     "/api/ai/status": [
-      "web_service/web_api.py"
+      "web_service/routes/ai_routes.py"
     ],
     "/api/analyze_morphology": [
-      "web_service/web_api.py"
+      "web_service/routes/ai_routes.py"
     ],
     "/api/app/consent": [
-      "web_service/web_api.py"
+      "web_service/routes/app.py"
     ],
     "/api/app/firstrun": [
-      "web_service/web_api.py"
+      "web_service/routes/app.py"
     ],
     "/api/app/open-folder": [
-      "web_service/web_api.py"
+      "web_service/routes/app.py"
     ],
     "/api/ask": [
-      "web_service/web_api.py"
+      "web_service/routes/ai_routes.py"
     ],
     "/api/data-status": [
-      "web_service/web_api.py"
+      "web_service/routes/app.py"
     ],
     "/api/degree-scale/status": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/feedback": [
-      "web_service/web_api.py"
+      "web_service/routes/app.py"
     ],
     "/api/layout": [
-      "web_service/web_api.py"
+      "web_service/routes/graph.py"
     ],
     "/api/pron-us/status": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/search": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/stats": [
       "web_service/web_api.py"
     ],
     "/api/sysinfo": [
-      "web_service/web_api.py"
+      "web_service/routes/app.py"
     ],
     "/api/translate": [
-      "web_service/web_api.py"
+      "web_service/routes/translate.py"
     ],
     "/api/translate/memory": [
       "web_service/web_api.py"
@@ -1166,37 +1346,37 @@
       "web_service/word_family.py"
     ],
     "/api/word/<word>": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/word/<word>/collocations": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/word/<word>/cooccurrence": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/word/<word>/full_network": [
-      "web_service/web_api.py"
+      "web_service/routes/graph.py"
     ],
     "/api/word/<word>/metadata": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/word/<word>/network": [
-      "web_service/web_api.py"
+      "web_service/routes/graph.py"
     ],
     "/api/word/<word>/pron-us": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/word/<word>/reference": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/word/<word>/relations": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/word/<word>/wordnet": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ],
     "/api/wordnet/status": [
-      "web_service/web_api.py"
+      "web_service/routes/word.py"
     ]
   },
   "route_paths": [
@@ -1245,157 +1425,157 @@
       "file": "web_service/web_api.py",
       "handler": "index",
       "layer": "service_entry",
-      "line": 408,
+      "line": 374,
       "methods": [
         "GET"
       ],
       "path": "/"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_config_get",
       "layer": "service_entry",
-      "line": 1552,
+      "line": 127,
       "methods": [
         "GET"
       ],
       "path": "/api/ai/config"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_config_post",
       "layer": "service_entry",
-      "line": 1563,
+      "line": 138,
       "methods": [
         "POST"
       ],
       "path": "/api/ai/config"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/ai_routes.py",
       "handler": "api_ai_status",
       "layer": "service_entry",
-      "line": 1385,
+      "line": 101,
       "methods": [
         "GET"
       ],
       "path": "/api/ai/status"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/ai_routes.py",
       "handler": "api_analyze_morphology",
       "layer": "service_entry",
-      "line": 1356,
+      "line": 72,
       "methods": [
         "POST"
       ],
       "path": "/api/analyze_morphology"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/app.py",
       "handler": "api_app_consent",
       "layer": "service_entry",
-      "line": 1518,
+      "line": 156,
       "methods": [
         "POST"
       ],
       "path": "/api/app/consent"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/app.py",
       "handler": "api_app_firstrun",
       "layer": "service_entry",
-      "line": 1513,
+      "line": 151,
       "methods": [
         "GET"
       ],
       "path": "/api/app/firstrun"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/app.py",
       "handler": "api_open_folder",
       "layer": "service_entry",
-      "line": 1468,
+      "line": 106,
       "methods": [
         "POST"
       ],
       "path": "/api/app/open-folder"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/ai_routes.py",
       "handler": "api_ask",
       "layer": "service_entry",
-      "line": 1319,
+      "line": 35,
       "methods": [
         "POST"
       ],
       "path": "/api/ask"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/app.py",
       "handler": "api_data_status",
       "layer": "service_entry",
-      "line": 1428,
+      "line": 66,
       "methods": [
         "GET"
       ],
       "path": "/api/data-status"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_degree_scale_status",
       "layer": "service_entry",
-      "line": 663,
+      "line": 285,
       "methods": [
         "GET"
       ],
       "path": "/api/degree-scale/status"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/app.py",
       "handler": "api_submit_feedback",
       "layer": "service_entry",
-      "line": 1688,
+      "line": 186,
       "methods": [
         "POST"
       ],
       "path": "/api/feedback"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/app.py",
       "handler": "api_get_feedback",
       "layer": "service_entry",
-      "line": 1733,
+      "line": 231,
       "methods": [
         "GET"
       ],
       "path": "/api/feedback"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/graph.py",
       "handler": "api_calculate_layout",
       "layer": "service_entry",
-      "line": 1142,
+      "line": 69,
       "methods": [
         "POST"
       ],
       "path": "/api/layout"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_pron_us_status",
       "layer": "service_entry",
-      "line": 657,
+      "line": 279,
       "methods": [
         "GET"
       ],
       "path": "/api/pron-us/status"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_search",
       "layer": "service_entry",
-      "line": 418,
+      "line": 40,
       "methods": [
         "GET"
       ],
@@ -1405,27 +1585,27 @@
       "file": "web_service/web_api.py",
       "handler": "api_stats",
       "layer": "service_entry",
-      "line": 1659,
+      "line": 458,
       "methods": [
         "GET"
       ],
       "path": "/api/stats"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/app.py",
       "handler": "api_sysinfo",
       "layer": "service_entry",
-      "line": 1400,
+      "line": 38,
       "methods": [
         "GET"
       ],
       "path": "/api/sysinfo"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/translate.py",
       "handler": "api_translate",
       "layer": "service_entry",
-      "line": 778,
+      "line": 139,
       "methods": [
         "POST"
       ],
@@ -1435,7 +1615,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_memory",
       "layer": "service_entry",
-      "line": 1109,
+      "line": 419,
       "methods": [
         "GET"
       ],
@@ -1445,7 +1625,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_stats",
       "layer": "service_entry",
-      "line": 1070,
+      "line": 380,
       "methods": [
         "GET"
       ],
@@ -1542,110 +1722,110 @@
       "path": "/api/word-family/status"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_word_full",
       "layer": "service_entry",
-      "line": 448,
+      "line": 70,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_word_collocations",
       "layer": "service_entry",
-      "line": 489,
+      "line": 111,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/collocations"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_word_cooccurrence",
       "layer": "service_entry",
-      "line": 533,
+      "line": 155,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/cooccurrence"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/graph.py",
       "handler": "api_word_full_network",
       "layer": "service_entry",
-      "line": 687,
+      "line": 42,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/full_network"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_word_metadata",
       "layer": "service_entry",
-      "line": 469,
+      "line": 91,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/metadata"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/graph.py",
       "handler": "api_word_network",
       "layer": "service_entry",
-      "line": 673,
+      "line": 28,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/network"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_word_pron_us",
       "layer": "service_entry",
-      "line": 625,
+      "line": 247,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/pron-us"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_word_reference",
       "layer": "service_entry",
-      "line": 565,
+      "line": 187,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/reference"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_word_relations",
       "layer": "service_entry",
-      "line": 479,
+      "line": 101,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/relations"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_word_wordnet",
       "layer": "service_entry",
-      "line": 588,
+      "line": 210,
       "methods": [
         "GET"
       ],
       "path": "/api/word/<word>/wordnet"
     },
     {
-      "file": "web_service/web_api.py",
+      "file": "web_service/routes/word.py",
       "handler": "api_wordnet_status",
       "layer": "service_entry",
-      "line": 619,
+      "line": 241,
       "methods": [
         "GET"
       ],
@@ -1660,8 +1840,8 @@
   "stats": {
     "frontend_fetch_calls": 23,
     "frontend_modules": 24,
-    "import_edges": 120,
-    "py_modules": 47,
+    "import_edges": 150,
+    "py_modules": 53,
     "route_declarations": 41,
     "tables_touched": 28,
     "unique_route_paths": 39

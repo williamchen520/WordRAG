@@ -47,6 +47,7 @@ DATA = os.path.join(ROOT, 'data')
 DK = os.path.join(SERVICE, 'datacheck.py')
 LAUNCHER = os.path.join(SERVICE, 'launcher.py')
 WEBAPI = os.path.join(SERVICE, 'web_api.py')
+ROUTES = os.path.join(SERVICE, 'routes')
 MKVER = os.path.join(BUILD, 'make_data_version.py')
 
 PY = sys.executable
@@ -79,6 +80,61 @@ def sect(name):
 def read(path):
     with io.open(path, encoding='utf-8', errors='replace', newline='') as fp:
         return fp.read()
+
+
+# ── 按函数名找宿主文件 ──────────────────────────────────────────────────────
+#
+# P3 把 32 个路由函数从 web_api.py 搬进了 routes/*.py。这类「读源码文本再断言」
+# 的守卫如果钉死文件名，搬家后只有两种结局：
+#   · 崩 —— 找不到 `@app.route('/api/data-status')`，看起来像真问题；
+#   · 绿 —— 断言恒真（比如 `'xxx' not in body` 而 body 是空串），假绿比崩危险。
+# 所以这里按**函数名**定位宿主，找不到或多处定义都判红，由 `_find_handler` 的
+# 调用方决定怎么报。
+
+def backend_files():
+    """后端可能放着路由的全部文件：web_api.py + routes/*.py。"""
+    files = [WEBAPI]
+    if os.path.isdir(ROUTES):
+        for name in sorted(os.listdir(ROUTES)):
+            if name.endswith('.py'):
+                files.append(os.path.join(ROUTES, name))
+    return [p for p in files if os.path.isfile(p)]
+
+
+def find_handler(fn_name):
+    """返回 [(相对路径, 源码, AST 节点)]，只认**模块顶层**定义。"""
+    hits = []
+    for path in backend_files():
+        src = read(path)
+        try:
+            tree = ast.parse(src)
+        except SyntaxError as exc:      # 语法错不该被当成「找不到」吞掉
+            print('  WARN 无法解析 %s：%s' % (os.path.basename(path), exc))
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == fn_name:
+                rel = os.path.relpath(path, ROOT).replace('\\', '/')
+                hits.append((rel, src, node))
+    return hits
+
+
+def function_source(src, node):
+    """取函数源码（含装饰器），按行切，避开 AST 行列与 CRLF 的换算。"""
+    lines = src.splitlines()
+    start = min([node.lineno] + [d.lineno for d in node.decorator_list])
+    return '\n'.join(lines[start - 1:node.end_lineno])
+
+
+def route_paths(node):
+    """`@app.route('/x')` / `@bp.route('/x')` 里的路径字面量。"""
+    out = []
+    for dec in node.decorator_list:
+        if not isinstance(dec, ast.Call) or getattr(dec.func, 'attr', None) != 'route':
+            continue
+        if dec.args and isinstance(dec.args[0], ast.Constant) \
+                and isinstance(dec.args[0].value, str):
+            out.append(dec.args[0].value)
+    return out
 
 
 # ── 夹具 ────────────────────────────────────────────────────────────────────
@@ -390,35 +446,41 @@ def s7_wiring():
        '§7.4 --deep 不转发给 web_api（它不认识，会当成未知参数）')
     ok('def _deep_progress' in ls, '§7.5 deep 模式有进度行（96 秒不能一声不吭）')
 
-    wa = read(WEBAPI)
-    m = re.search(r"@app\.route\('/api/data-status'\)(.*?)(?=\n@app\.route)", wa, re.S)
-    ok(bool(m), '§7.6 注册了 /api/data-status')
-    body = m.group(1) if m else ''
-    ok('datacheck.verify(' in body, '§7.7 路由走 datacheck.verify()')
+    hits = find_handler('api_data_status')
+    if not ok(len(hits) == 1,
+              '§7.6 后端恰好一处定义 api_data_status（实际 %d 处：%s）'
+              % (len(hits), [h[0] for h in hits])):
+        return
+    host, wa, fn_node = hits[0]
+    body = function_source(wa, fn_node)
+    ok('/api/data-status' in route_paths(fn_node),
+       '§7.7 %s 注册了 /api/data-status（实际 %r）'
+       % (host, route_paths(fn_node)))
+    ok('datacheck.verify(' in body, '§7.8 路由走 datacheck.verify()')
 
     # 「路由里不算 sha256」只能看 AST：这条路由的注释里**就在解释**为什么不调
     # sha256_file，用字符串匹配会被那句解释判红（本项目第 11 次踩同一个坑）。
-    fn_node = None
-    for n in ast.walk(ast.parse(wa)):
-        if isinstance(n, ast.FunctionDef) and n.name == 'api_data_status':
-            fn_node = n
-            break
-    ok(fn_node is not None, '§7.8 视图函数名是 api_data_status（便于按名定位）')
     heavy = []
-    if fn_node is not None:
-        for n in ast.walk(fn_node):
-            if isinstance(n, ast.Call):
-                nm = getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)
-                if nm == 'sha256_file':
-                    heavy.append('sha256_file()')
-                for kw in n.keywords:
-                    if kw.arg == 'deep':
-                        heavy.append('verify(deep=…)' if nm == 'verify' else 'deep=')
+    for n in ast.walk(fn_node):
+        if isinstance(n, ast.Call):
+            nm = getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)
+            if nm == 'sha256_file':
+                heavy.append('sha256_file()')
+            for kw in n.keywords:
+                if kw.arg == 'deep':
+                    heavy.append('verify(deep=…)' if nm == 'verify' else 'deep=')
     ok(not heavy, '§7.9 路由里**不**算 sha256（%s）—— 一个请求线程占 96 秒不允许'
                   % (heavy or '干净'))
     ok("'hash_verified': False" in body,
        '§7.10 路由自证 hash_verified=False（没验内容就不许暗示验过）')
-    ok("'db_path': DB_PATH" in body, '§7.11 路由同时报出实际在用的主库路径')
+    # 这里原本钉的是字面量 `'db_path': DB_PATH`。V11.9x 把 DB_PATH 收进
+    # `app_state.state` 之后，代码写的是 `state.db_path`，这条就一直红着
+    # （P3 之前就红，不是搬家弄的）。判据改成「字段在、且绑的是运行时状态」，
+    # 两种拼写都接受 —— 字段被删掉仍然判红。
+    m_db = re.search(r"'db_path':\s*([A-Za-z_][\w.]*)", body)
+    ok(bool(m_db) and m_db.group(1) in ('state.db_path', 'DB_PATH'),
+       '§7.11 路由同时报出实际在用的主库路径（%s）'
+       % (m_db.group(1) if m_db else '没有这个字段'))
     ok('detail_lines(' in body, '§7.12 detail=1 时给多行明细')
     ok('verify(paths.data_root()' in body,
        '§7.13 对账的是**运行时真实的**词库目录，不是仓库里那个')

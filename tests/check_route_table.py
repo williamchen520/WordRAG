@@ -107,6 +107,33 @@ def fmt(key):
     return '%-42s %s' % (rule, '/'.join(methods) or '-')
 
 
+# P3：这 5 个蓝图是从 web_api.py 拆出去的。它们的 endpoint 现在带前缀
+# （`word.api_word_full`），但**函数名不许变** —— 仓库里还有
+# `inspect.getsource(web_api.api_translate)` 这类按老名字取的调用点。
+# 没有这条断言，"web_api 末尾忘了 globals().update(...)" 只会让 3 个守卫
+# 从"判逻辑"变成"AttributeError"，而那种崩很容易被改成 try/except 放过去。
+P3_BLUEPRINTS = ('word', 'graph', 'translate', 'ai', 'app')
+
+
+def check_handler_exports(app, mod, names=P3_BLUEPRINTS):
+    """→ 问题列表。endpoint 可以带前缀，但 `web_api.<函数名>` 必须还是同一个对象。"""
+    problems = []
+    for rule in app.url_map.iter_rules():
+        if rule.endpoint == 'static':
+            continue
+        if rule.endpoint.split('.')[0] not in names:
+            continue
+        fn_name = rule.endpoint.split('.')[-1]
+        if not hasattr(mod, fn_name):
+            problems.append('handler 名字取不到：%s（%s 搬到蓝图后，web_api 里没有这个名字）'
+                            % (fn_name, rule.rule))
+            continue
+        if getattr(mod, fn_name) is not app.view_functions[rule.endpoint]:
+            problems.append('handler 不是同一个对象：web_api.%s 与 %s'
+                            % (fn_name, rule.endpoint))
+    return problems
+
+
 def cmd_freeze(app):
     routes = live_routes(app)
     rows = [{'rule': k[0], 'methods': list(k[1]), 'endpoint': v}
@@ -202,6 +229,11 @@ def main():
     for key in extra:
         problems.append('实际有、契约没有（新增未冻结）：' + fmt(key))
     problems.extend(cross_check_codegraph(actual))
+    try:
+        import web_api as _w
+        problems.extend(check_handler_exports(app, _w))
+    except ImportError as exc:                    # 没 flask 时上面已经 return 了
+        problems.append('无法核对 handler 名字：%s' % exc)
     for key in changed:
         print('  info  endpoint 改名：%s  %s → %s' % (fmt(key), expected[key], actual[key]))
 

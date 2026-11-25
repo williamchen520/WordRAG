@@ -51,19 +51,33 @@ web_service/
   app_state.py          状态唯一持有者（infra 层）：db_path()/ai_helper()/ai_config() + setter
   query_graph.py        574 行 SQL 编排下沉（query_layer 层）—— **P2 实做 890 行**，
                         因为要带上 5 个私有助手（见 P2 那节）；签名不用改，P1 已统一收 conn
-  server_main.py        main() 408 行：argparse + 装配 + 运行（service_entry 层）
+  server_main.py        main() 408 行：argparse + 装配 + 运行（service_entry 层）—— **P4 未做**
   routes/
-    __init__.py         register(app)：按固定顺序注册全部蓝图
+    __init__.py         register_blueprints(app) + handler_exports()（P3 实际形态，见下）
     word.py             /api/word/* + search + degree-scale/wordnet/pron-us status   ≈ 250 行
     graph.py            /api/layout + network + full_network                        ≈ 200 行
     translate.py        /api/translate*                                             ≈ 351 行
-    ai.py               /api/ai/* + /api/ask + /api/analyze_morphology              ≈ 170 行
+    ai_routes.py        /api/ai/* + /api/ask + /api/analyze_morphology              ≈ 170 行
+                        （不能叫 ai.py：`web_service/ai/` 是包，`import ai` 会撞名）
     app.py              /api/app/* + sysinfo + data-status + stats + feedback       ≈ 280 行
-  web_api.py            只剩：import、app 创建、错误处理、register(app)、__main__ 转发  ≈ 250 行
+  web_api.py            只剩：import、app 创建、错误处理、注册、__main__ 转发  ≈ 250 行
+                        —— **P3 实做 971 行**，差额就是 P4 的 main()
 ```
 
-拆分后单文件最大的是 `query_graph.py`（574 行 SQL 编排），仍高于 500 行警戒线，可再按 word / graph 分两个；
-`routes/translate.py` 351 行来自一个 289 行的 `api_translate`，那是下一轮的事，不在本次范围。
+拆分后单文件最大的是 `query_graph.py`（890 行），仍高于 500 行警戒线，可再按 word / graph 分两个；
+`routes/translate.py` 425 行里有一个 289 行的 `api_translate`，那是下一轮的事，不在本次范围。
+
+**指纹为什么是两把（P3 才发现的）**：`ast.dump` 的输出**包含 `decorator_list`**，
+所以「函数体没动、只把 `@app.route` 换成 `@bp.route`」也会改变整节点哈希。于是
+`tools/ast_fingerprint.py` 每个函数算两个值：
+
+| 字段 | 算法 | 用途 |
+|---|---|---|
+| `sha256` | 整节点 dump（含装饰器） | 记录全貌；装饰器变了就在这里体现 |
+| `body_sha256` | 深拷贝后把 `decorator_list` 清空再 dump | **判据落在这里**：函数逻辑是否一字未动 |
+
+判据是 `body_sha256`。装饰器/路由路径的变化降级为 `info` —— 那是路由契约
+（41 条）该管的事，两套护栏各管一件事，不重复也不互相顶掉。
 
 ## 四、四个阶段
 
@@ -160,15 +174,66 @@ PEP 562 `__getattr__`（读）+ 模块类 `__setattr__`（写），让仓库里 
 按 `/api` 第二段拆成 5 个 blueprint。handler 函数体一字不改，只加 `bp = Blueprint(...)` 与
 `@bp.route` 替换 `@app.route`。
 
-判据：
-- 路由契约 41 条零差异（endpoint 会从 `api_word_full` 变成 `word.api_word_full`，这是允许的：
-  全仓库 `url_for(` 使用 **0 处**，前端走字面量 URL；改名会以 info 打印出来）
-- AST 指纹：32 个 handler 全部哈希不变（装饰器不是函数体的一部分，改名不影响指纹）
-- 注册顺序无关：Flask 按规则权重匹配，`/api/word/<word>` 与 `/api/word/<word>/metadata` 不会因
-  注册先后而互相遮蔽
+实际结果：`web_api.py` **2277 → 971 行**，新增 `routes/` 6 个文件（`__init__` + 5 个蓝图）：
 
-风险：低-中。最大风险不是路由丢了，而是某个 handler 依赖 `web_api` 里的模块级常量（如那张中文
-映射表），搬到新模块后会 `NameError` —— 导入期即可发现。
+| 文件 | 行数 | handler | 组 |
+|---|---|---|---|
+| `routes/word.py` | 289 | 12 | 查词 / 联想 / 词源 / 词族 |
+| `routes/graph.py` | 237 | 3 | 语义图 / 共现 |
+| `routes/translate.py` | 425 | 5（含 4 个私有助手） | 翻译 / 术语库 |
+| `routes/ai_routes.py` | 227 | 5 | AI 状态 / 深度分析 |
+| `routes/app.py` | 277 | 7 | 元信息 / 数据状态 / 反馈 |
+
+判据与实际值：
+
+| 判据 | 期望 | 实际 |
+|---|---|---|
+| 路由契约（`check_route_table.py`） | 41 条零差异 | 41/41，0 差异，29 条 endpoint 改名以 `info` 打印 |
+| AST 指纹（`ast_fingerprint.py --check`） | 62 个函数体一字未动 | 62/62 body 相同；51 个搬家、28 个只改装饰器、`--allow-changed` **0 个** |
+| 指纹锚点覆盖 | 不缩水 | 62 项（`--freeze` 会从旧基线继承已搬走的锚点，否则会掉到 51） |
+| endpoint 改名是否安全 | 无 `url_for(` 依赖 | 全仓库 0 处，前端走字面量 URL |
+| 注册顺序无关 | 权重匹配 | `/api/word/<word>` 与 `/api/word/<word>/metadata` 不互相遮蔽 |
+
+**计划里有一条断言是错的，已推翻并修好工具**：原写「装饰器不是函数体的一部分，改名不影响指纹」。
+事实是 `ast.dump` **包含 `decorator_list`**，`@app.route` → `@bp.route` 会让 32 个指纹全变，
+于是只能永久挂 `--allow-changed` —— 那等于把「纯搬运」这个唯一证据自己删掉。
+修法：指纹改成两把（见 §三），`sha256` 仍含装饰器，`body_sha256` 先把 `decorator_list`
+清空再 dump。判据落在 body 上，装饰器变化降级为 `info`；那本来就是路由契约该管的事。
+
+**三个踩到的坑（都已修，且都有守卫钉住）**：
+
+1. **`import ai` 撞名**：`web_service/ai/` 是包，`routes/ai.py` 会让 codegraph 把
+   `ai_helper → ai` 的边算到路由文件上，ARCH-001 直接红。改名 `routes/ai_routes.py`，
+   原因写进文件头。
+2. **`handler_exports()` 是硬需求**：守卫里大量 `inspect.getsource(web_api.api_translate)`
+   式的断言，函数搬走后这些名字必须在 `web_api` 上仍然解析得到。注册蓝图后把 handler
+   注入 `web_api` 的模块命名空间，`check_route_table.check_handler_exports` 逐条核对
+   「名字还在、且是同一个对象」。
+3. **函数级 `global` 绕过模块 `__setattr__`**：`main()` 里的 `global WARM_TRANSLATE;
+   WARM_TRANSLATE = v` 会**直接写模块 `__dict__`**，绕过转发逻辑，写进一个没人读的
+   本地副本 —— `--warm-translate off` 会静默失效，而冒烟看不见（默认就是 `on`）。
+   改为唯一存放在 `warmup.py`，`main()` 写 `warmup.WARM_TRANSLATE`，`web_api` 只转发。
+   新增 SO-09（静态查 `global` 声明）/ SO-10（写入落到宿主模块、读得回来），
+   `--boot` 改两趟跑，专门打这条。
+
+**守卫的靶点跟着函数走（P2 规矩的延续）**：`web_api.py` 不再是所有实现的宿主，
+凡是「读源码文本再断言」的守卫都要按**函数**或**路径**定位，不能钉死文件名：
+
+| 守卫 | 改法 |
+|---|---|
+| `check_defense.py` / `check_watermark.py` | 新增 `backend_src()`（`web_api.py` + `routes/*.py`），"后端有这条路由"类断言整体扫 |
+| `check_warmup.py` | §8 改读三个宿主（`warmup.py` / `ai_status.py` / `routes/ai_routes.py`），新增 §8.14–§8.17 断言「第二份定义不存在」「别名是同一对象」 |
+| `check_datacheck.py` §7 | 按**函数名** `find_handler('api_data_status')` 定位宿主，找不到或多处定义都判红 |
+| `check_prefix_search.py` §1.10 | 按**路径字面量** `route_handlers('/api/search')` 定位宿主，再在函数体里数调用点（只断言「HTTP 层某处调了」会假绿） |
+
+顺带修掉一条 **P3 之前就红着的**老账：`check_datacheck` §7.11 钉的是字面量
+`'db_path': DB_PATH`，而 V11.9x 把 `DB_PATH` 收进 `app_state.state` 后代码写的是
+`state.db_path`，这条一直红（`HEAD` 上就是唯一的那 1 个 FAIL）。判据改为
+「字段在、且绑的是运行时状态」，两种拼写都接受，删字段仍判红。
+
+风险：低（事后看）。真正漏判的不是路由丢失，而是**守卫靶点**——它们不在 `web_api.py`
+内部，而在 `tests/` 里按字面量找函数。留在原文件上查，结果只有两种：崩（找不到）或
+恒真（假绿），后者更危险。
 
 ### P4 启动器拆出（可选，收益最低）
 
@@ -179,9 +244,9 @@ PEP 562 `__getattr__`（读）+ 模块类 `__setattr__`（写），让仓库里 
 
 | 判据 | 能证明 | 不能证明 |
 |---|---|---|
-| 路由契约（41 条） | HTTP 契约没变：路径、方法、数量 | handler 内部行为 |
-| AST 指纹（62 个） | 函数体一字未动（P2/P3）；改了的函数**只有**那 13 个 | 改的理由对不对 |
-| 状态守卫（SO-01~08 + `--boot`） | 状态只有一份、旧写法读写都穿透、启动装配能跑 | 状态里的值对不对（那要靠真库） |
+| 路由契约（41 条） | HTTP 契约没变：路径、方法、数量、函数名；`url_for(` 无依赖 | handler 内部行为 |
+| AST 指纹（62 个 `body_sha256`） | 函数体一字未动：P3 全场 0 个 `--allow-changed`；P1/P2 改过的**只有**那 13 个 | 改的理由对不对 |
+| 状态守卫（SO-01~10 + 两趟 `--boot`） | 状态只有一份、`global` 不绕过转发、旧写法读写都穿透、启动装配能跑 | 状态里的值对不对（那要靠真库） |
 | codegraph `--check` | 图的数字与代码一致 | 图抽得对不对（只覆盖字面量 SQL，f-string 表名全漏） |
 | ARCH-001~012 | 层间依赖方向没被拆坏 | 层内职责是否合理 |
 

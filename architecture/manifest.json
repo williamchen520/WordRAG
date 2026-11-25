@@ -16,7 +16,10 @@
       "id": "service_entry",
       "paths": ["web_service/web_api.py", "web_service/launcher.py",
                "web_service/flask_app.py", "web_service/db_session.py",
-               "web_service/warmup.py", "web_service/ai_status.py"],
+               "web_service/warmup.py", "web_service/ai_status.py",
+               "web_service/routes/__init__.py", "web_service/routes/word.py",
+               "web_service/routes/graph.py", "web_service/routes/translate.py",
+               "web_service/routes/ai_routes.py", "web_service/routes/app.py"],
       "may_depend_on": ["service_domain", "query_layer", "ai", "infra"],
       "note": "唯一 HTTP 入口与启动器。请求编排可以在这里，但业务 SQL 不该在这里再长出新的一份。。P3 起这里还装着入口自用的四件东西：app 对象（flask_app —— 必须先于 handler 存在，否则循环导入）、请求期只读连接（db_session）、预热状态机（warmup）、AI 状态组装（ai_status）。它们只往下依赖，不 import 本层的任何 handler。"
     },

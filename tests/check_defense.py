@@ -41,6 +41,24 @@ SERVICE = os.path.join(ROOT, 'web_service')
 CRASHLOG = os.path.join(SERVICE, 'crashlog.py')
 LAUNCHER = os.path.join(SERVICE, 'launcher.py')
 WEB_API = os.path.join(SERVICE, 'web_api.py')
+
+def backend_src():
+    """后端全部 Python 源码（web_api.py + routes/*.py）。
+
+    P3 把 32 个 handler 拆进 `routes/` 之后，"后端有没有这个接口"的判据不能再只读
+    `web_api.py`：`"'/api/sysinfo'" in ws` 会恒为 False —— 那是崩，还算好的；
+    更糟的写法（顺手包一层 `if` 或改成查别的文件）会让它变假绿。
+    所以这里按**整个后端**取源码，正例（后端有这个路由）反例（不许出现某种写法）
+    都扫全集；"只许有一处"那种反例仍然钉在具体文件上（见各自的注释）。
+    """
+    parts = [read(WEB_API)]
+    routes_dir = os.path.join(SERVICE, 'routes')
+    if os.path.isdir(routes_dir):
+        for fn in sorted(os.listdir(routes_dir)):
+            if fn.endswith('.py'):
+                parts.append(read(os.path.join(routes_dir, fn)))
+    return ('\n'.join(parts))
+
 SYSENV = os.path.join(SERVICE, 'sysenv.py')
 CONSENT = os.path.join(SERVICE, 'consent.py')
 INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
@@ -312,7 +330,7 @@ def s3_sysenv(sections):
     ok("sysenv.windows_text()" in ls and "sysenv.total_memory_gb()" in ls,
        '§3.11 --selftest 会把系统版本与内存打出来（售后第一步）')
 
-    ws = read(WEB_API)
+    ws = backend_src()
     ok("'/api/sysinfo'" in ws, '§3.12 后端有 /api/sysinfo（前端不许自己判断内存）')
     ok("'/api/app/open-folder'" in ws, '§3.13 后端有 /api/app/open-folder（帮助页用）')
     ok("'log': paths.log_dir(" in ws and "'user': paths.user_dir(" in ws,
@@ -460,7 +478,7 @@ def s4_consent(sections):
     ok('DOC_VERSION' not in js_code,
        '§4.8 前端不写第二份版本号（否则会出现「界面 1.0、文件 1.1」）')
 
-    ws = read(WEB_API)
+    ws = backend_src()
     ok("'/api/app/firstrun'" in ws, '§4.9 后端有 GET /api/app/firstrun')
     ok("'/api/app/consent'" in ws, '§4.10 后端有 POST /api/app/consent')
     ok("if body.get('accepted') is not True:" in ws,
@@ -632,7 +650,7 @@ def s5_help(sections):
     ok('window.createHelpModule(ctx)' in app and '...helpModule,' in app,
        '§5.22 模块创建并展开进 setup 的返回值')
 
-    ws = read(WEB_API)
+    ws = backend_src()
     ok("'crash_log': crashlog.last_log_path()" in ws,
        '§5.23 /api/sysinfo 里给了 crash_log 的绝对路径（帮助页正文要用它）')
     ok("'log': paths.log_dir(create=True)" in ws,

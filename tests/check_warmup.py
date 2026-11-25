@@ -54,6 +54,8 @@ WEB_API = os.path.join(ROOT, 'web_service', 'web_api.py')
 # `if x is not None:` 一句了事，那等于把这条判据删了。
 WARM_MODULE = os.path.join(ROOT, 'web_service', 'warmup.py')
 AI_STATUS = os.path.join(ROOT, 'web_service', 'ai_status.py')
+# P3：`api_ai_status` 这个 handler 搬进了蓝图模块
+ROUTES_AI = os.path.join(ROOT, 'web_service', 'routes', 'ai_routes.py')
 AI_HELPER_PY = os.path.join(ROOT, 'web_service', 'ai_helper.py')
 
 PASS = [0]
@@ -460,9 +462,13 @@ def check_static():
                 'load_ms', 'total_ms', 'wall_ms', 'error'}
         ok(need <= keys, '§8.9 状态字段缺：%r' % sorted(need - keys))
 
-    status_fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef)
+    # P3：这个 handler 搬进了 `routes/ai_routes.py`。判据仍然是"它存在"，
+    # 只是要在**它现在住的那个文件**里找 —— 留在 web_api.py 上找必然找不到，
+    # 而"找不到"很容易被顺手改成 `if status_fn is not None:`，那等于删了这条。
+    routes_ai_tree = ast.parse(open(ROUTES_AI, encoding='utf-8').read())
+    status_fn = next((n for n in routes_ai_tree.body if isinstance(n, ast.FunctionDef)
                       and n.name == 'api_ai_status'), None)
-    ok(status_fn is not None, '§8.10 找不到 api_ai_status()')
+    ok(status_fn is not None, '§8.10 找不到 api_ai_status()（应在 routes/ai_routes.py）')
 
     # V11.78：状态体搬进了 `_ai_status_payload()`（`/api/ai/config` POST 也要用它），
     # 所以「warmup 必须在响应里」这条判据换个落点：先找 payload 函数里的返回字典，

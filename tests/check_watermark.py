@@ -40,6 +40,24 @@ WM_PY = os.path.join(SERVICE, 'watermark.py')
 INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 SPEC = os.path.join(ROOT, 'build', 'windows', 'etymology_rag.spec')
 WEB_API = os.path.join(SERVICE, 'web_api.py')
+
+def backend_src():
+    """后端全部 Python 源码（web_api.py + routes/*.py）。
+
+    P3 把 32 个 handler 拆进 `routes/` 之后，"后端有没有这个接口"的判据不能再只读
+    `web_api.py`：`"'/api/sysinfo'" in ws` 会恒为 False —— 那是崩，还算好的；
+    更糟的写法（顺手包一层 `if` 或改成查别的文件）会让它变假绿。
+    所以这里按**整个后端**取源码，正例（后端有这个路由）反例（不许出现某种写法）
+    都扫全集；"只许有一处"那种反例仍然钉在具体文件上（见各自的注释）。
+    """
+    parts = [read(WEB_API)]
+    routes_dir = os.path.join(SERVICE, 'routes')
+    if os.path.isdir(routes_dir):
+        for fn in sorted(os.listdir(routes_dir)):
+            if fn.endswith('.py'):
+                parts.append(read(os.path.join(routes_dir, fn)))
+    return ('\n'.join(parts))
+
 LAUNCHER = os.path.join(SERVICE, 'launcher.py')
 APP_DIR = os.path.join(ROOT, 'build', 'windows', '_out', 'EtymologyRAG')
 APP_EXE = os.path.join(APP_DIR, 'EtymologyRAG.exe')
@@ -181,9 +199,12 @@ def main():
        '§3.4 版本资源模板里有 Comments 字段接签名')
     ok("'wm': WATERMARK" in spec, '§3.5 _write_version_file 把签名传进模板')
 
-    api = read(WEB_API)
+    # P3：handler 搬走了，`import watermark` 现在在 routes/app.py。
+    # 判据的含义没变（**后端顶层 import 了它**，PyInstaller 才会顺着收进去），
+    # 靶文件从 web_api.py 换成整个后端。
+    api = backend_src()
     ok(re.search(r'^\s*import watermark\s*$', api, re.M) is not None,
-       '§3.6 web_api.py 顶层 import watermark（PyInstaller 才会收进去）')
+       '§3.6 后端顶层 import watermark（PyInstaller 才会顺着 routes 收进去）')
     ok("data['build'] = {'watermark': watermark.ID}" in api,
        '§3.7 /api/sysinfo 报出 build.watermark —— 只报 ID，原始暗码不上网')
 

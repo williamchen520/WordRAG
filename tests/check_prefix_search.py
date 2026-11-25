@@ -102,6 +102,48 @@ def read(rel):
         return fh.read()
 
 
+def http_layer_files():
+    """HTTP 层的全部源码文件：web_api.py + routes/*.py。
+
+    P3 之后路由函数按主题搬进 routes/，`/api/search` 的实现在 word.py 里。
+    守卫要跟着函数走，所以把「HTTP 层」当一个整体来扫，而非钉死某个文件名。
+    """
+    rels = ['web_service/web_api.py']
+    routes_dir = os.path.join(WEB, 'routes')
+    if os.path.isdir(routes_dir):
+        for name in sorted(os.listdir(routes_dir)):
+            if name.endswith('.py'):
+                rels.append('web_service/routes/' + name)
+    return [r for r in rels if os.path.isfile(os.path.join(ROOT, r))]
+
+
+def route_handlers(path_literal):
+    """→ [(相对路径, 函数名, AST 节点)]：用 `@x.route(<path_literal>)` 注册的顶层函数。
+
+    按**路径**找宿主而不是按文件名：搬家不该让守卫变红，但「注册没了」
+    或「函数体不再走唯一出口」必须变红。
+    """
+    out = []
+    for rel in http_layer_files():
+        try:
+            tree = ast.parse(read(rel))
+        except SyntaxError as exc:
+            print('  WARN 无法解析 %s：%s' % (rel, exc))
+            continue
+        for node in tree.body:
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            for dec in node.decorator_list:
+                if not isinstance(dec, ast.Call) or not dec.args:
+                    continue
+                if getattr(dec.func, 'attr', None) != 'route':
+                    continue
+                arg = dec.args[0]
+                if isinstance(arg, ast.Constant) and arg.value == path_literal:
+                    out.append((rel, node.name, node))
+    return out
+
+
 # ===========================================================================
 # §1
 # ===========================================================================
@@ -252,15 +294,32 @@ def s1_exit():
        '§1.8 模块定义 query_prefix / upper_bound / clamp_limit / normalize（%r）'
        % sorted(defs))
 
-    for rel in ('web_service/web_api.py', 'web_service/ai_helper.py'):
-        tree = ast.parse(read(rel))
-        calls = [n for n in ast.walk(tree)
-                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                 and n.func.attr == 'query_prefix'
-                 and isinstance(n.func.value, ast.Name)
-                 and n.func.value.id == 'prefix_search']
-        ok(bool(calls), '§1.10 %s 调的是 prefix_search.query_prefix（%d 处）'
-           % (rel.split('/')[-1], len(calls)))
+    # P3 把 `/api/search` 的实现搬去了 routes/word.py，所以按**路径字面量**找宿主，
+    # 不钉死文件名：钉死的话搬家后只会判红，而那不是缺陷。
+    # 只断言「HTTP 层某处调了 query_prefix」太松 —— 别的接口也调它时会假绿，
+    # 所以这里定位到**注册 /api/search 的那个函数**，在它函数体里数调用点。
+    handlers = route_handlers('/api/search')
+    qp = []
+    if len(handlers) == 1:
+        qp = [n for n in ast.walk(handlers[0][2])
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and n.func.attr == 'query_prefix'
+              and isinstance(n.func.value, ast.Name)
+              and n.func.value.id == 'prefix_search']
+    ok(len(handlers) == 1 and bool(qp),
+       '§1.10 注册 /api/search 的函数调的是 prefix_search.query_prefix（%s）'
+       % (('%s::%s —— %d 处' % (handlers[0][0].split('/')[-1],
+                                handlers[0][1], len(qp)))
+          if len(handlers) == 1 else
+          '注册点 %d 处：%r' % (len(handlers),
+                             [r.split('/')[-1] + '::' + n for r, n, _ in handlers])))
+    ai_calls = [n for n in ast.walk(ast.parse(read('web_service/ai_helper.py')))
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr == 'query_prefix'
+                and isinstance(n.func.value, ast.Name)
+                and n.func.value.id == 'prefix_search']
+    ok(bool(ai_calls),
+       '§1.11 ai_helper 调的是 prefix_search.query_prefix（%d 处）' % len(ai_calls))
 
 
 # ===========================================================================
