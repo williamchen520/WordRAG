@@ -12,10 +12,11 @@
 | 词条 | 2,380,743 行（`words`） |
 | 语义关系 | 4,940,254 条（`relations`）+ 5,156,540 条分类（`relation_categories`） |
 | 主库体积 | 4.32 GiB（`data/unified_db/vocabulary.db`） |
-| 后端 | Python 3 + Flask（37 个 `.py`（含 `ai/` 包 3 个）/ 31 个路由） |
-| 前端 | 23 个 `window.createXxxModule` 模块 + `app.js` + `api.js` / `constants.js` / `utils.js`，**无打包器** |
+| 后端 | Python 3 + Flask（54 个 `.py`（含 `ai/` 包 3 个）/ 41 个路由声明、39 条唯一路径） |
+| 前端 | 26 个 `window.createXxxModule` 模块 + `app.js` + `api.js` / `constants.js` / `utils.js`（32 个 JS 文件），**无打包器** |
 | 前端依赖 | Vue **3.5.44** / Cytoscape **3.28.1**，**本地固定副本**（`frontend/vue_latest/vendor/`）—— 断网可用 |
-| 守卫脚本 | 43 个 `tests/check_*.py` + 3 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 守卫脚本 | 57 个 `tests/check_*.py` + 12 个 `tests/check_*.js`（无头 `vm` 门）+ 8 个 `tests/test_*.py` + 1 个无头前端 harness |
+| 架构护栏 | 后端 `manifest.json` + `codegraph.json`、前端 `frontend_manifest.json` + `frontend_codegraph.json`（码图/架构 JSON 三段式，漂移即红） |
 | 交付加密 | 九个只读库可用 SQLCipher 页级加密（`build/windows/encrypt_data.py`），密钥**不在仓库** |
 
 ---
@@ -279,7 +280,7 @@ MSIX 与 Inno 的取舍只有一条：**包绑签名**——`Publisher` 与证�
 
 ```
 etymology-rag\
-├─ web_service\              Flask API（37 个 .py / 31 个路由）
+├─ web_service\              Flask API（54 个 .py / 41 个路由声明）
 │  ├─ web_api.py             主服务与全部路由
 │  ├─ launcher.py            桌面入口（打包后的 exe 就是它）
 │  ├─ _stream_shim.py        windowed 下 stdout/stderr 为 None 的兜底
@@ -292,7 +293,8 @@ etymology-rag\
 ├─ morpheme_processing\      词素切分
 ├─ rules\                    词素变体规则（只读资源）
 ├─ build\windows\            .spec / .iss / app.ico / make_msix.py + msix\（第 4、5 节用）
-├─ tests\                    44 个 check_*.py + 3 个 check_*.js + 8 个 test_*.py + 无头前端 harness
+├─ tests\                    57 个 check_*.py + 12 个 check_*.js + 8 个 test_*.py + 无头前端 harness
+├─ architecture\             manifest.json + codegraph.json（后端）/ frontend_manifest.json + frontend_codegraph.json（前端）+ architecture.png
 └─ docs\                     架构、版本历史、交接板、数据源说明
 ```
 
@@ -320,8 +322,12 @@ venv\Scripts\python.exe tests\check_version_sync.py
 :: 契约测试
 venv\Scripts\python.exe tests\test_translate_contract.py
 
-:: 无头前端回归（需要 Node 18+；23 个模块 / 31 个路由的接口面全过一遍）
+:: 无头前端回归（需要 Node 18+；26 个模块 / 41 个路由的接口面全过一遍）
 node tests\verify_frontend_headless.js
+
+:: 架构护栏（后端 + 前端码图/架构 JSON 三段式，架构漂移即红）
+venv\Scripts\python.exe tests\check_architecture.py
+venv\Scripts\python.exe tests\check_frontend_architecture.py
 ```
 
 守卫的写法有一条硬规矩：**每套守卫都要配「假绿检验」** ——
