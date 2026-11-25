@@ -23,7 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _falsify_v1126 import PY, ROOT, reverse_checks, run_checks  # noqa: E402
 
 FILES = {
-    'api': os.path.join(ROOT, 'web_service', 'web_api.py'),
+    # P2：`query_word_metadata` 已迁至 query_layer 的 query_graph.py（A/B 两个变异都打在它身上）
+    'api': os.path.join(ROOT, 'web_service', 'query_graph.py'),
     'fe': os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js'),
 }
 GUARD = os.path.join(ROOT, 'tests', 'check_word_payload.py')

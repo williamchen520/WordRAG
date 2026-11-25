@@ -34,7 +34,11 @@ from _falsify_v1126 import PY, ROOT, reverse_checks, run_checks  # noqa: E402
 
 FILES = {
     'ds': os.path.join(ROOT, 'web_service', 'degree_scale.py'),
+    # H 打在 handler 的顶层响应组装上（仍在 entry 层）；
+    # I 打在 `query_word_metadata` 的注入点（P2 起在 query_layer 的 query_graph.py）。
+    # 两个变异的靶子从此不是同一个文件 —— 混成一个 key 就会有一半改在空处。
     'api': os.path.join(ROOT, 'web_service', 'web_api.py'),
+    'graph': os.path.join(ROOT, 'web_service', 'query_graph.py'),
     'js': os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'degree-scale-module.js'),
     'guard': os.path.join(ROOT, 'tests', 'check_degree_scale.py'),
 }
@@ -136,7 +140,7 @@ FORWARD = [
     ('F 关闭时退回默认路径', 'ds', F_OLD, F_BAD, MSG_PATH),
     ('G reason 写死 db-missing', 'ds', G_OLD, G_BAD, MSG_OFF),
     ('H 顶层也注入一份', 'api', H_OLD, H_BAD, MSG_TOP),
-    ('I 注入时传 limit=5', 'api', I_OLD, I_BAD, MSG_COUNT),
+    ('I 注入时传 limit=5', 'graph', I_OLD, I_BAD, MSG_COUNT),
     ('J 「另有 N 条」算错', 'ds', J_OLD, J_BAD, MSG_MORE),
     ('K 前端加源名映射表', 'js', K_OLD, K_BAD, MSG_LEAK),
     ('L 后端少一个源名', 'ds', L_OLD, L_BAD, MSG_LABEL),

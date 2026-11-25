@@ -3,7 +3,8 @@
 > 被测对象：`web_service/web_api.py`，3302 行，HEAD `bdf77db`，测量日期 2026-11-25。
 > 本文所有数字都由 `ast` 直接统计得出，可用同样方法复算。
 >
-> **P1 已完成**（2026-11-25，见第四节）：状态收口后 3359 行，`app_state.py` 另 110 行。
+> **P1 / P2 已完成**（2026-11-25，见第四节）：状态收口后 3359 行；SQL 下沉后 **2516 行**，
+> `app_state.py` 另 110 行、`query_graph.py` 另 890 行。
 > 下面的切分是**收口前**的实测，用来定 P2/P3 要搬多少 —— 不是当前行数。
 
 ## 一、它现在装了三件不同的事
@@ -48,7 +49,8 @@
 ```
 web_service/
   app_state.py          状态唯一持有者（infra 层）：db_path()/ai_helper()/ai_config() + setter
-  query_graph.py        574 行 SQL 编排下沉（query_layer 层），签名改为显式收 db_path
+  query_graph.py        574 行 SQL 编排下沉（query_layer 层）—— **P2 实做 890 行**，
+                        因为要带上 5 个私有助手（见 P2 那节）；签名不用改，P1 已统一收 conn
   server_main.py        main() 408 行：argparse + 装配 + 运行（service_entry 层）
   routes/
     __init__.py         register(app)：按固定顺序注册全部蓝图
@@ -102,18 +104,56 @@ PEP 562 `__getattr__`（读）+ 模块类 `__setattr__`（写），让仓库里 
 兼容层是过渡物：等主库重建完、那 16 个测试能真跑，再把 47 处改成 `state.set_*()`
 并删掉 `_StateCompatModule`。**在那之前删它 = 47 处静默失效**（守卫 SO-03 就是拦这个）。
 
-### P2 SQL 下沉（纯搬运，指纹可证）
+### P2 SQL 下沉（已完成，2026-11-25）
 
-`query_word_metadata`、`query_network`、`query_full_network`、`query_relations_flat`、
-`query_relations_by_source`、`_fetch_sense_tags` 六个函数移入 `query_graph.py`。
-函数体只做一处形变：读全局 `DB_PATH` 改为读参数 `db_path`。
+**实测修正了计划里的三条假设**（都是搬的时候才暴露的，写在这里免得下次再猜）：
 
-判据：
-- AST 指纹：这 6 个函数 `--allow-changed` 放行，其余 **53 个必须哈希不变**
-- 路由契约 41 条零差异
-- ARCH-001：`service_entry → query_layer` 是已允许的边，边数应增加 1（新模块），不允许出现新层
+1. **不是 6 个函数，是 11 个 + 1 个常量**。原计划只点了 6 个，但它们各自带私有助手：
+   `query_word_metadata` → `_definition_key` / `_sort_registers` / `_merge_def_tags` /
+   `_finalize_def_tags`；`query_network` → `lemmatize` + `_NETWORK_SQL`。
+   把它们留在 `web_api.py` 只有两条路：新模块反向 `from web_api import …`（造出
+   query_layer → service_entry 的 forbidden 边），或者抄一份（DEBT-004 的形态）。
+   所以计划里「`lemmatize` / `_finalize_def_tags` 的归属看依赖，不看行数」这句在 P2 就生效了：
+   它们**唯一的调用者**搬了，它们就得跟着搬。
+2. **没有「读全局 `DB_PATH` 改为读参数 `db_path`」这一步**。P1 已经把 6 个全局收口，
+   这 11 个函数本来就收 `conn`（`web_api.get_db()` 经 `db_guard.connect_ro()` 打的只读连接），
+   一个 `state.*` 都没读。所以 P2 是**真正的零形变搬运**。
+3. **不需要 `--allow-changed`**。`tools/ast_fingerprint.py` 本来就是按函数名跨模块找，
+   搬家后哈希一致会打印 `已迁至`（这是通过，不是放行）。实际读数：
+   **62/62 哈希一致 / 11 个换了位置 / 0 个需要放行**。
 
-风险：低。10 个调用点全部在 `web_api.py` 内部，改完由导入期 `NameError` 立刻暴露。
+结果：`web_api.py` 3359 → **2516 行**，新增 `web_service/query_graph.py` **890 行**
+（层归属 `query_layer`，`may_depend_on: ["infra"]` + `edges.same_layer=allowed`）。
+
+判据（全部实测）：
+
+| 判据 | 读数 |
+|---|---|
+| AST 指纹 | 62/62 一致，11 个 `已迁至`，**0 个 allow-changed** |
+| 路由契约 | 41 条零差异（codegraph 互校一致） |
+| codegraph | 42 模块 / 105 边 → **43 模块 / 108 边**（+1 模块、+3 边：opendb / relation_label 之外的层内依赖） |
+| ARCH-001~012 | block 0 违规；warn 9 处（全是前端 fetch，P0 就有的旧账） |
+| 夹具冒烟 | 28 条用例 / 49 项非空覆盖，**与基线逐字节相同**（这才是"行为没变"的证据） |
+| 状态守卫 | `--boot` 通过，兼容层读写仍穿透 |
+
+**真正的成本不在搬，在"隐形耦合"**。`Query` 函数被 8 个守卫按**源码文本**钉着：
+
+| 位置 | 钉的是什么 | 处理 |
+|---|---|---|
+| `check_network` §1 | `query_network` 体内不许自带 SQL | 改读 `query_graph.py` |
+| `check_relation_label` §4.2/4.3 | 两条关系路径都过 `display_label` | 改读 `query_graph.py`，顺带把 `src[i:i+3000]` 的**拍脑袋切片**换成按 `def` 边界切 |
+| `check_origin_line` §6.6 | `build_origin` 只许一处 | 两个文件都数：`query_graph` 必须 1、`web_api` 必须 0 |
+| `check_degree_scale` §6 | 注入层级 / 不许顶层注入 | 正例读 `query_graph`，反例两个文件都看 |
+| `check_etymology_split` §5 | `metadata.merged` 层级 | 同上 |
+| `check_sense_tags` §frontend | 原始语域标签不许有第二份 | **扫描清单加上 `query_graph.py`**（少扫一个文件 = 给第二份映射表留落点） |
+| `_falsify_v1134/1135/1144/1162/1163/1171/1173/1190`、`_falsify_relation_label`、`_falsify_etymology_split` | 变异片段在**函数体里** | 10 个脚本的靶文件跟着函数走；`_falsify_v1173` 拆成两个 key（H 打 handler、I 打注入点） |
+
+判据是"零新增失败"：把 10 个脚本的 `(target, old)` 逐条按 `run_checks` 的预检口径复算
+（每条锚点在靶文件里**恰好出现一次**），当前失败集合与 `HEAD` 的失败集合**完全相同**
+（都是 V11.68/69/70 那批翻译时代的老账，与 P2 无关，见 P4 之后另开单）。
+
+风险：低（事后看）。计划写的「10 个调用点全在 `web_api.py` 内部」是对的 ——
+真正漏判的是**守卫的靶点**，它们不在 `web_api.py` 内部，而在 `tests/` 里按字面量找函数。
 
 ### P3 路由拆蓝图（纯搬运，指纹可证）
 

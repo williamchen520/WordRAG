@@ -27,7 +27,9 @@ from _falsify_v1126 import FILES, NODE, ROOT, PY, run_checks  # noqa: E402
 
 MY_FILES = dict(FILES)
 MY_FILES['pnorm'] = ROOT + '/web_service/pos_norm.py'
-MY_FILES['api'] = ROOT + '/web_service/web_api.py'
+# P2：`query_word_metadata` / `_definition_key` 已迁至 query_layer。
+# 靶文件跟着函数走 —— 留在 web_api.py 上改坏，改的是空气（预检会报"脚本过时"，但更该一开始就对）。
+MY_FILES['api'] = ROOT + '/web_service/query_graph.py'
 MY_FILES['pguard'] = ROOT + '/tests/check_polysemy_split.py'
 
 

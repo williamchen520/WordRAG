@@ -338,10 +338,18 @@ def section6():
        % (md2.get('origin'),))
 
     # 第二处调用点（/api/word/<w>/metadata）走的是同一个函数
-    src = open(os.path.join(ROOT, 'web_service', 'web_api.py'), encoding='utf-8').read()
-    ok(src.count('etymology_origin.build_origin(') == 1,
-       '§6.6 build_origin 只许在 query_word_metadata 里调一次（实际 %d 处）'
-       % src.count('etymology_origin.build_origin('))
+    # ⚠️ P2 起 `query_word_metadata` 住在 `web_service/query_graph.py`；
+    #    这里必须同时盯两个文件：只查老文件会变成"永远 0 处"（假绿），
+    #    只查新文件则漏掉"哪天有人把注入点复制回 web_api"。
+    def _count(rel):
+        with open(os.path.join(ROOT, rel), encoding='utf-8') as fh:
+            return fh.read().count('etymology_origin.build_origin(')
+
+    n_graph = _count(os.path.join('web_service', 'query_graph.py'))
+    n_api = _count(os.path.join('web_service', 'web_api.py'))
+    ok(n_graph == 1 and n_api == 0,
+       '§6.6 build_origin 只许在 query_word_metadata 里调一次'
+       '（query_graph %d 处 / web_api %d 处）' % (n_graph, n_api))
 
 
 # ─────────────────────────────── §7 前端

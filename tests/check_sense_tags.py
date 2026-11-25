@@ -462,7 +462,10 @@ def sec_frontend():
                     body = f.read()
                 if "'figuratively'" in body or '"figuratively"' in body:
                     offenders.append('frontend/%s/%s' % (sub, fn))
-    for fn in ('pos_norm.py', 'web_api.py'):
+    # P2：语域收敛（`_finalize_def_tags` / `_sort_registers`）已搬到 query_graph.py，
+    # 所以"收敛表之外不许再出现原始标签"这句话必须把新文件也算进去 ——
+    # 少扫一个文件，等于给第二份映射表留了一个不会被发现的落点。
+    for fn in ('pos_norm.py', 'web_api.py', 'query_graph.py'):
         with open(os.path.join(ROOT, 'web_service', fn), encoding='utf-8') as f:
             body = f.read()
         if 'figuratively' in body and fn != 'register_taxonomy.py':

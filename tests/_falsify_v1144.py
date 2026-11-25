@@ -34,7 +34,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _falsify_v1126 import PY, ROOT, md5, run_checks  # noqa: E402
 
 MY_FILES = {
-    'api': ROOT + '/web_service/web_api.py',
+    # P2：`query_network` / `_NETWORK_SQL` 已迁至 query_layer 的 query_graph.py。
+    # 四个变异（A/B/C/D）全打在这个函数体里，靶文件必须跟着函数走。
+    'api': ROOT + '/web_service/query_graph.py',
     'guard': ROOT + '/tests/check_network.py',
 }
 

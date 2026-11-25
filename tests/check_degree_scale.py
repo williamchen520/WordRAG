@@ -37,6 +37,8 @@ import degree_scale           # noqa: E402
 
 DB = os.path.join(ROOT, 'data', 'degree_scale.db')
 WEB_API = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P2：注入点（`query_word_metadata`）已迁至 query_layer
+QUERY_GRAPH = os.path.join(ROOT, 'web_service', 'query_graph.py')
 MODULE = os.path.join(ROOT, 'web_service', 'degree_scale.py')
 FRONT = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'degree-scale-module.js')
 INDEX_HTML = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
@@ -278,11 +280,14 @@ def s5():
 # ================================================================== §6
 def s6():
     head('§6 载荷层级：必须挂在 metadata 下（写错层级不报错，只会永远取不到）')
-    src = _read(WEB_API)
+    # ⚠️ P2 起注入点在 `web_service/query_graph.py`（`query_word_metadata` 搬家了）。
+    #    下面三条判据必须读**宿主文件**，否则会变成"永远找不到"的假红；
+    #    顶层注入那条反例则要两个文件都看 —— 搬到哪儿都不能再冒出第二个位置。
+    src = _read(QUERY_GRAPH)
     check("result['degree_scale'] = _degree" in src,
-          'web_api 里没有把 degree_scale 注入 result（= metadata）的那一行')
+          'query_graph 里没有把 degree_scale 注入 result（= metadata）的那一行')
     # 顶层注入会造出第二个位置，前端读 metadata 就永远读不到
-    top = [ln for ln in src.splitlines()
+    top = [ln for ln in (_read(WEB_API) + _read(QUERY_GRAPH)).splitlines()
            if 'degree_scale' in ln and ln.strip().startswith("data['")]
     check(not top, '出现了顶层注入：%r' % (top,))
     check('degree_query.build_block(word)' in src,

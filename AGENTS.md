@@ -448,15 +448,17 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 
 ```powershell
 # 声明层（人写意图）→ 事实层（代码图）→ 门禁（一致性判定）
-python tools/build_codegraph.py --check      # 图与代码零差异；42 模块 / 105 边 / 41 路由
+python tools/build_codegraph.py --check      # 图与代码零差异；43 模块 / 108 边 / 41 路由
 python tests/check_architecture.py           # 按 manifest 复算 ARCH-001~012；warn 9 处是有意留的
 python tests/check_schema_contract.py --selftest
 #   schema 契约 = 9 库 / 33 表 / 39 方言变体；SC-05 让 **sqlite3 自己**解析 raw 再比列，
 #   不靠抽取器自证；--selftest 12/12 造违规必须变红（含"注释吞列""拼接引号""主键列序"）
 python tools/extract_schema.py --apply       # 只在**改过建库脚本**后跑；产物过期 check 会红
 python tests/check_route_table.py            # 41 条路由冻结（取自 Flask url_map，不是手抄）
-python tools/ast_fingerprint.py --check      # 62 个顶层函数的 AST 哈希；搬位置不算改逻辑
+python tools/ast_fingerprint.py --check      # 62 个顶层函数的 AST 哈希；**搬家不算改逻辑**
 #   `web_api.py::main` 按「文件::函数」冻结（它和 launcher/word_family 重名，早先被跳过 → 400 行在盲区）
+#   P2 后它会打印 `info <函数> 已迁至 web_service/query_graph.py（逻辑未变）` ——
+#   那是**通过**，不是放行：哈希一模一样，只是位置变了（`--allow-changed` 是另一件事）
 
 # 启动期状态收口守卫（P1）：6 个全局只剩一份 + 旧写法必须真穿透
 python tests/check_state_ownership.py --selftest   # 静态判据，不需要 flask；自证 18/18
@@ -474,9 +476,16 @@ python tests/run_fixture_smoke.py --data .tmp_fixture/data --freeze  # 行为**�
 #   ⚠️ 夹具是几百行，证"结构没变"不证"数字对"；数字要真库
 ```
 
-**为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（收口前 3302 行 / 收口后 3359 行、6 个可变
-全局 92 处参照）。路由契约只能证"路由还在"，AST 指纹只能证"函数体没动"。
+**为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（收口前 3302 行 → P1 后 3359 行 →
+P2 后 2516 行 + `query_graph.py` 890 行；6 个可变全局经 AST 实测是 80 处参照）。
+路由契约只能证"路由还在"，AST 指纹只能证"函数体没动"。
 只有夹具冒烟能回答"把 `DB_PATH` 收进 `app_state` 之后，`/api/word/bank` 的响应是不是还一样"。
+
+P2 之后多一条规矩：**守卫/假绿脚本里凡是按源码文本断言的，靶文件必须跟着函数走**。
+`query_word_metadata` 搬到哪，`check_origin_line` §6.6、`check_degree_scale` §6、
+`check_etymology_split` §5、`_falsify_v1134/1135/1162/1163/1171/1173/1190` 就打哪；
+留在 `web_api.py` 上查，结果只有两种：崩（`index()` 找不到）或者绿（断言恒真）——
+后者是假绿，比崩危险得多。
 
 ---
 

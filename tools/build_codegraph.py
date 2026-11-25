@@ -296,7 +296,10 @@ def build():
         'graph_version': GRAPH_VERSION,
         'generator': 'tools/build_codegraph.py',
         '_note': '机器生成的事实，不许手改。过期由 tests/check_architecture.py 的 ARCH-011 判红。'
-                 '不含时间戳与行数：否则每次改代码都会“过期”，门禁会被关掉。',
+                 '不含时间戳（时间戳会让「重新生成」变成唯一解法），但**含行号** ——'
+                 '行号是 ARCH-001 违规定位用的（`file:line`）。代价要说清楚：**任何让行号位移的'
+                 '编辑都会让图过期**（加一个空行也算），所以这条门禁的跑法是「提交前重生成 + 复核差异」，'
+                 '不是「每敲一行都要绿」。P2 实测过：删掉 3 个空行 → 6 处 line 差异 → 判红。',
         'limits': {
             'tables': '只统计字面量 SQL 里的表名；f-string 拼出来的表名、'
                       '以及经变量拼装的语句会漏。所以 tables 是下界，不是全集 —— '

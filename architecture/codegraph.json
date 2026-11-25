@@ -1,5 +1,5 @@
 {
-  "_note": "机器生成的事实，不许手改。过期由 tests/check_architecture.py 的 ARCH-011 判红。不含时间戳与行数：否则每次改代码都会“过期”，门禁会被关掉。",
+  "_note": "机器生成的事实，不许手改。过期由 tests/check_architecture.py 的 ARCH-011 判红。不含时间戳（时间戳会让「重新生成」变成唯一解法），但**含行号** ——行号是 ARCH-001 违规定位用的（`file:line`）。代价要说清楚：**任何让行号位移的编辑都会让图过期**（加一个空行也算），所以这条门禁的跑法是「提交前重生成 + 复核差异」，不是「每敲一行都要绿」。P2 实测过：删掉 3 个空行 → 6 处 line 差异 → 判红。",
   "frontend_fetch": [
     {
       "dynamic": false,
@@ -469,6 +469,34 @@
       "web_service/paths.py"
     ],
     [
+      "web_service/query_graph.py",
+      "web_service/degree_scale.py"
+    ],
+    [
+      "web_service/query_graph.py",
+      "web_service/etymology_origin.py"
+    ],
+    [
+      "web_service/query_graph.py",
+      "web_service/etymology_split.py"
+    ],
+    [
+      "web_service/query_graph.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/query_graph.py",
+      "web_service/pos_norm.py"
+    ],
+    [
+      "web_service/query_graph.py",
+      "web_service/register_taxonomy.py"
+    ],
+    [
+      "web_service/query_graph.py",
+      "web_service/relation_label.py"
+    ],
+    [
       "web_service/relation_label.py",
       "web_service/morph_shape.py"
     ],
@@ -562,14 +590,6 @@
     ],
     [
       "web_service/web_api.py",
-      "web_service/etymology_origin.py"
-    ],
-    [
-      "web_service/web_api.py",
-      "web_service/etymology_split.py"
-    ],
-    [
-      "web_service/web_api.py",
       "web_service/glossary.py"
     ],
     [
@@ -590,19 +610,11 @@
     ],
     [
       "web_service/web_api.py",
-      "web_service/pos_norm.py"
-    ],
-    [
-      "web_service/web_api.py",
       "web_service/prefix_search.py"
     ],
     [
       "web_service/web_api.py",
-      "web_service/register_taxonomy.py"
-    ],
-    [
-      "web_service/web_api.py",
-      "web_service/relation_label.py"
+      "web_service/query_graph.py"
     ],
     [
       "web_service/web_api.py",
@@ -877,6 +889,18 @@
       "imports": [],
       "layer": "query_layer"
     },
+    "web_service/query_graph.py": {
+      "imports": [
+        "web_service/degree_scale.py",
+        "web_service/etymology_origin.py",
+        "web_service/etymology_split.py",
+        "web_service/opendb.py",
+        "web_service/pos_norm.py",
+        "web_service/register_taxonomy.py",
+        "web_service/relation_label.py"
+      ],
+      "layer": "query_layer"
+    },
     "web_service/register_taxonomy.py": {
       "imports": [],
       "layer": "query_layer"
@@ -938,17 +962,13 @@
         "web_service/def_template.py",
         "web_service/degree_scale.py",
         "web_service/ecdict.py",
-        "web_service/etymology_origin.py",
-        "web_service/etymology_split.py",
         "web_service/glossary.py",
         "web_service/oewn.py",
         "web_service/opendb.py",
         "web_service/paths.py",
         "web_service/polarity.py",
-        "web_service/pos_norm.py",
         "web_service/prefix_search.py",
-        "web_service/register_taxonomy.py",
-        "web_service/relation_label.py",
+        "web_service/query_graph.py",
         "web_service/sysenv.py",
         "web_service/tm_store.py",
         "web_service/translate_ledger.py",
@@ -1145,7 +1165,7 @@
       "file": "web_service/web_api.py",
       "handler": "index",
       "layer": "service_entry",
-      "line": 431,
+      "line": 419,
       "methods": [
         "GET"
       ],
@@ -1155,7 +1175,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_ai_config_get",
       "layer": "service_entry",
-      "line": 2654,
+      "line": 1809,
       "methods": [
         "GET"
       ],
@@ -1165,7 +1185,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_ai_config_post",
       "layer": "service_entry",
-      "line": 2665,
+      "line": 1820,
       "methods": [
         "POST"
       ],
@@ -1175,7 +1195,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_ai_status",
       "layer": "service_entry",
-      "line": 2471,
+      "line": 1626,
       "methods": [
         "GET"
       ],
@@ -1185,7 +1205,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_analyze_morphology",
       "layer": "service_entry",
-      "line": 2212,
+      "line": 1367,
       "methods": [
         "POST"
       ],
@@ -1195,7 +1215,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_app_consent",
       "layer": "service_entry",
-      "line": 2604,
+      "line": 1759,
       "methods": [
         "POST"
       ],
@@ -1205,7 +1225,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_app_firstrun",
       "layer": "service_entry",
-      "line": 2599,
+      "line": 1754,
       "methods": [
         "GET"
       ],
@@ -1215,7 +1235,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_open_folder",
       "layer": "service_entry",
-      "line": 2554,
+      "line": 1709,
       "methods": [
         "POST"
       ],
@@ -1225,7 +1245,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_ask",
       "layer": "service_entry",
-      "line": 2175,
+      "line": 1330,
       "methods": [
         "POST"
       ],
@@ -1235,7 +1255,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_data_status",
       "layer": "service_entry",
-      "line": 2514,
+      "line": 1669,
       "methods": [
         "GET"
       ],
@@ -1245,7 +1265,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_degree_scale_status",
       "layer": "service_entry",
-      "line": 686,
+      "line": 674,
       "methods": [
         "GET"
       ],
@@ -1255,7 +1275,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_submit_feedback",
       "layer": "service_entry",
-      "line": 2790,
+      "line": 1945,
       "methods": [
         "POST"
       ],
@@ -1265,7 +1285,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_get_feedback",
       "layer": "service_entry",
-      "line": 2835,
+      "line": 1990,
       "methods": [
         "GET"
       ],
@@ -1275,7 +1295,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_calculate_layout",
       "layer": "service_entry",
-      "line": 1998,
+      "line": 1153,
       "methods": [
         "POST"
       ],
@@ -1285,7 +1305,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_pron_us_status",
       "layer": "service_entry",
-      "line": 680,
+      "line": 668,
       "methods": [
         "GET"
       ],
@@ -1295,7 +1315,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_search",
       "layer": "service_entry",
-      "line": 441,
+      "line": 429,
       "methods": [
         "GET"
       ],
@@ -1305,7 +1325,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_stats",
       "layer": "service_entry",
-      "line": 2761,
+      "line": 1916,
       "methods": [
         "GET"
       ],
@@ -1315,7 +1335,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_sysinfo",
       "layer": "service_entry",
-      "line": 2486,
+      "line": 1641,
       "methods": [
         "GET"
       ],
@@ -1325,7 +1345,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate",
       "layer": "service_entry",
-      "line": 801,
+      "line": 789,
       "methods": [
         "POST"
       ],
@@ -1335,7 +1355,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_memory",
       "layer": "service_entry",
-      "line": 1132,
+      "line": 1120,
       "methods": [
         "GET"
       ],
@@ -1345,7 +1365,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_stats",
       "layer": "service_entry",
-      "line": 1093,
+      "line": 1081,
       "methods": [
         "GET"
       ],
@@ -1445,7 +1465,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_full",
       "layer": "service_entry",
-      "line": 471,
+      "line": 459,
       "methods": [
         "GET"
       ],
@@ -1455,7 +1475,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_collocations",
       "layer": "service_entry",
-      "line": 512,
+      "line": 500,
       "methods": [
         "GET"
       ],
@@ -1465,7 +1485,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_cooccurrence",
       "layer": "service_entry",
-      "line": 556,
+      "line": 544,
       "methods": [
         "GET"
       ],
@@ -1475,7 +1495,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_full_network",
       "layer": "service_entry",
-      "line": 710,
+      "line": 698,
       "methods": [
         "GET"
       ],
@@ -1485,7 +1505,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_metadata",
       "layer": "service_entry",
-      "line": 492,
+      "line": 480,
       "methods": [
         "GET"
       ],
@@ -1495,7 +1515,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_network",
       "layer": "service_entry",
-      "line": 696,
+      "line": 684,
       "methods": [
         "GET"
       ],
@@ -1505,7 +1525,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_pron_us",
       "layer": "service_entry",
-      "line": 648,
+      "line": 636,
       "methods": [
         "GET"
       ],
@@ -1515,7 +1535,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_reference",
       "layer": "service_entry",
-      "line": 588,
+      "line": 576,
       "methods": [
         "GET"
       ],
@@ -1525,7 +1545,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_relations",
       "layer": "service_entry",
-      "line": 502,
+      "line": 490,
       "methods": [
         "GET"
       ],
@@ -1535,7 +1555,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_word_wordnet",
       "layer": "service_entry",
-      "line": 611,
+      "line": 599,
       "methods": [
         "GET"
       ],
@@ -1545,7 +1565,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_wordnet_status",
       "layer": "service_entry",
-      "line": 642,
+      "line": 630,
       "methods": [
         "GET"
       ],
@@ -1560,8 +1580,8 @@
   "stats": {
     "frontend_fetch_calls": 23,
     "frontend_modules": 24,
-    "import_edges": 105,
-    "py_modules": 42,
+    "import_edges": 108,
+    "py_modules": 43,
     "route_declarations": 41,
     "tables_touched": 28,
     "unique_route_paths": 39
@@ -1656,6 +1676,15 @@
       ],
       "writes": []
     },
+    "web_service/query_graph.py": {
+      "reads": [
+        "relation_categories",
+        "relations",
+        "word_sense_tags",
+        "words"
+      ],
+      "writes": []
+    },
     "web_service/us_pron.py": {
       "reads": [
         "meta",
@@ -1676,15 +1705,6 @@
         "vocab_users",
         "vocab_words"
       ]
-    },
-    "web_service/web_api.py": {
-      "reads": [
-        "relation_categories",
-        "relations",
-        "word_sense_tags",
-        "words"
-      ],
-      "writes": []
     },
     "web_service/word_family.py": {
       "reads": [

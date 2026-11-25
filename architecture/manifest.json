@@ -31,11 +31,12 @@
         "web_service/def_template.py", "web_service/degree_scale.py", "web_service/ecdict.py",
         "web_service/etymology_origin.py", "web_service/etymology_split.py", "web_service/glossary.py",
         "web_service/oewn.py", "web_service/polarity.py", "web_service/pos_norm.py",
-        "web_service/prefix_search.py", "web_service/register_taxonomy.py", "web_service/relation_label.py",
+        "web_service/prefix_search.py", "web_service/query_graph.py",
+        "web_service/register_taxonomy.py", "web_service/relation_label.py",
         "web_service/us_pron.py", "web_service/zipf.py"
       ],
       "may_depend_on": ["infra"],
-      "note": "只读查询层。各自只认自己的小库，运行期不许写任何库。"
+      "note": "只读查询层。各自只认自己的小库，运行期不许写任何库。query_graph.py 是这一层里唯一的**编排者**（P2 从 web_api.py 整块搬来的词条载荷 / 关系 / 网络，含各自的私有助手）：它不碰新库，只把 opendb 给的只读连接和这一层的判据（pos_norm / register_taxonomy / relation_label / etymology_origin / etymology_split / degree_scale）编起来。放在这一层而不是 entry 层，是因为「entry 只做参数校验与转出、业务 SQL 不下沉到 entry」这条意图；同一层内互依由 edges.same_layer=allowed 放行。"
     },
     {
       "id": "ai",
@@ -185,7 +186,7 @@
     },
     {
       "id": "ARCH-011", "kind": "graph_freshness", "severity": "block", "status": "active",
-      "params": {"regenerate": "python tools/build_codegraph.py", "require": "zero_diff", "compare": "结构字段零差异。图内不含时间戳与行数，所以改代码不会误报；误报一次，这个门禁三天内就会被关掉。"},
+      "params": {"regenerate": "python tools/build_codegraph.py", "require": "zero_diff", "compare": "结构字段零差异（模块 / 边 / 路由 / 唯一路径 / 前端加载序）。图内**没有时间戳**，但有**行号**：行号是 ARCH-001 违规定位用的，代价是任何让行号位移的编辑（连删一个空行）都会让图过期。所以正确跑法是「提交前重生成 + 复核差异」，而不是指望每敲一行都绿 —— P2 实测：删 3 个空行 → 6 处 line 差异。"},
       "checked_by": "tests/check_architecture.py",
       "fix": {"action": "regenerate_codegraph", "hint": "图过期即视为红：重新生成并复核差异，不要手改 codegraph.json。"}
     },

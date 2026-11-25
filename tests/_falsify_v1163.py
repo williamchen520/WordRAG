@@ -32,7 +32,8 @@ NODE = os.environ.get('NODE_BIN') or 'node'
 
 FILES = {
     'fe': os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js'),
-    'api': os.path.join(ROOT, 'web_service', 'web_api.py'),
+    # P2：`query_word_metadata` 已迁至 query_layer 的 query_graph.py
+    'api': os.path.join(ROOT, 'web_service', 'query_graph.py'),
     'hl': os.path.join(ROOT, 'tests', 'verify_frontend_headless.js'),
 }
 PAYLOAD_GUARD = os.path.join(ROOT, 'tests', 'check_word_payload.py')

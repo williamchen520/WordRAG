@@ -33,7 +33,9 @@ except Exception:                                   # noqa: BLE001
     pass
 
 GUARD = os.path.join(ROOT, 'tests', 'check_word_payload.py')
-WEBAPI = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P2：`query_word_metadata` 已迁至 query_layer，靶文件跟着函数走。
+# 留在 web_api.py 上，下面四个变异全都"改在空处"（replace 找不到锚点 → 变异静默没生效）。
+WEBAPI = os.path.join(ROOT, 'web_service', 'query_graph.py')
 
 _BACKUP = {}
 HITS = []
@@ -99,7 +101,7 @@ def mut_b():
 def mut_c():
     """条目串源：键是 A、条目里的 source 写成 B。
 
-    ⚠️ 锚点必须带换行：`web_api.py` 是 CRLF，而 `'source': source,` 单行有**两处**
+    ⚠️ 锚点必须带换行：靶文件是 CRLF，而 `'source': source,` 单行有**两处**
     （metadata 与 entry 各一个）—— 只按单行改会改到 entry，也测不出串源。
     """
     replace_text(WEBAPI,

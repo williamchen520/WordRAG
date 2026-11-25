@@ -33,7 +33,8 @@ except Exception:                                   # noqa: BLE001
 
 GUARD = os.path.join(ROOT, 'tests', 'check_etymology_split.py')
 SPLIT = os.path.join(ROOT, 'web_service', 'etymology_split.py')
-API = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P2：注入点（`query_word_metadata`）已迁至 query_layer 的 query_graph.py
+API = os.path.join(ROOT, 'web_service', 'query_graph.py')
 APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 MOD_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'etymology-tree-module.js')
 

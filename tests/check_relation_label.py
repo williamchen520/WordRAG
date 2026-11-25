@@ -139,14 +139,30 @@ def s3_dedupe():
 
 
 # ============================================================ §4 接线
+def segment(src, name):
+    """按**函数边界**切片（`def name(` 到下一个顶层 `def`），不用字符数猜长度。
+
+    第一版 `src[i_by:i_by + 3000]` 是拍脑袋的长度：查询函数一搬家/一改行数，
+    它就会悄悄把后面的函数一起算进来（断言仍绿，但测的已经不是那个函数了 ——
+    假绿的标准形态）。既然要改文件路径，顺手把这个隐患也钉死。
+    """
+    # 仓库 `core.autocrlf=true`：`read()` 用 newline='' 读，文本里是 CRLF。
+    # 不归一就永远找不到 `\ndef `，切片会一路切到文件末尾（断言仍可能绿）。
+    src = src.replace('\r\n', '\n')
+    i = src.index('def %s(' % name)
+    j = src.find('\ndef ', i + 1)
+    return src[i:] if j < 0 else src[i:j]
+
+
 def s4_wiring():
     print('=== §4 接线：两条接口路径都得过清洗 ===')
-    src = read('web_service/web_api.py')
-    ok('import relation_label' in src, '§4.1 web_api 里 import 了 relation_label')
-    i_flat = src.index('def query_relations_flat')
-    i_by = src.index('def query_relations_by_source')
-    seg_flat = src[i_flat:i_by]
-    seg_by = src[i_by:i_by + 3000]
+    # ⚠️ P2 起这两个函数住在 `web_service/query_graph.py`（query_layer），
+    #    `web_api.py` 只把它们 import 回来。断言必须跟着**真正的宿主**走：
+    #    留在 web_api.py 上查，就会在搬家后变成"永远查不到"的假绿。
+    src = read('web_service/query_graph.py')
+    ok('relation_label' in _imports(src), '§4.1 query_graph 里 import 了 relation_label')
+    seg_flat = segment(src, 'query_relations_flat')
+    seg_by = segment(src, 'query_relations_by_source')
     ok('relation_label.display_label' in seg_flat,
        '§4.2 `query_relations_flat` 调了 display_label')
     ok('relation_label.display_label' in seg_by,

@@ -41,7 +41,10 @@ sys.path.insert(0, os.path.join(ROOT, 'web_service'))
 import web_api  # noqa: E402
 
 MAIN_DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
-WEB_API = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P2：`query_network` / `_NETWORK_SQL` 已搬到 query_layer 的 query_graph.py。
+# 源码断言必须读**宿主文件**：留在 web_api.py 上 `src.index('def query_network(')`
+# 会直接 ValueError（好在它是崩，不是假绿；但守卫不该因为搬家就崩）。
+QUERY_GRAPH = os.path.join(ROOT, 'web_service', 'query_graph.py')
 ZIPF_DB = os.path.join(ROOT, 'data', 'wordfreq.db')
 
 MAX_NODES = 50          # query_network 的默认 max_nodes
@@ -93,7 +96,7 @@ def main():
           % sqlite3.sqlite_version)
     print('   SQLite %s（≥ 3.25，窗口函数可用）' % sqlite3.sqlite_version)
 
-    src = open(WEB_API, encoding='utf-8').read()
+    src = open(QUERY_GRAPH, encoding='utf-8', newline='').read().replace('\r\n', '\n')
     # ⚠️ 第一版钉成「全文只许出现 1 次 `FROM relations WHERE word = ?`」，
     #    实测 4 次 —— 但另外 3 次**不是同类缺陷**，是三种不同的取数方式：
     #      · `query_relations_flat`：全取（它要把所有关系按类型分组展示，全取是设计）；

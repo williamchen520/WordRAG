@@ -26,7 +26,9 @@ from _falsify_v1126 import FILES, NODE, ROOT, PY, run_checks  # noqa: E402
 
 MY_FILES = dict(FILES)
 MY_FILES['tax'] = ROOT + '/web_service/register_taxonomy.py'
-MY_FILES['api'] = ROOT + '/web_service/web_api.py'
+# P2：`_fetch_sense_tags` / `_merge_def_tags` / `_finalize_def_tags` 已迁至 query_layer。
+# 靶文件跟着函数走，否则改坏的是空处（预检会报"脚本过时"，但靶子一开始就该对）。
+MY_FILES['api'] = ROOT + '/web_service/query_graph.py'
 MY_FILES['tagsmod'] = ROOT + '/frontend/vue_latest/js/sense-tag-module.js'
 MY_FILES['guard'] = ROOT + '/tests/check_sense_tags.py'
 

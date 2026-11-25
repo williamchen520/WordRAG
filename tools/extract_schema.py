@@ -75,8 +75,9 @@ SOURCE_GLOB = os.path.join(ROOT, 'data_processing', 'build_*.py')
 
 # 建表脚本不止 build_*。**表集合必须覆盖"真实库里有的表"，不是"叫 build 的脚本建的表"**：
 #   · backfill_sense_tags.py 给主库补 `word_sense_tags`（义项级语域/主题标签），
-#     它是 `web_api._fetch_sense_tags` 唯一读的表 —— 漏了它，按契约重建出来的主库
-#     会让 tag_stats.available 永远 false，而那是「静默降级」不是报错。
+#     它是 `query_graph._fetch_sense_tags` 唯一读的表（P2 起该函数住在 query_graph.py）——
+#     漏了它，按契约重建出来的主库会让 tag_stats.available 永远 false，
+#     而那是「静默降级」不是报错。
 EXTRA_SOURCES = [os.path.join(ROOT, 'data_processing', 'backfill_*.py')]
 
 # 文件名 → 库名。只在**推不出来**的时候用（推得出来的不许写进这张表，那会变成第二处真相）。

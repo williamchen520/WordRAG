@@ -49,6 +49,8 @@ MODULE_JS = os.path.join(FRONT, 'js', 'etymology-tree-module.js')
 APP_JS = os.path.join(FRONT, 'js', 'app.js')
 INDEX_HTML = os.path.join(FRONT, 'index.html')
 BACKEND = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P2：注入点（`query_word_metadata`）已迁至 query_layer
+QUERY_GRAPH = os.path.join(ROOT, 'web_service', 'query_graph.py')
 
 # 构建时全量实测（2026-10-22，主库；来源 tests/measure_etymology_tree.py）。
 # **改这些数就是要改这条守卫** —— 它们不是阈值，是「数据源本身有多少」的实测值。
@@ -309,12 +311,15 @@ def s4():
 def s5():
     TAG[0] = '§5'
     sec('§5 载荷层级：`metadata.merged` 写错不报错，只会永远取不到')
-    mod = read(BACKEND)
+    # ⚠️ P2 起注入点在 `web_service/query_graph.py`（`query_word_metadata` 搬家了）。
+    #    正例读宿主文件；**反例（顶层注入）两个文件都要看** —— 搬家不等于可以多写一处。
+    mod = read(QUERY_GRAPH)
     ok("result['merged']['etymology_tree']" in mod,
        '后端没往 result[merged][etymology_tree] 写（写错层级不报错）')
     ok("result['merged']['etymology_prose']" in mod,
        '后端没往 result[merged][etymology_prose] 写')
-    ok(not re.search(r"result\['etymology_tree'\]", mod),
+    both = read(BACKEND) + mod
+    ok(not re.search(r"result\['etymology_tree'\]", both),
        '字段被写到了 result 顶层 —— 前端读的是 metadata.merged，取不到')
 
     # ⚠️ 必须**剥掉注释**再查：模块头注释里正写着「层级是 metadata.merged」，

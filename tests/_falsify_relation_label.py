@@ -29,7 +29,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
 LIB = os.path.join(ROOT, 'web_service', 'relation_label.py')
-API = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P2：`query_relations_flat` / `query_relations_by_source` 已迁至 query_layer 的
+# query_graph.py。D6/D9 打的是这两条接线，靶文件必须跟着函数走。
+API = os.path.join(ROOT, 'web_service', 'query_graph.py')
 GUARD = os.path.join(ROOT, 'tests', 'check_relation_label.py')
 
 

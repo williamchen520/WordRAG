@@ -40,7 +40,9 @@ from _falsify_v1126 import PY, ROOT, reverse_checks, run_checks  # noqa: E402
 
 FILES = {
     'eo': os.path.join(ROOT, 'web_service', 'etymology_origin.py'),
-    'api': os.path.join(ROOT, 'web_service', 'web_api.py'),
+    # P2：M/N 两个变异打在 `query_word_metadata` 的 origin 注入上，那个函数已迁至
+    # query_layer 的 query_graph.py。靶文件跟着函数走。
+    'api': os.path.join(ROOT, 'web_service', 'query_graph.py'),
     'mod': os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'origin-module.js'),
     'app': os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js'),
     'html': os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html'),
