@@ -162,9 +162,10 @@ def data_candidates():
     """→ 候选词库目录列表（先去重、保持优先级）。"""
     cands = [os.path.join(paths.app_dir(), DATA_SUBDIR),
              os.path.join(paths.user_dir(), DATA_SUBDIR)]
-    local = os.environ.get('LOCALAPPDATA')
-    if local:
-        legacy = os.path.join(local, 'Programs', paths.APP_DIR_NAME, DATA_SUBDIR)
+    # 平台分支只在 paths.py（ARCH-005）：这里不再自己读 LOCALAPPDATA。
+    legacy_root = paths.legacy_programs_dir()
+    if legacy_root:
+        legacy = os.path.join(legacy_root, DATA_SUBDIR)
         if all(os.path.normcase(legacy) != os.path.normcase(c) for c in cands):
             cands.append(legacy)
     return cands

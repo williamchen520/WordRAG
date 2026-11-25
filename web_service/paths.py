@@ -159,6 +159,23 @@ def _platform_user_dir():
     return os.path.join(os.path.expanduser('~'), '.local', 'share', 'etymology-rag')
 
 
+def legacy_programs_dir():
+    """历史装法的程序根：`%LOCALAPPDATA%\\Programs\\<APP_DIR_NAME>`。
+
+    MSIX 旧装法把程序放在只读的 `WindowsApps` 里，词库只能落在用户目录；
+    老用户可能已经把它放在这里，需要探测一下。
+
+    **放进 paths.py 的理由**：ARCH-005 规定「平台分支只在 paths.py」。
+    launcher.py 原先自己读 `os.environ['LOCALAPPDATA']` 拼这段路径，
+    等于在唯一出口旁边开了第二个入口。本函数把那次读取收回来。
+    环境变量缺失时返回 None（调用方跳过该候选），与原先的 `if local:` 等价。
+    """
+    local = os.environ.get('LOCALAPPDATA')
+    if not local:
+        return None
+    return os.path.join(local, 'Programs', APP_DIR_NAME)
+
+
 def user_dir(create=False):
     """用户可写目录（配置 / 单词本 / 翻译记忆 / 日志的共同父目录）。
 
