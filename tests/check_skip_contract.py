@@ -28,6 +28,11 @@ V11.128 那 7 个 JS 守卫死了整整一版没人知道，就是同一个模�
      `return 1` 早退、失败清单一句话都没打印 —— 红了但没理由，看日志的人只能猜。
   S3 不许自相矛盾：以 `SKIP` 为条件的 `if` 里不许 `return 0` / 裸 `return`。
   S4 自测：拿四段合成源码喂**真的那个** `judge()`，判错就红。
+  S5 入口必须把 `main()` 的返回值交出去（`sys.exit(main())` / `raise SystemExit(main())`）。
+     裸 `main()` 时，`return 2` 只是函数返回了一下 —— 进程照样 rc=0。
+     V11.132 之前 `check_degree_scale` / `check_etymology_split` / `check_question_type`
+     就是这么写的：**S1 检查得再严也白搭**，退出码根本出不去。
+     这条是给 S1~S3 兜底的 —— 声明和退出码之间还隔着一个入口。
 
 用法：python tests/check_skip_contract.py     （仓库根目录）
 退出码 0 = 合格；1 = 有守卫不合格。
@@ -163,6 +168,54 @@ def judge(src):
     return problems, info
 
 
+def judge_entry(src):
+    """入口有没有把 `main()` 的返回值交出去。返回 (结论, 说明)。
+
+    结论三种：
+      'NA'   没有 `if __name__ == '__main__':` 块（模块级 `sys.exit(...)` 的写法）——
+             不是这套判据的事，跳过；
+      'OK'   块里出现了 `sys.exit(...)` / `raise SystemExit(...)`；
+      'BARE' 块里调了 `main()` 却没交给退出码 —— `return 2` 出不去。
+
+    为什么单独一条：S1 只保证「有声明就有 rc=2 出口」，可那个 `return 2`
+    要是落在裸 `main()` 里，进程的退出码永远是 0。声明、出口、入口少一环都白搭。
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as e:
+        return 'NA', '源码读不成 AST：%r' % (e,)
+    blk = None
+    for n in tree.body:
+        if isinstance(n, ast.If):
+            t = n.test
+            if (isinstance(t, ast.Compare) and isinstance(t.left, ast.Name)
+                    and t.left.id == '__name__'):
+                blk = n
+    if blk is None:
+        return 'NA', '没有 __main__ 块'
+    calls_main = False
+    hands_over = False
+    # `sys.exit(...)` 在 AST 里是 Call(func=Attribute(Name('sys'), 'exit'))，
+    # `raise SystemExit(...)` 是 Raise + Call(Name('SystemExit')) —— 两种都要认。
+    for x in ast.walk(blk):
+        if isinstance(x, ast.Call):
+            f = x.func
+            if isinstance(f, ast.Name) and f.id == 'main':
+                calls_main = True
+            elif isinstance(f, ast.Name) and f.id in ('exit', 'SystemExit'):
+                hands_over = True
+            elif isinstance(f, ast.Attribute) and f.attr == 'exit':
+                hands_over = True
+        if isinstance(x, ast.Raise):
+            for y in ast.walk(x):
+                if isinstance(y, ast.Name) and y.id == 'SystemExit':
+                    hands_over = True
+    if hands_over:
+        return 'OK', 'sys.exit 接住了 main()' if calls_main else ''
+    return 'BARE', ('第 %d 行的 __main__ 块调了 main() 却没交给 sys.exit() —— '
+                    '`return 2` / `return 1` 都出不去，进程永远 rc=0' % blk.lineno)
+
+
 def main():
     print('守卫 SKIP 契约（V11.131）—— 声明跑不了，就必须 rc=2，且不许 return 0')
     print('=' * 72)
@@ -170,11 +223,20 @@ def main():
     files = sorted(os.path.join(TESTS, f) for f in os.listdir(TESTS)
                    if f.startswith('check_') and f.endswith('.py'))
     decl = 0
+    handed = 0
+    bare = 0
     for path in files:
         name = os.path.basename(path)
         if name == os.path.basename(__file__):
             continue          # 不审自己：下面有专门的自测
         src = read(path)
+        # S5 入口：`return 2` 只有被 sys.exit 接住才是退出码
+        verdict, why = judge_entry(src)
+        if verdict == 'OK':
+            handed += 1
+        elif verdict == 'BARE':
+            bare += 1
+            check(False, '%s：%s' % (name, why))
         problems, info = judge(src)
         if info.get('declares'):
             decl += 1
@@ -189,9 +251,12 @@ def main():
             check(True, '%s：%d 处 rc=2，没有 return 0 的矛盾' % (name, len(info['rc2_at'])))
 
     print('\n' + '=' * 72)
-    check(decl >= 4, '只有 %d 个守卫带 SKIP 声明（V11.131 时是 4 个：'
-                     'check_ecdict / check_warmup / check_translate_ledger / '
-                     'check_db_switch）—— 少到 4 以下说明有人把声明删了' % decl)
+    check(decl >= 26, '只有 %d 个守卫带 SKIP 声明（V11.132 时是 26 个）'
+                      '—— 少到这个数以下说明有人把声明删了' % decl)
+    # 这条钉防的是「judge_entry 永远返回 NA」：判据坏了要给 0 个 OK，而不是全绿
+    check(handed >= 65, '只有 %d 个守卫的入口交出了退出码（V11.132 时是 65 个：'
+                        '其余 2 个没有 __main__ 块，走模块级 sys.exit）' % handed)
+    check(bare == 0, '有 %d 个守卫的入口是裸 main()（`return N` 出不去）' % bare)
 
     # ---- 自测：四段合成源码喂真的那个 judge() ----
     print('\n自测（合成源码 → 真 judge）')
@@ -229,6 +294,24 @@ def main():
               '自测「%s」：判出 %d 个问题（期望 %d）%s'
               % (label, len(problems), want,
                  ('：' + problems[0][:60]) if problems else ''))
+
+    # ---- S5 自测：入口必须交出退出码（裸 main() 会让上面所有判据一起失效）----
+    print('\n自测 S5（合成入口 → 真 judge_entry）')
+    S5 = [
+        ('sys.exit(main())', 'if __name__ == "__main__":\n    sys.exit(main())\n', 'OK'),
+        ('raise SystemExit(main())',
+         'if __name__ == "__main__":\n    raise SystemExit(main())\n', 'OK'),
+        ('三元里也是 sys.exit', 'import sys\n'
+                               'if __name__ == "__main__":\n'
+                               "    sys.exit(selftest() if '--x' in sys.argv else main())\n",
+         'OK'),
+        ('裸 main()', 'if __name__ == "__main__":\n    main()\n', 'BARE'),
+        ('没有 __main__ 块', 'sys.exit(0 if not FAIL else 1)\n', 'NA'),
+    ]
+    for label, src, want in S5:
+        got, why = judge_entry(src)
+        check(got == want, '自测 S5「%s」：判成 %s（期望 %s）%s'
+                           % (label, got, want, ('：' + why) if why else ''))
 
     print('\n' + '=' * 72)
     if FAIL:

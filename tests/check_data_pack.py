@@ -44,6 +44,7 @@ USER_DBS = ('vocab_user.db', 'translation_tm.db')
 
 PASS = 0
 FAIL = 0
+SKIP = []          # 判不了的项：本机缺前置数据 —— 既不是通过，也不是失败
 
 
 def ok(cond, msg):
@@ -58,6 +59,12 @@ def ok(cond, msg):
 
 
 def skip(msg):
+    """本机缺前置数据时记一笔。
+
+    以前这里只 `print`：把「跳过了」说出来了，退出码却还是 **0** ——
+    汇总表上它就是一条 PASS。判不了 ≠ 通过，也 ≠ 失败（V11.132）。
+    """
+    SKIP.append(msg)
     print('  SKIP %s' % msg)
 
 
@@ -142,10 +149,18 @@ def s1_whitelist():
                 rel = name if base == DATA else 'unified_db/' + name
                 present.append(rel)
     expected = set(wl) | set(USER_DBS)
-    ok(set(present) == expected,
-       '§1.8 data/ 里的 .db == 白名单 + 2 个用户库（多出 %s / 缺少 %s）'
-       % (sorted(set(present) - expected) or '无',
-          sorted(expected - set(present)) or '无'))
+    # 「data/ 里真实有什么」的前提是那些文件真的在。本机没有主库时这 9 个库一个都没有，
+    # 于是 §1.8 / §1.10 必然红 —— 红的是**环境**，不是打包清单。判不了就记 SKIP。
+    miss = [r for r in sorted(expected)
+            if not os.path.isfile(os.path.join(DATA, r.replace('/', os.sep)))]
+    if miss:
+        skip('§1.8 data/ 里的 .db == 白名单 + 2 个用户库：本机缺 %d 个（%s%s）—— 判不了'
+             % (len(miss), ', '.join(miss[:4]), ' 等' if len(miss) > 4 else ''))
+    else:
+        ok(set(present) == expected,
+           '§1.8 data/ 里的 .db == 白名单 + 2 个用户库（多出 %s / 缺少 %s）'
+           % (sorted(set(present) - expected) or '无',
+              sorted(expected - set(present)) or '无'))
 
     # 运行时字面量：凡是 data/ 下真有这个文件的，都必须被白名单覆盖
     lit = set()
@@ -162,10 +177,14 @@ def s1_whitelist():
     ok(touched == real,
        '§1.9 代码里打开的每个 data/*.db 都在 data/ 里真实存在（缺 %s）'
        % (sorted(real - touched) or '无'))
-    ok(touched - set(USER_DBS) == set(os.path.basename(p).lower() for p in wl),
-       '§1.10 运行时会碰的 9 个库 == 白名单（差集 %s）'
-       % (sorted((touched - set(USER_DBS)) ^ set(os.path.basename(p).lower() for p in wl))
-          or '无'))
+    if miss:
+        skip('§1.10 运行时会碰的 9 个库 == 白名单：本机缺那 %d 个库文件 → 差集算不出来'
+             % len(miss))
+    else:
+        ok(touched - set(USER_DBS) == set(os.path.basename(p).lower() for p in wl),
+           '§1.10 运行时会碰的 9 个库 == 白名单（差集 %s）'
+           % (sorted((touched - set(USER_DBS))
+                     ^ set(os.path.basename(p).lower() for p in wl)) or '无'))
 
     mkv = read(MKVER)
     ok('import encrypt_data' in mkv,
@@ -333,7 +352,11 @@ def s4_manifest():
     ok(not mdv.VERSION_RE.match('2026-10') and not mdv.VERSION_RE.match('26.10'),
        '§4.6 拒绝 2026-10 / 26.10')
 
-    ok(os.path.isfile(MANIFEST), '§4.7 data/DATA_VERSION.json 存在')
+    if os.path.isfile(MANIFEST):
+        ok(True, '§4.7 data/DATA_VERSION.json 存在')
+    else:
+        skip('§4.7 data/DATA_VERSION.json 不存在 —— 本机没跑生成脚本（§4.8 / §4.9 一并未跑）。'
+             '按 §7.5 的口径它是可选源，缺了不装也能编，所以这不是回归')
     if not os.path.isfile(MANIFEST):
         return
     raw = io.open(MANIFEST, 'rb').read()
@@ -455,8 +478,15 @@ def main():
     s5_compression()
     s6_artifact()
     s7_pair()
-    print('\nPASS %d / FAIL %d' % (PASS, FAIL))
-    return 0 if FAIL == 0 else 1
+    print('\nPASS %d / FAIL %d / SKIP %d' % (PASS, FAIL, len(SKIP)))
+    if FAIL:
+        return 1
+    if SKIP:
+        print('返回 2 = 本机缺前置数据（既不是 PASS，也不是 FAIL）：')
+        for m in SKIP:
+            print('  · %s' % m)
+        return 2
+    return 0
 
 
 if __name__ == '__main__':

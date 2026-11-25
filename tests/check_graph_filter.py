@@ -58,7 +58,15 @@ def rel_group_keys():
     return set(re.findall(r"([A-Za-z_][\w]*)\s*:\s*'", m.group(1)))
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     sect('§1 库↔前端：库里每种真实类型都要有分组归宿')
     conn = sqlite3.connect('file:%s?mode=ro' % MAIN_DB, uri=True)
     rows = conn.execute(

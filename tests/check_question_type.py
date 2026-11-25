@@ -594,4 +594,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    # 交出去：裸 `main()` 会把 main 里任何 `return N` 一起丢掉（V11.132）
+    sys.exit(main())

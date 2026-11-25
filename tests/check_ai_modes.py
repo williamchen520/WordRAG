@@ -48,6 +48,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVICE = os.path.join(ROOT, 'web_service')
 ENTRY = os.path.join(SERVICE, 'web_api.py')
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs   # noqa: E402  本机跑不了的统一声明（V11.132）
 MAIN_DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
 PY = sys.executable
 
@@ -69,6 +71,7 @@ from ai import config as ai_config   # noqa: E402
 from ai import providers as ai_providers   # noqa: E402
 
 PASS = []
+SKIP = []          # 判不了的章节：本机缺主库 —— 既不是通过，也不是失败
 FAIL = []
 
 
@@ -168,6 +171,15 @@ def openai_routes(status=200):
 # ============================================================================
 # 真进程
 # ============================================================================
+class BackendWontStart(RuntimeError):
+    """后端自己退出了（rc≠0）。缺主库时**每条**要起进程的章节都会撞上它。
+
+    单独一个类型，是为了分得清「起不来」和「断言红了」：前者在**没有数据**的机器上
+    是环境，在数据齐全的机器上才是回归。用 `RuntimeError` + 字符串判断分不开
+    （V11.131 的教训：traceback 不等于崩了）。
+    """
+
+
 def start_backend(extra_args, user_dir, wait=90, warm='off'):
     """起一个真的 web_api 进程。**日志必须落文件**（PIPE 会在 4KB 后卡死子进程）。
 
@@ -190,7 +202,7 @@ def start_backend(extra_args, user_dir, wait=90, warm='off'):
     while time.time() < deadline:
         if proc.poll() is not None:
             log.close()
-            raise RuntimeError('后端启动即退出（rc=%s）：\n%s'
+            raise BackendWontStart('后端启动即退出（rc=%s）：\n%s'
                                % (proc.returncode, _tail(log_path)))
         try:
             with urllib.request.urlopen(base + '/api/stats', timeout=2) as r:
@@ -484,7 +496,8 @@ def sec3():
 def sec4():
     sec('§4  ⭐ 核心：--ai off 时非 AI 接口一个字节都不变')
     if not os.path.exists(MAIN_DB):
-        ok(False, '§4.0 主库不存在，无法验证：%s' % MAIN_DB)
+        SKIP.append('§4.0 本机没有主库，无法验证两进程对比：%s' % MAIN_DB)
+        print('  · §4.0 本机没有主库，跳过两进程对比')
         return
 
     off_user = os.path.join(_TMP, 'off_user')
@@ -907,18 +920,35 @@ def main(argv=None):
             continue
         try:
             fn()
+        except BackendWontStart as exc:
+            # 起不来是因为本机没主库，还是后端真坏了？看**事实**：主库在不在。
+            why = _needs.main_db()
+            if why:
+                SKIP.append('%s 未跑：%s' % (fn.__name__, why))
+                print('  · %s 未跑（本机没有主库）' % fn.__name__)
+            else:
+                import traceback
+                traceback.print_exc()
+                ok(False, '%s 起不来：%r' % (fn.__name__, exc))
         except Exception as exc:
             import traceback
             traceback.print_exc()
             ok(False, '%s 抛异常：%r' % (fn.__name__, exc))
 
     print('\n' + '=' * 74)
-    print('PASS %d  FAIL %d' % (len(PASS), len(FAIL)))
+    print('PASS %d  FAIL %d  SKIP %d' % (len(PASS), len(FAIL), len(SKIP)))
     for f in FAIL:
         print('  ✗ %s' % f)
+    for m in SKIP:
+        print('  · %s' % m)
     print('=' * 74)
     shutil.rmtree(_TMP, ignore_errors=True)
-    return 0 if not FAIL else 1
+    if FAIL:
+        return 1
+    if SKIP:
+        print('返回 2 = 本机缺主库、有章节没跑（既不是 PASS，也不是 FAIL）。')
+        return 2
+    return 0
 
 
 if __name__ == '__main__':

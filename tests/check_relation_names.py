@@ -472,7 +472,15 @@ def sec_docs():
 
 
 # ---------------------------------------------------------------- main
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     print('=' * 74)
     print('语义关系分类槽「英文字段名」守卫（V11.89）')
     print('=' * 74)

@@ -147,7 +147,15 @@ EXPECT = {
 }
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     ddl, _idx = real_ddl()
     conn, cases, sid = build_temp_db(ddl)
 

@@ -9,17 +9,20 @@ r"""_falsify_skip_contract.py —— 证明 `tests/check_skip_contract.py` 会�
 结果就是**所有守卫一律合格** —— 一个永远绿的契约守卫比没有更糟：
 它会让人以为这套口径已经有人看着了。
 
-四个变异，每个都必须让守卫 rc=1：
+五个变异，每个都必须让守卫 rc=1：
 
   A `check_translate_ledger` 的 SKIP 分支 rc=2 → rc=0   → S1 + S3 各报一条
   B `check_db_switch` 的 SKIP 分支 rc=2 → rc=0          → 同上
-  C 把 `check_warmup` 的 `[SKIP]` 前缀去掉              → 声明数 4 → 3，条数钉红
+  C 把 `check_warmup` 的 `[SKIP]` 前缀去掉              → 声明数 26 → 25，条数钉红
                                                           （证明「谁声明过」这件事
                                                            不是靠穷举字符串维护的）
+  D 把 `check_question_type` 的入口从 `sys.exit(main())` 改回裸 `main()`
+                                                        → S5 抓（`return 2` 出不去）
   R 不改任何东西必须绿
 
-C 是最有价值的一条：它证明那个「至少 4 个」的钉**真的在数**，
+C 是最有价值的一条：它证明那个「至少 26 个」的钉**真的在数**，
 而不是一句写在注释里的期望。
+D 证明 S5 真的在**扫文件**，而不只是自测里那几段合成源码能跑。
 
 用法：python tests/_falsify_skip_contract.py
 """
@@ -36,6 +39,7 @@ GUARD = os.path.join(TESTS, 'check_skip_contract.py')
 LEDGER = os.path.join(TESTS, 'check_translate_ledger.py')
 SWITCH = os.path.join(TESTS, 'check_db_switch.py')
 WARMUP = os.path.join(TESTS, 'check_warmup.py')
+QTYPE = os.path.join(TESTS, 'check_question_type.py')
 
 TAIL2 = ("        print('返回 2 = 本机缺前置数据（既不是 PASS，也不是 FAIL）。')\n"
          "        return 2")
@@ -48,6 +52,10 @@ FORWARD = [
     ('C 去掉 warmup 的 [SKIP] 前缀', WARMUP,
      "print('[SKIP] 运行时用例未执行：本机没有安装 requests。')",
      "print('运行时用例未执行：本机没有安装 requests。')"),
+    ('D question_type 入口改回裸 main()', QTYPE,
+     "    # 交出去：裸 `main()` 会把 main 里任何 `return N` 一起丢掉（V11.132）"
+     "\n    sys.exit(main())",
+     "    main()"),
 ]
 
 

@@ -71,12 +71,22 @@ ENTRY = os.path.join(SERVICE, 'web_api.py')
 
 PASS = []
 FAIL = []
+SKIP = []          # 判不了的项：本机缺前置数据 —— **既不是通过，也不是失败**
 
 
 def ok(cond, msg):
     (PASS if cond else FAIL).append(msg)
     print('  %s %s' % ('✓' if cond else '✗', msg))
     return cond
+
+
+def skip_item(msg):
+    """前置条件不满足（本机没那个库）时记 SKIP，不判红。
+
+    与 `check_db_switch` 的 `check_if` 同一口径：判不了就说判不了 ——
+    报成红是**把环境问题当回归**，真回归会混在里面没人看（V11.132）。
+    """
+    SKIP.append(msg)
 
 
 def sec(title):
@@ -447,7 +457,7 @@ def sec7():
 
     db = paths.data_path('unified_db', 'vocabulary.db')
     if not os.path.exists(db):                       # pragma: no cover
-        ok(False, '§7.0 找不到主库，无法起服务：%s' % db)
+        skip_item('§7.0 本机没有主库，起不了服务（§7 整节没跑）：%s' % db)
         return
 
     # ⚠️ 输出**落文件**，不用 subprocess.PIPE：Windows 管道约 4 KB，
@@ -538,12 +548,19 @@ def main(argv=None):
             ok(False, '%s 抛异常：%r' % (fn.__name__, exc))
 
     print('\n' + '=' * 74)
-    print('PASS %d  FAIL %d' % (len(PASS), len(FAIL)))
+    print('PASS %d  FAIL %d  SKIP %d' % (len(PASS), len(FAIL), len(SKIP)))
     for f in FAIL:
         print('  ✗ %s' % f)
+    for m in SKIP:
+        print('  · %s' % m)
     print('=' * 74)
     shutil.rmtree(_TMP, ignore_errors=True)
-    return 0 if not FAIL else 1
+    if FAIL:
+        return 1
+    if SKIP:
+        print('返回 2 = 本机缺前置数据（既不是 PASS，也不是 FAIL）。')
+        return 2
+    return 0
 
 
 if __name__ == '__main__':

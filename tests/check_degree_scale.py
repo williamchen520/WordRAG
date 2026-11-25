@@ -384,7 +384,19 @@ def s8():
     print('  off → status 200 + db-off；/api/word 不 500 且不带该字段（收尾已复位）')
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
+    why = _needs.data_file('data/degree_scale.db', '程度量表库')
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     print('=' * 70)
     print('程度级阶守卫（V11.73）—— 档位顺序、极名边界、三态与载荷层级')
     print('=' * 70)
@@ -408,4 +420,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    # 必须把 main() 的返回值交出去：`return 2`（本机跑不了）
+    # 被裸 `main()` 丢掉时，SKIP 会在汇总表上变成 rc=0 的 PASS。
+    sys.exit(main())

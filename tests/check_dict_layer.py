@@ -420,7 +420,15 @@ def check_static():
            % (len(lines[dict_line]) - len(lines[dict_line].lstrip())))
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     ap = argparse.ArgumentParser()
     ap.add_argument('--skip-db', action='store_true',
                     help='跳过全库扫描（§1/§2/§3/§4/§6/§7/§8/§9 仍跑）')

@@ -422,7 +422,15 @@ def s8():
     print('  标题带行数 / 正文走 display / 脚本顺序正确 / 样式在位')
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     print('=' * 70)
     print('词源树切分守卫（V11.97）—— 边界、层级、翻译源、降级不许更差')
     print('=' * 70)
@@ -446,4 +454,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    # 必须把 main() 的返回值交出去：`return 2`（本机跑不了）
+    # 被裸 `main()` 丢掉时，SKIP 会在汇总表上变成 rc=0 的 PASS。
+    sys.exit(main())

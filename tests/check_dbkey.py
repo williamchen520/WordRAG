@@ -430,7 +430,15 @@ def strip_strings_and_comments(text):
     return '\n'.join(out)
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.module('sqlcipher3', 'sqlcipher3（加密词库）')
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     tmp = tempfile.mkdtemp(prefix='etym_dbkey_')
     try:
         s1_key_not_in_repo(tmp)

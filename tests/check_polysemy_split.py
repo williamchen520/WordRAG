@@ -272,7 +272,15 @@ def sec_section7():
     print('  源码契约 %d 项全部在位' % (len(need_app) + len(need_html) + 2))
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     ddl = real_ddl()
     conn = make_db(ddl)
 

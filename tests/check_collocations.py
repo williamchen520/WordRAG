@@ -558,7 +558,19 @@ def sec_frontend():
     check(i_mod < i_app, 'collocation-module.js 必须在 app.js 之前加载')
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
+    why = _needs.data_file('data/sources/brown.zip', '布朗语料')
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     conn = connect()
     sec_taxonomy()
     if conn is None:

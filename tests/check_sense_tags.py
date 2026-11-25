@@ -473,7 +473,15 @@ def sec_frontend():
     check(not offenders, '原始语域标签在收敛表之外又出现了一份：%s' % offenders)
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     conn = connect()
     sec_taxonomy()
     has_table = sec_schema(conn)

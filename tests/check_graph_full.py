@@ -73,7 +73,15 @@ def read(p):
         return fh.read()
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     global ok
     say('=== §1 前端接线：默认深度 == 2，且真传了 max_depth ===')
 

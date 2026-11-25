@@ -46,6 +46,8 @@ try:
 except Exception:                                        # pragma: no cover
     pass
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs     # noqa: E402  本机跑不了的统一声明（V11.132）
 import db_guard   # noqa: E402
 import web_api    # noqa: E402
 
@@ -58,7 +60,21 @@ ENTRY = os.path.join(ROOT, 'web_service', 'web_api.py')
 MAIN_ENTRY = os.path.join(ROOT, 'web_service', 'server_main.py')
 
 PASS = []
+SKIP = []          # 判不了的项：本机缺前置依赖 —— 既不是通过，也不是失败
 FAIL = []
+
+
+def ok_if(ready, cond, msg):
+    """前置依赖不满足时记 SKIP，不判红。
+
+    §1.5 用的是同一个坏文件，可「被拒的理由」取决于本机有没有 sqlcipher3：
+    装了 → 理由是「不是 SQLite」；没装 → 理由是「环境不支持加密库」。
+    后者**不能算通过**（那条判据没被验证），也不能算失败（不是回归）。
+    """
+    if ready:
+        ok(cond, msg)
+    else:
+        SKIP.append(msg)
 
 
 def ok(cond, msg):
@@ -219,8 +235,9 @@ def main():
     ok(r is False and '0 字节' in d, '§1.4 0 字节空壳被拒：%s' % d)
 
     r, d = db_guard.validate(fx['junk'])
-    ok(r is False and ('SQLite' in d or 'sqlite' in d),
-       '§1.5 非 SQLite 文件被拒：%s' % d)
+    ok_if(_needs.module('sqlcipher3') is None,
+          r is False and ('SQLite' in d or 'sqlite' in d),
+          '§1.5 非 SQLite 文件被拒：%s' % d)
 
     r, d = db_guard.validate(fx['nowords'])
     ok(r is False and 'words' in d, '§1.6 缺 words 表被拒：%s' % d)
@@ -379,11 +396,18 @@ def main():
 
     # ---------------------------------------------------------------- 汇总
     print('\n' + '=' * 74)
-    print('PASS %d  FAIL %d' % (len(PASS), len(FAIL)))
+    print('PASS %d  FAIL %d  SKIP %d' % (len(PASS), len(FAIL), len(SKIP)))
     for f in FAIL:
         print('  ✗ %s' % f)
+    for m in SKIP:
+        print('  · %s' % m)
     print('=' * 74)
-    return 0 if not FAIL else 1
+    if FAIL:
+        return 1
+    if SKIP:
+        print('返回 2 = 本机缺前置依赖（既不是 PASS，也不是 FAIL）。')
+        return 2
+    return 0
 
 
 if __name__ == '__main__':

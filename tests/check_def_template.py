@@ -534,7 +534,15 @@ def check_criterion6_static():
           % '、'.join('%s×%d' % (a, len(col.found.get(a, []))) for a in anchors))
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=0, help='只扫前 N 行（抽样，会跳过 §2 断言）')
     ap.add_argument('--skip-db', action='store_true',

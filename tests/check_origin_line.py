@@ -439,7 +439,15 @@ def section8():
         ok(bad not in src, '§8.2 etymology_origin.py 里出现 %r（本模块必须是纯函数）' % bad)
 
 
+sys.path.insert(0, os.path.join(ROOT, 'tests'))
+import _needs  # noqa: E402  本机跑不了的统一声明（V11.132）
+
+
 def main():
+    why = _needs.main_db()
+    if why:
+        print('[SKIP] ' + why)
+        return 2
     print('=' * 70)
     print('跨语言来源「借自 / 同源」守卫（V11.71）')
     print('=' * 70)
