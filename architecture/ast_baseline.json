@@ -1,0 +1,485 @@
+{
+  "_note": "web_api.py 顶层函数的 AST 指纹基线。拆分期间每个函数必须哈希不变；确需改逻辑时用 --allow-changed 显式放行，并在提交信息里写理由。由 tools/ast_fingerprint.py --freeze 生成，不许手改。",
+  "source": "web_service/web_api.py",
+  "count": 59,
+  "skipped_ambiguous": {
+    "main": [
+      "web_service/launcher.py",
+      "web_service/word_family.py"
+    ]
+  },
+  "functions": [
+    {
+      "name": "_record_http_500",
+      "sha256": "940ecb346da9a6b09792ad216ddb15ebb939b3655aaf92016ffbcaa2fbe5cbdc",
+      "lines": [
+        221,
+        231
+      ]
+    },
+    {
+      "name": "setup_logging",
+      "sha256": "3c1b800d12d050036c182af196209e550076deab5c291080c3229c1cd40ccd9e",
+      "lines": [
+        290,
+        332
+      ]
+    },
+    {
+      "name": "before_request_log",
+      "sha256": "98e1875154de8cd438dace2679c78d2461bf88755edf8a4ebb120240bdea3852",
+      "lines": [
+        348,
+        350
+      ]
+    },
+    {
+      "name": "after_request_log",
+      "sha256": "504f4955453b49921bd08a33d8c628e6b6f249cd7c31c04e78ad1740cfcf0ce7",
+      "lines": [
+        354,
+        415
+      ]
+    },
+    {
+      "name": "get_db",
+      "sha256": "bfed32c056617e1a09791405dc91f66d8355ca858343038d7efaf8aa109ec45f",
+      "lines": [
+        418,
+        425
+      ]
+    },
+    {
+      "name": "index",
+      "sha256": "ed63cfed9eb6f899464a6f394ed8451aff90b17624859df4b920b212aeb56697",
+      "lines": [
+        433,
+        435
+      ]
+    },
+    {
+      "name": "api_search",
+      "sha256": "a9b52110924123de80f89db01a9f0c04a384ca4ddff0602af2c87c2e4b5a959c",
+      "lines": [
+        443,
+        469
+      ]
+    },
+    {
+      "name": "api_word_full",
+      "sha256": "94a43e37bf50ce46152662f8ccef552be9b0a31500ae19857fc3b4d416c8d34a",
+      "lines": [
+        473,
+        490
+      ]
+    },
+    {
+      "name": "api_word_metadata",
+      "sha256": "3a62dbd01d9d25504e1383bddb2c6eddab7d573f64d7150a2d261e25428f8086",
+      "lines": [
+        494,
+        500
+      ]
+    },
+    {
+      "name": "api_word_relations",
+      "sha256": "5362aed7e123fb033eef44b6b2d6721f35a07bf63fcfc306f6ad56dd1aa5ffc9",
+      "lines": [
+        504,
+        510
+      ]
+    },
+    {
+      "name": "api_word_collocations",
+      "sha256": "bdee89078ed9b07d42962b6bc1f024c8512616b995c08203ec9eae2c1ebc82d0",
+      "lines": [
+        514,
+        554
+      ]
+    },
+    {
+      "name": "api_word_cooccurrence",
+      "sha256": "d5c9e3c5b20aebd696e9329e3ab1330f7c6c48c33349ee403cd055359cde08ad",
+      "lines": [
+        558,
+        586
+      ]
+    },
+    {
+      "name": "api_word_reference",
+      "sha256": "dbba094b545164aa5a4d055faa13df545d9afe759c338abd37d3d69495aa8cfc",
+      "lines": [
+        590,
+        609
+      ]
+    },
+    {
+      "name": "api_word_wordnet",
+      "sha256": "1c70305015eaa32c72b9a3d4bd99f506f9ee8a2901472f76c01260bdaa9fcdcf",
+      "lines": [
+        613,
+        640
+      ]
+    },
+    {
+      "name": "api_wordnet_status",
+      "sha256": "93dca5961d5903881d556324d8669908f7c35da7c9029c10af18a800d78314d8",
+      "lines": [
+        644,
+        646
+      ]
+    },
+    {
+      "name": "api_word_pron_us",
+      "sha256": "6bd940c7124ccc25055277eb682a2db47480da0f2e944bbc877f22a72027f58a",
+      "lines": [
+        650,
+        678
+      ]
+    },
+    {
+      "name": "api_pron_us_status",
+      "sha256": "06d2671bb7eee3bd4f508e1355a826fd65fff805e264fdf85df404acc19ec5cb",
+      "lines": [
+        682,
+        684
+      ]
+    },
+    {
+      "name": "api_degree_scale_status",
+      "sha256": "2ade49d46f6db998347a3e3ec57d2b6753f746f616f593b441de5f5325a1ca3f",
+      "lines": [
+        688,
+        694
+      ]
+    },
+    {
+      "name": "api_word_network",
+      "sha256": "08cdc8d06b4c3cbe7dfca3eeacbf3e3ab90f76f968118b4c643d47e4864a1931",
+      "lines": [
+        698,
+        708
+      ]
+    },
+    {
+      "name": "api_word_full_network",
+      "sha256": "ac0f765eef77ad5b6e36fa1ebd4aaeefd1d66f9acf80bb552c90c98e249ee9e6",
+      "lines": [
+        712,
+        730
+      ]
+    },
+    {
+      "name": "_warn_tm_down_once",
+      "sha256": "bd4fc215a9545f20cb6a8535845b25b5ae7d70dfab80b97246a770779c2e4d5e",
+      "lines": [
+        736,
+        746
+      ]
+    },
+    {
+      "name": "_ai_available",
+      "sha256": "afadb16349506a9d9d7850766c524c05748599661e98975db1735f4113e0e01b",
+      "lines": [
+        764,
+        775
+      ]
+    },
+    {
+      "name": "_ai_model",
+      "sha256": "991d418dd28aa7fb7387ee54966f098f2291a10923d02925a2a9bcf15b8ab690",
+      "lines": [
+        778,
+        786
+      ]
+    },
+    {
+      "name": "_ai_block",
+      "sha256": "013e716e47607a9bb639d0b3c3bf688e4433badde8492c0350736684250710e9",
+      "lines": [
+        789,
+        799
+      ]
+    },
+    {
+      "name": "api_translate",
+      "sha256": "bb1d6843dbdff590d04913d2a9996d328255fb4456082901f9022a511010ce00",
+      "lines": [
+        803,
+        1091
+      ]
+    },
+    {
+      "name": "api_translate_stats",
+      "sha256": "f0be07cef46a389586206952d7074765611a729624839cffd3f8dfd2672d3ba8",
+      "lines": [
+        1095,
+        1130
+      ]
+    },
+    {
+      "name": "api_translate_memory",
+      "sha256": "20c973a2238cb85dd19eee3e8d31d0e73ebe226f727d20819a668127cb663815",
+      "lines": [
+        1134,
+        1159
+      ]
+    },
+    {
+      "name": "_definition_key",
+      "sha256": "d052757521da15d308a94ce2f281e6233dcb42b581519d2f51d2e5815fe8dfa4",
+      "lines": [
+        1166,
+        1178
+      ]
+    },
+    {
+      "name": "_fetch_sense_tags",
+      "sha256": "9758ce850cad8bd1954b9e132705c22d1816c20e3061236a57a3a7fe08230016",
+      "lines": [
+        1181,
+        1211
+      ]
+    },
+    {
+      "name": "_sort_registers",
+      "sha256": "c678c17b87e3d1bd81b65c1858854feb3556483c5ddf47eb1b3bfab216cec810",
+      "lines": [
+        1214,
+        1226
+      ]
+    },
+    {
+      "name": "_merge_def_tags",
+      "sha256": "46e29c37bf74a8dbea5958072f2e5ff5e03e751459b25dee7a2a8433f3a49542",
+      "lines": [
+        1229,
+        1242
+      ]
+    },
+    {
+      "name": "query_word_metadata",
+      "sha256": "1d52c383ca33a1ddd4e7966315463989ba772e09ba25264497a40544fece5f99",
+      "lines": [
+        1245,
+        1418
+      ]
+    },
+    {
+      "name": "_finalize_def_tags",
+      "sha256": "7f96e1b3955740fe3eb6150a4c0d87179d1806b839da3cad4c2a3383fe7862d8",
+      "lines": [
+        1421,
+        1482
+      ]
+    },
+    {
+      "name": "query_relations_flat",
+      "sha256": "4103bd14b67306a088a864076f0898c61f5c0350b63e35a07b4b4ef0ae2dac2e",
+      "lines": [
+        1485,
+        1526
+      ]
+    },
+    {
+      "name": "query_relations_by_source",
+      "sha256": "4d15b470daf681fcaa38393c90158310e9c635bf2452d4818f01dd51d4ca0fd1",
+      "lines": [
+        1529,
+        1596
+      ]
+    },
+    {
+      "name": "lemmatize",
+      "sha256": "8bbc3652e32f20fa7aeb4bd50703a7a614fe1712af650a7c4301d7321c09634d",
+      "lines": [
+        1599,
+        1685
+      ]
+    },
+    {
+      "name": "query_network",
+      "sha256": "b49a1562f887ac08208dc013b9d096bc500c56f70d2da169cf61bd12cd17d434",
+      "lines": [
+        1729,
+        1877
+      ]
+    },
+    {
+      "name": "query_full_network",
+      "sha256": "64e7abc108c9c37ae0c27bead44b2d9a1a0051c2628cda00d13d50b273e84e82",
+      "lines": [
+        1880,
+        1992
+      ]
+    },
+    {
+      "name": "api_calculate_layout",
+      "sha256": "bad2c3f312c0b84118c94ca6bad24e04d58d26c4aa7c7814858a6ff6c3d3f9c7",
+      "lines": [
+        2000,
+        2169
+      ]
+    },
+    {
+      "name": "api_ask",
+      "sha256": "dfd666ed6f5b623de210fd68443ce9ba4461b572a943f5a5df394d1160961f81",
+      "lines": [
+        2177,
+        2210
+      ]
+    },
+    {
+      "name": "api_analyze_morphology",
+      "sha256": "1f88bc2505a302de8d6300a1b379734e1cfbba135b951b608023ad376f6961d4",
+      "lines": [
+        2214,
+        2239
+      ]
+    },
+    {
+      "name": "warmup_snapshot",
+      "sha256": "7b0dcc5e8fae993f06feef2ccf983c69542b182afbe4f667158bd2b9f1860d4d",
+      "lines": [
+        2282,
+        2285
+      ]
+    },
+    {
+      "name": "reset_warmup",
+      "sha256": "9b03bea2e96bdb15c821c20b2a28ed99a826198dd6c32375c2127c5ba4c068b9",
+      "lines": [
+        2288,
+        2296
+      ]
+    },
+    {
+      "name": "_warmup_worker",
+      "sha256": "1952cec1778e87fbced0442e324c57b2463845895e2bdcb2fb55844baa6c53d0",
+      "lines": [
+        2299,
+        2326
+      ]
+    },
+    {
+      "name": "start_warmup",
+      "sha256": "2601d7376b8cbde206515d0bb73a439394d1b08729154c78446264c68b6ced5c",
+      "lines": [
+        2329,
+        2374
+      ]
+    },
+    {
+      "name": "_sys_for_ai",
+      "sha256": "5b00c7009b5be14c6cbeaa008eba261f4464f845ccfb9a733f9d5cb000a5ae0a",
+      "lines": [
+        2377,
+        2389
+      ]
+    },
+    {
+      "name": "_ai_status_payload",
+      "sha256": "ba352e7e55361bf070c780e2df64c32b19db32e79623a18a73e28b3bda02c3dc",
+      "lines": [
+        2392,
+        2469
+      ]
+    },
+    {
+      "name": "api_ai_status",
+      "sha256": "a051177dadec3ec5d922985dc09f0f63ae4a72f8b2a23a7a291ff60ad062fdda",
+      "lines": [
+        2473,
+        2480
+      ]
+    },
+    {
+      "name": "api_sysinfo",
+      "sha256": "eef623dbde4048d4cfd5dc0ca0fff74415c33e0645ed46417ea54aa83ada1024",
+      "lines": [
+        2488,
+        2512
+      ]
+    },
+    {
+      "name": "api_data_status",
+      "sha256": "e1c8039fd6f9d4547de65cb04699c63ce24982bba0ca05f22cc1a231cedfd910",
+      "lines": [
+        2516,
+        2552
+      ]
+    },
+    {
+      "name": "api_open_folder",
+      "sha256": "d265b4a2bf3cfeebaad76d39b75043f22983becdb2959b5a8a1f30e7f7f435a7",
+      "lines": [
+        2556,
+        2584
+      ]
+    },
+    {
+      "name": "api_app_firstrun",
+      "sha256": "3d71a2030134221cc14b05e20288628535e9cc39a4918d9a40e5b99e93dbd6bb",
+      "lines": [
+        2601,
+        2602
+      ]
+    },
+    {
+      "name": "api_app_consent",
+      "sha256": "f7a8c357ca0f0d9a524f4fad4649947622c0e9a997c219968b5278cda624e566",
+      "lines": [
+        2606,
+        2621
+      ]
+    },
+    {
+      "name": "_is_loopback_addr",
+      "sha256": "14d66f79fdc4ac96a6a962f3b15a542890b8c9fa541f265deeaa994934313b38",
+      "lines": [
+        2639,
+        2652
+      ]
+    },
+    {
+      "name": "api_ai_config_get",
+      "sha256": "c0ff05ffe8e818475def5043306da9982c1997e3f5fabaa1b7f38d762c9234b7",
+      "lines": [
+        2656,
+        2663
+      ]
+    },
+    {
+      "name": "api_ai_config_post",
+      "sha256": "d7acae1c10bc94d0c7ca6fc7aebe36f2de25ecf31957a17c4d765bc8f32e5525",
+      "lines": [
+        2667,
+        2759
+      ]
+    },
+    {
+      "name": "api_stats",
+      "sha256": "3781f81d58ce9ac2d8460250e6a523525e43380654b3a31c78cb4aa9372ff516",
+      "lines": [
+        2764,
+        2778
+      ]
+    },
+    {
+      "name": "api_submit_feedback",
+      "sha256": "7161abb975d534245854595b7ea0e6c6ce4e08694ea0ae7b80c7f37919cecbd4",
+      "lines": [
+        2793,
+        2834
+      ]
+    },
+    {
+      "name": "api_get_feedback",
+      "sha256": "023d63d5e825e18dd5c0a1258f1f43b4b90a2f4314453e22279cc10ec5bdcd9b",
+      "lines": [
+        2838,
+        2884
+      ]
+    }
+  ]
+}
