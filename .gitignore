@@ -58,3 +58,7 @@ build/windows/_data_enc/
 *.7z
 # 量测脚本的产物：数字以脚本为准，产物本身不进库
 /tests/report*.json
+# 本机临时工作区：夹具库（几百行，可随时重建）与一次性 venv / 探针脚本
+# 夹具本体由 tests/make_fixture_db.py 从 schema 契约生成，**不进库**（生成物）
+.tmp_fixture/
+.tmp_refactor/

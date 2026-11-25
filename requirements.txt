@@ -12,6 +12,11 @@ requests==2.34.2
 
 # `/api/layout`（关系图布局）用；前端目前没有调用它，缺了只影响这一个接口。
 networkx>=3.0
+# ⚠️ networkx 不够。`spring_layout` 内部要用 numpy：只装 networkx 时该接口返回
+#    `500 {"error": "Layout calculation failed: No module named 'numpy'"}` ——
+#    这条是 2026-11-25 用夹具库真跑接口测出来的（tests/run_fixture_smoke.py 的
+#    layout 用例）。以前"缺了只影响这一个接口"这句话掩盖了它其实是"装了也坏"。
+numpy>=1.26
 
 # ── 不在这里的依赖 ───────────────────────────────────────────────────────────
 # 1) 建库脚本（data_processing/）需要 nltk / wiktextract / lupa / joblib / rapidfuzz

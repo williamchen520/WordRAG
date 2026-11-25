@@ -1,0 +1,148 @@
+{
+  "_note": "接口行为基线（夹具库）。由 tests/run_fixture_smoke.py --freeze 生成，不要手改：改了就是\"我以为行为是这样\"。含 digest 与状态码；diff 就是变更清单。",
+  "case_count": 28,
+  "cases": {
+    "ai_status": {
+      "digest": "201854b23fe6d7512d97831d4dbb00d519f46845edce06bbaaa147c5320dcb1b",
+      "shape_only": false,
+      "status": 200
+    },
+    "data-status": {
+      "digest": "946e0d71891138c841da0ea451aee0aee1592d8a6f818b7a716e580cd36c77f1",
+      "shape_only": false,
+      "status": 200
+    },
+    "degree_scale_status": {
+      "digest": "4a7a439aa7ea52915656ebd9c72bf02d887144e70163008f0328d05739d0c473",
+      "shape_only": false,
+      "status": 200
+    },
+    "feedback": {
+      "digest": "e3899b1c419a6b54ccdaefd42215fe1a6a633d8e478fa0f3426e1eefba50adc2",
+      "shape_only": false,
+      "status": 200
+    },
+    "index": {
+      "digest": "7a2368105e8570d011f444c849e1d3d41906b139fc8e76ebd27cc6bc96614134",
+      "shape_only": false,
+      "status": 200
+    },
+    "layout": {
+      "digest": "d2b16ab653ef0f64544e283e06494a1e17dc4d3153a9397dd331360b434ad20d",
+      "shape_only": true,
+      "status": 200
+    },
+    "pron_us_status": {
+      "digest": "c6f7e36cafd2dfb96d4866674f912e5b629a8e8cadd27bab69fb3e4e2f9c0b79",
+      "shape_only": false,
+      "status": 200
+    },
+    "search": {
+      "digest": "b5117df333c9ce969294b97b39c20cc8885c1e0b2db2e3f3740c7f360bff7d6b",
+      "shape_only": false,
+      "status": 200
+    },
+    "stats": {
+      "digest": "5e371d4dec037d2524ca7c3034bceba522df54fe6505aca601760051e6feb509",
+      "shape_only": false,
+      "status": 200
+    },
+    "sysinfo": {
+      "digest": "7a6b1c8f4aed63e6eb5c0aa117d992c2e54b0e70436165de967d8217e762bdb7",
+      "shape_only": false,
+      "status": 200
+    },
+    "translate_memory": {
+      "digest": "d30461d9e539c9b116d9016e676eeebac7a7ee9bf1766a8b0ce6758c00d509dd",
+      "shape_only": false,
+      "status": 200
+    },
+    "translate_stats": {
+      "digest": "5eb4660132ece8da05bdeddac480f35697558bf45c27f44a1f51b3d4f2339013",
+      "shape_only": false,
+      "status": 200
+    },
+    "vocab_status": {
+      "digest": "cf8bbbfca5268b5af0ad02691954ce195e4106e61af7808a8c873261fae13e5d",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_collocations": {
+      "digest": "ec4ad6fa3a03728b9d4952af22908be0021eb14b6250dafe7ebdccae54ecda6d",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_cooccurrence": {
+      "digest": "5a28c7d4b20624000229c08d11af468deb63f363729944c825611765b73c2d94",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_degree": {
+      "digest": "48430a5a3ac28be2d30a928f8b7468039c4b590f3a03c60f185198dc931ec6da",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_family": {
+      "digest": "5238cb6f4bd98755c90ecef0e8c9bc7417f452134591dd0333fab5b68a705a91",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_family_roots": {
+      "digest": "adbf02c4b3e6a808d50ae14bdf8a95c46b7fe566564a4a618976729064c235ba",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_family_status": {
+      "digest": "9a818027753b815140630e4a34af4552051a0d1f96c396dd09089498108df95a",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_full": {
+      "digest": "268105801b1fe89eb0dfc3fe034d100212e55a4ff1e5d92aa81f6b261d24b1a9",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_full_network": {
+      "digest": "061e04b3acfffb3ae654842a7afa1591fb861d41d50356890b332822a5aa33ae",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_metadata": {
+      "digest": "dddf8bd26cb0e782fd72a080e02c6efde9a73bb01bd765f8f47eb78f17daea27",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_network": {
+      "digest": "a13957afd0a61027aa952a40e658571dd6cd311ea22c7015b5796d640cd4a88f",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_pron_us": {
+      "digest": "f69780bbf8f1c2efaf72eea5a58834343995cc5adef5497fbf2107f4c952dca8",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_reference": {
+      "digest": "5f62681053af42151d16f4db355bd0908dd402c6cdbd9af509f705eeb4ca1adb",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_relations": {
+      "digest": "4b115ef6de8e7d84732cdcfaae0baba3f40725c92628a5df3ec4801ac32de052",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_wordnet": {
+      "digest": "41d318dd02a6ce8be4f474edccd3d7ad755881cd3e28478d382a356ab7fd2275",
+      "shape_only": false,
+      "status": 200
+    },
+    "wordnet_status": {
+      "digest": "5a97779035a909f089660aa7eb63eb833f7e0fb4b60e4363b1ac14aa775c385d",
+      "shape_only": false,
+      "status": 200
+    }
+  },
+  "generated_by": "tests/run_fixture_smoke.py --freeze",
+  "require_count": 49
+}

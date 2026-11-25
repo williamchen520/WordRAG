@@ -441,6 +441,37 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 
 ---
 
+## 5.1 架构护栏与"没有真库也能验"（2026-11-25 补）
+
+冻结期（V11.121 之后）新增的这几条**只读、不碰生产代码**，但它们是重构的前提：
+没有它们，"改一行"和"改坏了"在机器眼里没有区别。
+
+```powershell
+# 声明层（人写意图）→ 事实层（代码图）→ 门禁（一致性判定）
+python tools/build_codegraph.py --check      # 图与代码零差异；41 模块 / 104 边 / 41 路由
+python tests/check_architecture.py           # 按 manifest 复算 ARCH-001~012；warn 9 处是有意留的
+python tests/check_schema_contract.py --selftest
+#   schema 契约 = 9 库 / 33 表 / 39 方言变体；SC-05 让 **sqlite3 自己**解析 raw 再比列，
+#   不靠抽取器自证；--selftest 12/12 造违规必须变红（含"注释吞列""拼接引号""主键列序"）
+python tools/extract_schema.py --apply       # 只在**改过建库脚本**后跑；产物过期 check 会红
+python tests/check_route_table.py            # 41 条路由冻结（取自 Flask url_map，不是手抄）
+python tools/ast_fingerprint.py --check      # 59 个顶层函数的 AST 哈希；搬位置不算改逻辑
+
+# 没有 4.03 GB 的 data/ 也能把接口真跑一遍（夹具库：10 库 / 108 行，来自 schema 契约）
+python tests/make_fixture_db.py --out .tmp_fixture/data
+python tests/run_fixture_smoke.py --data .tmp_fixture/data           # 28 条用例 / 49 项非空覆盖
+python tests/run_fixture_smoke.py --data .tmp_fixture/data --freeze  # 行为**有意**变了才重冻
+#   ⚠️ 冒烟要 flask + networkx + **numpy**（`spring_layout` 依赖它，只装 networkx 会 500）
+#   ⚠️ `/api/layout` 只比结构不比坐标：`spring_layout(seed=42)` 跨进程不可复现
+#   ⚠️ 夹具是几百行，证"结构没变"不证"数字对"；数字要真库
+```
+
+**为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（3302 行、6 个可变
+全局 92 处参照）。路由契约只能证"路由还在"，AST 指纹只能证"函数体没动"。
+只有夹具冒烟能回答"把 `DB_PATH` 收进 `app_state` 之后，`/api/word/bank` 的响应是不是还一样"。
+
+---
+
 ## 6. 已知坑（踩过的，别再踩）
 
 | 坑 | 说明 |
@@ -454,6 +485,9 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 | `.gitignore` 曾被存成 UTF-16 | git 会把 UTF-16 的 .gitignore 当二进制，规则**静默失效**。已修为 UTF-8（2026-10-16）。改这个文件后务必用 `git status` 确认规则真的生效。 |
 | **输出被重定向时 `print` 中文/emoji 会崩** | 本机 stdout 编码是 cp1252，只有"真实控制台"才走 UTF-8。写日志文件 / 后台任务 / 管道时 `print("中文")` 直接抛 `UnicodeEncodeError`。**在 `except` 分支里 print 更致命** —— 处理器自己抛出后就没有任何降级路径（V11.16 的 P1 就是这样把整个服务弄死的）。入口模块用 `console_io.make_console_safe()`，异常分支用 `console_io.safe_print()`。`logging` 不受影响（它会自己吞掉编码异常）。 |
 | 服务端口上常有**旧进程** | 2026-10-16 在 5000 端口先后发现过 V11.13、V11.15 的僵尸进程（python 进程启动时不重启就不读新代码）。起服务前用**功能探针**验：`/api/word-family/status` 里有没有 `"ranking":"corpus-freq"`。**别只信 `/api/stats` 的 version** —— 它随后端递增，纯前端版本不会动它，看起来"落后"可能是正常的。 |
+| **从 `.py` 源码文本里正则抠 SQL 会抠错** | `tools/extract_schema.py` 第一版就是 `re.finditer` 扫源码：①DDL 里的 `-- 中文注释` 在换行被压平后**吞掉本行后面所有列**（`collocations` 8 列变 1 列 + 6 个叫 `--` 的幽灵列）；②隐式字符串拼接（`'CREATE TABLE x ('` 换行 `'a TEXT'`）会把 Python 的 `'` 漏进列名（`word_zipf` 首列变成 `'`）。两种都**静默**，而守卫"重抽再比"用的同一个解析器 → 同错两次 = 绿。正解：DDL 从 **AST 的字符串常量**取（拼接已合并、引号不漏），注释在**压平之前**剥掉，再让 **sqlite3 自己**建表来核对（SC-05）。 |
+| `spring_layout(seed=42)` **跨进程不可复现** | 代码注释写着"随机种子，保证结果可复现"，实测同一份输入两个进程的坐标差 10~20 px（同进程内两次一致）。节点迭代顺序依赖 str 哈希种子，`PYTHONHASHSEED` 每进程不同。所以 `/api/layout` 的行为只能用**结构**当判据（节点数/字段在不在），不能拿坐标做基线。 |
+| 只装 `networkx` 时 `/api/layout` **照样 500** | `spring_layout` 内部要 numpy，报错是 `Layout calculation failed: No module named 'numpy'`。`requirements.txt` 原先写"缺了只影响这一个接口"，掩盖了"装了 networkx 也坏"。2026-11-25 把 `numpy` 补进依赖（夹具冒烟的 layout 用例抓到的）。 |
 | **测试全绿 ≠ 结果能用** | V11.17 的词族功能：11 节无头回归全绿、28 项测试全过，但返回的 `port` 词族前几名是 `aport / porta / porty`（冷僻词），真正该学的 `transport` 掉到第 122 名。**机验只能验"跑不跑得通"，验不了"结果好不好用"** —— 交付前一定要自己先看一眼真实输出，别只看退出码。 |
 | **列表类接口要盯排序** | 排序是"可用"与"不可用"的分水岭。同分时若拿词长当次序，冷僻短词必定挤掉常用长词。要给排序一个**真实的质量信号**（本项目用 Brown 语料词频），并且**先过滤再截断** —— 反过来会让被过滤掉的条目白占名额（V11.18 前 `limit=20` 只返回 17 条）。 |
 | **失败绝不能伪装成成功** | V11.19：`/api/translate` 在 AI 失败时退回迷你词典，词典没命中就 `dict.get(text, text)` —— **把英文原文当译文返回**，HTTP 还是 `200`、`source` 还标成 `local_dictionary`。前端照单渲染，用户看到"英文出现在中文栏"，报的现象是"英文翻译不出中文"。**兜底只在"真的降级出可用结果"时才算合规；降级不出结果就要报错，而不是把输入吐回去。** 现在失败返回 `503 + success:false`。 |

@@ -8,6 +8,7 @@
         "sqlite"
       ],
       "indexes": [],
+      "path": "cmudict.db",
       "tables": {
         "meta": {
           "variants": {
@@ -92,6 +93,7 @@
         "sqlite"
       ],
       "indexes": [],
+      "path": "collocations.db",
       "tables": {
         "collocations": {
           "variants": {
@@ -107,63 +109,57 @@
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "side",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "TARGET",
+                  "type": "TEXT",
                   "unique": false
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "colloc",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "'L'",
+                  "type": "TEXT",
                   "unique": false
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "count",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "搭配词的小写词形",
+                  "type": "INTEGER",
                   "unique": false
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "pmi",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "共现次数（窗口内）",
+                  "type": "REAL",
                   "unique": false
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "pos",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "点互信息（BIT）",
+                  "type": "TEXT",
                   "unique": false
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "colloc_freq",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "搭配词的",
-                  "unique": false
-                },
-                {
-                  "default": null,
-                  "name": "--",
-                  "not_null": false,
-                  "primary_key": true,
-                  "type": "搭配词在全语料的频次（守卫要用它独立复算",
+                  "type": "INTEGER",
                   "unique": false
                 }
               ],
-              "constraints": [],
-              "raw": "word TEXT NOT NULL, -- target 的小写词形 side TEXT NOT NULL, -- 'L' 左 / 'R' 右 colloc TEXT NOT NULL, -- 搭配词的小写词形 count INTEGER NOT NULL, -- 共现次数（窗口内） pmi REAL NOT NULL, -- 点互信息（bit） pos TEXT NOT NULL, -- 搭配词的 Brown 基础词性 colloc_freq INTEGER NOT NULL, -- 搭配词在全语料的频次（守卫要用它独立复算 PMI） PRIMARY KEY (word, side, colloc)",
+              "constraints": [
+                "PRIMARY KEY (word, side, colloc)"
+              ],
+              "raw": "word TEXT NOT NULL, side TEXT NOT NULL, colloc TEXT NOT NULL, count INTEGER NOT NULL, pmi REAL NOT NULL, pos TEXT NOT NULL, colloc_freq INTEGER NOT NULL, PRIMARY KEY (word, side, colloc)",
               "without_rowid": true
             }
           }
@@ -271,6 +267,7 @@
           "unique": false
         }
       ],
+      "path": "degree_scale.db",
       "tables": {
         "members": {
           "variants": {
@@ -438,6 +435,7 @@
           "unique": false
         }
       ],
+      "path": "ecdict.db",
       "tables": {
         "entries": {
           "variants": {
@@ -666,6 +664,7 @@
           "unique": false
         }
       ],
+      "path": "oewn.db",
       "tables": {
         "antonym": {
           "variants": {
@@ -1051,6 +1050,7 @@
         "sqlite"
       ],
       "indexes": [],
+      "path": "polarity.db",
       "tables": {
         "meta": {
           "variants": {
@@ -1093,7 +1093,7 @@
                 }
               ],
               "constraints": [],
-              "raw": "word TEXT PRIMARY KEY -- 词典里有、但**所有义项极性都为 0** 的词形",
+              "raw": "word TEXT PRIMARY KEY",
               "without_rowid": true
             }
           }
@@ -1112,39 +1112,39 @@
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "polarity",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "小写词形，单个",
+                  "type": "REAL",
                   "unique": false
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "n_senses",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "非零义项按",
+                  "type": "INTEGER",
                   "unique": false
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "n_polar",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "该词形在",
+                  "type": "INTEGER",
                   "unique": false
                 },
                 {
                   "default": null,
-                  "name": "--",
+                  "name": "share",
                   "not_null": true,
                   "primary_key": false,
-                  "type": "其中极性非零的义项数",
+                  "type": "REAL",
                   "unique": false
                 }
               ],
               "constraints": [],
-              "raw": "word TEXT PRIMARY KEY, -- 小写词形，单个 token polarity REAL NOT NULL, -- 非零义项按 1/N 加权平均，范围 -1..1 n_senses INTEGER NOT NULL, -- 该词形在 SentiWordNet 里的总义项数（跨 POS） n_polar INTEGER NOT NULL, -- 其中极性非零的义项数 share REAL NOT NULL -- n_polar / n_senses，冗余存储供独立复算",
+              "raw": "word TEXT PRIMARY KEY, polarity REAL NOT NULL, n_senses INTEGER NOT NULL, n_polar INTEGER NOT NULL, share REAL NOT NULL",
               "without_rowid": true
             }
           }
@@ -1154,6 +1154,7 @@
     },
     "unified.db": {
       "builders": [
+        "data_processing/backfill_sense_tags.py",
         "data_processing/build_unified_db.py"
       ],
       "dialects": [
@@ -1282,6 +1283,7 @@
           "unique": false
         }
       ],
+      "path": "unified_db/vocabulary.db",
       "tables": {
         "relation_categories": {
           "variants": {
@@ -1415,6 +1417,59 @@
               ],
               "constraints": [],
               "raw": "id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, target TEXT NOT NULL, relation_type TEXT NOT NULL, sources TEXT, refs TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+              "without_rowid": false
+            }
+          }
+        },
+        "word_sense_tags": {
+          "variants": {
+            "sqlite": {
+              "columns": [
+                {
+                  "default": null,
+                  "name": "word_id",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "def_index",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "kind",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": null,
+                  "name": "tag",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "TEXT",
+                  "unique": false
+                },
+                {
+                  "default": "0",
+                  "name": "rank",
+                  "not_null": true,
+                  "primary_key": false,
+                  "type": "INTEGER",
+                  "unique": false
+                }
+              ],
+              "constraints": [
+                "PRIMARY KEY (word_id, def_index, kind, tag)"
+              ],
+              "raw": "word_id INTEGER NOT NULL, def_index INTEGER NOT NULL, kind TEXT NOT NULL, tag TEXT NOT NULL, rank INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (word_id, def_index, kind, tag)",
               "without_rowid": false
             }
           }
@@ -1730,6 +1785,7 @@
           "unique": false
         }
       ],
+      "path": "vocabulary.db",
       "tables": {
         "definitions": {
           "variants": {
@@ -2287,6 +2343,7 @@
         "sqlite"
       ],
       "indexes": [],
+      "path": "wordfreq.db",
       "tables": {
         "meta": {
           "variants": {
@@ -2321,10 +2378,10 @@
               "columns": [
                 {
                   "default": null,
-                  "name": "'",
+                  "name": "word",
                   "not_null": false,
                   "primary_key": true,
-                  "type": "'WORD",
+                  "type": "TEXT",
                   "unique": false
                 },
                 {
@@ -2345,7 +2402,7 @@
                 }
               ],
               "constraints": [],
-              "raw": "' 'word TEXT PRIMARY KEY, zipf REAL NOT NULL, band TEXT NOT NULL' '",
+              "raw": "word TEXT PRIMARY KEY, zipf REAL NOT NULL, band TEXT NOT NULL",
               "without_rowid": true
             }
           }
