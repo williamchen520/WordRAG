@@ -84,6 +84,35 @@ window.createUsPronModule = function(ctx) {
         return (usPron.value || {}).ipa || '';
     });
 
+    // V11.123：首条读音的**音节切分**（着色用）。每项 `{ipa, stress}`，
+    // `stress` 是后端给的语义 token（primary / secondary / none），
+    // 前端只拿它选 CSS 类，**不存「primary→主重音」这种文案表**（铁律 12）。
+    var usPronSyllables = Vue.computed(function() {
+        return _arr((usPron.value || {}).syllables);
+    });
+
+    var usPronSyllableCount = Vue.computed(function() {
+        var d = usPron.value || {};
+        return d.syllable_count || _arr(d.syllables).length;
+    });
+
+    // 档位 → 中文文案，**由后端下发**（`stress_labels`）。查不到就退化成 token 本身，
+    // 不在这里硬写字面量。
+    var usPronStressLabels = Vue.computed(function() {
+        var m = (usPron.value || {}).stress_labels;
+        return (m && typeof m === 'object') ? m : {};
+    });
+
+    var usPronStressLabel = function(stress) {
+        var m = usPronStressLabels.value || {};
+        return m[stress] || stress || '';
+    };
+
+    // 音节切分来源说明（为什么这不是词典标注的音节边界）—— 后端下发。
+    var usPronSyllableNote = Vue.computed(function() {
+        return (usPron.value || {}).syllable_note || '';
+    });
+
     // 除第一条以外的读法（`read` / `the` / `a` 这类）。
     // 只取 `variant > 0` 的，不按数组下标猜。
     var usPronOthers = Vue.computed(function() {
@@ -140,6 +169,11 @@ window.createUsPronModule = function(ctx) {
         usPronAvailable: usPronAvailable,
         usPronFound: usPronFound,
         usPronIpa: usPronIpa,
+        usPronSyllables: usPronSyllables,
+        usPronSyllableCount: usPronSyllableCount,
+        usPronStressLabels: usPronStressLabels,
+        usPronStressLabel: usPronStressLabel,
+        usPronSyllableNote: usPronSyllableNote,
         usPronOthers: usPronOthers,
         usPronCount: usPronCount,
         usPronScheme: usPronScheme,

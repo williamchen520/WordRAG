@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline": "V11.121",
+  "baseline": "V11.123",
   "written_by": "human",
   "_note": "架构意图清单。只写约束与规则，不抄任何事实：路由清单、模块清单、依赖边都在 codegraph.json 里，由 tools/build_codegraph.py 生成。本文件与代码的任何不一致，由 tests/check_architecture.py 判红。",
   "_why": "手抄的事实一定会腐烂。本仓库已有实证：README 写 23 个前端模块、ARCHITECTURE.md 写 21 个，实测 24 个；README 写 31 个路由，实测 41 处声明 / 39 个唯一路径。所以事实归事实（生成），意图归意图（人写）。",

@@ -355,7 +355,7 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 626,
+    "provided_total": 631,
     "read_total": 208,
     "wiring": {
       "created": [
@@ -1107,7 +1107,7 @@
     "uspron-module.js": {
       "factory": "UsPron",
       "kind": "factory",
-      "lines": 153,
+      "lines": 187,
       "load_index": 24
     },
     "utils.js": {

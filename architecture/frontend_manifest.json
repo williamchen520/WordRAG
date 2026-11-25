@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline": "V11.121",
+  "baseline": "V11.123",
   "written_by": "human",
   "_note": "前端架构意图清单。只写约束与规则，不抄任何事实：模块清单、全局符号、依赖边、ctx 契约、fetch 点都在 frontend_codegraph.json 里，由 tools/build_frontend_codegraph.py 生成。本文件与前端代码的任何不一致，由 tests/check_frontend_architecture.py 判红。",
   "_why": "后端已有 manifest.json + codegraph.json + check_architecture.py 三段式；前端只有一张偏粗的 codegraph 片段（factory/fetch/load_order）和一张测试快照（ctx_peer_contract.json）。前端模块之间有后端 import 边覆盖不到的三种正交依赖（ctx 键 / 文件级全局符号 / HTTP fetch），任何一套漂移都是真实事故（已实测 switchTab 改名全绿、utils 缩进函数实为全局被 7 文件裸调用）。所以事实归事实（生成），意图归意图（人写），与后端同构。",

@@ -23,7 +23,7 @@
       "status": 200
     },
     "index": {
-      "digest": "9da8962aa9e70b50376e5be789b874779f0a4bf2c6a44a96e424c991c491ed00",
+      "digest": "8f70077df15d11616e73d8714e0289af28fa4e4fd3ee8cd328e3baa079639c1a",
       "shape_only": false,
       "status": 200
     },
@@ -43,7 +43,7 @@
       "status": 200
     },
     "stats": {
-      "digest": "5e371d4dec037d2524ca7c3034bceba522df54fe6505aca601760051e6feb509",
+      "digest": "75187a2f1889ca4c91b8d81de3b612c1e9d12151a05007b7391b67384cee57f8",
       "shape_only": false,
       "status": 200
     },
@@ -53,12 +53,12 @@
       "status": 200
     },
     "translate_memory": {
-      "digest": "d30461d9e539c9b116d9016e676eeebac7a7ee9bf1766a8b0ce6758c00d509dd",
+      "digest": "51bc137231a8081f385afb0297184d14da5c585dd1788ad61a9e437271326b4d",
       "shape_only": false,
       "status": 200
     },
     "translate_stats": {
-      "digest": "5eb4660132ece8da05bdeddac480f35697558bf45c27f44a1f51b3d4f2339013",
+      "digest": "154ba6efdcc72aa8b0168d352f1e03f4cd9733c84847f9472ae62df7245b72ea",
       "shape_only": false,
       "status": 200
     },
@@ -128,7 +128,7 @@
       "status": 200
     },
     "word_pron_us": {
-      "digest": "f69780bbf8f1c2efaf72eea5a58834343995cc5adef5497fbf2107f4c952dca8",
+      "digest": "a97787beae74c96a861325f2a340658eb53b9c2a468edeed58cf253f5aa8d25f",
       "shape_only": false,
       "status": 200
     },

@@ -5693,6 +5693,58 @@ input, textarea, select {
     border-radius: 3px;
 }
 
+/* ── V11.123：音节着色 + 重音高亮 ────────────────────────────────────────────
+   切分**由后端给**（这里不切分，只按 `stress` 语义 token 上色）。
+   三级可辨但不喧宾夺主：主重音最实（深字 + 实底 + 粗体），次重音次之，
+   弱读最淡 —— 扫一眼就能看出这个词重音落在第几个音节。 */
+.uspron-syllables {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-left: 8px;
+    padding-left: 8px;
+    border-left: 1px solid #dfe6ee;
+}
+
+.uspron-syllables-count {
+    font-size: 10px;
+    font-weight: 600;
+    color: #8a94a8;
+    margin-right: 2px;
+}
+
+.uspron-syllable {
+    font-family: Consolas, Menlo, monospace;
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    cursor: help;
+}
+
+/* 主重音：最实 */
+.uspron-syllable-primary {
+    color: #0d4f57;
+    background: #d4eef0;
+    border-color: #9fd3d8;
+    font-weight: 700;
+}
+
+/* 次重音：中间档 */
+.uspron-syllable-secondary {
+    color: #2c6a72;
+    background: #e6f4f5;
+    border-color: #c3e2e5;
+}
+
+/* 弱读：最淡 */
+.uspron-syllable-none {
+    color: #7c8a99;
+    background: #f4f7f9;
+    border-color: #e4ebf1;
+}
+
 /* ==================== V11.79：AI 设置弹窗 ==================== */
 /* 顶栏右侧原来没有样式（纯 inline 流），加这个按钮后一并收成 flex，避免垂直错位 */
 .header-right {

@@ -4049,6 +4049,59 @@ async function checkUsPron() {
     } else {
         say('  OK   体系名（美式/英式）由接口 scheme_short 下发，前端 0 处硬编码');
     }
+
+    // ---- 29.10 V11.123：音节切分原样透传 + 档位文案由后端下发 ----
+    ex.usPron.value = mk({
+        syllables: [{ ipa: 'ˈɹɛd', stress: 'primary' }],
+        syllable_count: 1,
+        stress_labels: { primary: '主重音', secondary: '次重音', none: '弱读' },
+        syllable_note: '按 ARPAbet 元音位置切分'
+    });
+    const sylLen = ex.usPronSyllables.value.length;
+    const sylCnt = ex.usPronSyllableCount.value;
+    const labelP = ex.usPronStressLabel('primary');
+    const noteOk = ex.usPronSyllableNote.value === '按 ARPAbet 元音位置切分';
+    if (sylLen !== 1 || sylCnt !== 1 || labelP !== '主重音' || !noteOk) {
+        say('  FAIL 音节透传/档位文案不对：' + JSON.stringify([sylLen, sylCnt, labelP, noteOk]));
+        ok = false;
+    } else {
+        say('  OK   音节原样透传（前端不切分）；档位中文由 stress_labels 下发');
+    }
+
+    // ---- 29.11 反向约束：没有 stress_labels 时退回语义 token，**不许前端自己编中文** ----
+    ex.usPron.value = mk({ syllables: [{ ipa: 'ˈɹɛd', stress: 'primary' }] });
+    const labelFallback = ex.usPronStressLabel('primary');
+    if (labelFallback !== 'primary') {
+        say('  FAIL 缺 stress_labels 时没退回 token（说明前端存了文案表）：'
+            + JSON.stringify(labelFallback));
+        ok = false;
+    } else {
+        say('  OK   缺 stress_labels 时退回 token primary —— 前端确实没有文案表');
+    }
+
+    // ---- 29.12 坏响应兜底：syllables 不是数组时不炸 ----
+    ex.usPron.value = mk({ syllables: 'oops', syllable_count: null, stress_labels: 'oops' });
+    let sylBad = '';
+    try {
+        sylBad = JSON.stringify([ex.usPronSyllables.value.length,
+                                 ex.usPronSyllableCount.value,
+                                 ex.usPronStressLabel('none')]);
+    } catch (e) { sylBad = 'THROW:' + e.message; }
+    if (sylBad !== '[0,0,"none"]') {
+        say('  FAIL syllables/stress_labels 是字符串时没兜住：' + sylBad); ok = false;
+    } else {
+        say('  OK   syllables 非数组、stress_labels 非对象时都退回空结构');
+    }
+
+    // ---- 29.13 模板锚点：音节条真在 index.html 里 ----
+    const sylNeed = ['uspron-syllables', 'usPronSyllables', 'usPronStressLabel',
+                     'usPronSyllableCount', 'usPronSyllableNote'];
+    const sylMiss = sylNeed.filter(x => html.indexOf(x) < 0);
+    if (sylMiss.length) {
+        say('  FAIL index.html 缺音节条锚点：' + JSON.stringify(sylMiss)); ok = false;
+    } else {
+        say('  OK   音节条（着色 + 重音提示）已挂进模板');
+    }
 }
 
 async function checkOriginLine() {

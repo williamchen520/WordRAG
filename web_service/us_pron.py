@@ -15,7 +15,7 @@ CMUdict 源生是**美式 ARPAbet**（`D IH1 K SH AH0 N EH2 R IY0`），必须�
    前端迟早会把它直接显示出来。转换表与音首表**本文件是唯一出处**（铁律 1）。
 2. **转写是有损的，而且要在界面上说出来**。CMUdict 只标三级重音（1 主 / 2 次 / 0 弱），
    不标音节边界、不标闪音/浊化、不标长音。本模块按**最大音节首（maximal onset）**
-   把重音符号放到音节首（`/ˈdɪkʃənˌɛri/`），而不是贴着元音写（`/dˈɪkʃənˌɛri/`）——
+   把重音符号放到音节首（`/ˈdɪkʃəˌnɛɹi/`），而不是贴着元音写（`/dɪˈkʃənɛɹi/`）——
    后者不是通行写法，看起来就是错字。音首表见 `ONSETS`。
 3. **双主重音照源保留**。1,789 条复合词（`ice-cream`）源里两个都是 `1`，
    转写出来就是两个 `ˈ`；**不擅自把它降成 `ˌ`** —— 那是改源数据，不是转写。
@@ -100,6 +100,21 @@ SCHEME_SHORT = '美式'
 STRESS_NOTE = ('源里两个都标主重音（1）的复合词会显示两个 ˈ —— 例如 ice-cream。'
                '这是照源保留，没有擅自降成次重音；弱读元音 AH0/ER0 转成 ə/ɚ。')
 
+# ── V11.123：音节着色用的三个语义档位 → 中文（**唯一出处**，前端不许再抄一份）。
+# `stress` 是给前端选 CSS 类用的**语义 token**；`stress_labels` 是给人看的文案。
+# 两者分开，是因为「颜色怎么上」与「这几个字怎么写」是两件事（铁律 12：映射表归后端）。
+SYLLABLE_STRESS_LABELS = {
+    'primary': '主重音',
+    'secondary': '次重音',
+    'none': '弱读',
+}
+
+# 音节边界是**从 CMUdict 自身的信息推出来的**，不是另跑一个音节切分器：
+# 元音位置 + 三级重音数字 → 按「最大音节首」把重音符号放到音节首。
+# 前端把这句话显示在音节条旁边，别让人以为是词典标注的原始音节。
+SYLLABLE_NOTE = ('音节按 ARPAbet 元音位置 + 三级重音切分（最大音节首规则），'
+                 '不是词典标注的原始音节边界；CMUdict 源里没有音节点。')
+
 
 def set_cmudict_db(path):
     """路径三态：具体路径 / `db_switch.OFF`（关闭）/ `None`（恢复默认）。"""
@@ -148,11 +163,8 @@ def _norm_word(word):
     return w.replace('\u2019', "'").replace('\u02bc', "'")
 
 
-def ipa_of(tokens):
-    """ARPAbet token 序列 → IPA 串（带斜杠）。**转写只此一份实现。**
-
-    tokens 例：`['D', 'IH1', 'K', 'SH', 'AH0', 'N', 'EH2', 'R', 'IY0']`
-    返回：`'/ˈdɪkʃənˌɛri/'`
+def _parse_tokens(tokens):
+    """ARPAbet token 序列 → [(base, stress, is_vowel)]。**解析只此一份实现。**
 
     未知 token 直接抛 `ValueError` —— 宁可炸，也不许静默吐半个音标
     （半截 IPA 比没有 IPA 更糟：用户看不出来它缺了）。
@@ -171,10 +183,24 @@ def ipa_of(tokens):
             raise ValueError('unknown ARPAbet token: %r' % (t,))
     if not seq:
         raise ValueError('empty pronunciation')
+    return seq
 
-    # 给每个重读/次重读元音找音节首：从它往左走辅音，直到上一个元音；
-    # 然后在**这段辅音里取最长的、合法音节首的后缀**（最大音节首原则）。
-    marks = {}
+
+def _syllable_starts(seq):
+    """每个音节的 `(音首位置, 元音下标)`。**切分只此一份实现。**
+
+    规则与 V11.41 的 `ipa_of` 完全同一套：从元音往左走辅音，直到上一个元音；
+    在这段辅音里取**最长的、合法音节首的后缀**（最大音节首原则）。`NG` 不在
+    `ONSETS` 里 —— 英语里 ŋ 从不做音节首（`singer` 必须是 /ˈsɪŋɚ/）。
+
+    ⚠️ **为什么两个值要一起返回**：重音数字长在**元音 token** 上（`IH1` 的 `1`），
+    但要画到**音首位置**（`ˈ` 在 `d` 前面）。只返回音首，调用方就会在音首处读
+    「重音」—— 那里是个辅音，永远是空串，重音符号全丢（这个 bug 真出现过）。
+
+    返回的列表与元音个数**一一对应**、音首严格递增：第 n 个音节的字符范围从
+    `starts[n].onset` 起到 `starts[n+1].onset` 止（最后一个到序列末尾）。
+    """
+    spans = []
     prev_vowel = -1
     for i, (_b, _s, is_v) in enumerate(seq):
         if not is_v:
@@ -189,21 +215,64 @@ def ipa_of(tokens):
             if tuple(p[0] for p in seq[i - k:i]) in ONSETS:
                 onset = i - k
                 break
-        stress = seq[i][1]
-        if stress in ('1', '2'):
-            marks[onset] = STRESS_PRIMARY if stress == '1' else STRESS_SECONDARY
+        spans.append((onset, i))          # (音首位置, 元音下标)
         prev_vowel = i
+    return spans
 
+
+def syllables_of(tokens):
+    """ARPAbet token 序列 → 音节列表 `[{'ipa','stress'}]`。**着色用的形状。**
+
+    tokens 例：`['D', 'IH1', 'K', 'SH', 'AH0', 'N', 'EH2', 'R', 'IY0']`
+    返回：`[{'ipa': 'ˈdɪk', 'stress': 'primary'}, {'ipa': 'ʃə', 'stress': 'none'},
+            {'ipa': 'ˌnɛ', 'stress': 'secondary'}, {'ipa': 'ɹi', 'stress': 'none'}]`
+
+    `ipa_of` 就是把这几个 `ipa` 直接拼起来 —— **两者不可能不一致**（同一份切分）。
+
+    ⚠️ 首个音节从**序列 0 位置**起（词首那几个辅音归第一音节），但重音符号仍落在
+    最大音节首算出的位置（可能是 1 而不是 0，例如 `pterodactyl` 的 `p`）。所以
+    「音节范围起点」与「重音符号落点」在这一个音节上**故意不是同一个值**。
+    """
+    seq = _parse_tokens(tokens)
+    spans = _syllable_starts(seq)
     out = []
-    for idx, (base, stress, is_v) in enumerate(seq):
-        if idx in marks:
-            out.append(marks[idx])
-        if is_v:
-            sym, reduced = VOWELS[base]
-            out.append(sym if (stress != '0' or not reduced) else reduced)
-        else:
-            out.append(CONSONANTS[base])
-    return '/' + ''.join(out) + '/'
+    for n, (onset, vowel_idx) in enumerate(spans):
+        # 第一个音节的范围从 0 起（词首辅音归它），其余从各自的 onset 起。
+        range_start = 0 if n == 0 else onset
+        range_end = spans[n + 1][0] if n + 1 < len(spans) else len(seq)
+        # 重音数字长在元音上，画到音首处 —— 两个下标不是同一个（见 docstring）。
+        vowel_stress = seq[vowel_idx][1]
+        stress = 'none'
+        parts = []
+        for idx in range(range_start, range_end):
+            base, mark, is_v = seq[idx]
+            if idx == onset and vowel_stress in ('1', '2'):
+                parts.append(STRESS_PRIMARY if vowel_stress == '1' else STRESS_SECONDARY)
+                stress = 'primary' if vowel_stress == '1' else 'secondary'
+            if is_v:
+                sym, reduced = VOWELS[base]
+                parts.append(sym if (mark != '0' or not reduced) else reduced)
+            else:
+                parts.append(CONSONANTS[base])
+        out.append({'ipa': ''.join(parts), 'stress': stress})
+    return out
+
+
+def ipa_from_syllables(sylls):
+    """音节列表 → 带斜杠的 IPA 串。**拼接只此一份实现**（`ipa_of` 与 `get_word` 共用）。"""
+    return '/' + ''.join(s['ipa'] for s in sylls) + '/'
+
+
+def ipa_of(tokens):
+    """ARPAbet token 序列 → IPA 串（带斜杠）。**只是 `syllables_of` 的拼接。**
+
+    tokens 例：`['D', 'IH1', 'K', 'SH', 'AH0', 'N', 'EH2', 'R', 'IY0']`
+    返回：`'/ˈdɪkʃəˌnɛɹi/'`
+
+    ⚠️ 不许在这里另写一遍切分 —— 一旦重写，`syllables_of` 与前缀 IPA 就会各算一套，
+    迟早对不上（守卫 §5 会判红）。
+    """
+    return ipa_from_syllables(syllables_of(tokens))
 
 
 def _stats(meta):
@@ -231,6 +300,10 @@ def _empty(word, reason, meta=None, available=False):
         'scheme': SCHEME,
         'scheme_short': SCHEME_SHORT,
         'ipa': '',
+        'syllables': [],
+        'syllable_count': 0,
+        'stress_labels': dict(SYLLABLE_STRESS_LABELS),
+        'syllable_note': SYLLABLE_NOTE,
         'readings': [],
         'count': 0,
         'stress_note': STRESS_NOTE,
@@ -239,7 +312,7 @@ def _empty(word, reason, meta=None, available=False):
 
 
 def get_word(word, path=None):
-    """取一个词的美式读音（全部变体）。"""
+    """取一个词的美式读音（全部变体 + 音节切分）。"""
     w = _norm_word(word)
     p = path or db_path()
     if not w:
@@ -264,12 +337,17 @@ def get_word(word, path=None):
     readings = []
     for variant, arpabet in rows:
         try:
-            ipa = ipa_of(arpabet.split())
+            sylls = syllables_of(arpabet.split())
         except ValueError:
             # 坏行不许伪装成「没有读音」：整条跳过并报 reason，前端能看到
             return _empty(w, 'bad-row', meta, available=True)
-        readings.append({'variant': int(variant), 'ipa': ipa})
+        readings.append({
+            'variant': int(variant),
+            'ipa': ipa_from_syllables(sylls),
+            'syllables': sylls,
+        })
 
+    first = readings[0]
     return {
         'word': w,
         'available': True,
@@ -277,7 +355,11 @@ def get_word(word, path=None):
         'reason': '',
         'scheme': SCHEME,
         'scheme_short': SCHEME_SHORT,
-        'ipa': readings[0]['ipa'],
+        'ipa': first['ipa'],
+        'syllables': first['syllables'],
+        'syllable_count': len(first['syllables']),
+        'stress_labels': dict(SYLLABLE_STRESS_LABELS),
+        'syllable_note': SYLLABLE_NOTE,
         'readings': readings,
         'count': len(readings),
         'stress_note': STRESS_NOTE,

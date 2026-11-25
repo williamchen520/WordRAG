@@ -1117,6 +1117,22 @@
                                             class="uspron-alt-ipa"
                                         >{{ r.ipa }}</span>
                                     </span>
+                                    <!-- V11.123：音节着色 + 重音高亮。切分来自后端（CMUdict 元音位置 +
+                                         三级重音，最大音节首），前端不切分、不存档位文案。 -->
+                                    <span
+                                        v-if="usPronSyllables.length"
+                                        class="uspron-syllables"
+                                        :title="usPronSyllableNote"
+                                    >
+                                        <b class="uspron-syllables-count">{{ usPronSyllableCount }} 音节</b>
+                                        <span
+                                            v-for="(s, si) in usPronSyllables"
+                                            :key="'usyl-' + si"
+                                            class="uspron-syllable"
+                                            :class="'uspron-syllable-' + s.stress"
+                                            :title="usPronStressLabel(s.stress)"
+                                        >{{ s.ipa }}</span>
+                                    </span>
                                 </div>
                                 <div v-else-if="usPronEmptyReason === 'db-missing'" class="ecdict-note">
                                     美式读音库还没构建。运行
