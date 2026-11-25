@@ -302,6 +302,27 @@ def chk_graph_fresh(man, graph, root):
     return []
 
 
+def chk_diagram_fresh(man, graph, root):
+    """ARCH-013：架构图 PNG 过期即红 —— 内容指纹必须与实时重算一致。"""
+    import importlib.util
+    meta_path = os.path.join(root, 'architecture', 'diagram_meta.json')
+    if not os.path.exists(meta_path):
+        return ['architecture/diagram_meta.json 不存在，需跑 '
+                'python tools/build_architecture_diagram.py']
+    spec = importlib.util.spec_from_file_location(
+        'build_arch_diagram', os.path.join(root, 'tools', 'build_architecture_diagram.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _, _, digest, _ = mod.build()
+    with io.open(meta_path, encoding='utf-8', errors='replace') as fh:
+        disk = json.load(fh)
+    if disk.get('fingerprint') != digest:
+        return ['架构图与代码不一致（指纹 %s… → 现算 %s…），需跑 '
+                'python tools/build_architecture_diagram.py'
+                % (disk.get('fingerprint', '')[:12], digest[:12])]
+    return []
+
+
 def chk_fetch_exit(man, graph, root):
     """ARCH-012（warn）：前端 fetch 只许在 api.js。"""
     rule = next((r for r in man['invariants'] if r['id'] == 'ARCH-012'), None)
@@ -335,6 +356,7 @@ CHECKS = [
     ('ARCH-009', 'route_namespace', 'block', chk_route_ns),
     ('ARCH-010', 'loader_order', 'block', chk_loader_order),
     ('ARCH-011', 'graph_freshness', 'block', chk_graph_fresh),
+    ('ARCH-013', 'diagram_freshness', 'block', chk_diagram_fresh),
     ('ARCH-012', 'unique_exit:fetch', 'warn', chk_fetch_exit),
     ('ARCH-007/008', 'delegated_guard', 'block', chk_delegated),
 ]
@@ -419,13 +441,39 @@ def selftest(man):
             ('ARCH-006', '源码：入口没有 console 安全', chk_console)):
         cases.append((rid, label, fn, probe_graph, tmp))
 
+    # ARCH-013 读的是 ROOT 下的真实 meta 文件，无法用假 root 隔离；
+    # 做法：临时把磁盘 fingerprint 改成坏值 → 检测应变红 → 恢复原值。
+    meta_path = os.path.join(ROOT, 'architecture', 'diagram_meta.json')
+    cases.append(('ARCH-013', '篡改架构图指纹', chk_diagram_fresh, {}, ROOT))
+    # 在真正执行前，把坏指纹写进 meta（由下方的临时篡改逻辑处理）
+
     fails, checked = [], 0
     for rid, label, fn, graph, root in cases:
+        tampered = False
+        if rid == 'ARCH-013':
+            if os.path.exists(meta_path):
+                with io.open(meta_path, encoding='utf-8') as fh:
+                    orig = fh.read()
+                try:
+                    data = json.loads(orig)
+                    data['fingerprint'] = 'deadbeef' * 8
+                    with io.open(meta_path, 'w', encoding='utf-8', newline='\n') as fh:
+                        fh.write(json.dumps(data, ensure_ascii=False))
+                    tampered = True
+                except Exception:
+                    tampered = False
         try:
             out = fn(man, graph, root)
         except Exception as exc:
             fails.append('%s %s：执行异常 %r' % (rid, label, exc))
+            if tampered:
+                with io.open(meta_path, 'w', encoding='utf-8', newline='\n') as fh:
+                    fh.write(orig)
             continue
+        if tampered:
+            # 恢复原值
+            with io.open(meta_path, 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(orig)
         checked += 1
         if not out:
             fails.append('%s %s：样本没被判红（假绿）' % (rid, label))

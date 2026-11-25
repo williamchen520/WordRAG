@@ -201,6 +201,12 @@
       "params": {"pattern": "fetch(", "only_in": ["frontend/vue_latest/js/api.js"]},
       "checked_by": "tests/check_architecture.py",
       "fix": {"action": "move_fetch_into_api_js", "hint": "把请求收进 api.js，模块只调 WordAPI / AIConfigAPI 等门面；当前 10 个文件直连，见 known_debt。"}
+    },
+    {
+      "id": "ARCH-013", "kind": "diagram_freshness", "severity": "block",
+      "params": {"regenerate": "python tools/build_architecture_diagram.py", "require": "fingerprint_match", "meta": "architecture/diagram_meta.json", "png": "architecture/architecture.png", "compare": "meta 里的内容指纹（层清单/颜色/模块/边/路由/表/stats/frontend 模块）必须与实时重算一致；不含时间戳，改了层、颜色、模块、边、路由或表任一项都会让指纹过期。"},
+      "checked_by": "tests/check_architecture.py",
+      "fix": {"action": "regenerate_diagram", "hint": "架构图 PNG 是 codegraph + manifest 的派生可视化，架构一变就要重跑 tools/build_architecture_diagram.py，不要手改 PNG 或 meta。"}
     }
   ],
   "known_debt": [
