@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.127';
+var APP_VERSION = 'V11.128';
 
 // ==================== 图谱配置常量 ====================
 
@@ -50,7 +50,9 @@ var APP_VERSION = 'V11.127';
 
 // 边的颜色配置（按关系类型，和节点颜色保持一致，稍微深一点）
 
-createApp({
+// V11.128：留实例句柄 —— 要在 mount 前注册 `v-press` 指令（键盘可达性）。
+// 原来直接链式 `.mount('#app')`，没有句柄就注册不了指令。
+var app = createApp({
     setup: function() {
         // ==================== 响应式数据 ====================
 
@@ -982,6 +984,10 @@ createApp({
 
         // ==================== 生命周期 ====================
         onMounted(function() {
+            // V11.128：跨天信号（见 utils.js 的 todayRef）。
+            // 计划 / 报表 / 统计三个 computed 都依赖"今天是哪天"，没有这个 timer
+            // 它们开着过夜永远不会失效。
+            startDayTicker();
             // 检查AI功能状态
             checkAIStatus();
             // V11.81：门禁数据只拉一次。失败就保持 null（= 不限制），
@@ -1935,4 +1941,10 @@ createApp({
             showRelationFilter: showRelationFilter,
         };
     }
-}).mount('#app');
+});
+
+// V11.128：`v-press` —— 可点击 div/span 的键盘可达性。实现唯一放在 utils.js，
+// 这里只做注册。**必须在 mount 之前**，否则首帧渲染时指令尚未定义，Vue 会报
+// 「Failed to resolve directive: press」并让这些元素退化成鼠标专用。
+app.directive('press', createPressDirective());
+app.mount('#app');

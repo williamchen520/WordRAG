@@ -141,8 +141,8 @@
              放在最外层而不是某个标签页里 —— 它说的是「你的单词本被当成空的了」，
              用户可能正停在任何一个页面上。有才显示，点击可关，刻意不自动消失
              （它说的是要用户动手的事，几秒后自己溜走就等于没说）。 -->
-        <div v-if="storageNotice" class="storage-notice" @click="dismissStorageNotice">
-            {{ storageNotice }}<span class="storage-notice-close">（点击关闭）</span>
+        <div v-if="storageNotice" class="storage-notice" role="status" @click="dismissStorageNotice">
+            {{ storageNotice }}<span class="storage-notice-close" v-press @click.stop="dismissStorageNotice">（点击关闭）</span>
         </div>
 
         <!-- 主体：左右分栏 -->
@@ -187,7 +187,7 @@
                         <span
                             v-for="word in quickWords"
                             :key="word"
-                            @click="quickSearch(word)"
+                            v-press @click="quickSearch(word)"
                             class="quick-tag"
                         >
                             {{ word }}
@@ -200,7 +200,7 @@
                     <div
                         v-for="tab in tabs"
                         :key="tab.id"
-                        @click="switchTab(tab.id)"
+                        v-press @click="switchTab(tab.id)"
                         :class="['tab', { active: activeTab === tab.id }]"
                     >
                         <img v-if="tab.iconImg" :src="tab.iconImg" :alt="tab.name" class="tab-icon-img" @error="tab.iconImg = ''">
@@ -216,8 +216,8 @@
                 </div>
 
                 <!-- 错误提示 -->
-                <div v-if="error" class="error-box" @click="error = ''">
-                    ⚠️ {{ error }} <span class="error-close">（点击关闭）</span>
+                <div v-if="error" class="error-box" role="alert" @click="error = ''">
+                    ⚠️ {{ error }} <span class="error-close" v-press @click.stop="error = ''">（点击关闭）</span>
                 </div>
 
                 <!-- 内容区域 -->
@@ -225,7 +225,7 @@
                     <!-- ==================== 标签页1：单词详情 ==================== -->
                     <div v-if="activeTab === 'word'">
                         <!-- 加载中 -->
-                        <div v-if="loading" class="loading-box">
+                        <div v-if="loading" class="loading-box" role="status">
                             <div class="loading-spinner"></div>
                             <p>正在查询单词...</p>
                         </div>
@@ -251,7 +251,7 @@
                                         <span
                                             v-for="s in allSources"
                                             :key="'rsb-src-' + s"
-                                            @click="toggleSourceFilter(s)"
+                                            v-press @click="toggleSourceFilter(s)"
                                             :class="['rsb-chip', 'rsb-src', { active: isRelationSourceActive(s), empty: getSourceRelationCount(s) === 0 }]"
                                             :title="getSourceRelationCount(s) + ' 条关系来自 ' + s"
                                         >
@@ -274,7 +274,7 @@
                                         <span
                                             v-for="opt in sidebarSlotOptions"
                                             :key="'rsb-slot-' + opt.slot"
-                                            @click="toggleSlotFilter(opt.slot)"
+                                            v-press @click="toggleSlotFilter(opt.slot)"
                                             :class="['rsb-chip', 'rsb-slot', { active: isRelationSlotActive(opt.slot) }]"
                                             :title="opt.slot"
                                         >
@@ -398,7 +398,7 @@
                                                         pending: isDefTranslationPending(def.index),
                                                         failed: isTranslationFailed(getDefTranslation(def.index))
                                                     }]"
-                                                    @click="retryFailedTranslations"
+                                                    v-press @click="retryFailedTranslations"
                                                 >{{ getDefTranslation(def.index) || (isDefTranslationPending(def.index) ? '翻译中…' : '') }}</span>
                                                 <!-- V11.35：**义项级**标签。按 def.index 取，
                                                      绝不能按词取 —— 同一行的「银行」不是俚语。 -->
@@ -462,12 +462,12 @@
                                             pending: !getExampleTranslation(index),
                                             failed: isTranslationFailed(getExampleTranslation(index))
                                         }]"
-                                        @click="retryFailedTranslations"
+                                        v-press @click="retryFailedTranslations"
                                     >{{ getExampleTranslation(index) || '翻译中…' }}</p>
                                 </div>
                                 <div
                                     v-if="!examplesExpanded && hiddenExamplesCount > 0"
-                                    @click="toggleExamples"
+                                    v-press @click="toggleExamples"
                                     class="more-tip clickable"
                                 >
                                     还有 {{ hiddenExamplesCount }} 条例句...点击展开
@@ -513,13 +513,13 @@
                                 <div class="etymology-story-block">
                                     <button
                                         v-if="!etymologyStoryOpen"
-                                        class="btn btn-sm etymology-story-btn"
+                                        class="etymology-story-btn"
                                         @click="askEtymologyStory(searchWord)"
                                     >📖 词源故事</button>
                                     <div v-if="etymologyStoryOpen" class="etymology-story-body">
                                         <div class="etymology-story-head">
                                             <span class="etymology-story-title">📖 词源故事</span>
-                                            <button class="btn btn-xs" @click="closeEtymologyStory">收起</button>
+                                            <button class="etymology-story-close" @click="closeEtymologyStory">收起</button>
                                         </div>
                                         <p v-if="etymologyStoryLoading" class="etymology-story-loading">正在生成词源故事…</p>
                                         <p v-if="etymologyStoryError" class="etymology-story-error">{{ etymologyStoryError }}</p>
@@ -538,7 +538,7 @@
                                 <p
                                     v-if="showBilingual && translatedEtymology"
                                     :class="['etymology-translation', { failed: isTranslationFailed(translatedEtymology) }]"
-                                    @click="retryFailedTranslations"
+                                    v-press @click="retryFailedTranslations"
                                 >
                                     📝 {{ translatedEtymology }}
                                 </p>
@@ -566,7 +566,7 @@
                                                 v-for="(f, fi) in lv.forms"
                                                 :key="'dsw' + ci + '-' + li + '-' + fi"
                                                 class="degree-word"
-                                                @click="openDegreeWord(f)"
+                                                v-press @click="openDegreeWord(f)"
                                             >{{ f }}</span>
                                         </span>
                                     </div>
@@ -661,7 +661,7 @@
                                                     :key="'confusable-word-' + g.basis + '-' + it.word"
                                                     class="confusable-chip"
                                                     :title="it.hint"
-                                                    @click="quickSearch(it.word)"
+                                                    v-press @click="quickSearch(it.word)"
                                                 >
                                                     <span class="confusable-word">{{ it.word }}</span>
                                                     <span class="confusable-hint">{{ it.hint }}</span>
@@ -820,7 +820,7 @@
                                                         <div class="family-word-row">
                                                             <span
                                                                 class="family-word"
-                                                                @click="openFamilyWord(m.word)"
+                                                                v-press @click="openFamilyWord(m.word)"
                                                                 title="点击查询这个单词"
                                                             >{{ m.word }}</span>
                                                             <span v-if="m.phonetic" class="family-phonetic">{{ m.phonetic }}</span>
@@ -1418,7 +1418,7 @@
                                             <span
                                                 v-for="s in sourceOptions"
                                                 :key="'rf-src-' + s"
-                                                @click="toggleSourceFilter(s)"
+                                                v-press @click="toggleSourceFilter(s)"
                                                 :class="['rf-chip', { active: isRelationSourceActive(s) }]"
                                             >{{ s }}</span>
                                         </div>
@@ -1427,7 +1427,7 @@
                                             <span
                                                 v-for="opt in slotOptions"
                                                 :key="'rf-slot-' + opt.slot"
-                                                @click="toggleSlotFilter(opt.slot)"
+                                                v-press @click="toggleSlotFilter(opt.slot)"
                                                 :class="['rf-chip', { active: isRelationSlotActive(opt.slot) }]"
                                                 :title="opt.slot"
                                             >{{ opt.detail }}</span>
@@ -1437,7 +1437,7 @@
                                             <span
                                                 v-for="t in tagOptions"
                                                 :key="'rf-tag-' + t"
-                                                @click="toggleTagFilter(t)"
+                                                v-press @click="toggleTagFilter(t)"
                                                 :class="['rf-chip', { active: isRelationTagActive(t) }]"
                                             >{{ t }}</span>
                                         </div>
@@ -1448,7 +1448,8 @@
                                 <div v-if="relationsViewMode === 'category'" class="relation-category-view">
                                     <div v-for="(catData, cat) in relationsByCategory" :key="'rcat-' + cat" class="rcat-block">
                                         <div
-                                            @click="toggleCategory(cat)"
+                                            v-press @click="toggleCategory(cat)"
+                                            :aria-expanded="!!expandedCategories[cat]"
                                             :class="['rcat-header', { expanded: expandedCategories[cat] }]"
                                         >
                                             <span class="rcat-arrow">{{ expandedCategories[cat] ? '▼' : '▶' }}</span>
@@ -1463,7 +1464,8 @@
                                             >
                                                 <div
                                                     v-if="Object.keys(catData._sub).length > 1"
-                                                    @click="toggleSubCategory(cat, sub)"
+                                                    v-press @click="toggleSubCategory(cat, sub)"
+                                                    :aria-expanded="!!expandedCategories[cat + '::' + sub]"
                                                     :class="['rsub-header', { expanded: expandedCategories[cat + '::' + sub] }]"
                                                 >
                                                     <span class="rsub-arrow">{{ expandedCategories[cat + '::' + sub] ? '▼' : '▶' }}</span>
@@ -1477,7 +1479,7 @@
                                                     <span
                                                         v-for="(it, i) in subData._items.slice(0, relationLimitOf(cat + '::' + sub))"
                                                         :key="'rcword-' + cat + '-' + sub + '-' + i"
-                                                        @click="quickSearch(it.target)"
+                                                        v-press @click="quickSearch(it.target)"
                                                         class="relation-word"
                                                         :title="'来源：' + it.source + ' | ' + it.slot"
                                                     >
@@ -1505,7 +1507,8 @@
                                         <div
                                             v-for="(count, type) in relationsByType"
                                             :key="type"
-                                            @click="toggleRelationType(type)"
+                                            v-press @click="toggleRelationType(type)"
+                                            :aria-expanded="!!expandedRelations[type]"
                                             :class="['relation-type-tag', { expanded: expandedRelations[type] }]"
                                             :style="{ 
                                                 borderColor: getRelationColor(type),
@@ -1530,7 +1533,7 @@
                                             <span
                                                 v-for="(item, i) in getRelationItems(type).slice(0, relationLimitOf(type))"
                                                 :key="'rw-' + type + '-' + i"
-                                                @click="quickSearch(item.target)"
+                                                v-press @click="quickSearch(item.target)"
                                                 class="relation-word"
                                                 :style="{ 
                                                     color: '#000', 
@@ -1574,7 +1577,7 @@
                                                 <span
                                                     v-for="(w, i) in words.slice(0, relationLimitOf(src + '::' + slot))"
                                                     :key="'rs-word-' + i"
-                                                    @click="quickSearch(w)"
+                                                    v-press @click="quickSearch(w)"
                                                     class="relation-word rs-word"
                                                     :title="'点击查询 ' + w"
                                                 >{{ w }}</span>
@@ -1696,7 +1699,7 @@
                                     v-for="(word, index) in searchHistory"
                                     :key="index"
                                     class="history-item"
-                                    @click="quickSearch(word)"
+                                    v-press @click="quickSearch(word)"
                                 >
                                     <span class="history-word">{{ word }}</span>
                                     <span class="history-action">点击查询 →</span>
@@ -1711,8 +1714,8 @@
                     <div v-if="activeTab === 'vocab'">
                         <div class="vocab-panel">
                             <!-- V11.24：旧版「⭐ 收藏」迁移提示（有才显示，点击可关） -->
-                            <div v-if="legacyFavNotice" class="legacy-fav-notice" @click="dismissLegacyFavNotice">
-                                📦 {{ legacyFavNotice }} <span class="legacy-fav-close">（点击关闭）</span>
+                            <div v-if="legacyFavNotice" class="legacy-fav-notice" role="status" @click="dismissLegacyFavNotice">
+                                📦 {{ legacyFavNotice }} <span class="legacy-fav-close" v-press @click.stop="dismissLegacyFavNotice">（点击关闭）</span>
                             </div>
                             <!-- 单词本头部 -->
                             <div class="vocab-header">
@@ -1799,7 +1802,7 @@
                                     v-for="d in getDeckList()"
                                     :key="'deck-' + d.id"
                                     :class="['deck-card', { active: activeDeckId === d.id }]"
-                                    @click="setActiveDeck(d.id)"
+                                    v-press @click="setActiveDeck(d.id)"
                                 >
                                     <div class="deck-card-head">
                                         <span class="deck-name">{{ d.name }}</span>
@@ -1952,45 +1955,45 @@
                             <!-- 子标签页 -->
                             <div class="vocab-subtabs">
                                 <div
-                                    @click="vocabActiveTab = 'today'"
+                                    v-press @click="vocabActiveTab = 'today'"
                                     :class="['vocab-subtab', { active: vocabActiveTab === 'today' }]"
                                 >
                                     🆕 今日新词
                                 </div>
                                 <div
-                                    @click="vocabActiveTab = 'review'"
+                                    v-press @click="vocabActiveTab = 'review'"
                                     :class="['vocab-subtab', { active: vocabActiveTab === 'review' }]"
                                 >
                                     🔄 今日复习
                                     <span v-if="getVocabStats().dueToday > 0" class="review-badge">{{ getVocabStats().dueToday }}</span>
                                 </div>
                                 <div
-                                    @click="vocabActiveTab = 'plan'"
+                                    v-press @click="vocabActiveTab = 'plan'"
                                     :class="['vocab-subtab', { active: vocabActiveTab === 'plan' }]"
                                 >
                                     📅 每日计划
                                     <span v-if="getDailyPlan().today.load > 0" class="review-badge">{{ getDailyPlan().today.load }}</span>
                                 </div>
                                 <div
-                                    @click="vocabActiveTab = 'all'"
+                                    v-press @click="vocabActiveTab = 'all'"
                                     :class="['vocab-subtab', { active: vocabActiveTab === 'all' }]"
                                 >
                                     📋 全部单词
                                 </div>
                                 <div
-                                    @click="vocabActiveTab = 'curve'"
+                                    v-press @click="vocabActiveTab = 'curve'"
                                     :class="['vocab-subtab', { active: vocabActiveTab === 'curve' }]"
                                 >
                                     📈 学习曲线
                                 </div>
                                 <div
-                                    @click="vocabActiveTab = 'quiz'"
+                                    v-press @click="vocabActiveTab = 'quiz'"
                                     :class="['vocab-subtab', { active: vocabActiveTab === 'quiz' }]"
                                 >
                                     🎯 测验
                                 </div>
                                 <div
-                                    @click="vocabActiveTab = 'report'"
+                                    v-press @click="vocabActiveTab = 'report'"
                                     :class="['vocab-subtab', { active: vocabActiveTab === 'report' }]"
                                 >
                                     📊 报告
@@ -2107,7 +2110,7 @@
                                         </div>
                                         <div v-else class="plan-word-list">
                                             <div v-for="w in getDailyPlan().today.newList" :key="'pn-' + w.word" class="plan-word-item">
-                                                <span class="plan-word" @click="quickSearch(w.word)">{{ w.word }}</span>
+                                                <span class="plan-word" v-press @click="quickSearch(w.word)">{{ w.word }}</span>
                                                 <span v-if="w.meaning" class="plan-meaning">{{ w.meaning }}</span>
                                                 <button class="action-btn good-btn" @click="markWordReviewed(w.word, 'good')" title="学会了，明天再复习一次">
                                                     ✓ 学会了
@@ -2124,7 +2127,7 @@
                                         </div>
                                         <div v-else class="plan-word-list">
                                             <div v-for="w in getDailyPlan().today.reviewList" :key="'pr-' + w.word" class="plan-word-item">
-                                                <span class="plan-word" @click="quickSearch(w.word)">{{ w.word }}</span>
+                                                <span class="plan-word" v-press @click="quickSearch(w.word)">{{ w.word }}</span>
                                                 <span v-if="w.meaning" class="plan-meaning">{{ w.meaning }}</span>
                                                 <span v-if="w.overdueDays > 0" class="plan-overdue-badge">逾期 {{ w.overdueDays }} 天</span>
                                                 <div class="word-actions">
@@ -2229,7 +2232,7 @@
                                             v-for="h in getStudyReport().hardWords"
                                             :key="'hw-' + h.word"
                                             class="hard-item"
-                                            @click="quickSearch(h.word)"
+                                            v-press @click="quickSearch(h.word)"
                                         >
                                             <span class="hi-word">{{ h.word }}</span>
                                             <span v-if="h.meaning" class="hi-meaning">{{ h.meaning }}</span>
@@ -2315,17 +2318,17 @@
                                         答题结果会直接反馈给间隔算法：答对拉长间隔，答错明天重来。
                                     </div>
                                     <div class="quiz-mode-cards">
-                                        <div class="quiz-mode-card" @click="startQuiz('choice')">
+                                        <div class="quiz-mode-card" v-press @click="startQuiz('choice')">
                                             <div class="qm-icon">🔤</div>
                                             <div class="qm-name">英 → 中</div>
                                             <div class="qm-desc">看单词选释义（4 选 1）</div>
                                         </div>
-                                        <div class="quiz-mode-card" @click="startQuiz('spell')">
+                                        <div class="quiz-mode-card" v-press @click="startQuiz('spell')">
                                             <div class="qm-icon">⌨️</div>
                                             <div class="qm-name">中 → 英</div>
                                             <div class="qm-desc">看释义拼写单词</div>
                                         </div>
-                                        <div class="quiz-mode-card" @click="startQuiz('cloze')">
+                                        <div class="quiz-mode-card" v-press @click="startQuiz('cloze')">
                                             <div class="qm-icon">✂️</div>
                                             <div class="qm-name">例句挖空</div>
                                             <div class="qm-desc">用真实例句填出被挖掉的词（需等一下取句）</div>
@@ -2367,7 +2370,7 @@
                                                 v-for="w in getQuizStats().wrong"
                                                 :key="'wrong-' + w"
                                                 class="quiz-wrong-item"
-                                                @click="quickSearch(w)"
+                                                v-press @click="quickSearch(w)"
                                             >{{ w }}</span>
                                         </div>
                                     </div>
@@ -2412,7 +2415,7 @@
                                                     right: quizAnswered && opt === currentQuestion().answer,
                                                     wrong: quizAnswered && quizPicked === i && opt !== currentQuestion().answer
                                                 }]"
-                                                @click="if (!quizAnswered) { quizPicked = i; }"
+                                                v-press @click="if (!quizAnswered) { quizPicked = i; }"
                                             >
                                                 <span class="qo-index">{{ 'ABCD'.charAt(i) }}</span>
                                                 <span class="qo-text">{{ opt }}</span>
@@ -2582,7 +2585,7 @@
                                 <div v-else class="word-progress-list">
                                     <div v-for="p in wordProgressList" :key="'wp-' + p.word" class="word-progress-item">
                                         <div class="wp-head">
-                                            <span class="wp-word" @click="quickSearch(p.word)">{{ p.word }}</span>
+                                            <span class="wp-word" v-press @click="quickSearch(p.word)">{{ p.word }}</span>
                                             <span v-if="p.meaning" class="wp-meaning">{{ p.meaning }}</span>
                                             <span :class="['wp-status', p.mastered ? 'mastered' : (p.due ? 'due' : 'learning')]">
                                                 {{ p.mastered ? '✅ 已掌握' : (p.due ? '⏰ 待复习' : '📖 ' + p.reviewCount + '/' + p.total) }}
@@ -2605,7 +2608,7 @@
                                     :key="word.word"
                                     class="vocab-word-item"
                                 >
-                                    <div class="word-main" @click="quickSearch(word.word)">
+                                    <div class="word-main" v-press @click="quickSearch(word.word)">
                                         <span class="word-text">{{ word.word }}</span>
                                         <span v-if="word.phonetic" class="word-phonetic">{{ word.phonetic }}</span>
                                         <span v-if="word.meaning" class="word-meaning">{{ word.meaning }}</span>
@@ -2640,7 +2643,7 @@
                                     :key="word.word"
                                     class="vocab-word-item review-item"
                                 >
-                                    <div class="word-main" @click="quickSearch(word.word)">
+                                    <div class="word-main" v-press @click="quickSearch(word.word)">
                                         <span class="word-text">{{ word.word }}</span>
                                         <span v-if="word.phonetic" class="word-phonetic">{{ word.phonetic }}</span>
                                         <span v-if="word.meaning" class="word-meaning">{{ word.meaning }}</span>
@@ -2680,7 +2683,7 @@
                                     :key="key"
                                     class="vocab-word-item"
                                 >
-                                    <div class="word-main" @click="quickSearch(word.word)">
+                                    <div class="word-main" v-press @click="quickSearch(word.word)">
                                         <span class="word-text">{{ word.word }}</span>
                                         <span v-if="word.phonetic" class="word-phonetic">{{ word.phonetic }}</span>
                                         <span v-if="word.meaning" class="word-meaning">{{ word.meaning }}</span>
@@ -2793,7 +2796,7 @@
                                 <div v-for="g in relationGroupOptions" :key="g.key" class="filter-group">
                                     <div
                                         class="filter-group-header"
-                                        @click="toggleGroupFilter(g.types.map(function(t) { return t.value; }))"
+                                        v-press @click="toggleGroupFilter(g.types.map(function(t) { return t.value; }))"
                                         title="点一下整组全选 / 全不选"
                                     >
                                         <span class="filter-color-dot" :style="{ background: g.color }"></span>
@@ -2803,7 +2806,7 @@
                                     <div
                                         v-for="t in g.types"
                                         :key="t.value"
-                                        @click="toggleRelationFilter(t.value)"
+                                        v-press @click="toggleRelationFilter(t.value)"
                                         :class="['filter-option', { selected: isRelationSelected(t.value) }]"
                                     >
                                         <span class="filter-checkbox">{{ isRelationSelected(t.value) ? '☑' : '☐' }}</span>
@@ -3001,7 +3004,7 @@
                 <div class="ai-settings-head">
                     <span class="ai-settings-head-title">⚙️ AI 设置</span>
                     <span class="ai-settings-head-ver">{{ appVersion }}</span>
-                    <button class="ai-settings-x" @click="closeAISettings" title="关闭">✕</button>
+                    <button class="ai-settings-x" @click="closeAISettings" title="关闭" aria-label="关闭">✕</button>
                 </div>
 
                 <div class="ai-settings-body">
@@ -3170,7 +3173,7 @@
                 <div class="help-head">
                     <span class="help-head-title">? 帮助与常见问题</span>
                     <span class="help-head-ver">{{ appVersion }}</span>
-                    <button class="help-x" @click="closeHelp" title="关闭">✕</button>
+                    <button class="help-x" @click="closeHelp" title="关闭" aria-label="关闭">✕</button>
                 </div>
                 <div class="help-body">
                     <!-- 1) 环境信息 -->

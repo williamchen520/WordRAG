@@ -29,9 +29,81 @@
             };
         };
 
+        // V11.128：键盘可达性指令 `v-press` —— 「可点击的 div/span 能被 Tab 到、能按回车」的
+        // **唯一**实现。模板里 49 处可点击的非 button 元素全靠它，不许各写一遍 keydown。
+        //
+        // 为什么用指令而不是把元素都换成 <button>：这些元素是表格里的 chip、卡片、表头，
+        // 换成 button 要重写 49 处样式（button 有 UA 默认 padding/border/字号/居中）。
+        // 指令只补「键盘行为」，视觉一行不动。
+        //
+        // 为什么是 `el.click()` 而不是重新调一次表达式：`el.click()` 走的正是元素上已有的
+        // `@click` 处理器 —— 表达式只有一份，`.stop` / `.self` / `.prevent` 这些修饰符
+        // 也照旧生效。若在这里再拼一次表达式，就成了第二份实现，早晚与 @click 走偏。
+        //
+        // 空格必须 preventDefault：否则按空格同时滚动页面，页面一滚焦点就跑。
+        var PRESS_KEYS = { Enter: 1, ' ': 1, Spacebar: 1 };   // Spacebar 是 IE/旧 Edge 的 key
+        var isPressKey = function(e) {
+            return !!(e && PRESS_KEYS[e.key]);
+        };
+
+        var createPressDirective = function() {
+            return {
+                mounted: function(el, binding) {
+                    var tag = (el.tagName || '').toUpperCase();
+                    // 原生可聚焦元素本来就有键盘行为，重复加 role 反而会改掉它的语义
+                    if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT'
+                            || tag === 'TEXTAREA' || tag === 'SELECT') {
+                        return;
+                    }
+                    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+                    if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+
+                    var handler = function(e) {
+                        if (!isPressKey(e)) return;
+                        if (binding.value === false) return;      // v-press="false" 可停用
+                        if (e.key !== 'Enter') e.preventDefault();
+                        if (typeof el.click === 'function') el.click();
+                    };
+                    el.__pressHandler = handler;
+                    el.addEventListener('keydown', handler);
+                },
+                unmounted: function(el) {
+                    // 这些元素大量写在 v-if 里，进出频繁；不解绑会攒内存
+                    if (el.__pressHandler) {
+                        el.removeEventListener('keydown', el.__pressHandler);
+                        el.__pressHandler = null;
+                    }
+                }
+            };
+        };
+
         var getTodayStr = function() {
             var d = new Date();
             return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+        };
+
+        // V11.128：跨天信号。
+        // 三个模板里高频调用的汇总函数改成了 computed（getDailyPlan 35 次 /
+        // getStudyReport 15 次 / getVocabStats 10 次），它们都依赖「今天是哪一天」，
+        // 而 getTodayStr() 是普通函数、**不是响应式依赖** —— 应用开着过夜后
+        // computed 不会自己失效，会把昨天的计划一直显示到有人改了单词本为止。
+        //
+        // 所以加一个只当"信号"用的 ref：值仍是当天日期，但它变了就等于告诉所有
+        // computed「跨天了，重算」。取值一律仍走 getTodayStr()（computed 内部自己调），
+        // 不复用 todayRef.value —— 免得两处对"今天是哪天"各有一份。
+        var todayRef = Vue.ref(getTodayStr());
+
+        // 每分钟看一次，**只在日期真的变了才写**（写 ref 会触发一次全树重渲染，
+        // 每分钟白写一次等于每分钟白渲染一次）。
+        var startDayTicker = function() {
+            var t = setInterval(function() {
+                var now = getTodayStr();
+                if (now !== todayRef.value) todayRef.value = now;
+            }, 60000);
+            // Node（无头回归）里 setInterval 会吊住事件循环，进程退不出去；
+            // unref 让它不参与「还有没有活干」的判断。浏览器没有这个方法，跳过。
+            if (t && typeof t.unref === 'function') t.unref();
+            return t;
         };
 
         var addDays = function(dateStr, days) {

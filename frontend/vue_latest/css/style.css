@@ -922,13 +922,37 @@ body {
 .etymology-story-block {
     margin-top: 10px;
 }
+/* V11.128：自足样式。
+   此前只给了背景 / 边框 / 字色三样，padding、圆角、cursor 全靠 `.btn` + `.btn-sm` ——
+   而这两个类在任何 CSS 文件里都不存在（单 CSS 文件，无跨文件定义），
+   结果这个按钮一直是**浏览器原生外观**，紧挨着 ⑧ 的 `.confusable-btn`（自足胶囊）并排不一致。
+   字号**故意不声明**：style.css:3121 有全局 `button { font-size: 14px !important }`，
+   在这里写任何 font-size 都不会生效，写了就是假代码。两个按钮因此同为 14px，观感统一。 */
 .etymology-story-btn {
     background: #f7f3e8;
     border: 1px solid #e0d8bd;
     color: #6b5a2e;
+    padding: 4px 12px;
+    border-radius: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
 }
 .etymology-story-btn:hover {
     background: #efe8d4;
+    border-color: #d6ca9e;
+}
+/* 面板内的「收起」：文字链式（与 .def-expand-btn 同一观感）。
+   原来借 `.btn-xs`，那个类同样不存在 → 收起按钮也是原生外观。 */
+.etymology-story-close {
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+    color: #8a7a4e;
+    cursor: pointer;
+}
+.etymology-story-close:hover {
+    text-decoration: underline;
 }
 .etymology-story-body {
     margin-top: 8px;
@@ -6997,4 +7021,18 @@ input, textarea, select {
     .help-env-note {
         display: none;
     }
+}
+
+/* ==================== V11.128：键盘焦点必须看得见 ====================
+   `v-press` 给 46 个可点击 div/span 补了 tabindex=0 —— 但能 Tab 到不等于能用：
+   焦点环若看不见，键盘用户只是「按了很多次 Tab，屏幕上什么都没发生」。
+   只对 `:focus-visible` 生效（鼠标点击不显示，避免整页花）。
+   包含 `summary`：`.etymology-tree > summary` 上面写了 `outline: none`，
+   而 summary 是原生可聚焦元素 —— 那条等于把词源树的键盘焦点抹掉了。 */
+[tabindex="0"]:focus-visible,
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+    outline: 2px solid #667eea;
+    outline-offset: 2px;
 }

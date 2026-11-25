@@ -276,7 +276,16 @@ window.createPlanModule = function (ctx) {
     };
 
     // 今日任务视图（页面下半段）
-    var getDailyPlan = function () { return buildPlan(); };
+    // V11.128：模板里调了 **35 次**。buildPlan 每次都把整个词表扫一遍、并按需新建
+    // 对象和数组；而本应用是**单根组件** —— 任何一处 ref 变化（连在聊天框里打个字）
+    // 都会让整棵树重渲染，于是每次击键都要跑 35 × N 次迭代（2000 词 ≈ 7 万次）。
+    // 改成 computed 后只在依赖变化时算一次；**调用点一个字都不用改**，
+    // 模板里仍写 getDailyPlan()。
+    var dailyPlanComputed = Vue.computed(function () {
+        todayRef.value;          // 只建立依赖：跨天时 ticker 改它 → 本 computed 失效
+        return buildPlan();
+    });
+    var getDailyPlan = function () { return dailyPlanComputed.value; };
 
     // ---------------------------------------------------------------- 保存
     // 把输入框的值同步成当前计划的真实值。

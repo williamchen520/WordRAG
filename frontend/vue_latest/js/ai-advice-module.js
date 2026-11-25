@@ -189,12 +189,10 @@ window.createAIAdviceModule = function (ctx) {
 
     // ---------------------------------------------------------------- 请求
     var postAsk = function (question) {
-        return fetch('/api/ask', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ question: question })
-        }).then(function (res) {
-            return res.json().then(function (data) {
+        // V11.128：走 Http，但**保持 `{status, ok, data}` 这个形状** —— 下游靠它分支。
+        // 用 jsonStrict：body 解析失败必须 reject，不能静默变成"AI 没回答"。
+        return Http.raw('/api/ask', Http.body({ question: question })).then(function (res) {
+            return Http.jsonStrict(res).then(function (data) {
                 return { status: res.status, ok: !!res.ok, data: data || {} };
             });
         });

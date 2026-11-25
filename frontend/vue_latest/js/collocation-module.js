@@ -56,10 +56,6 @@ window.createCollocationModule = function(ctx) {
 
     var _picked = function(list) { return Array.isArray(list) ? list : []; };
 
-    var _json = function(resp) {
-        return resp.json().catch(function() { return {}; });
-    };
-
     // 空侧：模板里可以直接 v-for，不用到处写 || []
     var emptySide = function() {
         return { content: [], function: [], content_total: 0, function_total: 0 };
@@ -71,8 +67,7 @@ window.createCollocationModule = function(ctx) {
         var ticket = _collocSeq.next();       // 领票：此前在途的搭配请求就地作废
         collocLoading.value = true;
         collocError.value = '';
-        return fetch('/api/word/' + encodeURIComponent(w) + '/collocations')
-            .then(function(r) { return _json(r); })
+        return Http.get('/api/word/' + encodeURIComponent(w) + '/collocations')
             .then(function(d) {
                 if (_collocSeq.isStale(ticket)) return null;   // 迟到的旧响应：不写任何状态
                 // 后端的降级不算错：available=false 是「库还没建」
@@ -109,8 +104,7 @@ window.createCollocationModule = function(ctx) {
         var ticket = _coocSeq.next();         // 领票：此前在途的共现请求就地作废
         coocLoading.value = true;
         coocError.value = '';
-        return fetch('/api/word/' + encodeURIComponent(w) + '/cooccurrence')
-            .then(function(r) { return _json(r); })
+        return Http.get('/api/word/' + encodeURIComponent(w) + '/cooccurrence')
             .then(function(d) {
                 if (_coocSeq.isStale(ticket)) return null;      // 迟到的旧响应：不写任何状态
                 cooccurrence.value = d || {};

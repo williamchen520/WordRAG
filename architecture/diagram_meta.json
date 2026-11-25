@@ -1199,7 +1199,7 @@
       ]
     ],
     "stats": {
-      "frontend_fetch_calls": 26,
+      "frontend_fetch_calls": 11,
       "frontend_modules": 29,
       "import_edges": 159,
       "py_modules": 55,
@@ -1334,5 +1334,5 @@
       ]
     }
   },
-  "fingerprint": "81f23369345a8eabaacdbf01c971446a3821e22778832969f83ef8934fe2d83f"
+  "fingerprint": "4d4d0acecba0adf241f9e7c369172aeae48dbe56b9b31337b89f9f6d95bd3291"
 }

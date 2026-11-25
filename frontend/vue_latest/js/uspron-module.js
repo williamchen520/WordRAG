@@ -33,18 +33,13 @@ window.createUsPronModule = function(ctx) {
     var usPronWord = ctx.usPronWord;            // 这份数据属于哪个词（防旧词数据串台）
 
     var _arr = function(list) { return Array.isArray(list) ? list : []; };
-    var _json = function(resp) {
-        return resp.json().catch(function() { return {}; });
-    };
-
     var loadUsPron = function(word) {
         var w = (word || (ctx.searchWord && ctx.searchWord.value) || '').trim().toLowerCase();
         if (!w) return Promise.resolve(null);
         var ticket = _seq.next();               // 领票：此前在途的请求就地作废
         usPronLoading.value = true;
         usPronError.value = '';
-        return fetch('/api/word/' + encodeURIComponent(w) + '/pron-us')
-            .then(function(r) { return _json(r); })
+        return Http.get('/api/word/' + encodeURIComponent(w) + '/pron-us')
             .then(function(d) {
                 if (_seq.isStale(ticket)) return null;   // 迟到的旧响应：不写任何状态
                 usPron.value = d || {};

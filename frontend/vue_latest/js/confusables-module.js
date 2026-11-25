@@ -26,10 +26,6 @@ window.createConfusablesModule = function(ctx) {
     var confusablesLoading = Vue.ref(false);
     var confusablesError = Vue.ref('');
 
-    var _json = function(resp) {
-        return resp.json().catch(function() { return {}; });
-    };
-
     // 只保留有内容的组：后端为了「键集合一致」会把空组也下发，展示时不必占位
     var confusablesGroups = Vue.computed(function() {
         var d = confusablesData.value;
@@ -96,18 +92,11 @@ window.createConfusablesModule = function(ctx) {
         var ticket = _seq.next();              // 领票：上一个词的查询就地作废
         confusablesLoading.value = true;
         confusablesError.value = '';
-        // ⚠️ URL 的 `/api` 字面量必须**在 fetch 括号内**：`build_frontend_codegraph.py`
-        //    只认 `fetch(` 后面 300 字符里的字符串字面量，先 `var url = ...` 再 `fetch(url)`
-        //    会被判成「完全动态」而**整条漏记** —— 于是架构守卫的「fetch 直连」债也看不见它
-        //    （新模块的债没登记 = 假绿）。
         // ⚠️ 必须 return 这条链：调用方（含无头用例）要能 await 到「数据已落地」。
         //    不 return 时 `await loadConfusables()` 会在请求发出前就返回，
         //    断言读到的是上一次的旧数据 —— 这种「时序假绿」比断言写错更难查。
-        return fetch('/api/word/' + encodeURIComponent(w.toLowerCase()) + '/confusables')
-            .then(function(resp) {
-                if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                return _json(resp);
-            })
+        // V11.128：改用 Http.getOrThrow —— 非 2xx 抛错的行为与原来那句手写一致。
+        return Http.getOrThrow('/api/word/' + encodeURIComponent(w.toLowerCase()) + '/confusables')
             .then(function(data) {
                 if (_seq.isStale(ticket)) return;   // 迟到的旧响应：不写任何状态
                 confusablesData.value = data || null;

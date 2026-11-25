@@ -47,23 +47,16 @@ window.createVocabSyncModule = function(ctx) {
 
     var isLoggedIn = function() { return !!getToken(); };
 
-    var _json = function(resp) {
-        return resp.json().catch(function() { return {}; });
-    };
+    // V11.128：走 Http.raw —— 这一层要的是**原样 Response**：
+    // 先看 401 决定是否清登录态，再自己解析 body（不是"拿到数据就赋值"）。
+    var AUTH_HEADER = function() { return { 'X-Vocab-Token': getToken() }; };
 
     var _post = function(url, body) {
-        return fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-Vocab-Token': getToken()
-            },
-            body: JSON.stringify(body || {})
-        });
+        return Http.raw(url, Http.body(body, AUTH_HEADER()));
     };
 
     var _get = function(url) {
-        return fetch(url, { headers: { 'X-Vocab-Token': getToken() } });
+        return Http.raw(url, { headers: AUTH_HEADER() });
     };
 
     // 拉取服务端状态 -> 覆盖本地（服务端为准）
@@ -78,7 +71,7 @@ window.createVocabSyncModule = function(ctx) {
                 syncMessage.value = '登录已过期，请重新登录';
                 return false;
             }
-            return _json(r).then(function(data) {
+            return Http.json(r).then(function(data) {
                 if (!data || !data.ok) { throw new Error((data && data.error) || '拉取失败'); }
                 // V11.26：这是**外部数据**（后端响应的形态不归前端管），必须和读 localStorage
                 // 一样先验形态。数组形态一旦塞进 vocabWords，后果和本地存坏完全一样：
@@ -136,7 +129,7 @@ window.createVocabSyncModule = function(ctx) {
                 syncMessage.value = '登录已过期，请重新登录';
                 return false;
             }
-            return _json(r).then(function(data) {
+            return Http.json(r).then(function(data) {
                 if (!data || !data.ok) { throw new Error((data && data.error) || '上传失败'); }
                 syncStatus.value = 'ok';
                 syncLastAt.value = data.syncedAt || '';
@@ -164,7 +157,7 @@ window.createVocabSyncModule = function(ctx) {
         syncStatus.value = 'syncing';
         syncMessage.value = '正在注册…';
         return _post('/api/vocab/auth/register', { name: name, pass: pwd }).then(function(r) {
-            return _json(r).then(function(data) {
+            return Http.json(r).then(function(data) {
                 if (!data || !data.ok) {
                     syncStatus.value = 'error';
                     syncMessage.value = data && data.error ? data.error : '注册失败';
@@ -190,7 +183,7 @@ window.createVocabSyncModule = function(ctx) {
         syncStatus.value = 'syncing';
         syncMessage.value = '正在登录…';
         return _post('/api/vocab/auth/login', { name: name, pass: pwd }).then(function(r) {
-            return _json(r).then(function(data) {
+            return Http.json(r).then(function(data) {
                 if (!data || !data.ok) {
                     syncStatus.value = 'error';
                     syncMessage.value = data && data.error ? data.error : '登录失败';
@@ -215,7 +208,7 @@ window.createVocabSyncModule = function(ctx) {
         syncStatus.value = 'off';
         syncMessage.value = '已退出登录（本地数据保留）';
         if (t) {
-            fetch('/api/vocab/logout', { method: 'POST', headers: { 'X-Vocab-Token': t } }).catch(function() {});
+            Http.raw('/api/vocab/logout', { method: 'POST', headers: { 'X-Vocab-Token': t } }).catch(function() {});
         }
     };
 

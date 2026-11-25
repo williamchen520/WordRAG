@@ -27,10 +27,6 @@ window.createPathModule = function(ctx) {
     var pathLoading = Vue.ref(false);
     var pathError = Vue.ref('');
 
-    var _json = function(resp) {
-        return resp.json().catch(function() { return {}; });
-    };
-
     // 点「查路径」时，若 A 空则默认填当前搜索词（用户通常想「这个词跟谁最近」）
     var _resolveA = function() {
         var a = String(pathA.value || '').trim();
@@ -58,11 +54,8 @@ window.createPathModule = function(ctx) {
         pathError.value = '';
         pathResult.value = null;
 
-        return fetch('/api/word/' + encodeURIComponent(a) +
-                     '/path/' + encodeURIComponent(b) + '?max_depth=6')
-            .then(function(r) {
-                return _json(r).then(function(d) { return { status: r.status, body: d }; });
-            })
+        return Http.getEnvelope('/api/word/' + encodeURIComponent(a) +
+                                '/path/' + encodeURIComponent(b) + '?max_depth=6')
             .then(function(res) {
                 if (_seq.isStale(ticket)) return false;   // 迟到的旧响应：不写任何状态
                 var d = res.body || {};

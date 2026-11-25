@@ -43,8 +43,8 @@ window.createAIModule = function(ctx) {
             return '⚠️ AI 功能未启用。词典主功能（查词 / 单词本 / 背单词）不依赖 AI，仍可正常使用。';
         };
         var checkAIStatus = function() {
-            fetch('/api/ai/status')
-                .then(function(response) { return response.json(); })
+            // 严格解析（原来就是 `response.json()`）：状态读不出来要报错，不能静默成"未启用"
+            Http.raw('/api/ai/status').then(Http.jsonStrict)
                 .then(function(data) {
                     aiEnabled.value = data.enabled;
                     aiModeValue = data.mode || '';
@@ -100,12 +100,8 @@ window.createAIModule = function(ctx) {
             };
             aiMessages.value.push(loadingMsg);
 
-            fetch('/api/ask', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ question: question })
-            })
-            .then(function(response) { return response.json(); })
+            // 同理用严格解析：body 坏掉要走到下面的 catch，不能静默变成空回答
+            Http.raw('/api/ask', Http.body({ question: question })).then(Http.jsonStrict)
             .then(function(data) {
                 // 移除加载消息
                 aiMessages.value = aiMessages.value.filter(function(msg) {

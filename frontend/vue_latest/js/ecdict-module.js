@@ -32,18 +32,14 @@ window.createEcdictModule = function(ctx) {
     var ecdictWord = ctx.ecdictWord;          // 这份数据属于哪个词（防旧词数据串台）
 
     var _arr = function(list) { return Array.isArray(list) ? list : []; };
-    var _json = function(resp) {
-        return resp.json().catch(function() { return {}; });
-    };
-
     var loadEcdict = function(word) {
         var w = (word || (ctx.searchWord && ctx.searchWord.value) || '').trim().toLowerCase();
         if (!w) return Promise.resolve(null);
         var ticket = _seq.next();             // 领票：此前在途的请求就地作废
         ecdictLoading.value = true;
         ecdictError.value = '';
-        return fetch('/api/word/' + encodeURIComponent(w) + '/reference')
-            .then(function(r) { return _json(r); })
+        // V11.128：走 api.js 的 Http，不再各写一份 fetch + _json
+        return Http.get('/api/word/' + encodeURIComponent(w) + '/reference')
             .then(function(d) {
                 if (_seq.isStale(ticket)) return null;   // 迟到的旧响应：不写任何状态
                 ecdict.value = d || {};

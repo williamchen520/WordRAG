@@ -134,7 +134,9 @@ global.Vue = {
     watch: makeWatch,
     nextTick: (f) => (f && f()),
     onMounted: (fn) => mounted.push(fn),
-    createApp: (opts) => { captured = opts; return { mount: () => ({}), use: noop, component: noop, config: {} }; }
+    // V11.128：加了 `directive` —— app.js 现在在 mount 前注册 v-press，
+    // 桩里没有这个方法就会在启动时抛 TypeError，整轮回归变成"白屏"而不是"某节失败"。
+    createApp: (opts) => { captured = opts; return { mount: () => ({}), use: noop, component: noop, config: {}, directive: noop }; }
 };
 
 // V11.29：FILES 不再手抄一份 —— 直接从 index.html 解析（顺序 = 依赖顺序）。
@@ -5317,6 +5319,201 @@ async function checkConfusables() {
 // ============================================================ §39
 // V11.127：换词竞态。桩住 fetch 让请求**悬停**，由用例决定谁先回来 ——
 // 这是唯一能测出「迟到响应覆盖新状态」的办法：改数据假装乱序不算。
+// ============================================================ §40
+// V11.128：键盘可达性。v-press 是「可点击 div/span 能 Tab 到、能按回车」的唯一实现，
+// 模板里 46 处靠它。这里直接调指令的钩子（不经过 Vue），验真行为：
+// 补了 tabindex/role、Enter 与空格都能激活、空格要防滚动、解绑后不再响应。
+// ============================================================ §41
+// V11.128：模板里的 O(N) 汇总函数改成 computed。
+//
+// ⚠ 这一节能测的和不能测的要说清：
+//   本文件的 Vue 桩里 `computed` **不缓存**（(fn)=>({get value(){return fn()}})），
+//   所以"只算一次"这件事在这里**测不出来** —— 那是 Vue 的行为，不是我们的代码。
+//   这里测的是：
+//     ① 改名字之后**数值仍然对**（改 computed 最容易把返回值改错）；
+//     ② 数据变了数字要跟着变（依赖没断）；
+//     ③ 源码级：确实包了 computed、确实读了 todayRef、调用名仍然是函数。
+//   ③ 是静态的，但正是"跨天不失效"和"60 个调用点不用改"这两件事的唯一锚点。
+async function checkSummaryComputed() {
+    say('\n=== 41) 模板 O(N) 汇总改 computed（V11.128）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+    const check = (cond, msg) => { if (cond) { say('  OK   ' + msg); } else { say('  FAIL ' + msg); ok = false; } };
+
+    // ---- 41.1 三个名字仍然是函数（模板 60 处调用点写的是 getXxx()）----
+    check(typeof ex.getDailyPlan === 'function', 'getDailyPlan 仍是函数');
+    check(typeof ex.getStudyReport === 'function', 'getStudyReport 仍是函数');
+    check(typeof ex.getVocabStats === 'function', 'getVocabStats 仍是函数');
+
+    // ---- 41.2 数值正确：三处 total 必须与词本一致 ----
+    ex.vocabWords.value = {
+        apple: { word: 'apple', meaning: '苹果', addedDate: '2000-01-01', reviewCount: 2, mastered: false,
+                 nextReviewDate: '2000-01-01', history: [{ date: '2000-01-02', quality: 'good' }] },
+        banana: { word: 'banana', meaning: '香蕉', addedDate: '2000-01-01', reviewCount: 0, mastered: false,
+                  nextReviewDate: '2000-01-01', history: [] }
+    };
+    const stats2 = ex.getVocabStats();
+    check(stats2.total === 2, '两个词时 getVocabStats().total = 2（实际 ' + stats2.total + '）');
+    check(stats2.learned === 1, '其中已学 1 个（实际 ' + stats2.learned + '）');
+    const plan2 = ex.getDailyPlan();
+    check(plan2 && plan2.total === 2, 'getDailyPlan().total 同步为 2（实际 ' + (plan2 && plan2.total) + '）');
+    const rep2 = ex.getStudyReport();
+    check(rep2 && rep2.overview && rep2.overview.total === 2,
+        'getStudyReport().overview.total 同步为 2（实际 ' + (rep2 && rep2.overview && rep2.overview.total) + '）');
+    check(rep2 && Array.isArray(rep2.trend) && rep2.trend.length === 7,
+        '近 7 天趋势仍是 7 项（改 computed 时最容易在这里退化成 1 项或空数组）');
+
+    // ---- 41.3 数据变了数字要跟着变（依赖没断）----
+    ex.vocabWords.value = Object.assign({}, ex.vocabWords.value, {
+        cherry: { word: 'cherry', meaning: '樱桃', addedDate: '2000-01-01', reviewCount: 6, mastered: true,
+                  nextReviewDate: '2000-01-01', history: [] }
+    });
+    check(ex.getVocabStats().total === 3, '加一个词后 total 变 3（实际 ' + ex.getVocabStats().total + '）');
+    check(ex.getDailyPlan().total === 3, '计划数字跟着变（实际 ' + ex.getDailyPlan().total + '）');
+    check(ex.getStudyReport().overview.mastered === 1, '报表 mastered 跟着变（实际 ' + ex.getStudyReport().overview.mastered + '）');
+
+    // ---- 41.4 源码级：包了 computed，且读了 todayRef ----
+    const src = {
+        'plan-module.js': fs.readFileSync(path.join(D, 'plan-module.js'), 'utf8'),
+        'report-module.js': fs.readFileSync(path.join(D, 'report-module.js'), 'utf8'),
+        'vocab-module-v2.js': fs.readFileSync(path.join(D, 'vocab-module-v2.js'), 'utf8')
+    };
+    const wrapper = {
+        'plan-module.js': 'dailyPlanComputed',
+        'report-module.js': 'studyReportComputed',
+        'vocab-module-v2.js': 'vocabStatsComputed'
+    };
+    const publicName = {
+        'plan-module.js': 'getDailyPlan',
+        'report-module.js': 'getStudyReport',
+        'vocab-module-v2.js': 'getVocabStats'
+    };
+    Object.keys(src).forEach((f) => {
+        const s = src[f];
+        const i = s.indexOf('var ' + wrapper[f] + ' = Vue.computed(');
+        check(i >= 0, f + ' 用 Vue.computed 包了一层（' + wrapper[f] + '）');
+        const body = s.slice(i, i + 400);
+        check(body.indexOf('todayRef.value') >= 0,
+            f + ' 的 computed 里读了 todayRef —— 否则应用开着过夜，计划永远是昨天的');
+        // 光"定义了 computed"不够：对外那个函数必须**真的用它**。
+        // 只查定义存在的话，把 getVocabStats 改回 `return buildVocabStats()` 也能绿 ——
+        // 那时 computed 成了没人读的摆设，模板 10 次调用又变回 10 次全表扫描。
+        const pub = s.indexOf('var ' + publicName[f] + ' = function');
+        check(pub >= 0, f + ' 仍导出 ' + publicName[f] + ' 这个函数名');
+        const pubBody = s.slice(pub, pub + 120);
+        check(pubBody.indexOf(wrapper[f] + '.value') >= 0,
+            f + ' 的 ' + publicName[f] + '() 真的在读 ' + wrapper[f] + '.value（不是绕过 computed 重算）');
+    });
+
+    // ---- 41.5 模板仍以函数形式调用（改动 60 处调用点才算真回归）----
+    const html = fs.readFileSync(INDEX_HTML, 'utf8');
+    [['getDailyPlan', 30], ['getStudyReport', 10], ['getVocabStats', 8]].forEach(([name, least]) => {
+        const n = (html.match(new RegExp('\\b' + name + '\\s*\\(', 'g')) || []).length;
+        check(n >= least, '模板里仍以 ' + name + '() 形式调用 ' + n + ' 处（>= ' + least + '）');
+    });
+}
+
+async function checkPressDirective() {
+    say('\n=== 40) 键盘可达性：v-press 指令（V11.128）===');
+    const check = (cond, msg) => { if (cond) { say('  OK   ' + msg); } else { say('  FAIL ' + msg); ok = false; } };
+
+    if (typeof createPressDirective !== 'function') {
+        check(false, 'utils.js 里没有 createPressDirective（模板 46 处 v-press 会解析失败）');
+        return;
+    }
+
+    // 最小 DOM 替身：只实现指令用到的那几个成员
+    const makeEl = (tagName) => {
+        const attrs = {};
+        const listeners = {};
+        const el = {
+            tagName: tagName.toUpperCase(),
+            clicks: 0,
+            hasAttribute: (k) => Object.prototype.hasOwnProperty.call(attrs, k),
+            setAttribute: (k, v) => { attrs[k] = String(v); },
+            getAttribute: (k) => (k in attrs ? attrs[k] : null),
+            addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+            removeEventListener: (ev, fn) => { listeners[ev] = (listeners[ev] || []).filter(f => f !== fn); },
+            click: function () { el.clicks += 1; },
+            fire: (ev, obj) => { (listeners[ev] || []).slice().forEach(fn => fn(obj)); },
+            hasListener: (ev) => !!(listeners[ev] && listeners[ev].length)
+        };
+        return el;
+    };
+    const KEY = (k) => ({ key: k, preventDefault: function () { this.prevented = true; }, prevented: false });
+
+    // ---- 40.1 div 补 tabindex / role，且能按回车激活 ----
+    const d = createPressDirective();
+    const el = makeEl('div');
+    d.mounted(el, { value: true });
+    check(el.getAttribute('tabindex') === '0', 'div 被补 tabindex=0（否则 Tab 不到）');
+    check(el.getAttribute('role') === 'button', 'div 被补 role=button（否则读屏不说是按钮）');
+    el.fire('keydown', KEY('Enter'));
+    check(el.clicks === 1, '回车激活一次（走 el.click()，复用已有 @click 处理器）');
+
+    // ---- 40.2 空格激活且必须防滚动 ----
+    const sp = KEY(' ');
+    el.fire('keydown', sp);
+    check(el.clicks === 2, '空格也能激活');
+    check(sp.prevented === true, '空格 preventDefault —— 否则按空格同时滚页面，焦点会跑');
+
+    // ---- 40.3 其它键不激活 ----
+    const other = KEY('a');
+    el.fire('keydown', other);
+    check(el.clicks === 2, '普通字母键不激活（否则打字就会触发点击）');
+
+    // ---- 40.4 不覆盖已有 role / tabindex ----
+    const el2 = makeEl('div');
+    el2.setAttribute('role', 'menuitem');
+    el2.setAttribute('tabindex', '-1');
+    d.mounted(el2, { value: true });
+    check(el2.getAttribute('role') === 'menuitem', '已有 role 不被覆盖（指令只补空，不改语义）');
+    check(el2.getAttribute('tabindex') === '-1', '已有 tabindex 不被覆盖');
+
+    // ---- 40.5 原生可聚焦元素原样放过 ----
+    const btn = makeEl('button');
+    d.mounted(btn, { value: true });
+    check(btn.getAttribute('role') === null && btn.getAttribute('tabindex') === null,
+        '原生 <button> 不加 role/tabindex（加了反而改语义）');
+    check(btn.hasListener('keydown') === false, '原生 <button> 不挂 keydown（会与浏览器默认行为重复触发）');
+
+    // ---- 40.6 v-press="false" 可停用 ----
+    const el3 = makeEl('div');
+    d.mounted(el3, { value: false });
+    el3.fire('keydown', KEY('Enter'));
+    check(el3.clicks === 0, 'v-press="false" 时不激活（停用开关有效）');
+
+    // ---- 40.7 解绑后不再响应（这些元素大量在 v-if 里进出）----
+    const el4 = makeEl('div');
+    d.mounted(el4, { value: true });
+    d.unmounted(el4);
+    el4.fire('keydown', KEY('Enter'));
+    check(el4.clicks === 0, 'unmounted 后 keydown 解绑（否则 v-if 反复进出会攒监听）');
+
+    // ---- 40.8 模板里没有漏网的：每个可点击非 button 元素都带 v-press ----
+    const html = fs.readFileSync(INDEX_HTML, 'utf8');
+    const tagRe = /<([a-zA-Z][a-zA-Z0-9-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+    const SKIP = ['ai-settings-mask', 'help-mask', 'relation-filter-panel',
+                  'storage-notice', 'error-box', 'legacy-fav-notice'];
+    const missed = [];
+    let scanned = 0;
+    let m;
+    while ((m = tagRe.exec(html)) !== null) {
+        const tag = m[1].toLowerCase();
+        const attrs = m[2];
+        if (!/@click/.test(attrs)) continue;
+        if (['button', 'a', 'input', 'textarea', 'select'].indexOf(tag) >= 0) continue;
+        const cls = (attrs.match(/class="([^"]*)"/) || [null, ''])[1].split(/\s+/)[0];
+        if (SKIP.indexOf(cls) >= 0) continue;
+        scanned += 1;
+        if (!/v-press/.test(attrs)) missed.push(tag + '.' + cls);
+    }
+    check(scanned > 40,
+        '扫到了 ' + scanned + ' 个可点击的非 button 元素（少于 40 说明扫描本身坏了，"全部带 v-press"就成了空转）');
+    check(missed.length === 0,
+        '模板里可点击的非 button 元素全部带 v-press（漏网 ' + missed.length + ' 个：' + missed.slice(0, 4).join(', ') + '）');
+}
+
 async function checkWordRace() {
     say('\n=== 39) 换词竞态：迟到的旧响应不许覆盖新词（V11.127）===');
     const ex = global.__EX;
@@ -5517,6 +5714,8 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkGraphLayers)
     .then(checkConfusables)
     .then(checkWordRace)
+    .then(checkPressDirective)
+    .then(checkSummaryComputed)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

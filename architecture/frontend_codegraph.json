@@ -363,7 +363,7 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 659,
+    "provided_total": 662,
     "read_total": 210,
     "wiring": {
       "created": [
@@ -466,21 +466,6 @@
   "fetch": [
     {
       "dynamic": false,
-      "file": "ai-advice-module.js",
-      "target": "/api/ask"
-    },
-    {
-      "dynamic": false,
-      "file": "ai-module.js",
-      "target": "/api/ai/status"
-    },
-    {
-      "dynamic": false,
-      "file": "ai-module.js",
-      "target": "/api/ask"
-    },
-    {
-      "dynamic": false,
       "file": "api.js",
       "target": "/api/ai/config"
     },
@@ -533,66 +518,6 @@
       "dynamic": true,
       "file": "api.js",
       "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "collocation-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "collocation-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "confusables-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "ecdict-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": false,
-      "file": "etymology-story-module.js",
-      "target": "/api/etymology/story"
-    },
-    {
-      "dynamic": true,
-      "file": "family-module.js",
-      "target": "/api/word-family/"
-    },
-    {
-      "dynamic": false,
-      "file": "family-module.js",
-      "target": "/api/word-family/status"
-    },
-    {
-      "dynamic": true,
-      "file": "graph-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "path-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "uspron-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": false,
-      "file": "vocab-sync.js",
-      "target": "/api/vocab/logout"
-    },
-    {
-      "dynamic": true,
-      "file": "wordnet-module.js",
-      "target": "/api/word/"
     }
   ],
   "generator": "tools/build_frontend_codegraph.py",
@@ -601,6 +526,7 @@
       "AIConfigAPI",
       "API_BASE",
       "ConsentAPI",
+      "Http",
       "SysInfoAPI",
       "WordAPI"
     ],
@@ -633,6 +559,7 @@
       "addDays",
       "backupCorruptStore",
       "buildHoverTipHtml",
+      "createPressDirective",
       "createSeqTicket",
       "daysBetween",
       "downloadTextFile",
@@ -645,10 +572,13 @@
       "getNodeColor",
       "getNodeWidth",
       "getTodayStr",
+      "handler",
       "isPlainObject",
+      "isPressKey",
       "nameOf",
       "readStoreJson",
       "sanitizeFileName",
+      "startDayTicker",
       "storeProblemText",
       "storeShapeName",
       "triggerDownload",
@@ -658,6 +588,16 @@
     ]
   },
   "global_deps": {
+    "ai-advice-module.js": {
+      "Http": [
+        "api.js"
+      ]
+    },
+    "ai-module.js": {
+      "Http": [
+        "api.js"
+      ]
+    },
     "ai-settings-module.js": {
       "AIConfigAPI": [
         "api.js"
@@ -681,6 +621,9 @@
       "WordAPI": [
         "api.js"
       ],
+      "createPressDirective": [
+        "utils.js"
+      ],
       "createSeqTicket": [
         "utils.js"
       ],
@@ -688,6 +631,9 @@
         "utils.js"
       ],
       "readStoreJson": [
+        "utils.js"
+      ],
+      "startDayTicker": [
         "utils.js"
       ],
       "storeProblemText": [
@@ -706,11 +652,17 @@
       ]
     },
     "collocation-module.js": {
+      "Http": [
+        "api.js"
+      ],
       "createSeqTicket": [
         "utils.js"
       ]
     },
     "confusables-module.js": {
+      "Http": [
+        "api.js"
+      ],
       "createSeqTicket": [
         "utils.js"
       ]
@@ -721,16 +673,25 @@
       ]
     },
     "ecdict-module.js": {
+      "Http": [
+        "api.js"
+      ],
       "createSeqTicket": [
         "utils.js"
       ]
     },
     "etymology-story-module.js": {
+      "Http": [
+        "api.js"
+      ],
       "createSeqTicket": [
         "utils.js"
       ]
     },
     "family-module.js": {
+      "Http": [
+        "api.js"
+      ],
       "computeFamilyTreeLayout": [
         "family-tree.js"
       ]
@@ -738,6 +699,9 @@
     "graph-module.js": {
       "GRAPH_CONFIG": [
         "constants.js"
+      ],
+      "Http": [
+        "api.js"
       ],
       "NODE_COLORS": [
         "constants.js"
@@ -796,6 +760,9 @@
       ]
     },
     "path-module.js": {
+      "Http": [
+        "api.js"
+      ],
       "createSeqTicket": [
         "utils.js"
       ]
@@ -850,6 +817,9 @@
       ]
     },
     "uspron-module.js": {
+      "Http": [
+        "api.js"
+      ],
       "createSeqTicket": [
         "utils.js"
       ]
@@ -895,6 +865,9 @@
       ]
     },
     "vocab-sync.js": {
+      "Http": [
+        "api.js"
+      ],
       "isPlainObject": [
         "utils.js"
       ],
@@ -906,6 +879,9 @@
       ]
     },
     "wordnet-module.js": {
+      "Http": [
+        "api.js"
+      ],
       "createSeqTicket": [
         "utils.js"
       ]
@@ -918,6 +894,7 @@
     "EDGE_GROUP_COLORS": 1,
     "GRAPH_CONFIG": 3,
     "HIDDEN_RELATION_SUB_CATEGORIES": 1,
+    "Http": 12,
     "NODE_COLORS": 3,
     "NODE_GROUP_COLORS": 2,
     "RELATION_GROUPS": 1,
@@ -929,6 +906,7 @@
     "buildRadialCategories": 1,
     "computeFamilyTreeLayout": 1,
     "computeRadialTreeLayout": 1,
+    "createPressDirective": 1,
     "createSeqTicket": 8,
     "daysBetween": 1,
     "downloadTextFile": 3,
@@ -942,6 +920,7 @@
     "isPlainObject": 2,
     "readStoreJson": 2,
     "sanitizeFileName": 2,
+    "startDayTicker": 1,
     "storeProblemText": 2,
     "storeShapeName": 1,
     "triggerDownload": 1,
@@ -998,13 +977,13 @@
     "ai-advice-module.js": {
       "factory": "AIAdvice",
       "kind": "factory",
-      "lines": 343,
+      "lines": 341,
       "load_index": 18
     },
     "ai-module.js": {
       "factory": "AI",
       "kind": "factory",
-      "lines": 364,
+      "lines": 360,
       "load_index": 6
     },
     "ai-settings-module.js": {
@@ -1022,13 +1001,13 @@
     "api.js": {
       "factory": "",
       "kind": "facade",
-      "lines": 239,
+      "lines": 333,
       "load_index": 2
     },
     "app.js": {
       "factory": "Vocab",
       "kind": "app",
-      "lines": 1939,
+      "lines": 1951,
       "load_index": 35
     },
     "cloze-module.js": {
@@ -1040,13 +1019,13 @@
     "collocation-module.js": {
       "factory": "Collocation",
       "kind": "factory",
-      "lines": 546,
+      "lines": 540,
       "load_index": 21
     },
     "confusables-module.js": {
       "factory": "Confusables",
       "kind": "factory",
-      "lines": 148,
+      "lines": 137,
       "load_index": 28
     },
     "consent-module.js": {
@@ -1070,13 +1049,13 @@
     "ecdict-module.js": {
       "factory": "Ecdict",
       "kind": "factory",
-      "lines": 196,
+      "lines": 192,
       "load_index": 22
     },
     "etymology-story-module.js": {
       "factory": "EtymologyStory",
       "kind": "factory",
-      "lines": 121,
+      "lines": 110,
       "load_index": 26
     },
     "etymology-tree-module.js": {
@@ -1088,7 +1067,7 @@
     "family-module.js": {
       "factory": "Family",
       "kind": "factory",
-      "lines": 459,
+      "lines": 451,
       "load_index": 19
     },
     "family-tree.js": {
@@ -1100,7 +1079,7 @@
     "graph-module.js": {
       "factory": "Graph",
       "kind": "factory",
-      "lines": 2256,
+      "lines": 2258,
       "load_index": 12
     },
     "help-module.js": {
@@ -1124,13 +1103,13 @@
     "path-module.js": {
       "factory": "Path",
       "kind": "factory",
-      "lines": 148,
+      "lines": 141,
       "load_index": 34
     },
     "plan-module.js": {
       "factory": "Plan",
       "kind": "factory",
-      "lines": 379,
+      "lines": 388,
       "load_index": 17
     },
     "quiz-module.js": {
@@ -1160,7 +1139,7 @@
     "report-module.js": {
       "factory": "Report",
       "kind": "factory",
-      "lines": 200,
+      "lines": 212,
       "load_index": 16
     },
     "sense-tag-module.js": {
@@ -1184,31 +1163,31 @@
     "uspron-module.js": {
       "factory": "UsPron",
       "kind": "factory",
-      "lines": 192,
+      "lines": 187,
       "load_index": 24
     },
     "utils.js": {
       "factory": "",
       "kind": "globals",
-      "lines": 305,
+      "lines": 377,
       "load_index": 1
     },
     "vocab-module-v2.js": {
       "factory": "Vocab",
       "kind": "factory",
-      "lines": 774,
+      "lines": 783,
       "load_index": 3
     },
     "vocab-sync.js": {
       "factory": "VocabSync",
       "kind": "factory",
-      "lines": 250,
+      "lines": 243,
       "load_index": 13
     },
     "wordnet-module.js": {
       "factory": "Wordnet",
       "kind": "factory",
-      "lines": 194,
+      "lines": 189,
       "load_index": 23
     }
   },
@@ -1220,9 +1199,9 @@
     "ctx_hub_points": 206,
     "ctx_peer_points": 67,
     "factory_modules": 29,
-    "fetch_calls": 26,
-    "global_dep_points": 68,
-    "global_symbols": 47,
+    "fetch_calls": 11,
+    "global_dep_points": 82,
+    "global_symbols": 52,
     "js_files": 36
   }
 }

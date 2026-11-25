@@ -235,14 +235,7 @@
       "fix_direction": "只读部分（is_ready/get_family）下沉到 query_layer，蓝图只留路由与鉴权。",
       "gate": "ARCH-001 的 edges.allowed_extra（暂放行，待拆分）"
     },
-    {
-      "id": "DEBT-001",
-      "what": "前端 HTTP 访问未收口：api.js 之外还有 9 个模块各自 fetch",
-      "evidence": "frontend_codegraph.json#fetch → 9 个文件（api.js 之外）",
-      "affected": ["ai-advice-module.js", "ai-module.js", "collocation-module.js", "ecdict-module.js", "family-module.js", "graph-module.js", "uspron-module.js", "vocab-sync.js", "wordnet-module.js"],
-      "gate": "ARCH-F（fetch 唯一出口，warn 不阻断）；ARCH-012 同源",
-      "why_not_blocking": "现状已存在，先冻结为已知项、只挡新增；收口属于独立改造。"
-    },
+
     {
       "id": "DEBT-002",
       "what": "ai/providers.py 有一处裸 'off' 字面量比较，与 unique_exits.db_off 的约定不一致",
@@ -259,6 +252,13 @@
     }
   ],
   "resolved_debt": [
+    {
+        "id": "DEBT-001",
+        "closed_at": "2026-11-25",
+        "was": "前端 HTTP 访问未收口：api.js 之外还有 12 个模块各自 fetch（18 处），其中 9 份 `_json` 兜底一字不差地各自复制，错误文案前缀有 4 种写法。",
+        "fixed_by": "api.js 新增 `Http` 作为唯一 fetch 出口，保留**两套语义**（宽松：非 2xx 不抛、解析失败回 `{}`，给用 available/found 表达降级的接口；严格：非 2xx 抛错或解析失败即 reject，给 AI 问答/状态这类宁可报错也不能静默空着的链路），12 个模块全部迁过去。",
+        "verified": "frontend_codegraph.json#fetch 从 12 个文件收敛到 api.js 单文件（11 条，全部在 api.js）；`unique_exit:fetch` warn 12 → 0。判据另加**源码直扫**：`collect_fetch` 只认 `fetch(` 后 300 字符内的 `/api` 字面量，`var url='/api/x'; fetch(url)` 会整条略过（V11.126 踩过），所以守卫同时直扫源码，注入该写法已实测被抓。`check_ai_settings_frontend` 44/44、无头回归全通过。"
+    },
     {
       "id": "P1-GLOBALS",
       "closed_at": "2026-11-25",

@@ -570,7 +570,7 @@ window.createVocabModule = function(ctx) {
         // 现在两个数字都由 wordsInActiveDeck() + getDailyQuota() 得出，与列表同源。
         // 注意：连续天数（streak）与累计复习（totalReviews）仍取自 vocabSettings ——
         // 那是「你」的习惯统计，不分词表，这一点是刻意的。
-        var getVocabStats = function() {
+        var buildVocabStats = function() {
             var today = getTodayStr();
             var words = wordsInActiveDeck();
             var total = words.length;
@@ -599,6 +599,15 @@ window.createVocabModule = function(ctx) {
                 progress: total > 0 ? Math.round((learned / total) * 100) : 0
             };
         };
+
+        // V11.128：模板里调了 **10 次**，每次全词表扫一遍。改 computed 只算一次。
+        // 调用点不动 —— 模板仍写 getVocabStats()。
+        var vocabStatsComputed = Vue.computed(function () {
+            todayRef.value;      // 只建立依赖：跨天时 ticker 改它 → 本 computed 失效
+            return buildVocabStats();
+        });
+        var getVocabStats = function() { return vocabStatsComputed.value; };
+
         var changeStage = function(stage) {
             vocabSettings.value.stage = stage;
             var config = STAGE_CONFIG[stage];

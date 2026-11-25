@@ -44,7 +44,7 @@ window.createReportModule = function(ctx) {
         return 100;
     };
 
-    var getStudyReport = function() {
+    var buildStudyReport = function() {
         var today = getTodayStr();
         var words = scopedWords();
 
@@ -191,6 +191,18 @@ window.createReportModule = function(ctx) {
                 ? vocabDecks.value[activeDeckId.value].name : '全部单词'
         };
     };
+
+    // V11.128：模板里调了 **15 次**，而它是本应用最重的汇总函数：
+    // 近 7 天趋势是 7 次全词表扫描（内层还要再扫一遍每个词的 history），
+    // 加上难词统计、分布、词表预测，单次就要十几次 N 级遍历。
+    // 本应用是**单根组件** —— 任何一处 ref 变化（连在聊天框里打个字）都会让整棵树重渲染，
+    // 于是每次击键都要把这些重算 15 遍。改 computed 后只在依赖变化时算一次。
+    // 返回值是纯展示数据、模板只读，缓存同一份对象没有副作用。
+    var studyReportComputed = Vue.computed(function () {
+        todayRef.value;          // 只建立依赖：跨天时 ticker 改它 → 本 computed 失效
+        return buildStudyReport();
+    });
+    var getStudyReport = function() { return studyReportComputed.value; };
 
     return {
         getStudyReport: getStudyReport,

@@ -157,10 +157,55 @@ def chk_loader(man, graph, root):
     return out
 
 
+def _strip_js_comments(src):
+    """去掉 // 与 /* */ 注释（保留字符串原样）。
+
+    只做「去注释」这一件事，不求完整词法 —— 目的是别让注释里提到的 `fetch(` 被当成真调用。
+    """
+    import re
+    src = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
+    out = []
+    for line in src.split('\n'):
+        # 行内 // 之前若落在字符串里会误删，但对"找 fetch(" 这个目的不影响：
+        # 真调用一定在字符串外，删多了只会少报不会被误报。
+        i = line.find('//')
+        out.append(line if i < 0 else line[:i])
+    return '\n'.join(out)
+
+
 def chk_fetch_exit(man, graph, root):
-    """唯一出口 fetch：fetch 只许在 api.js（warn 级，见 manifest known_debt）。"""
-    bad = sorted({x['file'] for x in graph['fetch'] if x['file'] != 'api.js'})
-    return ['%s 直连 fetch（应走 api.js 门面）' % f for f in bad]
+    """唯一出口 fetch：fetch 只许在 api.js。
+
+    两路判据都要，缺一路就是假绿：
+      ① 码图里的 fetch 条目 —— 能给出 target（看得见"打的是哪个接口"）；
+      ② **源码直扫** —— `collect_fetch` 只认 `fetch(` 后面 300 字符内的 `/api` 字面量，
+         `var url = '/api/x'; fetch(url)` 会被判成"完全动态"并**整条略过**（V11.126 踩过：
+         架构守卫的 warn 从 12 掉到 11，债务没入账）。码图看不见的直连，源码看得见。
+    V11.128：12 个模块已全部收口到 api.js 的 Http（DEBT-001 已关闭），
+    所以这里从"登记的债"变成"必须保持为 0"。
+    """
+    import os
+    import re
+    bad = set(x['file'] for x in graph['fetch'] if x['file'] != 'api.js')
+
+    js_dir = os.path.join(root, 'frontend', 'vue_latest', 'js')
+    live_hits = 0
+    if os.path.isdir(js_dir):
+        for fn in sorted(os.listdir(js_dir)):
+            if not fn.endswith('.js') or fn == 'api.js':
+                continue
+            with io.open(os.path.join(js_dir, fn), 'r', encoding='utf-8', newline='') as f:
+                if re.search(r'\bfetch\s*\(', _strip_js_comments(f.read())):
+                    bad.add(fn)
+    if os.path.isfile(os.path.join(js_dir, 'api.js')):
+        with io.open(os.path.join(js_dir, 'api.js'), 'r', encoding='utf-8', newline='') as f:
+            live_hits = len(re.findall(r'\bfetch\s*\(', _strip_js_comments(f.read())))
+
+    out = ['%s 直连 fetch（应走 api.js 的 Http）' % f for f in sorted(bad)]
+    # 反向：api.js 里连一处 fetch 都没有，说明这个守卫扫错了地方（空转 = 假绿）
+    if os.path.isdir(js_dir) and live_hits == 0:
+        out.append('api.js 里扫不到任何 fetch( —— 判据扫错了位置（空转）')
+    return out
 
 
 def chk_fresh(man, graph, root):

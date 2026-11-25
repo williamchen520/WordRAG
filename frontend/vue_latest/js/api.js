@@ -5,6 +5,100 @@
 
 var API_BASE = '';  // 同源部署，直接用相对路径
 
+/**
+ * V11.128：Http —— 全前端**唯一**的 fetch 出口。
+ *
+ * 为什么要有它（原来 12 个模块各自 `fetch`，9 份一字不差的 `_json`）：
+ * 同一件事写 9 遍，改一处忘八处；而"忘掉的那处"不会报错，只会静默地
+ * 把 `resp.json()` 的 rejection 冒到 `.catch` 里，表现成"查询失败"。
+ *
+ * ⚠️ 这里刻意保留**两套语义**，不许合并成一套：
+ *   - `get / getEnvelope / post`：**宽松**。非 2xx **不抛**，body 解析失败回 `{}`。
+ *     给那些"后端用 available / found / status 表达降级"的接口用 ——
+ *     它们把「库没建」当正常状态，前端要是抛异常，界面就只剩错误框了（违反铁律 10）。
+ *   - `WordAPI` / `AIConfigAPI` 等门面对象：**严格**。非 2xx 抛 `Error('…: 403')`，
+ *     因为它们对应的是"要么成功、要么出错"的动作接口。
+ *   把宽松的统一成严格的，会让降级提示变成一片红；把严格的统一成宽松的，
+ *   会让真错误被吞成空对象。两边都试过，都会坏。
+ */
+var Http = {
+    /** 解析 body；解析失败（非 JSON / 空 body）回 `{}` —— 这是那 9 份 `_json` 的唯一实现 */
+    json: function(resp) {
+        return resp.json().catch(function() { return {}; });
+    },
+
+    /**
+     * 严格解析：body 不是 JSON 就 reject。
+     * 给「宁可报错也不能静默空着」的链路用（AI 问答 / AI 状态）——
+     * 这类地方吞掉解析失败，界面会显示成"AI 没回答"而不是"后端出错了"。
+     */
+    jsonStrict: function(resp) {
+        return resp.json();
+    },
+
+    /** 原样返回 Response：要看 status、要自己控制解析顺序、或要附加自定义头时用 */
+    raw: function(url, opts) {
+        return fetch(url, opts);
+    },
+
+    /** 只要 body（宽松）。opts 不传即普通 GET */
+    get: function(url, opts) {
+        // ⚠️ 必须 `.then(Http.json)`：`Http.raw` 返回的是 Promise，
+        // 直接 `Http.json(Http.raw(...))` 会把 Promise 当 Response 传给 `.json()`，
+        // 运行期抛 `resp.json is not a function`（而不是拒绝的 Promise）。
+        return Http.raw(url, opts).then(Http.json);
+    },
+
+    /** 要 HTTP 状态 + body（宽松）。例：词源故事 200 / 501 走不同分支 */
+    getEnvelope: function(url, opts) {
+        return Http.raw(url, opts).then(function(r) {
+            return Http.json(r).then(function(d) {
+                return { status: r.status, ok: !!r.ok, body: d };
+            });
+        });
+    },
+
+    /**
+     * POST JSON 的请求描述（交给 `get/post` 用）。
+     * `extraHeaders` 用于附加头（如 vocab-sync 的 `X-Vocab-Token`）。
+     */
+    body: function(payload, extraHeaders) {
+        var headers = { 'Content-Type': 'application/json' };
+        if (extraHeaders) {
+            for (var k in extraHeaders) {
+                if (Object.prototype.hasOwnProperty.call(extraHeaders, k)) headers[k] = extraHeaders[k];
+            }
+        }
+        return {
+            method: 'POST',
+            headers: headers,
+            body: JSON.stringify(payload || {})
+        };
+    },
+
+    /**
+     * 只要 body；**非 2xx 抛 `HTTP <status>`**。
+     * 这条与 `get` 的区别不是风格，是契约：调用方靠 `.catch` 把错误显示给用户
+     * （例：易混词查询），所以它必须抛；而 `available:false` 那种降级不许抛。
+     */
+    getOrThrow: function(url, opts) {
+        return Http.getEnvelope(url, opts).then(function(res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.body;
+        });
+    },
+
+    /** POST JSON，只要 body（宽松） */
+    post: function(url, payload, extraHeaders) {
+        return Http.get(url, Http.body(payload, extraHeaders));
+    },
+
+    /** POST JSON，要状态 + body（宽松） */
+    postEnvelope: function(url, payload, extraHeaders) {
+        return Http.getEnvelope(url, Http.body(payload, extraHeaders));
+    }
+};
+
 var WordAPI = {
     /**
      * 查询单词完整信息

@@ -1851,10 +1851,12 @@ window.createGraphModule = function(ctx) {
             }, GRAPH_CONFIG.fullNetworkTimeout);
 
             // 请求全图数据，后端也限制节点数
-            fetch('/api/word/' + encodeURIComponent(wordInfo.value.word) + '/full_network?max_nodes=' + GRAPH_CONFIG.maxFullNetworkNodes + '&max_depth=' + GRAPH_CONFIG.fullNetworkMaxDepth)
+            // V11.128：走 Http。这里沿用严格解析（原来就是 `res.json()`）——
+            // 全图 body 坏掉必须进 catch 报错，不能静默成一张空图。
+            Http.raw('/api/word/' + encodeURIComponent(wordInfo.value.word) + '/full_network?max_nodes=' + GRAPH_CONFIG.maxFullNetworkNodes + '&max_depth=' + GRAPH_CONFIG.fullNetworkMaxDepth)
                 .then(function(res) {
                     clearTimeout(timeoutId);
-                    return res.json();
+                    return Http.jsonStrict(res);
                 })
                 .then(function(data) {
                     if (!ctx.cy) return;

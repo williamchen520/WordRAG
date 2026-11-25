@@ -31,10 +31,6 @@ window.createEtymologyStoryModule = function(ctx) {
     var etymologyStoryOpen = Vue.ref(false);      // 故事区块是否展开
     var etymologyStoryAvailable = Vue.ref(false); // story_available（有 AI 叙事）
 
-    var _json = function(resp) {
-        return resp.json().catch(function() { return {}; });
-    };
-
     var askEtymologyStory = function(word) {
         var w = String(word || (searchWord && searchWord.value) || '').trim();
         if (!w) {
@@ -55,14 +51,7 @@ window.createEtymologyStoryModule = function(ctx) {
         etymologyStoryChain.value = [];
         etymologyStoryAvailable.value = false;
 
-        return fetch('/api/etymology/story', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ word: w })
-        })
-            .then(function(r) {
-                return _json(r).then(function(d) { return { status: r.status, body: d }; });
-            })
+        return Http.postEnvelope('/api/etymology/story', { word: w })
             .then(function(res) {
                 if (_seq.isStale(ticket)) return false;   // 迟到的旧响应：不写任何状态
                 var d = res.body || {};

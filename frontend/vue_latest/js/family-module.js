@@ -49,17 +49,12 @@ window.createFamilyModule = function(ctx) {
     var MAX_LIMIT = 100;          // 与服务端 word_family.get_family 的上限一致
     var _statusPromise = null;    // 索引状态只问一次
 
-    var _json = function(resp) {
-        return resp.json().catch(function() { return {}; });
-    };
-
     // ---- 索引状态：只查一次；ready=false 时后续不再发查询请求 ----
     var ensureIndexChecked = function() {
         if (familyIndexReady.value === true) return Promise.resolve(true);
         if (_statusPromise) return _statusPromise;
 
-        _statusPromise = fetch('/api/word-family/status')
-            .then(function(r) { return _json(r); })
+        _statusPromise = Http.get('/api/word-family/status')
             .then(function(d) {
                 var ready = !!(d && d.ready);
                 familyIndexReady.value = ready;
@@ -175,11 +170,8 @@ window.createFamilyModule = function(ctx) {
             // 索引没建就不发第二个请求（省一次必然 503 的往返，也让提示更清楚）
             if (!ready) { familyLoading.value = false; return false; }
 
-            return fetch('/api/word-family/' + encodeURIComponent(w) +
-                         '?limit=' + familyLimit.value)
-                .then(function(r) {
-                    return _json(r).then(function(d) { return { status: r.status, body: d }; });
-                })
+            return Http.getEnvelope('/api/word-family/' + encodeURIComponent(w) +
+                                    '?limit=' + familyLimit.value)
                 .then(function(res) {
                     var d = res.body || {};
 

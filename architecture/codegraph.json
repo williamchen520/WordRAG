@@ -3,21 +3,6 @@
   "frontend_fetch": [
     {
       "dynamic": false,
-      "file": "frontend/vue_latest/js/ai-advice-module.js",
-      "target": "/api/ask"
-    },
-    {
-      "dynamic": false,
-      "file": "frontend/vue_latest/js/ai-module.js",
-      "target": "/api/ai/status"
-    },
-    {
-      "dynamic": false,
-      "file": "frontend/vue_latest/js/ai-module.js",
-      "target": "/api/ask"
-    },
-    {
-      "dynamic": false,
       "file": "frontend/vue_latest/js/api.js",
       "target": "/api/ai/config"
     },
@@ -69,66 +54,6 @@
     {
       "dynamic": true,
       "file": "frontend/vue_latest/js/api.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/collocation-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/collocation-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/confusables-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/ecdict-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": false,
-      "file": "frontend/vue_latest/js/etymology-story-module.js",
-      "target": "/api/etymology/story"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/family-module.js",
-      "target": "/api/word-family/"
-    },
-    {
-      "dynamic": false,
-      "file": "frontend/vue_latest/js/family-module.js",
-      "target": "/api/word-family/status"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/graph-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/path-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/uspron-module.js",
-      "target": "/api/word/"
-    },
-    {
-      "dynamic": false,
-      "file": "frontend/vue_latest/js/vocab-sync.js",
-      "target": "/api/vocab/logout"
-    },
-    {
-      "dynamic": true,
-      "file": "frontend/vue_latest/js/wordnet-module.js",
       "target": "/api/word/"
     }
   ],
@@ -1990,7 +1915,7 @@
     "python": "web_service/**/*.py"
   },
   "stats": {
-    "frontend_fetch_calls": 26,
+    "frontend_fetch_calls": 11,
     "frontend_modules": 29,
     "import_edges": 159,
     "py_modules": 55,
