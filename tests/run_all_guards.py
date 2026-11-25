@@ -17,25 +17,29 @@ r"""run_all_guards.py —— 一次跑完所有守卫，并把「跑不了」和
 | PASS    | 0    | 跑了，全绿 | — |
 | NODATA  | ≠0   | **本机缺数据/缺依赖**（输出里有 sqlite "打不开库"、`主库不存在`、缺 `sqlcipher3`） | 换有 `data/` 的机器 |
 | SKIP    | 2    | 守卫**自己声明**跑不了（缺库 / 缺依赖 / 缺 node） | 同上 |
-| FAIL    | 1    | 跑了，有断言红了（**没有** traceback） | 修 |
+| FAIL    | 1    | 跑了，有断言红了（**没有** traceback 收尾） | 修 |
 | CRASH   | ≠0   | 跑崩了（import 错 / 语法错 / 未捕获异常） | 修 —— 这类最容易被当成"红了"混过去 |
-| **LIE** | **0**| **退出码 0 却打了 `✗` 或 Traceback** | 守卫自己的 return 漏了，这是**假绿** |
+| **LIE** | **0**| **退出码 0 却打了失败项（`✗` 或 `x`）或 Traceback** | 守卫自己的 return 漏了，这是**假绿** |
 | TIMEOUT | —    | 超时 | 查死循环 / 等输入 |
 
-两个判断是这个脚本存在的主要理由：
+三个判断是这个脚本存在的主要理由：
 
-1. **`LIE`**：退出码是唯一的机器判据，而它**可以是假的**。
-2. **`CRASH` vs `FAIL`**：Python 的未捕获异常也是退出码 **1**，和"断言红了"同一个数 ——
-   只按退出码分类永远分不开两者。所以这里看**输出里有没有 traceback**：
-   有 traceback 就是崩了（`check_translate_ledger` 就是这样：它注入
-   `RuntimeError('guard-boom')` 想测错误路径，异常一路逃到顶，整条守卫崩在最后几行，
-   `rc=1` 看起来和"红了"一模一样）。
+1. **`LIE`**：退出码是唯一的机器判据，而它**可以是假的**。失败项认两种行首写法
+   （`✗` 和 6 个守卫在用的 `x`）—— 只认一种，另一半的假绿就永远抓不到。
+2. **`CRASH` vs `FAIL`**：Python 的未捕获异常也是退出码 **1**，和"断言红了"同一个数。
+   判据是 **traceback 在不在输出末尾**，不是"输出里有没有 traceback"：
+   `check_translate_ledger` §5 故意注入 `RuntimeError('guard-boom')` 测降级路径，
+   Flask 会把整条 traceback 打出来，而它**继续跑完了**后面三节、打出 46 项结论。
+   V11.130 第一次全量扫描就是被这条误判成 CRASH 的（"跑得好好的"记成"崩了"）。
+3. **`rc=2` 不许掩护真红**：守卫声明"本机跑不了"，但它要是已经打出了失败项，
+   那条失败比"跑不了"更该被看见 —— 所以 rc=2 也要先查失败项。
 
-`NODATA` 也不是通过：这 14 条守卫在缺 `data/` 的机器上会崩在
+`NODATA` 也不是通过：这二十来条守卫在缺 `data/` 的机器上会崩在
 `sqlite3.OperationalError: unable to open database file`。把它们单独标出来，
 是为了让剩下的 FAIL **真的是**待查项，而不是混在一堆"本机没数据"里。
 判据是**输出里的原文**（sqlite 自己的错误串 / 守卫自己写的 `主库不存在`），
-不猜、也不改守卫本身 —— 想彻底分开得让那些守卫自己 `return 2`（`check_ecdict` 已改）。
+不猜、也不改守卫本身 —— 想彻底分开得让那些守卫自己 `return 2`
+（`check_ecdict` / `check_warmup` / 本版新改的 `check_translate_ledger` 已改）。
 
 ## 它不是什么
 
@@ -63,9 +67,37 @@ TESTS = os.path.join(ROOT, 'tests')
 # 而 4.53 GB 的 `data/unified_db/vocabulary.db` 早就没了，二十几条守卫卡的正是它。
 MAIN_DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
 
-# 失败项的标记：守卫统一用 `✗` 打头（见 check_*.py 的 `says`/`ok` 实现）
-FAIL_MARK = re.compile(r'^\s*✗', re.M)
+# 失败项的标记，**行首**两种写法都要认：
+#   `✗ …`  多数守卫
+#   `x …`  check_translate_ledger / check_warmup / check_morph_rules /
+#          check_rebuild_contract / check_tm_runaway / check_translation_memory
+# 只认 `✗` 的话，这 6 个「打了 x 却 return 0」永远判不成 LIE —— 而 LIE 正是
+# 这个脚本要抓的东西。`x` 后面紧跟 `=` 的不算（那是代码，不是标记）。
+FAIL_MARK = re.compile(r'^\s*(?:✗|x\s[^\s=])', re.M)
 TRACEBACK = 'Traceback (most recent call last)'
+
+# 异常行的形状：`NameError: …` / `sqlite3.OperationalError: …` / 裸 `StopIteration`
+EXC_LINE = re.compile(r'^[A-Za-z_][\w.]*(?:Error|Exception|Interrupt|Iteration)\b')
+
+
+def traceback_at_tail(out):
+    """traceback 是不是**输出末尾那一块** —— 也就是守卫到底有没有跑完。
+
+    「输出里有没有 Traceback」这个判据会误判，而且误得很难看：
+    `check_translate_ledger` §5 故意让视图抛 `RuntimeError('guard-boom')`（就是要测
+    「渲染炸了接口怎么降级」），Flask 的 logger 把整条 traceback 打到 stderr，
+    而守卫**继续跑完了** §6/§7/§8 并打出 46 项结论 —— V11.130 的第一次全量扫描
+    就把它判成了 CRASH，等于把「跑得好好的」记成「崩了」。
+
+    真崩溃的区别只有一条：**它后面再没有输出了**，异常行就是最后一句话。
+    """
+    lines = [l for l in out.splitlines() if l.strip()]
+    if not lines:
+        return False
+    last_tb = max((i for i, l in enumerate(lines) if TRACEBACK in l), default=-1)
+    if last_tb < 0:
+        return False
+    return len(lines) - 1 > last_tb and bool(EXC_LINE.match(lines[-1].strip()))
 
 # 「本机缺数据/缺依赖」的输出原文。全部来自 sqlite3 / 守卫自己的降级消息，
 # **不猜**：宁可漏标（当 CRASH）也不误标（把真回归洗成"没数据"）。
@@ -116,30 +148,38 @@ def classify(rc, out, db_ok=None):
     `db_ok` 是「本机主库在不在」，默认现问一次文件系统
     （自测里显式传，才能证明这条判据依赖的是**事实**而不是输出里的字）。
 
-    次序是有讲究的，六条都不能挪：
+    次序是有讲究的，七条都不能挪：
 
     1. **rc=0 也要查输出** —— 「退出码 0 却打了 ✗ / Traceback」是假绿，最该抓；
-    2. **SKIP(2) 最优先** —— 那是守卫**自己声明**的"跑不了"，比我下面推断出来的
-       NODATA 更权威。把它排在推断之后，「已经写对 rc=2 的那 6 个」会被重新
-       归类成 NODATA，"谁声明过" 这件事就白做了；
-    3. **NODATA 先于 CRASH** —— 缺数据崩掉的二十几条要先从"待查"里摘出去，
+    2. **rc=2 也要查输出** —— 守卫声明「本机跑不了」，但要是它已经打出了失败项，
+       那条失败比「跑不了」更该被看见。以前顺序反着，`rc=2` 能一把掩护真红；
+    3. **SKIP(2) 先于推断** —— 那是守卫**自己声明**的"跑不了"，比我下面推断出来的
+       NODATA 更权威。排在推断之后，「已经写对 rc=2 的那几个」会被重新归类成
+       NODATA，"谁声明过" 这件事就白做了；
+    4. **NODATA 先于 CRASH** —— 缺数据崩掉的二十几条要先从"待查"里摘出去，
        否则真正的回归永远埋在一堆"打不开库"里；
-    4. **主库不在 + 输出提到 data/ 下的文件 = NODATA** —— 见 DATA_PATH_RE 的注释；
-    5. **CRASH 先于 FAIL** —— Python 未捕获异常也退 **1**，只看退出码分不开
-       「崩了」和「断言红了」；
-    6. 剩下 rc=1 才是真正的 FAIL。
+    5. **主库不在 + 输出提到 data/ 下的文件 = NODATA** —— 见 DATA_PATH_RE 的注释；
+    6. **CRASH 先于 FAIL** —— Python 未捕获异常也退 **1**，只看退出码分不开
+       「崩了」和「断言红了」。但判据不能是"输出里有 Traceback"，
+       得是"traceback 在末尾"（见 `traceback_at_tail`）；
+    7. 剩下 rc=1 才是真正的 FAIL。
     """
     if rc is None:
         return 'TIMEOUT', '超过时限被终止（可能死循环或在等输入）'
     if rc == 0:
         if FAIL_MARK.search(out):
             first = next((l.strip() for l in out.splitlines()
-                          if l.strip().startswith('✗')), '')
+                          if FAIL_MARK.match(l)), '')
             return 'LIE', '退出码 0，但打了失败项：%s' % first[:70]
-        if TRACEBACK in out:
+        if traceback_at_tail(out):
             return 'LIE', '退出码 0，但打了 Traceback（异常被吞了）'
         return 'PASS', ''
     if rc == 2:
+        if FAIL_MARK.search(out):
+            first = next((l.strip() for l in out.splitlines()
+                          if FAIL_MARK.match(l)), '')
+            return 'FAIL', ('rc=2 说自己跑不了，可已经打出了失败项：%s'
+                            % first[:70])
         return 'SKIP', 'rc=2：守卫自己声明本机跑不了'
     mark = nodata_mark(out)
     if mark:
@@ -149,8 +189,9 @@ def classify(rc, out, db_ok=None):
     if not db_ok and DATA_PATH_RE.search(out):
         return 'NODATA', ('主库不在（%s），而输出里提到了 data/ 下的文件：这条**没验证**'
                           % os.path.relpath(MAIN_DB, ROOT))
-    if TRACEBACK in out:
-        return 'CRASH', 'rc=%d 且带 Traceback：崩了（不是断言失败）' % rc
+    if traceback_at_tail(out):
+        return 'CRASH', ('rc=%d 且 traceback 在末尾：守卫没跑完，崩了'
+                         '（不是断言失败）' % rc)
     if rc == 1:
         return 'FAIL', 'rc=1：有断言红了'
     return 'CRASH', 'rc=%d：崩了（不是断言失败）' % rc
@@ -174,11 +215,20 @@ SELF_CASES = [
     (0, '✓ 全部通过（132 条断言）', 'PASS', None),
     (0, '  PASS §1.1 形状对', 'PASS', None),
     (0, '  ✗ §1.1 形状不对', 'LIE', None),    # rc 撒谎
-    (0, 'Traceback (most recent call last):\n  ...', 'LIE', None),
+    # 6 个守卫用 `x ` 打失败项，只认 `✗` 会漏掉它们
+    (0, '   x §1.1 形状不对', 'LIE', None),
+    (0, '   x = 1\n全部通过', 'PASS', None),  # 代码里的 x= 不是标记
+    (0, 'Traceback (most recent call last):\n  File "x.py", line 1\n'
+        'ValueError: boom', 'LIE', None),
     (1, '  ✗ §1.1 形状不对', 'FAIL', None),
     (1, '', 'FAIL', None),                    # 红了但一个字不说，仍是 FAIL
     # Python 未捕获异常也退 1：只看退出码分不开「崩了」和「红了」
     (1, 'Traceback (most recent call last):\nZeroDivisionError: x', 'CRASH', None),
+    # 反过来：traceback 在中间、后面还有结论 = 守卫跑完了，那 traceback 是它
+    # **故意**打出来的（`check_translate_ledger` §5 注入 guard-boom 就是这种）
+    (1, 'Traceback (most recent call last):\n  File "x.py", line 1\n'
+        'RuntimeError: guard-boom\n\n§7 静态\n   x §7.1 找不到 translate()\n\n'
+        'FAIL：1 项不通过 / 共 46 项', 'FAIL', None),
     (1, 'sqlite3.OperationalError: unable to open database file', 'NODATA', None),
     (1, 'Traceback (most recent call last):\nRuntimeError: 主库不存在：data/x.db',
      'NODATA', None),
@@ -188,6 +238,8 @@ SELF_CASES = [
     (1, '  ✗ §1.8 缺少 data/unified_db/vocabulary.db', 'NODATA', False),
     (1, '  ✗ §1.8 缺少 data/unified_db/vocabulary.db', 'FAIL', True),
     (2, '[SKIP] 库不存在：data/ecdict.db', 'SKIP', None),
+    # rc=2 不能掩护真红：声明跑不了、却已经打了失败项 → 那条失败更该被看见
+    (2, '[SKIP] 库不存在：data/ecdict.db\n   x §2.2 没走词条直查', 'FAIL', None),
     (3, '', 'CRASH', None),
     (127, 'command not found', 'CRASH', None),
     (None, '', 'TIMEOUT', None),

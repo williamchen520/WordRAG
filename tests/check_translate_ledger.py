@@ -26,6 +26,7 @@
     ./venv_rag/Scripts/python.exe tests/check_translate_ledger.py
 """
 import ast
+import glob
 import os
 import sys
 
@@ -36,10 +37,11 @@ sys.path.insert(0, os.path.join(ROOT, 'tests'))
 import _isolation          # noqa: E402
 import translate_ledger     # noqa: E402
 
-WEB_API = os.path.join(ROOT, 'web_service', 'web_api.py')
+WEB_SERVICE = os.path.join(ROOT, 'web_service')
 
 PASS = [0]
 FAIL = []
+SKIP = []          # 判不了的项：本机缺前置条件 —— **既不是通过，也不是失败**
 
 
 def ok(cond, msg):
@@ -48,6 +50,36 @@ def ok(cond, msg):
     else:
         FAIL.append(msg)
         print('   x ' + msg)
+
+
+def ok_if(ready, cond, msg):
+    """前置条件不满足时**不判红**，只记一条 SKIP。
+
+    为什么要它：`hood` 走不走词条直查取决于 `data/ecdict.db` 在不在。本机没这个库，
+    请求就会退化到 MT —— 于是 §2.2 / §2.7 / §2.9 / §3.5 / §3.6 / §6.1~§6.5 这 9 条
+    必然红，而它们红的原因是**没有数据**，不是账本算错。
+
+    把环境报成回归，最贵的不是噪音（噪音顶多让人懒得看），而是**真回归会混在里面
+    没人看**。所以这些项记 SKIP、整条守卫 rc=2 —— 与 `check_warmup` 缺 requests、
+    `check_ecdict` 缺库同一口径：判不了就说判不了，不冒充通过。
+    """
+    if ready:
+        ok(cond, msg)
+    else:
+        SKIP.append(msg)
+
+
+_EC_READY = None
+
+
+def ecdict_ready():
+    """本机 `data/ecdict.db` 在不在 —— 决定「词条直查」相关的断言能不能判。"""
+    global _EC_READY
+    if _EC_READY is None:
+        import ecdict as ecdict_query
+        p = ecdict_query.db_path()
+        _EC_READY = bool(p) and os.path.isfile(p)
+    return _EC_READY
 
 
 def sec(title):
@@ -132,6 +164,8 @@ def check_each_exit():
     import ecdict as ecdict_query
     import web_api
 
+    ec = ecdict_ready()
+
     web_api, client = fresh_app()
     stub = StubAI()
     old_ai = web_api.AI_HELPER
@@ -143,9 +177,10 @@ def check_each_exit():
         # 2 模板
         j = client.post('/api/translate', json={'text': 'plural of pie'}).get_json()
         ok(j.get('source') == 'template', '§2.1 模板句没命中模板层（%r）' % j.get('source'))
-        # 3 词条直查
+        # 3 词条直查（要 data/ecdict.db；缺库时它会退化到 MT，见 ok_if 的注释）
         j = client.post('/api/translate', json={'text': 'hood'}).get_json()
-        ok(j.get('source') == 'ecdict', '§2.2 `hood` 没走词条直查（%r）' % j.get('source'))
+        ok_if(ec, j.get('source') == 'ecdict',
+              '§2.2 `hood` 没走词条直查（%r）' % j.get('source'))
         # 4 术语表（整条只有一个标签）
         j = client.post('/api/translate', json={'text': '(law)'}).get_json()
         ok(j.get('source') == 'glossary',
@@ -159,9 +194,9 @@ def check_each_exit():
         L = s['layers']
         ok(L['empty'] == 1, '§2.5 empty 桶不是 1：%r' % L['empty'])
         ok(L['template'] == 1, '§2.6 template 桶不是 1：%r' % L['template'])
-        ok(L['ecdict'] == 1, '§2.7 ecdict 桶不是 1：%r' % L['ecdict'])
+        ok_if(ec, L['ecdict'] == 1, '§2.7 ecdict 桶不是 1：%r' % L['ecdict'])
         ok(L['glossary'] == 1, '§2.8 glossary 桶不是 1：%r' % L['glossary'])
-        ok(L['mt'] == 1, '§2.9 mt 桶不是 1：%r' % L['mt'])
+        ok_if(ec, L['mt'] == 1, '§2.9 mt 桶不是 1：%r' % L['mt'])
         ok(L['unrecorded'] == 0,
            '§2.10 正常请求出现了 unrecorded（有出口没记账）：%r' % L['unrecorded'])
 
@@ -192,6 +227,7 @@ def check_each_exit():
 # ---------------------------------------------------------------- §3
 def check_conservation():
     sec('§3 守恒律：各桶之和 == 独立累加的分母')
+    ec = ecdict_ready()
     web_api, client = fresh_app()
     stub = StubAI()
     old_ai = web_api.AI_HELPER
@@ -214,12 +250,12 @@ def check_conservation():
            '§3.4 正常请求里出现了 unrecorded：%r' % s['layers']['unrecorded'])
 
         # 分布本身也要对：12 条里「真进模型」的应该只有自由文本那 2 类
-        ok(s['layers']['mt'] == 6,
-           '§3.5 走 MT 的条数不是 6（实为 %d）—— 要么受控层漏接，要么桶记错'
-           % s['layers']['mt'])
-        ok(s['mt_share'] == round(6.0 / (len(batch) * 3), 4),
-           '§3.6 mt_share 不是 %r：%r'
-           % (round(6.0 / (len(batch) * 3), 4), s['mt_share']))
+        ok_if(ec, s['layers']['mt'] == 6,
+              '§3.5 走 MT 的条数不是 6（实为 %d）—— 要么受控层漏接，要么桶记错'
+              % s['layers']['mt'])
+        ok_if(ec, s['mt_share'] == round(6.0 / (len(batch) * 3), 4),
+              '§3.6 mt_share 不是 %r：%r'
+              % (round(6.0 / (len(batch) * 3), 4), s['mt_share']))
     finally:
         web_api.AI_HELPER = old_ai
 
@@ -280,6 +316,7 @@ def check_exception_path():
 # ---------------------------------------------------------------- §6
 def check_mt_timing():
     sec('§6 MT 耗时只统计真的调用了模型的那几条')
+    ec = ecdict_ready()
     web_api, client = fresh_app()
     stub = StubAI()
     old_ai = web_api.AI_HELPER
@@ -289,15 +326,15 @@ def check_mt_timing():
         client.post('/api/translate', json={'text': 'hood'})              # 词条
         client.post('/api/translate', json={'text': '(law)'})             # 术语表
         s = client.get('/api/translate/stats').get_json()
-        ok(s['mt']['calls'] == 0,
-           '§6.1 受控层命中却记了 MT 耗时（calls=%r）—— 「MT 到底多贵」永远算不清'
-           % s['mt']['calls'])
-        ok(len(stub.calls) == 0,
-           '§6.2 受控层命中却真的调了模型（桩被调用 %d 次）' % len(stub.calls))
+        ok_if(ec, s['mt']['calls'] == 0,
+              '§6.1 受控层命中却记了 MT 耗时（calls=%r）—— 「MT 到底多贵」永远算不清'
+              % s['mt']['calls'])
+        ok_if(ec, len(stub.calls) == 0,
+              '§6.2 受控层命中却真的调了模型（桩被调用 %d 次）' % len(stub.calls))
 
         client.post('/api/translate', json={'text': 'a genuinely free sentence'})
         s = client.get('/api/translate/stats').get_json()
-        ok(s['mt']['calls'] == 1, '§6.3 真调了一次模型但 calls=%r' % s['mt']['calls'])
+        ok_if(ec, s['mt']['calls'] == 1, '§6.3 真调了一次模型但 calls=%r' % s['mt']['calls'])
         ok(s['mt']['ms_total'] >= 0, '§6.4 ms_total 缺失：%r' % s['mt'])
 
         # 反向：模型调用**抛异常**也要计入耗时（超时/报错是真实占用）
@@ -308,9 +345,9 @@ def check_mt_timing():
         web_api.AI_HELPER = Boom()
         client.post('/api/translate', json={'text': 'this one will explode'})
         s = client.get('/api/translate/stats').get_json()
-        ok(s['mt']['calls'] == 2,
-           '§6.5 模型抛异常的调用没计入耗时（calls=%r）—— 账本会只看成功的，永远好看'
-           % s['mt']['calls'])
+        ok_if(ec, s['mt']['calls'] == 2,
+              '§6.5 模型抛异常的调用没计入耗时（calls=%r）—— 账本会只看成功的，永远好看'
+              % s['mt']['calls'])
     finally:
         web_api.AI_HELPER = old_ai
 
@@ -358,14 +395,43 @@ def _find_translate_func(tree):
     return None
 
 
+def _backend_sources():
+    """可能注册路由的模块：`web_api.py` + `routes/*.py`。
+
+    这里**不再钉死 `web_api.py`**。P3b 把 `/api/translate` 的视图搬进了
+    `routes/translate.py`，而 §7 还在读 `web_api.py` —— 于是 §7.1 报「找不到
+    translate()」，看着像少一条断言的小毛病，实际是 §7 整节 4 条 AST 断言
+    **一条都没跑**，而它们查的是「每个 return 出口前有没有记账」这件最要命的事。
+    钉文件名的账在 P1~P4 里已经赔过一次（守卫按文件名找宿主 → 崩或假绿），
+    这里是第二次：按**路由装饰器**在整个后端里找，文件搬去哪儿都跟着走。
+    """
+    files = [os.path.join(WEB_SERVICE, 'web_api.py')]
+    files += sorted(glob.glob(os.path.join(WEB_SERVICE, 'routes', '*.py')))
+    return [p for p in files if os.path.isfile(p)]
+
+
 def check_static():
     sec('§7 静态：每个 return 出口前都必须有 hit()（走 AST，不靠行窗口）')
-    src = open(WEB_API, encoding='utf-8').read()
-    tree = ast.parse(src)
-    fn = _find_translate_func(tree)
-    ok(fn is not None, '§7.1 找不到 translate() 函数')
-    if fn is None:
+    files = _backend_sources()
+    found = None
+    for path in files:
+        try:
+            tree = ast.parse(open(path, encoding='utf-8').read())
+        except SyntaxError as e:
+            print('   i 跳过 %s（读不成 AST：%r）' % (os.path.relpath(path, ROOT), e))
+            continue
+        fn = _find_translate_func(tree)
+        if fn is not None:
+            found = (path, fn)
+            break
+    ok(found is not None,
+       '§7.1 后端里找不到注册 `/api/translate` 的视图函数（扫了 %s）'
+       % '、'.join(os.path.relpath(p, ROOT) for p in files))
+    if found is None:
         return
+    view_path, fn = found
+    print('   i 视图函数：%s:%d `%s()`'
+          % (os.path.relpath(view_path, ROOT), fn.lineno, fn.name))
 
     def is_hit(stmt):
         if not isinstance(stmt, ast.Expr):
@@ -422,6 +488,10 @@ def check_isolation():
 
 def main():
     _isolation.tm_off()          # 先关 TM：本守卫只测账本，不测缓存
+    if not ecdict_ready():
+        print('[SKIP] 本机没有 data/ecdict.db —— 依赖「词条直查」的断言判不了：')
+        print('       `hood` 会退化到 MT，于是 ecdict / mt 两个桶的数必然对不上，')
+        print('       这不是账本算错，是**没数据**。这些项记 SKIP，整条守卫 rc=2。')
     check_module()
     check_each_exit()
     check_conservation()
@@ -437,6 +507,12 @@ def main():
         for m in FAIL:
             print('  - ' + m)
         return 1
+    if SKIP:
+        print('SKIP：%d 项判不了 / %d 项能判的全通过' % (len(SKIP), PASS[0]))
+        for m in SKIP:
+            print('  - ' + m)
+        print('返回 2 = 本机缺前置数据（既不是 PASS，也不是 FAIL）。')
+        return 2
     print('PASS：全部 %d 项通过' % PASS[0])
     return 0
 

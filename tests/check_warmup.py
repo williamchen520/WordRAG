@@ -556,7 +556,10 @@ def main():
     # 这里明确说清楚并以 rc=2 退出；**不输出 PASS** —— 没验证不等于通过。
     if _requests is None:
         print('=' * 62)
-        print('运行时用例未执行：本机没有安装 requests。')
+        # 前缀统一成 `[SKIP]`：`check_skip_contract` 靠这个**结构**认出
+        # 「这条守卫声明了自己本机跑不了」，并要求它必须 rc=2、不许 return 0。
+        # 措辞各写一套的话，那条契约就只能靠穷举字符串，迟早漏。
+        print('[SKIP] 运行时用例未执行：本机没有安装 requests。')
         print('  · 受影响：§2 请求形状 / §3 时长 / §4 失败降级 / §5~§7 状态机')
         print('            与隔离 / §8.13 运行期接口（都要真打一次假 Ollama）')
         print('  · 装依赖：python -m pip install requests')

@@ -61,6 +61,20 @@ SOURCES = [
 
 PASS = [0]
 FAIL = []
+SKIP = []          # 判不了的项：本机缺前置数据 —— **既不是通过，也不是失败**
+
+
+def check_if(ready, cond, msg):
+    """前置条件不满足时记 SKIP，不判红。
+
+    「默认状态下 XX 应可用」这类断言依赖 `data/` 里的那个库在不在。本机没有库文件时
+    它必然红，而原因**不是开关坏了，是没有数据** —— 与 `check_translate_ledger` 的
+    `ok_if` 同一口径：判不了就说判不了，整条守卫 rc=2，不冒充通过也不冒充失败。
+    """
+    if ready:
+        check(cond, msg)
+    else:
+        SKIP.append(msg)
 
 
 def check(cond, msg):
@@ -265,7 +279,8 @@ def s7():
     collocation.set_colloc_db(db_switch.resolve(None))
     check(cooccurrence.db_path() == collocation.db_path(),
           'cooccurrence.db_path() 必须与 collocation 同源')
-    check(cooccurrence.is_ready() is True, '默认状态下共现网络应可用')
+    check_if(os.path.isfile(collocation.db_path() or ''),
+             cooccurrence.is_ready() is True, '默认状态下共现网络应可用')
     collocation.set_colloc_db(db_switch.resolve('off'))
     check(cooccurrence.db_path() is None, '关掉搭配库后 cooccurrence.db_path() 必须是 None')
     check(cooccurrence.is_ready() is False, '关掉搭配库后共现网络必须也不可用')
@@ -497,6 +512,13 @@ def main():
         for m in FAIL:
             print('  · ' + m)
         return 1
+    if SKIP:
+        print('SKIP  %d 项判不了 / %d 项能判的全通过'
+              % (len(SKIP), PASS[0]))
+        for m in SKIP:
+            print('  · ' + m)
+        print('返回 2 = 本机缺前置数据（既不是 PASS，也不是 FAIL）。')
+        return 2
     print('PASS  %d 项全部通过' % PASS[0])
     return 0
 
