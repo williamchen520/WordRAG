@@ -1,6 +1,6 @@
 {
   "_note": "HTTP 路由契约（冻结基线）。由 tests/check_route_table.py --freeze 生成，取自 Flask app.url_map —— 不是手抄。重构期间必须零差异；确需变更时有意识地重冻结，diff 就是变更清单。",
-  "count": 41,
+  "count": 42,
   "rules": [
     {
       "rule": "/",
@@ -14,105 +14,105 @@
       "methods": [
         "GET"
       ],
-      "endpoint": "api_ai_config_get"
+      "endpoint": "ai.api_ai_config_get"
     },
     {
       "rule": "/api/ai/config",
       "methods": [
         "POST"
       ],
-      "endpoint": "api_ai_config_post"
+      "endpoint": "ai.api_ai_config_post"
     },
     {
       "rule": "/api/ai/status",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_ai_status"
+      "endpoint": "ai.api_ai_status"
     },
     {
       "rule": "/api/analyze_morphology",
       "methods": [
         "POST"
       ],
-      "endpoint": "api_analyze_morphology"
+      "endpoint": "ai.api_analyze_morphology"
     },
     {
       "rule": "/api/app/consent",
       "methods": [
         "POST"
       ],
-      "endpoint": "api_app_consent"
+      "endpoint": "app.api_app_consent"
     },
     {
       "rule": "/api/app/firstrun",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_app_firstrun"
+      "endpoint": "app.api_app_firstrun"
     },
     {
       "rule": "/api/app/open-folder",
       "methods": [
         "POST"
       ],
-      "endpoint": "api_open_folder"
+      "endpoint": "app.api_open_folder"
     },
     {
       "rule": "/api/ask",
       "methods": [
         "POST"
       ],
-      "endpoint": "api_ask"
+      "endpoint": "ai.api_ask"
     },
     {
       "rule": "/api/data-status",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_data_status"
+      "endpoint": "app.api_data_status"
     },
     {
       "rule": "/api/degree-scale/status",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_degree_scale_status"
+      "endpoint": "word.api_degree_scale_status"
     },
     {
       "rule": "/api/feedback",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_get_feedback"
+      "endpoint": "app.api_get_feedback"
     },
     {
       "rule": "/api/feedback",
       "methods": [
         "POST"
       ],
-      "endpoint": "api_submit_feedback"
+      "endpoint": "app.api_submit_feedback"
     },
     {
       "rule": "/api/layout",
       "methods": [
         "POST"
       ],
-      "endpoint": "api_calculate_layout"
+      "endpoint": "graph.api_calculate_layout"
     },
     {
       "rule": "/api/pron-us/status",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_pron_us_status"
+      "endpoint": "word.api_pron_us_status"
     },
     {
       "rule": "/api/search",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_search"
+      "endpoint": "word.api_search"
     },
     {
       "rule": "/api/stats",
@@ -126,14 +126,14 @@
       "methods": [
         "GET"
       ],
-      "endpoint": "api_sysinfo"
+      "endpoint": "app.api_sysinfo"
     },
     {
       "rule": "/api/translate",
       "methods": [
         "POST"
       ],
-      "endpoint": "api_translate"
+      "endpoint": "translate.api_translate"
     },
     {
       "rule": "/api/translate/memory",
@@ -213,81 +213,88 @@
       "endpoint": "word_family.api_family_status"
     },
     {
+      "rule": "/api/word/<a>/path/<b>",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "graph.api_word_path"
+    },
+    {
       "rule": "/api/word/<word>",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_full"
+      "endpoint": "word.api_word_full"
     },
     {
       "rule": "/api/word/<word>/collocations",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_collocations"
+      "endpoint": "word.api_word_collocations"
     },
     {
       "rule": "/api/word/<word>/cooccurrence",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_cooccurrence"
+      "endpoint": "word.api_word_cooccurrence"
     },
     {
       "rule": "/api/word/<word>/full_network",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_full_network"
+      "endpoint": "graph.api_word_full_network"
     },
     {
       "rule": "/api/word/<word>/metadata",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_metadata"
+      "endpoint": "word.api_word_metadata"
     },
     {
       "rule": "/api/word/<word>/network",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_network"
+      "endpoint": "graph.api_word_network"
     },
     {
       "rule": "/api/word/<word>/pron-us",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_pron_us"
+      "endpoint": "word.api_word_pron_us"
     },
     {
       "rule": "/api/word/<word>/reference",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_reference"
+      "endpoint": "word.api_word_reference"
     },
     {
       "rule": "/api/word/<word>/relations",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_relations"
+      "endpoint": "word.api_word_relations"
     },
     {
       "rule": "/api/word/<word>/wordnet",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_word_wordnet"
+      "endpoint": "word.api_word_wordnet"
     },
     {
       "rule": "/api/wordnet/status",
       "methods": [
         "GET"
       ],
-      "endpoint": "api_wordnet_status"
+      "endpoint": "word.api_wordnet_status"
     }
   ]
 }

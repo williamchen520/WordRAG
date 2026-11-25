@@ -1,6 +1,6 @@
 {
   "_note": "接口行为基线（夹具库）。由 tests/run_fixture_smoke.py --freeze 生成，不要手改：改了就是\"我以为行为是这样\"。含 digest 与状态码；diff 就是变更清单。",
-  "case_count": 28,
+  "case_count": 30,
   "cases": {
     "ai_status": {
       "digest": "201854b23fe6d7512d97831d4dbb00d519f46845edce06bbaaa147c5320dcb1b",
@@ -23,7 +23,7 @@
       "status": 200
     },
     "index": {
-      "digest": "7a2368105e8570d011f444c849e1d3d41906b139fc8e76ebd27cc6bc96614134",
+      "digest": "9da8962aa9e70b50376e5be789b874779f0a4bf2c6a44a96e424c991c491ed00",
       "shape_only": false,
       "status": 200
     },
@@ -98,22 +98,32 @@
       "status": 200
     },
     "word_full": {
-      "digest": "268105801b1fe89eb0dfc3fe034d100212e55a4ff1e5d92aa81f6b261d24b1a9",
+      "digest": "beab564d4c5eb31db59e79b90c71bef6d600f0aad0acda5ede76c71f6fce4927",
       "shape_only": false,
       "status": 200
     },
     "word_full_network": {
-      "digest": "061e04b3acfffb3ae654842a7afa1591fb861d41d50356890b332822a5aa33ae",
+      "digest": "b5bd9ed35c338147071f4df0f2e301f155a00bd5d25bd4b7760a759f6fd4b3fa",
       "shape_only": false,
       "status": 200
     },
     "word_metadata": {
-      "digest": "dddf8bd26cb0e782fd72a080e02c6efde9a73bb01bd765f8f47eb78f17daea27",
+      "digest": "23ee5a24efb9d92b6bd47ba9a6a3886f60b9c02a37f33d75ce9ecc4df9bcaeac",
       "shape_only": false,
       "status": 200
     },
     "word_network": {
       "digest": "a13957afd0a61027aa952a40e658571dd6cd311ea22c7015b5796d640cd4a88f",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_path": {
+      "digest": "655cd6be32a145b7e29ffac851259d6b5a8169a6415695e9bab090fa3723ba99",
+      "shape_only": false,
+      "status": 200
+    },
+    "word_path_unreachable": {
+      "digest": "2d493551d5fbcf442e8dda88b64728834eca7167ef187f7d208f4586194745ed",
       "shape_only": false,
       "status": 200
     },
@@ -144,5 +154,5 @@
     }
   },
   "generated_by": "tests/run_fixture_smoke.py --freeze",
-  "require_count": 49
+  "require_count": 57
 }

@@ -19,7 +19,7 @@ import time
 from flask import Blueprint, jsonify, request
 
 from db_session import get_db
-from query_graph import query_full_network, query_network
+from query_graph import query_full_network, query_network, query_shortest_path
 
 bp = Blueprint('graph', __name__)
 
@@ -58,6 +58,43 @@ def api_word_full_network(word):
     conn.close()
 
     return jsonify(network)
+
+
+@bp.route('/api/word/<a>/path/<b>')
+def api_word_path(a, b):
+    """两词之间的语义最短路径（一档功能 ②，V11.122）。
+
+    语义关系是**有向存储、无向可达**：`happy→sad`（antonym）与 `sad→happy`
+    都该走通，所以 BFS 双向取邻接（`query_shortest_path` 里走 word/target 两条索引）。
+
+    三个 Query 参数都夹取到安全范围，`max_depth` 上限 10、`max_neighbors` 上限 500，
+    防大图爆炸 —— 语义关系图是 494 万边，裸 BFS 不加深度上限会退化成整连通分量扫描。
+    """
+    a = a.lower().strip()
+    b = b.lower().strip()
+
+    def _int_arg(name, default, lo, hi):
+        try:
+            v = int(request.args.get(name, default))
+        except (TypeError, ValueError):
+            return default
+        return max(lo, min(v, hi))
+
+    max_depth = _int_arg('max_depth', 6, 1, 10)
+    max_neighbors = _int_arg('max_neighbors', 200, 10, 500)
+
+    conn = get_db()
+    try:
+        result = query_shortest_path(conn, a, b,
+                                     max_depth=max_depth,
+                                     max_neighbors=max_neighbors)
+    finally:
+        conn.close()
+
+    result['from'] = a
+    result['to'] = b
+    result['max_depth'] = max_depth
+    return jsonify(result)
 
 
 # ============================================================================

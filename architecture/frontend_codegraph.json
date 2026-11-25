@@ -157,6 +157,9 @@
       "origin-module.js": {
         "wordInfo": "app.js"
       },
+      "path-module.js": {
+        "searchWord": "app.js"
+      },
       "plan-module.js": {
         "activeDeckId": "app.js",
         "planErr": "app.js",
@@ -298,6 +301,7 @@
         "resetCollocations": "collocation-module.js",
         "resetEcdict": "ecdict-module.js",
         "resetMorphologyAnalysis": "morphology-module.js",
+        "resetPath": "path-module.js",
         "resetRadialHistory": "graph-module.js",
         "resetRelationLimits": "relation-module.js",
         "resetTranslation": "translation-module.js",
@@ -326,6 +330,9 @@
       "help-module.js": {
         "openAISettings": "ai-settings-module.js"
       },
+      "path-module.js": {
+        "relationTypeName": "relation-module.js"
+      },
       "plan-module.js": {
         "countNewLearnedToday": "vocab-module-v2.js",
         "countReviewedToday": "vocab-module-v2.js",
@@ -348,8 +355,8 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 604,
-    "read_total": 207,
+    "provided_total": 626,
+    "read_total": 208,
     "wiring": {
       "created": [
         "vocabModule",
@@ -377,7 +384,8 @@
         "aiSettingsModule",
         "consentModule",
         "helpModule",
-        "translationModule"
+        "translationModule",
+        "pathModule"
       ],
       "merged": [
         "aiAdviceModule",
@@ -395,6 +403,7 @@
         "helpModule",
         "morphologyModule",
         "originModule",
+        "pathModule",
         "planModule",
         "quizModule",
         "relationModule",
@@ -408,7 +417,9 @@
         "wordnetModule"
       ],
       "not_merged": [],
-      "not_spread": [],
+      "not_spread": [
+        "pathModule"
+      ],
       "spread": [
         "aiAdviceModule",
         "aiModule",
@@ -538,6 +549,11 @@
     {
       "dynamic": true,
       "file": "graph-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "path-module.js",
       "target": "/api/word/"
     },
     {
@@ -910,6 +926,7 @@
     "js/consent-module.js",
     "js/help-module.js",
     "js/translation-module.js",
+    "js/path-module.js",
     "js/app.js"
   ],
   "modules": {
@@ -946,8 +963,8 @@
     "app.js": {
       "factory": "Vocab",
       "kind": "app",
-      "lines": 1910,
-      "load_index": 32
+      "lines": 1916,
+      "load_index": 33
     },
     "cloze-module.js": {
       "factory": "Cloze",
@@ -1024,8 +1041,14 @@
     "origin-module.js": {
       "factory": "Origin",
       "kind": "factory",
-      "lines": 59,
+      "lines": 100,
       "load_index": 25
+    },
+    "path-module.js": {
+      "factory": "Path",
+      "kind": "factory",
+      "lines": 143,
+      "load_index": 32
     },
     "plan-module.js": {
       "factory": "Plan",
@@ -1117,12 +1140,12 @@
     "js": "frontend/vue_latest/js/*.js"
   },
   "stats": {
-    "ctx_hub_points": 203,
-    "ctx_peer_points": 63,
-    "factory_modules": 26,
-    "fetch_calls": 23,
+    "ctx_hub_points": 204,
+    "ctx_peer_points": 65,
+    "factory_modules": 27,
+    "fetch_calls": 24,
     "global_dep_points": 60,
     "global_symbols": 46,
-    "js_files": 33
+    "js_files": 34
   }
 }

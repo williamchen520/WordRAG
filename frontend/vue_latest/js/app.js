@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.121';
+var APP_VERSION = 'V11.122';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1026,6 +1026,8 @@ createApp({
             if (ctx.resetCollocations) ctx.resetCollocations();
             // V11.37：ECDICT 补充信息
             if (ctx.resetEcdict) ctx.resetEcdict();
+            // V11.122：两词路径同理 —— 上一个词的路径结果挂着会误导
+            if (ctx.resetPath) ctx.resetPath();
         }
 
         // 翻译「当前可见」的例句 / 释义 / 词源：已搬进 translation-module.js。
@@ -1377,6 +1379,10 @@ createApp({
         // 依赖 ctx.etymologyTranslationSource（etymologyTreeModule 提供），故排在其后。
         var translationModule = window.createTranslationModule(ctx);
         for (var k9 in translationModule) { ctx[k9] = translationModule[k9]; }
+        // V11.122：两词语义最短路径（一档功能 ②）。只读 ctx.searchWord /
+        // ctx.relationTypeName，打 /api/word/<a>/path/<b>；排在最后，diff 只落在末尾。
+        var pathModule = window.createPathModule(ctx);
+        for (var kA in pathModule) { ctx[kA] = pathModule[kA]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框

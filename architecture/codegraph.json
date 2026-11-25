@@ -103,6 +103,11 @@
     },
     {
       "dynamic": true,
+      "file": "frontend/vue_latest/js/path-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
       "file": "frontend/vue_latest/js/uspron-module.js",
       "target": "/api/word/"
     },
@@ -152,6 +157,7 @@
     "js/consent-module.js",
     "js/help-module.js",
     "js/translation-module.js",
+    "js/path-module.js",
     "js/app.js"
   ],
   "frontend_modules": [
@@ -214,6 +220,10 @@
     {
       "factory": "createOriginModule",
       "file": "frontend/vue_latest/js/origin-module.js"
+    },
+    {
+      "factory": "createPathModule",
+      "file": "frontend/vue_latest/js/path-module.js"
     },
     {
       "factory": "createPlanModule",
@@ -1376,6 +1386,9 @@
     "/api/word-family/status": [
       "web_service/word_family.py"
     ],
+    "/api/word/<a>/path/<b>": [
+      "web_service/routes/graph.py"
+    ],
     "/api/word/<word>": [
       "web_service/routes/word.py"
     ],
@@ -1439,6 +1452,7 @@
     "/api/word-family/<word>",
     "/api/word-family/<word>/roots",
     "/api/word-family/status",
+    "/api/word/<a>/path/<b>",
     "/api/word/<word>",
     "/api/word/<word>/collocations",
     "/api/word/<word>/cooccurrence",
@@ -1586,7 +1600,7 @@
       "file": "web_service/routes/graph.py",
       "handler": "api_calculate_layout",
       "layer": "service_entry",
-      "line": 69,
+      "line": 106,
       "methods": [
         "POST"
       ],
@@ -1753,6 +1767,16 @@
       "path": "/api/word-family/status"
     },
     {
+      "file": "web_service/routes/graph.py",
+      "handler": "api_word_path",
+      "layer": "service_entry",
+      "line": 64,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<a>/path/<b>"
+    },
+    {
       "file": "web_service/routes/word.py",
       "handler": "api_word_full",
       "layer": "service_entry",
@@ -1869,13 +1893,13 @@
     "python": "web_service/**/*.py"
   },
   "stats": {
-    "frontend_fetch_calls": 23,
-    "frontend_modules": 26,
+    "frontend_fetch_calls": 24,
+    "frontend_modules": 27,
     "import_edges": 153,
     "py_modules": 54,
-    "route_declarations": 41,
+    "route_declarations": 42,
     "tables_touched": 28,
-    "unique_route_paths": 39
+    "unique_route_paths": 40
   },
   "table_writers": {
     "family_stems": [

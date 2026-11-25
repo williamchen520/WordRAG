@@ -50,9 +50,50 @@ window.createOriginModule = function(ctx) {
         return !!(originDirectText.value || originCognateText.value);
     });
 
+    // V11.122：词源「涉及语言 + PIE 形式」条带（一档功能 ③）。
+    // 后端已结构化下发（metadata.etymology_chain），这里只管取出来、判显示。
+    // ⚠️ 不画 →、不排序：语言顺序是数据收录顺序，不代表年代（后端 order_note 已声明），
+    //    前端没有机会自己重排 —— 它只拿一个数组，用 · 分隔渲染。
+    var etymologyChain = Vue.computed(function() {
+        var wi = wordInfo && wordInfo.value;
+        return (wi && wi.metadata && wi.metadata.etymology_chain) || null;
+    });
+
+    var etymologyChainLanguages = Vue.computed(function() {
+        var c = etymologyChain.value;
+        return (c && c.languages) || [];
+    });
+    var etymologyChainLangHidden = Vue.computed(function() {
+        var c = etymologyChain.value;
+        return (c && c.languages_hidden) || 0;
+    });
+    var etymologyChainPie = Vue.computed(function() {
+        var c = etymologyChain.value;
+        return (c && c.pie_forms) || [];
+    });
+    var etymologyChainPieHidden = Vue.computed(function() {
+        var c = etymologyChain.value;
+        return (c && c.pie_forms_hidden) || 0;
+    });
+    var etymologyChainOrderNote = Vue.computed(function() {
+        var c = etymologyChain.value;
+        return (c && c.order_note) || '';
+    });
+    var hasEtymologyChain = Vue.computed(function() {
+        var c = etymologyChain.value;
+        return !!(c && (c.languages.length || c.pie_forms.length));
+    });
+
     return {
         originDirectText: originDirectText,
         originCognateText: originCognateText,
         originHasContent: originHasContent,
+        etymologyChain: etymologyChain,
+        etymologyChainLanguages: etymologyChainLanguages,
+        etymologyChainLangHidden: etymologyChainLangHidden,
+        etymologyChainPie: etymologyChainPie,
+        etymologyChainPieHidden: etymologyChainPieHidden,
+        etymologyChainOrderNote: etymologyChainOrderNote,
+        hasEtymologyChain: hasEtymologyChain,
     };
 };

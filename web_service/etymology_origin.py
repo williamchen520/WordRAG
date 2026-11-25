@@ -408,7 +408,6 @@ def build_origin(raw_details):
     不给前端一个「空的 origin」去猜是什么意思。
     """
     tpl, db_lang, db_forms = _clean(raw_details)
-
     direct = None
     for rel in DIRECT_ORDER:
         for r, lang, term in tpl:
@@ -452,3 +451,101 @@ def build_origin(raw_details):
         out['cognate_text'] = '同源 ' + ' · '.join(
             '%s %s' % (_label(c['lang']), c['term']) for c in cognates)
     return out
+
+
+# ============================================================================
+# V11.122：词源「涉及语言 / PIE 形式」条带（一档功能 ③）
+# ----------------------------------------------------------------------------
+# 为什么叫「涉及语言」不叫「词源链」、也不画 → ：
+#   `language_chain` 的造法（build_etymology_db_from_kaikki.py）是按
+#   `etymology_links` 的**出现顺序去重**，不是按年代排。实测 66,914 条里
+#   PIE 在首位 48.9% / 在末位 3.5% / 两端都不是 47.6%，且有 15,255 条以
+#   `English` 开头（明显倒着）。画 → 等于断言方向，一半词会读反。
+#   所以这里只给「**涉及**了哪些语言」+「PIE 重建形式」+「直接来源形式」，
+#   用 · 分隔、显式标注「顺序不代表年代」，**不造假方向、不造假年份**。
+#
+# 与 `build_origin` 的分工（**不合并，两件事**）：
+#   `build_origin` 回答「从哪种语言来」（直接来源 + 同源，模板支推导，能切中文）；
+#   本函数回答「历史上一路**经过**了哪些语言」（etymology_db 的 language_chain 原文，
+#   只去重、不推导、不排序）。
+# 数据来源只有 `etymology_db` 那一支（`language_chain` / `pie_roots` /
+# `origin_forms`），与 `build_origin` 的模板支互不覆盖 —— 同一套 `etymology_detail`，
+# 各自读各自关心的字段。
+# ============================================================================
+
+# 显示上限（与 ai_helper.ETYM_CHAIN_MAX / ETYM_PIE_MAX 同口径的**独立**常量：
+# 那边是 AI 上下文的 prose，这边是 HTTP 结构化字段，上限值可以各自定，不共享常量）。
+CHAIN_MAX = 12          # 涉及语言最多展示几个
+PIE_MAX = 6             # PIE 重建形式最多展示几个
+
+
+def _zh_langs(chain):
+    """语言列表 → 去重、剥空、**保持出现顺序**（不排序、不反转）的中文名列表。
+
+    语言名翻译走 `LANG_ZH`；没收录的**原样保留英文**（不猜）。返回
+    `(列表, 被裁掉的个数)`。
+    """
+    seen, out = [], []
+    for x in chain or []:
+        name = str(x).strip() if isinstance(x, str) else ''
+        if not name or name in seen:
+            continue
+        seen.append(name)
+        out.append(LANG_ZH.get(name, name))
+    hidden = max(0, len(out) - CHAIN_MAX)
+    return out[:CHAIN_MAX], hidden
+
+
+def build_etymology_chain(raw_details):
+    """`etymology_detail` → 「涉及语言 + PIE 形式」结构化条带，或 None。
+
+    返回 None 表示**这一支（etymology_db）没有任何可展示的结构化词源链数据**，
+    调用方不下发字段 —— 与 `build_origin` 的「无数据 → 字段整个不出现」同一纪律。
+
+    返回形状：
+      {
+        'languages': [中文/原名…],      # 涉及语言（出现顺序去重，不排序）
+        'languages_hidden': int,        # 被 CHAIN_MAX 裁掉的个数（铁律 10 报数）
+        'pie_forms': [str…],            # PIE 重建形式（含前导 *）
+        'pie_forms_hidden': int,
+        'source': 'etymology_db',       # 这一支唯一的数据来源，明说
+        'order_note': '…',              # 顺序不代表年代的显式声明（文案后端唯一一份）
+      }
+    """
+    languages, pie, seen_pie = [], [], set()
+    for raw in raw_details:
+        o = _parse_detail(raw)
+        if not o:
+            continue
+        chain = o.get('language_chain')
+        if isinstance(chain, (list, tuple)) and chain:
+            for x in chain:
+                name = str(x).strip() if isinstance(x, str) else ''
+                if name and name not in languages:
+                    languages.append(name)
+        roots = o.get('pie_roots')
+        if not isinstance(roots, (list, tuple)) or not roots:
+            one = o.get('pie_root')
+            roots = [one] if one else []
+        for x in roots:
+            r = str(x).strip() if isinstance(x, str) else ''
+            if r and r not in seen_pie:
+                seen_pie.add(r)
+                pie.append(r)
+
+    zh, lang_hidden = _zh_langs(languages)
+    pie_shown = pie[:PIE_MAX]
+    pie_hidden = max(0, len(pie) - PIE_MAX)
+
+    if not zh and not pie_shown:
+        return None
+
+    return {
+        'languages': zh,
+        'languages_hidden': lang_hidden,
+        'pie_forms': pie_shown,
+        'pie_forms_hidden': pie_hidden,
+        'source': 'etymology_db',
+        # 文案是**判断的一部分**，只能在后端有一份 —— 前端不存这句话。
+        'order_note': '顺序为数据收录顺序，不代表年代先后',
+    }

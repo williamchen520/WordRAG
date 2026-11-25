@@ -199,6 +199,14 @@ def query_word_metadata(conn, word):
     if _origin:
         result['origin'] = _origin
 
+    # V11.122：词源「涉及语言 + PIE 形式」条带（一档功能 ③）。
+    # 与 `origin` 同源同列（`etymology_detail`），但读的是 etymology_db 那一支的
+    # `language_chain` / `pie_roots`。无数据时整个字段不出现（与 origin 同一纪律）。
+    _chain = etymology_origin.build_etymology_chain(
+        [r['etymology_detail'] for r in rows])
+    if _chain:
+        result['etymology_chain'] = _chain
+
     # V11.73：程度级阶（「sizeable < big/large < huge < colossal」）。
     # 数据在独立小库 `data/degree_scale.db`（447 个词形 / 187 条刻度），
     # **不并进主库**。绝大多数词在这里是 None → 字段整个不出现（铁律 41：
@@ -492,6 +500,108 @@ def query_relations_by_source(conn, word):
                 result[source]['未分类']['未分类']['未分类'].append(item)
 
     return dict(result)
+
+
+def query_shortest_path(conn, a, b, max_depth=6, max_neighbors=200):
+    """两词在语义关系图上的最短路径（BFS，限深度 + 限邻接数，防大图爆炸）。
+
+    语义关系在 `relations` 里是**有向**的（`word` → `target`），但「两词有没有
+    语义联系」这件事**与方向无关** —— `happy` 的 antonym 边写着 `happy→sad`，
+    从 `sad` 出发找 `happy` 也必须能走通。所以邻接要**双向**取：
+      正向 `WHERE word = ?`（走 `idx_relations_word`）
+      反向 `WHERE target = ?`（走 `idx_relations_target`）
+    两条索引都在（见 schema 契约），BFS 全程索引查询，不整图加载。
+
+    返回形状（三态，不许合并）：
+      · 走通：`{'reachable': true, 'path': [a, …, b], 'edges': [...], 'depth': n}`
+      · 无路径（在深度上限内确认不可达）：`{'reachable': false, 'depth': 上限}`
+      · 深度超限（还没确认不可达就到顶）：`{'reachable': false,
+         'depth_exceeded': true, 'depth': 上限}`
+
+    ⚠️ `path` 是**词**序列，`edges[i]` 是 `path[i] → path[i+1]` 的那条关系
+       （`relation_type` + 清洗后的 `target` 标签）。`visited` 集合是**本判据的
+       核心**：漏判 `in visited` 会在有环图里死循环 / 返回非最短路径 —— 假绿脚本
+       专门改坏它，必须变红。
+    """
+    a = (a or '').lower().strip()
+    b = (b or '').lower().strip()
+
+    if not a or not b:
+        return {'reachable': False, 'reason': 'empty-word', 'depth': 0}
+    if a == b:
+        return {'reachable': True, 'path': [a], 'edges': [], 'depth': 0}
+
+    # 目标词是否真的在库里有关系行：没有的话，BFS 扫到上限也是白扫。
+    # 先判一次（走 target / word 两条索引），既省一次必然失败的扫描，也让
+    # 「无路径」与「深度超限」两种结论分得更干净。
+    has_b = conn.execute(
+        'SELECT 1 FROM relations WHERE word = ? OR target = ? LIMIT 1',
+        (b, b)).fetchone()
+    if not has_b:
+        return {'reachable': False, 'reason': 'target-absent', 'depth': 0}
+
+    cursor = conn.cursor()
+    # 邻居 SQL：同一张表两种方向各查一次，UNION 去重。
+    # 只取 `word / target / relation_type`，不带 sources/refs —— 路径上动辄几十条
+    # 关系，全带引用会让响应无谓膨胀；谁要看某条边的细节，再点开词条即可。
+    _NEIGH = (
+        'SELECT target AS nbr, relation_type, 0 AS rev FROM relations WHERE word = ? '
+        'UNION '
+        'SELECT word AS nbr, relation_type, 1 AS rev FROM relations WHERE target = ?'
+    )
+
+    # BFS：`prev` 记每个词是从哪个词、经哪条关系走到的，用于回溯最短路径。
+    visited = {a}
+    prev = {}
+    frontier = [a]
+    for depth in range(1, max_depth + 1):
+        nxt = []
+        for node in frontier:
+            rows = cursor.execute(_NEIGH, (node, node)).fetchall()
+            for r in rows[:max_neighbors]:
+                nbr = r['nbr']
+                if not nbr or nbr in visited:
+                    continue
+                visited.add(nbr)
+                # `rev` = 这条邻接是「target 反向查出来的」，即库里的边是 nbr→node。
+                prev[nbr] = (node, r['relation_type'], bool(r['rev']))
+                if nbr == b:
+                    # 回溯路径
+                    path = [b]
+                    edges = []
+                    cur = b
+                    while cur != a:
+                        parent, rtype, rev = prev[cur]
+                        path.append(parent)
+                        edges.append({
+                            'from': parent, 'to': cur,
+                            'relation_type': rtype,
+                            # 反着走时，库里那条边的「字面方向」是 cur→parent，
+                            # 前端画箭头若照 from/to 画就会画反 —— 显式标出来。
+                            'reversed': rev,
+                            'stored_from': cur if rev else parent,
+                            'stored_to': parent if rev else cur,
+                        })
+                        cur = parent
+                    path.reverse()
+                    edges.reverse()
+                    return {
+                        'reachable': True,
+                        'path': path,
+                        'edges': edges,
+                        'depth': depth,
+                    }
+                nxt.append(nbr)
+        frontier = nxt
+        if not frontier:
+            break
+
+    # 循环走完没到 b：深度上限内确认不可达（frontier 空 = 图连通分量走完了）。
+    if not frontier:
+        return {'reachable': False, 'reason': 'unreachable', 'depth': depth}
+    # frontier 非空但到顶了：还没确认不可达，只是深度不够。
+    return {'reachable': False, 'reason': 'depth-exceeded', 'depth_exceeded': True,
+            'depth': max_depth}
 
 
 def lemmatize(word):

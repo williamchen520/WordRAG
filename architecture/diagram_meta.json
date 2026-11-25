@@ -37,6 +37,7 @@
       "js/consent-module.js",
       "js/help-module.js",
       "js/translation-module.js",
+      "js/path-module.js",
       "js/app.js"
     ],
     "frontend_modules": [
@@ -55,6 +56,7 @@
       "frontend/vue_latest/js/help-module.js",
       "frontend/vue_latest/js/morphology-module.js",
       "frontend/vue_latest/js/origin-module.js",
+      "frontend/vue_latest/js/path-module.js",
       "frontend/vue_latest/js/plan-module.js",
       "frontend/vue_latest/js/quiz-module.js",
       "frontend/vue_latest/js/relation-module.js",
@@ -1006,7 +1008,7 @@
       [
         "/api/layout",
         "web_service/routes/graph.py",
-        69
+        106
       ],
       [
         "/api/pron-us/status",
@@ -1089,6 +1091,11 @@
         1017
       ],
       [
+        "/api/word/<a>/path/<b>",
+        "web_service/routes/graph.py",
+        64
+      ],
+      [
         "/api/word/<word>",
         "web_service/routes/word.py",
         70
@@ -1145,13 +1152,13 @@
       ]
     ],
     "stats": {
-      "frontend_fetch_calls": 23,
-      "frontend_modules": 26,
+      "frontend_fetch_calls": 24,
+      "frontend_modules": 27,
       "import_edges": 153,
       "py_modules": 54,
-      "route_declarations": 41,
+      "route_declarations": 42,
       "tables_touched": 28,
-      "unique_route_paths": 39
+      "unique_route_paths": 40
     },
     "tables": {
       "web_service/collocation.py": [
@@ -1274,5 +1281,5 @@
       ]
     }
   },
-  "fingerprint": "3eb4438189cd53aaaf0f4688ecbcb01125ca1b075607a149aebdbd21b19d7f2d"
+  "fingerprint": "31b227e9d7fbc0e7f25ab08adbfaf6d1df61dad8fef0ae3a83a53ac12e3da52f"
 }

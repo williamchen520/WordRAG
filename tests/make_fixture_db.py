@@ -101,8 +101,14 @@ WORDS = [
          definitions=[{'pos': 'noun', 'text': 'a financial institution'}],
          examples=[],
          etymology_text='',
+         # V11.122：词源「涉及语言 + PIE 形式」条带（一档功能 ③）读的就是这一支的
+         # language_chain / pie_roots。语言链故意写成**倒序**（English 开头）——
+         # 守卫要验「保序不反转」，夹具得提供一条真的倒序样本。
          etymology_detail=json.dumps({'origin_language': 'Middle French',
-                                      'origin_forms': ['banque']}, ensure_ascii=False),
+                                      'origin_forms': ['banque'],
+                                      'language_chain': ['English', 'Middle English',
+                                                         'Old French', 'Proto-Germanic'],
+                                      'pie_roots': ['*bʰeg-']}, ensure_ascii=False),
          morphemes=[], cognates=[], line_num=13),
     dict(word='big', source='kaikki', pos_list=['adj'],
          pronunciation=[{'ipa': '/bɪɡ/', 'scheme': 'IPA'}],
@@ -150,6 +156,9 @@ RELATIONS = [
     ('bank', 'banks', 'inflection', ['kaikki'], [{'line': 11}],),
     ('bank', '-', 'morphophonology', ['kaikki'], [{'line': 11}],),   # 占位符：必须被整条剔掉
     ('big', 'bigger', 'inflection', ['kaikki'], [{'line': 21}],),
+    # V11.122：让 /api/word/<a>/path/<b> 有一条 2 跳路径 bank→deposit→account，
+    # 冒烟要验「可达 + path 长度 + 边带 relation_type」这条非空路径。
+    ('deposit', 'account', 'related', ['kaikki'], [{'line': 99}],),
 ]
 
 # (relation_index_in_RELATIONS, source, category, sub_category, detail_category, extra)

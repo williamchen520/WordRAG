@@ -95,17 +95,30 @@ CASES = [
                   'relations_flat': 'count>=3',
                   'relations_by_source': 'count>=2',
                   'metadata.origin.direct_text': 'nonempty',
+                  # V11.122：词源「涉及语言 + PIE 形式」条带（一档功能 ③）——
+                  # 夹具 etymology_db 行带 language_chain/pie_roots，字段应非空。
+                  'metadata.etymology_chain.languages': 'count>=2',
+                  'metadata.etymology_chain.pie_forms': 'count>=1',
                   'metadata.definition_tags': 'count>=2',
                   'metadata.tag_stats.available': 'is:true'}),
     dict(name='word_metadata', path='/api/word/bank/metadata',
          require={'entries': 'count>=3', 'sources': 'count>=3',
-                  'merged.definitions': 'count>=3', 'merged.pos_list': 'count>=1'}),
+                  'merged.definitions': 'count>=3', 'merged.pos_list': 'count>=1',
+                  'etymology_chain.languages': 'count>=2',
+                  'etymology_chain.pie_forms': 'count>=1'}),
     dict(name='word_relations', path='/api/word/bank/relations',
          require={'kaikki': 'count>=1', 'wordnet': 'count>=1'}),
     dict(name='word_network', path='/api/word/bank/network',
          require={'nodes': 'count>=2', 'edges': 'count>=1'}),
     dict(name='word_full_network', path='/api/word/bank/full_network',
          require={'nodes': 'count>=2'}),
+    # V11.122：两词最短路径（一档功能 ②）—— bank→account 是 2 跳（bank→deposit→account），
+    # 要验 reachable、path 长度、边带 relation_type 这条非空路径。
+    dict(name='word_path', path='/api/word/bank/path/account',
+         require={'reachable': 'is:true', 'path': 'count>=3', 'edges': 'count>=2'}),
+    # V11.122：两词不可达（bank 与 zzz 无关系）—— 要验 reachable=false 而不是报错。
+    dict(name='word_path_unreachable', path='/api/word/bank/path/zzzzzz',
+         require={'reachable': 'is:false'}),
     dict(name='word_collocations', path='/api/word/bank/collocations',
          require={'left.content': 'count>=1', 'right.content': 'count>=1',
                   'prosody.reason': 'eq:ok'}),
@@ -221,6 +234,8 @@ def check_require(payload, require: dict) -> list[str]:
             ok = size >= n
         elif rule == 'is:true':
             ok = value is True
+        elif rule == 'is:false':
+            ok = value is False
         elif rule.startswith('eq:'):
             ok = value == rule[3:]
         else:

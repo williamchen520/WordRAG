@@ -884,6 +884,39 @@ body {
     color: #56566b;
 }
 
+/* V11.122：词源「涉及语言 + PIE 形式」条带（一档功能 ③）。
+   和 origin 两行一样是结构化注记，但它是「历史上一路经过哪些语言」，
+   不是「从哪种语言来」—— 用更浅的底色 + 更小字号，做成轻量条带。
+   ⚠️ 语言顺序是数据收录顺序、不代表年代，所以视觉上刻意**不用箭头/时间轴**。 */
+.etymology-chain {
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: #fbfaf4;
+    border: 1px dashed #e8e2c8;
+    font-size: 12px;
+    line-height: 1.8;
+}
+.etymology-chain-row {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+}
+.etymology-chain-label {
+    flex: none;
+    color: #8a7a4e;
+    font-weight: 600;
+}
+.etymology-chain-items {
+    color: #5a4e2e;
+    word-break: break-word;
+}
+.etymology-chain-note {
+    margin-top: 4px;
+    color: #b0a878;
+    font-size: 11px;
+}
+
 /* V11.73：程度级阶面板。
    一条链一行：表头（来源 + 第几档）→ 档位序列（词可点）。
    刻意做得比词源散文更「表格化」：级阶本身是结构化数据，不读故事。 */
@@ -1730,6 +1763,81 @@ body {
     font-size: 12px;
     color: #999;
     padding: 4px 8px;
+}
+
+/* V11.122：两词语义最短路径面板（一档功能 ②）。
+   放在工具栏与画布之间，是一条细长的输入 + 结果条；默认收起内容、只占一行。 */
+.path-panel {
+    padding: 8px 12px;
+    border-bottom: 1px solid #eef0f3;
+    background: #fafbfc;
+}
+.path-panel-inputs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.path-input {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 10px;
+    border: 1px solid #d9dce2;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #333;
+    background: #fff;
+}
+.path-input:focus {
+    outline: none;
+    border-color: #378add;
+}
+.path-sep {
+    flex: none;
+    color: #999;
+    font-size: 14px;
+}
+.path-error {
+    margin-top: 6px;
+    color: #c0392b;
+    font-size: 12px;
+}
+.path-result {
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: #f4f8ff;
+    border: 1px solid #d6e4ff;
+    border-radius: 6px;
+}
+.path-chain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    line-height: 1.8;
+}
+.path-node {
+    padding: 2px 8px;
+    background: #378add;
+    color: #fff;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.path-edge {
+    color: #7a8aa0;
+    font-size: 12px;
+    white-space: nowrap;
+}
+.path-meta {
+    margin-top: 4px;
+    color: #7a8aa0;
+    font-size: 11px;
+}
+.path-result-empty {
+    background: #f8f8fa;
+    border-color: #e4e4ea;
+    color: #56566b;
+    font-size: 12px;
 }
 
 /* 图谱容器（V11.4：去掉点状 dots 背景，改为纯白） */
