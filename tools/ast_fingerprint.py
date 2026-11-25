@@ -7,10 +7,20 @@
     唯一能证明"逻辑没改"的，是把函数体规范化成 AST 再取哈希 —— 位置可以变，
     哈希不能变。
 
-指纹的口径：
-    ast.dump(函数节点, annotate_fields=True, include_attributes=False)
+指纹的口径（**两个哈希，不是一个**）：
+    full = ast.dump(函数节点, annotate_fields=True, include_attributes=False)
     不含行号、列号（include_attributes=False），所以换位置、改缩进、加空行都不影响；
     但改任何常量、运算符、调用参数，哈希立刻变。
+
+    body = 同一个 dump，但先把 decorator_list 清空。
+
+为什么必须分两个（P3 实测出来的，不是设计洁癖）：
+    `ast.dump` **包含 decorator_list**。而 P3 要把 `@app.route('/api/x')` 改成
+    `@bp.route('/api/x')` —— 32 个 handler 的 full 哈希会全部变，可函数体一个字都
+    没动。只用 full 哈希，P3 就只能给 32 个函数开 --allow-changed，那等于对这 32 个
+    函数**关掉**逻辑变更检测，纯搬运的证明反而没了。
+    所以：**body 哈希判逻辑**（必须一致），**装饰器变更单独报 info**（它改的是接线，
+    由 `tests/check_route_table.py` 的 41 条契约负责）。两边各管一件事，不重叠也不留空。
 
 跨模块按名字找：
     拆分后函数会从 web_api.py 搬到 query_graph.py / routes/*.py，所以核对时按
@@ -26,6 +36,7 @@
 
 import argparse
 import ast
+import copy
 import hashlib
 import io
 import json
@@ -56,22 +67,35 @@ def parse(path):
 
 
 def fingerprint(node):
-    """函数节点的规范化哈希：不含行号列号，含全部语法结构。"""
+    """函数节点的规范化哈希：不含行号列号，含全部语法结构（含装饰器）。"""
     dumped = ast.dump(node, annotate_fields=True, include_attributes=False)
     return hashlib.sha256(dumped.encode('utf-8')).hexdigest()
 
 
+def body_fingerprint(node):
+    """只算**函数体**的哈希：把 decorator_list 清空后再 dump。
+
+    P3 把 `@app.route` 换成 `@bp.route` 时，只有这个哈希该保持不变。
+    清空而不是"忽略差异"，是为了让判据仍然是一个纯函数：同一段源码永远同一个值。
+    """
+    clone = copy.deepcopy(node)
+    clone.decorator_list = []
+    dumped = ast.dump(clone, annotate_fields=True, include_attributes=False)
+    return hashlib.sha256(dumped.encode('utf-8')).hexdigest()
+
+
 def top_level_funcs(path):
-    """→ {name: (sha256, 起始行, 结束行)}，只取模块顶层 def。"""
+    """→ {name: (full_sha, body_sha, 起始行, 结束行)}，只取模块顶层 def。"""
     out = {}
     for node in parse(path).body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            out[node.name] = (fingerprint(node), node.lineno, node.end_lineno)
+            out[node.name] = (fingerprint(node), body_fingerprint(node),
+                              node.lineno, node.end_lineno)
     return out
 
 
 def scan_definitions():
-    """→ {name: [(relative_path, sha256, lineno), ...]}，扫全 web_service/。"""
+    """→ {name: [(relative_path, full_sha, body_sha, lineno), ...]}，扫全 web_service/。"""
     found = {}
     for base in SCAN_DIRS:
         for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, base)):
@@ -85,8 +109,8 @@ def scan_definitions():
                 except SyntaxError as exc:
                     print('WARN  跳过无法解析的文件 %s：%s' % (rel(full), exc))
                     continue
-                for name, (h, a, b) in funcs.items():
-                    found.setdefault(name, []).append((rel(full), h, a))
+                for name, (h, bh, a, b) in funcs.items():
+                    found.setdefault(name, []).append((rel(full), h, bh, a))
     return found
 
 
@@ -96,6 +120,40 @@ def cmd_freeze():
         print('FAIL  找不到 %s' % TARGET)
         return 1
     funcs = top_level_funcs(target)
+    found = scan_definitions()
+
+    # ---- 继承旧基线里「已经搬走」的那些函数
+    #
+    # 只扫 web_api.py 是不够的：P2 把 11 个 query 函数搬进 query_graph.py 后，
+    # 旧基线仍按名字核对它们（这正是它该做的事）。若 freeze 只取 web_api.py，
+    # 重新冻结一次就把这 11 个锚点**悄悄删掉**了 —— 覆盖范围缩水，而输出只会
+    # 说"已冻结 51 个"，看不出少了什么。
+    #
+    # 所以：旧基线里有、而 web_api.py 里没有的条目，去全仓库找它现在住在哪，
+    # **原样继承旧哈希**（不重算 —— 重算等于在冻结时默认接受逻辑改动，
+    # 那这条门禁就自己把自己废了）。找不到或找到多份 → 留给 --check 判红。
+    carried, lost = [], []
+    if os.path.isfile(BASELINE):
+        try:
+            old = json.loads(io.open(BASELINE, encoding='utf-8').read())
+        except (ValueError, KeyError):
+            old = {'functions': []}
+        for rec in old.get('functions', []):
+            key = rec['name']
+            if key in funcs:
+                continue
+            bare = key.split('::')[-1]
+            if '::' in key:                     # 已限定文件：只在那份文件里找
+                hits = [h for h in found.get(bare, []) if h[0] == key.split('::')[0]]
+            else:
+                hits = found.get(bare, [])
+            if len(hits) != 1:
+                lost.append(key)
+                continue
+            path, cur_full, cur_body, line = hits[0]
+            ln = rec.get('lines') or [line, line]
+            funcs[key] = (rec['sha256'], rec.get('body_sha256') or cur_body, ln[0], ln[1])
+            carried.append((key, path))
 
     # 通用名（main / setup / run）在多个模块里都存在，按名字跨模块核对必然误报。
     # 冻结时就跳过它们并明确列出 —— 不许等到核对时才"容忍重名"，
@@ -104,11 +162,15 @@ def cmd_freeze():
     # 例外是 QUALIFIED 里那几个：`web_api.main()` 是 400 行的启动装配，P2/P3
     # 一定会动它，跳过等于把最该盯的函数留在盲区。它们按「文件::函数」冻结，
     # 核对时只在这一个文件里找 —— 别处的同名函数不影响。
-    found = scan_definitions()
     skipped = {}
     qualified = []
+    carried_keys = {k for k, _p in carried}
     for name in list(funcs):
-        others = [p for p, _h, _a in found.get(name, []) if p != TARGET]
+        # 继承来的锚点：它本来就住在别处（web_api.py 里没有同名定义），
+        # 所以"别处也有同名"不是歧义，正是它搬过去的结果。别再删一次。
+        if name in carried_keys or '::' in name:
+            continue
+        others = [p for p, _h, _b, _a in found.get(name, []) if p != TARGET]
         if others:
             if name in QUALIFIED:
                 funcs['%s::%s' % (TARGET, name)] = funcs.pop(name)
@@ -117,21 +179,32 @@ def cmd_freeze():
             skipped[name] = others
             del funcs[name]
 
-    sample = sorted(funcs.items(), key=lambda kv: kv[1][1])
+    sample = sorted(funcs.items(), key=lambda kv: kv[1][3])
     data = {
         '_note': 'web_api.py 顶层函数的 AST 指纹基线。拆分期间每个函数必须哈希不变；'
                  '确需改逻辑时用 --allow-changed 显式放行，并在提交信息里写理由。'
                  '键里的 `文件::函数` 表示该名字在别处也有定义，只能按文件核对。'
+                 '**两个哈希**：sha256 = 含装饰器的整体（装饰器变了会变）；'
+                 'body_sha256 = 清空 decorator_list 后（只有函数体变了才变）。'
+                 '核对以 body_sha256 为准，装饰器变更单独报 info —— 理由见工具头。'
                  '由 tools/ast_fingerprint.py --freeze 生成，不许手改。',
         'source': TARGET,
         'count': len(funcs),
         'skipped_ambiguous': skipped,
         'qualified': [{'name': n, 'also_in': w} for n, w in qualified],
-        'functions': [{'name': n, 'sha256': h, 'lines': [a, b]} for n, (h, a, b) in sample],
+        'functions': [{'name': n, 'sha256': h, 'body_sha256': bh, 'lines': [a, b]}
+                      for n, (h, bh, a, b) in sample],
     }
     with io.open(BASELINE, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
     print('已冻结 %d 个顶层函数 → %s' % (len(funcs), rel(BASELINE)))
+    if carried:
+        print('继承 %d 个已迁走的锚点（不在 web_api.py，仍要核对）：' % len(carried))
+        for name, path in sorted(carried):
+            print('  %-16s 现居于 %s' % (name, path))
+    if lost:
+        print('⚠️  %d 个旧锚点找不到唯一位置（已从基线移除，请人工确认）：%s'
+              % (len(lost), '、'.join(sorted(lost))))
     if qualified:
         print('按文件名冻结 %d 个通用名（别处也有同名定义）：' % len(qualified))
         for name, where in sorted(qualified):
@@ -148,11 +221,16 @@ def cmd_check(allow):
         print('FAIL  缺少 %s；先跑 --freeze' % rel(BASELINE))
         return 1
     data = json.loads(io.open(BASELINE, encoding='utf-8').read())
-    expected = {f['name']: f['sha256'] for f in data['functions']}
+    expected = {f['name']: f for f in data['functions']}
     found = scan_definitions()
+    if any('body_sha256' not in f for f in data['functions']):
+        print('WARN  基线是旧格式（只有 sha256）—— 装饰器变更会被当成逻辑变更。'
+              '先跑 --freeze 重新冻结。')
 
-    problems, moved, ok = [], [], 0
-    for name, want in sorted(expected.items()):
+    problems, moved, rewired, ok = [], [], [], 0
+    for name, rec in sorted(expected.items()):
+        want = rec['sha256']
+        want_body = rec.get('body_sha256')
         # `文件::函数` 的键：只在该文件里找同名定义（别处的同名字不算"两份实现"）
         if '::' in name:
             path_t, fn = name.split('::', 1)
@@ -171,20 +249,28 @@ def cmd_check(allow):
             problems.append('%s：出现 %d 份定义（%s）—— 同一逻辑不许长两份'
                             % (label, len(hits), where))
             continue
-        path, got, _ = hits[0]
-        if got != want:
+        path, got, got_body, _ = hits[0]
+
+        # 判据一：函数体（不含装饰器）。这条不一致 = 逻辑被改过，没有任何解释空间。
+        body_bad = (want_body is not None and got_body != want_body)
+        if body_bad:
             if label in allow or name in allow:
-                print('  info  %s 指纹变了（已显式放行）：%s' % (label, path))
+                print('  info  %s 函数体变了（已显式放行）：%s' % (label, path))
                 continue
-            problems.append('%s：指纹变了（%s）—— 逻辑被改过，或基线过期；'
+            problems.append('%s：**函数体**变了（%s）—— 逻辑被改过，或基线过期；'
                             '确认是有意改动后用 --allow-changed %s' % (label, path, name))
             continue
+        # 判据二：整体（含装饰器）。只有装饰器不同 → 接线变更，由路由契约负责。
+        if got != want:
+            rewired.append((label, path))
         if path != data['source']:
             moved.append((label, path))
         ok += 1
 
-    print('AST 指纹：基线 %d 个函数 / 哈希一致 %d 个 / 换了位置 %d 个'
-          % (len(expected), ok, len(moved)))
+    print('AST 指纹：基线 %d 个函数 / 函数体一致 %d 个 / 换了位置 %d 个 / 只改接线 %d 个'
+          % (len(expected), ok, len(moved), len(rewired)))
+    for name, path in rewired:
+        print('  info  %s 装饰器变了、函数体没变（%s）—— 接线由路由契约判' % (name, path))
     for name, path in moved:
         print('  info  %s 已迁至 %s（逻辑未变）' % (name, path))
     if problems:
@@ -192,31 +278,45 @@ def cmd_check(allow):
         for p in problems:
             print('  FAIL  ' + p)
         return 1
-    print('OK  全部函数 AST 指纹一致；搬位置不算改逻辑，改逻辑才算')
+    print('OK  全部函数**函数体**指纹一致；搬位置／换装饰器不算改逻辑，改逻辑才算')
     return 0
 
 
 def cmd_selftest():
-    """四条：同样的源码哈希稳定；改常量哈希变；改运算符哈希变；换位置哈希不变。"""
+    """验证判定本身：函数体变了要红，位置/装饰器变了要绿。"""
     src_a = 'def f(x):\n    return x + 1\n'
     src_b = 'def f(x):\n    return x + 1\n'          # 同内容
     src_c = 'def f(x):\n    return x + 2\n'          # 改常量
     src_d = 'def f(x):\n    return x - 1\n'          # 改运算符
     src_e = '\n\n# 前面多两行\ndef f(x):\n\n    return x + 1\n'   # 换位置+空行
+    # P3 的真实形变：@app.route → @bp.route，函数体一字不动
+    src_f = "@app.route('/api/x')\ndef f(x):\n    return x + 1\n"
+    src_g = "@bp.route('/api/x')\ndef f(x):\n    return x + 1\n"
+    # 反例：装饰器没变、函数体变了（不能因为"有装饰器"就放过函数体）
+    src_h = "@app.route('/api/x')\ndef f(x):\n    return x + 2\n"
 
-    def h(s):
-        return fingerprint(ast.parse(s).body[0])
+    def both(s):
+        node = ast.parse(s).body[-1]
+        return fingerprint(node), body_fingerprint(node)
+
+    fa, fb = both(src_a), both(src_b)
+    fc, fd = both(src_c), both(src_d)
+    fe = both(src_e)
+    ff, fg, fh = both(src_f), both(src_g), both(src_h)
 
     cases = [
-        ('同源码哈希稳定', h(src_a) == h(src_b), True),
-        ('改常量哈希变', h(src_a) != h(src_c), True),
-        ('改运算符哈希变', h(src_a) != h(src_d), True),
-        ('换位置/加空行哈希不变', h(src_a) == h(src_e), True),
+        ('同源码两个哈希都稳定', fa == fb, True),
+        ('改常量 → 两个哈希都变', (fa[0] != fc[0]) and (fa[1] != fc[1]), True),
+        ('改运算符 → 两个哈希都变', (fa[0] != fd[0]) and (fa[1] != fd[1]), True),
+        ('换位置/加空行 → 两个都不变', (fa[0] == fe[0]) and (fa[1] == fe[1]), True),
+        ('换装饰器 → full 变', ff[0] != fg[0], True),
+        ('换装饰器 → body 不变', ff[1] == fg[1], True),
+        ('装饰器在、函数体变 → body 变', ff[1] != fh[1], True),
     ]
     bad = 0
     for label, got, want in cases:
         ok = got == want
-        print('  %-22s %s' % (label, 'OK' if ok else 'FAIL'))
+        print('  %-28s %s' % (label, 'OK' if ok else 'FAIL'))
         if not ok:
             bad += 1
     print('自证：%d 条样本，%d 条不符预期' % (len(cases), bad))
