@@ -196,21 +196,39 @@
     },
     "wordnet_relations": {
       "url": null,
-      "license": "WordNet License (BSD-like)",
+      "license": "CC BY 4.0（Global WordNet Association，随 OEWN 2025）",
       "expected_bytes": null,
       "expected_records": {
         "entries": 12520
       },
-      "version_pinned": false,
+      "version_pinned": true,
       "feeds": [
-        "vocabulary.db"
+        "unified.db"
       ],
-      "note": "文档只提到「WordNet 12,520 词条」用于判「带前缀那侧在不在词条库」，未记版本",
+      "note": "2026-11-25 D 盘重建：--wordnet 分支改由已下载的 OEWN 2025 直读供给，不再装/下 nltk 语料。convert_oewn_to_wordnet_jsonl.py 从 english-wordnet-2025.zip 的 WNDB data.* 生成 data/sources/wordnet/wordnet.jsonl（135,282 行 / 83,953,884 B，17 字段），指针按 wordnet_fields.py 映射，结构化元数据另写 data/structured/oewn_wordnet_structured.jsonl（48,171,562 B / 135,282 行），wordnet.jsonl 顶层保持与 nltk 版一致的字段契约。旧的 convert_wordnet_to_jsonl.py（nltk 版）保留但不进本轮流水线。",
       "fetch": {
-        "kind": "nltk",
-        "corpus": "wordnet",
-        "note": "convert_wordnet_to_jsonl.py 读 nltk 语料，不经 HTTP"
-      }
+        "kind": "derived-from-oewn-2025",
+        "source": "english-wordnet-2025.zip",
+        "adapter": "data_processing/convert_oewn_to_wordnet_jsonl.py",
+        "output": "data/sources/wordnet/wordnet.jsonl",
+        "note": "ZIP 直读，不解压、不联网、不 import nltk；OEWN 完整数据仍独立落在 oewn.db"
+      },
+      "version": "OEWN 2025"
+    },
+    "scalar_adjs": {
+      "url": "https://codeload.github.com/ainagari/scalar_adjs/tar.gz/refs/heads/master",
+      "license": "见上游仓库 README（Garí Soler & Apidianaki 三合一整理库）",
+      "expected_bytes": 14037883,
+      "sha256": "37acd7987a949cb1610ac7b33c7a612498ebea6eceb0e154180793d63490132c",
+      "version_pinned": false,
+      "note": "2026-11-25 D 盘重建补下载。原本不在九个下载件里，但 degree_scale.db 必须有它（data/crowd|demelo|wilkinson/gold_rankings/*.rankings）。解包到 data/sources/scalar_adjs/，建库用 --data-dir data/sources/scalar_adjs/data。",
+      "fetch": {
+        "kind": "http",
+        "filename": "scalar_adjs.tar.gz"
+      },
+      "feeds": [
+        "degree_scale.db"
+      ]
     }
   },
   "expected_rowcounts": {
@@ -304,6 +322,6 @@
       "note": "不可拆词黑名单，与变体表成对使用；缺它会产生语义污染。由 MorphemeExtractor 经 --unbreakable-words 载入。"
     }
   ],
-  "expected_total_bytes": 3969425983,
-  "_expected_total_note": "2026-11-25 实测九个落盘文件之和（3,969,425,983 B ≈ 3.70 GB），不含 SHA256SUMS（5,007 B），也不含 nltk / morphelex 这两条没有 HTTP 落盘文件的支链。rule_resources 里两份规则 JSON 是仓库内 tracked 资源，不计入下载总量，但一并写入 sources.lock.json 供 --check 校验。旧值 4,026,196,425 因 ECDICT 与 wordfreq 的字节数记错而作废。"
+  "expected_total_bytes": 3983463866,
+  "_expected_total_note": "2026-11-25 实测：九个原始下载件之和 3,969,425,983 B（≈3.70 GB） + 本轮补下载 scalar_adjs.tar.gz 14,037,883 B = 3,983,463,866 B（≈3.71 GB）。不含 SHA256SUMS（5,007 B），也不含 nltk / morphelex 这两条没有 HTTP 落盘文件的支链（用户 2026-11-25 判定「不用管」，已由 OEWN 2025 接管 --wordnet 分支）。wordnet.jsonl 是 OEWN 的派生中间产物，不重复计入。rule_resources 里两份规则 JSON 是仓库内 tracked 资源，不计入下载总量，但与十个下载源一并写入 sources.lock.json 供 --check 校验（共 12 项）。旧值 4,026,196,425 因 ECDICT 与 wordfreq 的字节数记错而作废。"
 }

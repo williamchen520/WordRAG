@@ -1,7 +1,7 @@
 {
   "lock_version": 1,
   "generated_at": "2026-11-25T11:55:16+0800",
-  "note": "数据不入库，指纹入库。重建时用 --check 校验磁盘文件与本锁一致。含 9 个下载源 + 2 个 tracked 规则 JSON（建库必带，别只搬 data/sources/）。",
+  "note": "数据不入库，指纹入库。重建时用 --check 校验磁盘文件与本锁一致。含 10 个下载源 + 2 个 tracked 规则 JSON（建库必带，别只搬 data/sources/）。",
   "manifest": "architecture/sources.json",
   "files": {
     "cmudict": {
@@ -71,6 +71,16 @@
       "version": "v1.0",
       "kind": "tracked-in-git",
       "note": "规则 JSON，随代码入库；建库必带，不下载。"
+    },
+    "scalar_adjs": {
+      "path": "data/sources/scalar_adjs.tar.gz",
+      "bytes": 14037883,
+      "sha256": "37acd7987a949cb1610ac7b33c7a612498ebea6eceb0e154180793d63490132c",
+      "fetched_at": null,
+      "source_url": "https://codeload.github.com/ainagari/scalar_adjs/tar.gz/refs/heads/master",
+      "version": null,
+      "kind": "http-download",
+      "note": "第 10 个下载源；degree_scale.db 的输入，别只搬九个源。"
     },
     "sentiwordnet_3": {
       "path": "data/sources/SentiWordNet_3.0.0.txt",

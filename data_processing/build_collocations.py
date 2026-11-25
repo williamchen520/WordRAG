@@ -292,11 +292,17 @@ def write_db(rows, out_path, data, min_count=MIN_COUNT, window=WINDOW,
             # 写成优势词性的话，`act` 这类词的 pos 会是 `np` —— 而 `np` 根本不在
             # TARGET_POS 里，表就自相矛盾了。
             [(w, data['freq'][w], data['target_pos'][w]) for w in data['targets']])
+        # 纯 OANC（--no-brown，brown.zip 未下载）时不能去开 brown.zip：
+        # corpus_files 改记 OANC 文档篇数；混合/Brown 口径仍记 Brown 语料文件数。
+        # 先存 oanc_only —— 下面 meta 里会 pop('corpus')，取过就没了。
+        oanc_only = corpus_meta.get('corpus') == 'OANC'
         meta = {
             'built_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
             'corpus': corpus_meta.pop('corpus'),
             'corpora': '+'.join(corpus_meta.pop('corpora')),
-            'corpus_files': str(len(bc.corpus_files())),
+            'corpus_files': str(corpus_meta.get('oanc_documents', '0') if oanc_only
+                                else len(bc.corpus_files())),
+            'corpus_files_kind': ('oanc_documents' if oanc_only else 'brown_corpus_files'),
             'corpus_tokens': str(data['n_tok']),
             'window': str(window),
             'min_count': str(min_count),

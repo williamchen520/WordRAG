@@ -217,3 +217,104 @@ V11.15 曾因候选路径漏了 `rules/` 导致 78 条规则长期加载不到�
 四张引用与分类槽表，**不复制任何源库的原始表**。正式建库时逐源跑各自的 `build_*.py`，
 再由 `build_unified_index_v2.py` → `build_unified_db.py` 建引用层，不把九个源倒进同一张库。
 RC-01/RC-02 把这条边界固化成可复算断言（含 `--selftest` 反向篡改）。
+
+---
+
+## 六、追加（2026-11-25 实际建库轮）：OEWN 接管 `--wordnet`，三条支链按用户判定跳过
+
+用户本轮明确：「不用管 Brown / morphelex / nltk，这个用处不大。继续」。
+主库三段链里 `build_unified_index_v2.py` 的 `--wordnet` 是 `required=True`，历史实现
+`convert_wordnet_to_jsonl.py` 要 `nltk.download('wordnet')`。按用户判定不装也不下 nltk，
+改为**复用已下载的 OEWN 2025** —— 它本身就是 WordNet，且是九个真实源之一。
+
+### 6.1 新增适配器 `data_processing/convert_oewn_to_wordnet_jsonl.py`
+
+从 `english-wordnet-2025.zip` **直读 WNDB `data.*`**（不解压、不联网、不 import nltk），
+复用 `build_oewn.read_data_file` 已验证的解析器，按 `wordnet_fields.py` 的
+`FIELD_TO_RELATION_TYPE`（17 字段，唯一权威）生成 `data/sources/wordnet/wordnet.jsonl`。
+输出字段名直接从权威表取，不手抄，避免 V11.32 那种「抄漏 11 个字段、30 万条关系没进库」的漂移。
+
+实测（干跑 + `--apply` 读数一致）：
+
+| 项 | 值 |
+|---|---|
+| synset / lemma | 107,519 / 127,311 |
+| `(word,pos)` 行 | 135,282（83,953,884 B；另 48,171,562 B 结构化 sidecar） |
+| 指针已见 / 已映射 | 337,555 / 322,783 |
+| 反向/分词指针跳过 | 14,772（`-c/-r/-u` 与 `<`，nltk 侧无对应字段，**报数不静默丢**） |
+| 未知符号 / 目标未解析 | 0 / **0** |
+| 17 字段 | 全部有非空行（`region_domains` 仅 2 行，是源本身如此） |
+
+结构化元数据写入 `data/structured/oewn_wordnet_structured.jsonl`（按源分开、与 `wordnet.jsonl` 以 `(word,pos)` 关联）：源 synset 的 `offset` / `lex_filenum` / `ss_type`、
+该词命中的指针符号计数、gloss 全文 —— 消费方忽略未知字段，不影响主库链，
+换机器时可据此复核每条关系的真实来源。
+
+### 6.2 实测踩坑：WNDB 指针 pos 没有 `s`
+
+首轮干跑有 **20,582 个指针目标查不到**，集中在 `&`(10,717) / `+`(7,825) / `\`(2,014)
+这些词级指针。原因不是数据坏：`data.adj` 里形容词卫星的 `ss_type='s'`（10,717 个），
+但 WNDB 指针第 3 段只用 `n/v/a/r` 四个字母，**没有 `s`**，指向卫星的指针一律写 `a`。
+按 `ss_type` 建 `(pos,offset)` 索引就会漏掉全部 `(a, offset)` 查询。
+修法：给 `s` 的 synset 补一个 `('a', offset)` 别名键（`setdefault` 不覆盖真实 `a`），
+未解析数从 20,582 → **0**。这与 `build_oewn.py` 头部记的「词级 vs 义项级」是同一类坑，
+不补就会静默丢掉 2 万条语义关系，界面上只会显示「词网里没有这个词」。
+
+另：词级指针 `src_tgt != '0000'` 时按第 4 段后两位十六进制精确定位目标 lemma，
+不把整个目标 synset 的其他词全挂成反义 —— 避免「拍平到词级」把 `buy` 的反义
+错挂成 `cheap`。
+
+### 6.3 三条支链按用户判定跳过（如实标注，不假绿）
+
+| 支链 | 原本依赖 | 本轮处理 |
+|---|---|---|
+| nltk WordNet 3.0 | `convert_wordnet_to_jsonl.py` + 在线下载 | **不装不下**，改由 OEWN 2025 直读供给（§6.1） |
+| morpholex | `convert_morpholex_to_jsonl.py`，三段链 `--morpholex` 可选 | 不传该参数；`wordnet.jsonl` / 索引里该来源为空，不造假数据 |
+| Brown | `brown.zip`，`build_collocations.py` 混合语料 | `--no-brown` 纯 OANC；并修掉 `--no-brown --apply` 时 `write_db` 仍无条件打开 `brown.zip` 的真 bug |
+
+`--no-brown --apply` 的 bug 是干跑没暴露、真建库才炸的：`corpus_meta` 里
+`'corpus_files': str(len(bc.corpus_files()))` 无条件读 Brown。修法：纯 OANC 时改记
+已算好的 `oanc_documents`（8,824 篇），并新增 `corpus_files_kind` 如实标注口径；
+混合/Brown 口径保持原语义。守卫要求的 meta 键集合不含 `corpus_files`，所以改动安全。
+
+### 6.4 七个独立库实际 `--apply` 建成（D 盘，各自独立）
+
+| 库 | 行数 | 库 | 行数 |
+|---|---:|---|---:|
+| `cmudict.db` | pron 135,166 | `ecdict.db` | entries 770,611 / inflections 81,177 |
+| `polarity.db` | word_polarity 29,721 / objective 53,089 | `wordfreq.db` | word_zipf 289,023 |
+| `oewn.db` | synset 107,519 / sense 185,129 | `collocations.db` | 3,468,328（纯 OANC） |
+| `degree_scale.db` | scales 187 / members 649 | | |
+
+`degree_scale` 的源 `scalar_adjs` 原不在九个下载件里，本轮补下载到
+`data/sources/scalar_adjs/`（14,037,883 B，含 `demelo/crowd/wilkinson` 三套 `gold_rankings`）
+后建成。另两个中间产物全量生成：`etymology_db.jsonl`（2,880,805,365 B / 476,144 词条 /
+1,914,654 词源关系 / 245,310 词素关系）、`unimorph_relations.jsonl`（56,874,723 B / 192,829 关系）。
+
+字段契约已核对：改写后的 `etymology_db.jsonl`（`etymology.etymology_relations` /
+`morphemes` / `cognates`）与 `unimorph_relations.jsonl` 的字段，和
+`build_unified_index_v2.py` / `build_unified_db.py` 里 `r.get(...)` 期望**逐一对上**，
+不存在「改了解析器但主库链读到空字段」的假绿。
+
+### 6.5 真实告警：元数据不能塞进 `wordnet.jsonl` 顶层
+
+首版适配器把 `structured`（源 synset offset / 指针符号 / gloss 全文）直接挂在
+`wordnet.jsonl` 每行顶层，结果 `tests/check_wordnet_field_map.py` §3 报红：
+
+```
+FAIL 这些字段不在映射表里（上游加了字段、下游没接）: ['structured']
+```
+
+这不是误报：该守卫的判据是「顶层除 `word`/`pos`/`definition`/`examples` 外，
+每个字段都必须在 `FIELD_TO_RELATION_TYPE` 里真的映射到一个 relation_type」，
+正是防 V11.32 那种「源里有、库里没有」的漂移。**没有改守卫白名单**（那等于洗白），
+而是把元数据挪到 `data/structured/oewn_wordnet_structured.jsonl`：
+
+| 文件 | 大小 | 行数 | 顶层字段 |
+|---|---:|---:|---|
+| `data/sources/wordnet/wordnet.jsonl` | 83,953,884 B | 135,282 | 4 结构字段 + 17 关系字段，与 nltk 版逐字一致、可互换 |
+| `data/structured/oewn_wordnet_structured.jsonl` | 48,171,562 B | 135,282 | `word`/`pos` + 源 synset / 指针符号 / gloss，按 `(word,pos)` 关联 |
+
+去掉 `structured` 后 17 个关系字段内容哈希未变（实测 SHA256
+`57472b81f6b1eda…`），因此已建的统一索引与主库**无需重建**；守卫复跑 rc=0。
+这也再次印证本轮既定的取舍：结构化数据走按源分开的 JSONL sidecar，
+不动 `wordnet.jsonl` 契约字段、不动 DDL、不动守卫。
