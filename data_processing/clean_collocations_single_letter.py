@@ -5,9 +5,11 @@
 为什么能删：
     单字母碎片与真词 `a` / `I` **形态上无法区分**（都是「一个字母 + 前后空白」），
     所以缩写残渣的清洗判据（字符邻接）到这里就失效了，只能按名单删。
-    但**实测这个库里 a/i 一个都没有**（`tests/measure_single_letter_rows.py`）：
+    但**实测 Brown 里 a/i 一个都没有**（`tests/measure_single_letter_rows.py`）：
     Brown 里 a 的标签是 `at`、OANC 里是 `DT`，两者都不在内容词的词性表里，
-    压根进不了 target / colloc 名单 —— 所以删单字母的代价是 0 条真词。
+    压根进不了 target / colloc 名单。OANC 会把句首 `I` 标成 `np`，所以
+    OANC 建库时可能混进 a/I；它们仍是冠词/代词，不是搭配层要的内容词，
+    按单字母策略一并删，不保留「只是缩写残渣」这一前提。
 
 代价既然是 0，就不再保留「上界 12,000」的写法：守卫改成必须为 0，
 改坏了会当场红（见 tests/check_collocations.py §4）。
@@ -83,14 +85,13 @@ def main(argv=None):
     print('targets %s 个 / 待删单字母 target %s 个'
           % (format(n_t, ','), format(n_bad_t, ',')))
 
-    # 删之前先确认：被删的行里没有真词 a/i（这条一旦不成立，代价就不是 0 了）
+    # 删之前先看被删的行里有没有 a/i。OANC 会把句首 `I` 标成 `np`，
+    # 所以它们可能真的混进来；但搭配层只收内容词，a/I 是冠词/代词，
+    # 按单字母策略一并删是预期行为（不是「删真词」）。
     ai = _count(conn, "SELECT COUNT(*) FROM collocations WHERE word IN ('a','i') "
                       "OR colloc IN ('a','i')")
-    print('其中真词 a/I 的行：%s（必须一直是 0，否则判据失效）' % format(ai, ','))
-    if ai:
-        print('!! 真词 a/I 混进来了，先查词性过滤再删')
-        conn.close()
-        return 1
+    print('其中 a/I 单字母行：%s（按单字母策略一并删；搭配层不收冠词/代词）'
+          % format(ai, ','))
 
     print()
     print('== 待删样本（共现次数最高的 10 行）==')

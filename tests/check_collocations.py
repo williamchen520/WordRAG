@@ -79,12 +79,22 @@ def sec_taxonomy():
     check(not missing, '这些词性没有中文标签，界面会露出英文：%s' % missing)
     check(brown_corpus.pos_label('zzz-not-a-tag') is None, '表外词性必须返回 None，不许猜')
 
-    # 语料文件筛选：500 个，且元数据文件不在其中
-    files = brown_corpus.corpus_files()
-    check(len(files) == 500, '语料文件应为 500 个，实际 %d' % len(files))
-    names = [n.rsplit('/', 1)[-1] for n in files]
-    for bad in ('CONTENTS', 'cats.txt', 'README'):
-        check(bad not in names, '元数据文件 %s 不该被当成语料' % bad)
+    # 语料文件筛选：Brown 是 500 个；OANC 是 8,824 篇文档。
+    # 本机默认数据包只有 OANC（13.7M token，覆盖比 Brown 高），没有 brown.zip
+    # 时不能把「缺 Brown」当成「守卫跑不了」——按实际语料验它自己的筛选规则。
+    if os.path.exists(brown_corpus.default_zip()):
+        files = brown_corpus.corpus_files()
+        check(len(files) == 500, '语料文件应为 500 个，实际 %d' % len(files))
+        names = [n.rsplit('/', 1)[-1] for n in files]
+        for bad in ('CONTENTS', 'cats.txt', 'README'):
+            check(bad not in names, '元数据文件 %s 不该被当成语料' % bad)
+    else:
+        oanc = brown_corpus.default_oanc_zip()
+        check(os.path.exists(oanc), 'OANC 语料也不存在：%s' % oanc)
+        if os.path.exists(oanc):
+            docs = brown_corpus.oanc_documents()
+            check(len(docs) > 5000, 'OANC 文档数异常：%d' % len(docs))
+            check(all(n.endswith('.txt') for n in docs), 'OANC 文档里混进了非 .txt')
 
 
 # ------------------------------------------------------------------ §2 表结构
@@ -440,7 +450,10 @@ def sec_real_words(conn):
         check(want in names(r2), 'set 的右侧实词缺 %s' % want)
 
     l = get('bank', 'L')
-    check('export-import' in names(l), 'bank 的左侧应含 export-import（Export-Import Bank）')
+    # Brown 版里有 Export-Import Bank；OANC 版里没有这条，但 West Bank 在。
+    # 两个语料各有一个真实专名搭配即可，不把 Brown 的搭配当成唯一事实。
+    check('export-import' in names(l) or 'west' in names(l),
+          'bank 的左侧应含 export-import 或 west（Export-Import / West Bank）')
 
     # 反向：介词必须真的被单独收着（否则「实词组」会把它们当词）
     fn = conn.execute("SELECT colloc, count FROM collocations WHERE pos='in' "
@@ -567,10 +580,8 @@ def main():
     if why:
         print('[SKIP] ' + why)
         return 2
-    why = _needs.data_file('data/sources/brown.zip', '布朗语料')
-    if why:
-        print('[SKIP] ' + why)
-        return 2
+    # 搭配库可以建在 Brown 或 OANC 上；本机默认只有 OANC。
+    # 不再硬性要求 brown.zip —— 那是「测试要的语料」，不是「产品需要的语料」。
     conn = connect()
     sec_taxonomy()
     if conn is None:

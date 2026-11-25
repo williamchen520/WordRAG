@@ -160,6 +160,10 @@ def collect_corpora(corpora, window=WINDOW, verbose=True):
     target_pos = {}
     target_src = {}
     for w in sorted(freq, key=lambda w: (-freq[w], w)):
+        if len(w) == 1:
+            # 单字母（a / I / 句首 I 被标成 np 的残渣）不进 target；
+            # 搭配层只收内容词，功能词由词性过滤兜，但 OANC 的 np 标注会漏。
+            continue
         for name, _factory, bag in per:
             pc = bag.get(w)
             if not pc:
@@ -171,7 +175,8 @@ def collect_corpora(corpora, window=WINDOW, verbose=True):
                 target_src[w] = name
                 break
     tid = {w: i for i, w in enumerate(targets)}
-    colloc_list = sorted(freq, key=lambda w: (-freq[w], w))
+    colloc_list = [w for w in sorted(freq, key=lambda w: (-freq[w], w))
+                   if len(w) > 1]
     cid = {w: i for i, w in enumerate(colloc_list)}
     # 打包方式：`ti * base + ci`（**不是** `(ti << 16) | ci`）。
     # 16 位打包是 Brown 时期的遗留假设：那时搭配词表 46,695 < 65,536 恰好装得下，

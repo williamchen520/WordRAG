@@ -65,7 +65,7 @@ V11.15 曾因候选路径漏了 `rules/` 导致 78 条规则长期加载不到�
 | `polarity.db` | word_polarity **29,721** / objective_word **53,089** | 1,826,816 B |
 | `wordfreq.db` | word_zipf **289,023**（321,180 词表项直读 cBpack） | 9,637,888 B |
 | `oewn.db` | synset **107,519** / sense **185,129** / synset_word 185,129 | 41,811,968 B |
-| `collocations.db` | **3,468,328** 行（纯 OANC，13,678,976 token） | 149,331,968 B |
+| `collocations.db` | **3,439,910** 行（纯 OANC，13,678,976 token；已删 28,418 条单字母行） | 149,331,968 B |
 | `degree_scale.db` | scales **187** / members **649** | 86,016 B |
 
 `degree_scale` 的源 `scalar_adjs` 原不在九个下载件里，本轮补下载
