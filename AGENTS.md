@@ -179,6 +179,15 @@ python tests/extract_cy_style_whitelist.py /tmp/cy.js  # cytoscape 样式白名�
 #   ⚠️ 脚本会**临时改写工作副本**：动文件前先整体预检片段完整性，并装了 SIGTERM/SIGINT
 #      处理器（被 kill 时先还原再退出）。跑完仍建议核一遍：
 #      grep -rn '假绿检验' frontend/vue_latest/js/     # 必须为空，否则说明上次被中断、文件停在改坏状态
+#
+#   ⚠️ 靶文件必须跟着函数走（P2~P4 的规矩同样管假绿脚本）：`_falsify_v1170` 的预热
+#      锚点曾随 V11.78 / P3 / P4 搬进 `ai/providers.py`、`warmup.py`、`server_main.py`、
+#      `ai_status.py`，2026-11-25 已重定位复活（16/16 + 反向 1/1）。只查旧文件会
+#      得出「锚点全死」的错误结论 —— 必须全仓扫，且 MSG 要按**完整消息**比对。
+#   ⚠️ 共用驱动器 `_falsify_v1126.PY`：`venv_rag` 存在就用，否则回退 `sys.executable`；
+#      硬钉不存在的 venv_rag 会让脚本连「哪条锚点过时」都打印不出来。
+#   ⚠️ `check_warmup.py` 缺 `requests` 时以 rc=2 明确报「运行时用例未执行」且不输出 PASS；
+#      假绿检验的 runner 在这种环境下会因预期消息不出现而 MISS（正确行为，不是缺陷）。
 
 # 例句挖空的「例句可用率」测量（真库 + 真模块，固定窗口可复现）
 node tests/measure_cloze_coverage.js

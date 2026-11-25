@@ -20,7 +20,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace('\\', '/')
 # Node 用 PATH 里的，或用 NODE_BIN 显式指定
 NODE = os.environ.get('NODE_BIN') or 'node'
-PY = ROOT + '/venv_rag/Scripts/python.exe'
+_VENV_PY = ROOT + '/venv_rag/Scripts/python.exe'
+# 假绿检验不挑解释器，只要能 import 到被测代码的依赖（flask / requests 等）即可。
+# 硬钉 venv_rag 会让没建虚拟环境的机器上直接 FileNotFoundError —— 连「哪条锚点
+# 过时」这句预检都看不到，只剩一个 traceback。存在则沿用（保持原行为），
+# 否则退回当前解释器（sys.executable 一定存在）。
+PY = _VENV_PY if os.path.isfile(_VENV_PY) else sys.executable
 FILES = {
     'utils': ROOT + '/frontend/vue_latest/js/utils.js',
     'app': ROOT + '/frontend/vue_latest/js/app.js',

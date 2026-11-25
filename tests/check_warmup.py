@@ -23,7 +23,9 @@
     且**不许 await**（同步等它加载 = 把「翻译慢」换成「整站 8 秒开不了」）。
 
 用法：
-    ./venv_rag/Scripts/python.exe tests/check_warmup.py
+    python tests/check_warmup.py
+（需要 flask 与 requests。缺 requests 时守卫会明确说明「运行时用例未执行」并以
+ rc=2 退出 —— 「没验证」不是「通过」，绝不输出 PASS。）
 """
 import ast
 import json
@@ -33,6 +35,11 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    import requests as _requests
+except ImportError:                                  # pragma: no cover
+    _requests = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'web_service'))
@@ -205,8 +212,15 @@ def check_payload():
         h.warmup(timeout=30)
     finally:
         srv.shutdown()
-    ok(len(_FakeOllama.captured) == 1,
-       '§2.1 应该恰好打一次 Ollama，实为 %d 次' % len(_FakeOllama.captured))
+    n = len(_FakeOllama.captured)
+    ok(n == 1,
+       '§2.1 应该恰好打一次 Ollama，实为 %d 次%s'
+       % (n, '（requests 没装时 warmup() 会直接返回、一次都不打）' if n == 0 else ''))
+    if n == 0:
+        # 别让 captured[0] 抛 IndexError 把整份报告吞掉：那是「缺依赖」不是
+        # 「断言失败」，读者应该看到上面那条 §2.1 和一句人话。main() 有依赖预检，
+        # 这里防的是直接 import 本模块调 check_payload() 的旁路。
+        return
     path, pl = _FakeOllama.captured[0]
     ok(path == '/api/generate', '§2.2 打错接口：%r（预热走 generate，不套对话模板）' % path)
     ok(pl.get('model') == 'guard-model', '§2.3 model 没传对：%r' % (pl or {}).get('model'))
@@ -536,6 +550,19 @@ def check_static():
 
 
 def main():
+    # 依赖预检：requests 没装时 LocalProvider.warmup() 会直接返回「未安装」，
+    # 假 Ollama 一次都收不到请求 —— §2 的 captured[0] 就会抛 IndexError，
+    # 整份报告只剩一个 traceback，读者根本看不出是「环境缺包」。
+    # 这里明确说清楚并以 rc=2 退出；**不输出 PASS** —— 没验证不等于通过。
+    if _requests is None:
+        print('=' * 62)
+        print('运行时用例未执行：本机没有安装 requests。')
+        print('  · 受影响：§2 请求形状 / §3 时长 / §4 失败降级 / §5~§7 状态机')
+        print('            与隔离 / §8.13 运行期接口（都要真打一次假 Ollama）')
+        print('  · 装依赖：python -m pip install requests')
+        print('  · 本守卫以 rc=2 退出（区别于真失败 rc=1），且不输出 PASS。')
+        print('=' * 62)
+        return 2
     check_switch()
     check_payload()
     check_durations()
