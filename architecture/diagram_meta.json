@@ -1,6 +1,6 @@
 {
   "content": {
-    "baseline": "V11.124",
+    "baseline": "V11.126",
     "diagram_version": 1,
     "frontend_load_order": [
       "vendor/vue.global.prod.js",
@@ -33,6 +33,7 @@
       "js/origin-module.js",
       "js/etymology-story-module.js",
       "js/etymology-tree-module.js",
+      "js/confusables-module.js",
       "js/degree-scale-module.js",
       "js/ai-settings-module.js",
       "js/consent-module.js",
@@ -48,6 +49,7 @@
       "frontend/vue_latest/js/anki-module.js",
       "frontend/vue_latest/js/cloze-module.js",
       "frontend/vue_latest/js/collocation-module.js",
+      "frontend/vue_latest/js/confusables-module.js",
       "frontend/vue_latest/js/consent-module.js",
       "frontend/vue_latest/js/degree-scale-module.js",
       "frontend/vue_latest/js/ecdict-module.js",
@@ -231,6 +233,30 @@
       [
         "web_service/collocation.py",
         "web_service/web_api.py"
+      ],
+      [
+        "web_service/confusables.py",
+        "web_service/db_switch.py"
+      ],
+      [
+        "web_service/confusables.py",
+        "web_service/opendb.py"
+      ],
+      [
+        "web_service/confusables.py",
+        "web_service/paths.py"
+      ],
+      [
+        "web_service/confusables.py",
+        "web_service/routes/word.py"
+      ],
+      [
+        "web_service/confusables.py",
+        "web_service/us_pron.py"
+      ],
+      [
+        "web_service/confusables.py",
+        "web_service/zipf.py"
       ],
       [
         "web_service/consent.py",
@@ -765,6 +791,10 @@
         "query_layer"
       ],
       [
+        "web_service/confusables.py",
+        "query_layer"
+      ],
+      [
         "web_service/consent.py",
         "infra"
       ],
@@ -988,6 +1018,11 @@
         35
       ],
       [
+        "/api/confusables/status",
+        "web_service/routes/word.py",
+        325
+      ],
+      [
         "/api/data-status",
         "web_service/routes/app.py",
         66
@@ -995,7 +1030,7 @@
       [
         "/api/degree-scale/status",
         "web_service/routes/word.py",
-        304
+        342
       ],
       [
         "/api/etymology/story",
@@ -1020,12 +1055,12 @@
       [
         "/api/pron-us/status",
         "web_service/routes/word.py",
-        298
+        336
       ],
       [
         "/api/search",
         "web_service/routes/word.py",
-        40
+        41
       ],
       [
         "/api/stats",
@@ -1105,17 +1140,22 @@
       [
         "/api/word/<word>",
         "web_service/routes/word.py",
-        70
+        71
       ],
       [
         "/api/word/<word>/collocations",
         "web_service/routes/word.py",
-        111
+        112
+      ],
+      [
+        "/api/word/<word>/confusables",
+        "web_service/routes/word.py",
+        299
       ],
       [
         "/api/word/<word>/cooccurrence",
         "web_service/routes/word.py",
-        174
+        175
       ],
       [
         "/api/word/<word>/full_network",
@@ -1125,7 +1165,7 @@
       [
         "/api/word/<word>/metadata",
         "web_service/routes/word.py",
-        91
+        92
       ],
       [
         "/api/word/<word>/network",
@@ -1135,43 +1175,49 @@
       [
         "/api/word/<word>/pron-us",
         "web_service/routes/word.py",
-        266
+        267
       ],
       [
         "/api/word/<word>/reference",
         "web_service/routes/word.py",
-        206
+        207
       ],
       [
         "/api/word/<word>/relations",
         "web_service/routes/word.py",
-        101
+        102
       ],
       [
         "/api/word/<word>/wordnet",
         "web_service/routes/word.py",
-        229
+        230
       ],
       [
         "/api/wordnet/status",
         "web_service/routes/word.py",
-        260
+        261
       ]
     ],
     "stats": {
-      "frontend_fetch_calls": 25,
-      "frontend_modules": 28,
-      "import_edges": 153,
-      "py_modules": 54,
-      "route_declarations": 43,
+      "frontend_fetch_calls": 26,
+      "frontend_modules": 29,
+      "import_edges": 159,
+      "py_modules": 55,
+      "route_declarations": 45,
       "tables_touched": 28,
-      "unique_route_paths": 41
+      "unique_route_paths": 43
     },
     "tables": {
       "web_service/collocation.py": [
         [
           "collocations",
           "meta"
+        ],
+        []
+      ],
+      "web_service/confusables.py": [
+        [
+          "pron"
         ],
         []
       ],
@@ -1288,5 +1334,5 @@
       ]
     }
   },
-  "fingerprint": "95666ed3287dc47ac2ac07c7c19c8ec62b0ccaf53301fd7f2d81498d105ef20d"
+  "fingerprint": "81f23369345a8eabaacdbf01c971446a3821e22778832969f83ef8934fe2d83f"
 }

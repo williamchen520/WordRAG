@@ -15,6 +15,7 @@ import time
 from flask import Blueprint, jsonify, request
 
 import collocation as collocation_query
+import confusables as confusables_query
 import cooccurrence as cooccurrence_query
 import degree_scale as degree_query
 import ecdict as ecdict_query
@@ -292,6 +293,43 @@ def api_word_pron_us(word):
     """
     word = word.lower().strip()
     return jsonify(us_pron_query.get_word(word))
+
+
+@bp.route('/api/word/<word>/confusables')
+def api_word_confusables(word):
+    """查询单词的**易混词**（V11.126，三档⑧）：形近 / 音近。
+
+    判据全部在 `web_service/confusables.py`（**唯一实现**），本路由只做转发。
+    两条判据分开报，不揉成一个「相似度」：
+
+      · **形近** = Damerau-Levenshtein ≤ 1（含相邻换位 —— 只算朴素编辑距离会漏
+        `quiet`/`quite`，那恰恰是最经典的易混对之一）。
+      · **音近** = ARPAbet **去重音**后音素序列编辑距离 ≤ 1，**0 也算**
+        （`right`/`write` 音完全相同，正是要提示的那类）。
+      · **`basis` 三档**：`both`（两类都像，最高置信）/ `form`（只拼写像，
+        `form`/`from` 这种手误）/ `phon`（只读音像，`there`/`their` 这种同音异形）。
+        只留 `both` 会漏掉后两类；三档混成一堆又让人分不清「长得像还是念得像」。
+
+    **没有预生成索引库**：这是单点查询，「按长度分桶 + 音素变体哈希」之后
+    每次只比几千个同长度候选，不存在全库两两比较。首查建索引约 0.3 秒，
+    之后靠进程内缓存（按「库路径 + mtime」失效）。
+
+    降级（铁律 10）：`cmudict.db` 不可用 → `available: false` + `reason`，
+    **不拿词形编辑距离单独凑答案**（没有音标就判不了音近，也就没有易混词）；
+    `wordfreq.db` 不可用不阻断，只把 `sort_by` 从 `zipf` 降成 `dist`。
+    """
+    return jsonify(confusables_query.get_confusables(word))
+
+
+@bp.route('/api/confusables/status')
+def api_confusables_status():
+    """易混词库状态（V11.126）：判「音标库在不在 / 索引建了没 / 上限与口径」。
+
+    这条接口存在的理由和 `/api/degree-scale/status` 一样：让「为什么查某个词
+    没有易混词」有据可查 —— 可能是缺库、可能是词不在 cmudict、也可能是
+    长度在 3~24 之外（口径不覆盖）。
+    """
+    return jsonify(confusables_query.get_status())
 
 
 @bp.route('/api/pron-us/status')

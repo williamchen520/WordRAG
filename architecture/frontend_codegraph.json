@@ -65,6 +65,9 @@
         "cooccurrence": "app.js",
         "searchWord": "app.js"
       },
+      "confusables-module.js": {
+        "searchWord": "app.js"
+      },
       "consent-module.js": {
         "consent": "app.js"
       },
@@ -302,6 +305,7 @@
         "removeFromVocabBook": "vocab-module-v2.js",
         "renderGraph": "graph-module.js",
         "resetCollocations": "collocation-module.js",
+        "resetConfusables": "confusables-module.js",
         "resetEcdict": "ecdict-module.js",
         "resetEtymologyStory": "etymology-story-module.js",
         "resetMorphologyAnalysis": "morphology-module.js",
@@ -359,8 +363,8 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 646,
-    "read_total": 209,
+    "provided_total": 659,
+    "read_total": 210,
     "wiring": {
       "created": [
         "vocabModule",
@@ -390,7 +394,8 @@
         "helpModule",
         "translationModule",
         "pathModule",
-        "etymologyStoryModule"
+        "etymologyStoryModule",
+        "confusablesModule"
       ],
       "merged": [
         "aiAdviceModule",
@@ -399,6 +404,7 @@
         "ankiModule",
         "clozeModule",
         "collocationModule",
+        "confusablesModule",
         "consentModule",
         "degreeScaleModule",
         "ecdictModule",
@@ -423,9 +429,7 @@
         "wordnetModule"
       ],
       "not_merged": [],
-      "not_spread": [
-        "etymologyStoryModule"
-      ],
+      "not_spread": [],
       "spread": [
         "aiAdviceModule",
         "aiModule",
@@ -433,9 +437,11 @@
         "ankiModule",
         "clozeModule",
         "collocationModule",
+        "confusablesModule",
         "consentModule",
         "degreeScaleModule",
         "ecdictModule",
+        "etymologyStoryModule",
         "etymologyTreeModule",
         "familyModule",
         "graphModule",
@@ -536,6 +542,11 @@
     {
       "dynamic": true,
       "file": "collocation-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
+      "file": "confusables-module.js",
       "target": "/api/word/"
     },
     {
@@ -934,6 +945,7 @@
     "js/origin-module.js",
     "js/etymology-story-module.js",
     "js/etymology-tree-module.js",
+    "js/confusables-module.js",
     "js/degree-scale-module.js",
     "js/ai-settings-module.js",
     "js/consent-module.js",
@@ -959,7 +971,7 @@
       "factory": "AISettings",
       "kind": "factory",
       "lines": 352,
-      "load_index": 29
+      "load_index": 30
     },
     "anki-module.js": {
       "factory": "Anki",
@@ -976,8 +988,8 @@
     "app.js": {
       "factory": "Vocab",
       "kind": "app",
-      "lines": 1923,
-      "load_index": 34
+      "lines": 1931,
+      "load_index": 35
     },
     "cloze-module.js": {
       "factory": "Cloze",
@@ -991,11 +1003,17 @@
       "lines": 535,
       "load_index": 21
     },
+    "confusables-module.js": {
+      "factory": "Confusables",
+      "kind": "factory",
+      "lines": 143,
+      "load_index": 28
+    },
     "consent-module.js": {
       "factory": "Consent",
       "kind": "factory",
       "lines": 258,
-      "load_index": 30
+      "load_index": 31
     },
     "constants.js": {
       "factory": "",
@@ -1007,7 +1025,7 @@
       "factory": "DegreeScale",
       "kind": "factory",
       "lines": 86,
-      "load_index": 28
+      "load_index": 29
     },
     "ecdict-module.js": {
       "factory": "Ecdict",
@@ -1049,7 +1067,7 @@
       "factory": "Help",
       "kind": "factory",
       "lines": 326,
-      "load_index": 31
+      "load_index": 32
     },
     "morphology-module.js": {
       "factory": "Morphology",
@@ -1067,7 +1085,7 @@
       "factory": "Path",
       "kind": "factory",
       "lines": 143,
-      "load_index": 33
+      "load_index": 34
     },
     "plan-module.js": {
       "factory": "Plan",
@@ -1121,7 +1139,7 @@
       "factory": "Translation",
       "kind": "factory",
       "lines": 299,
-      "load_index": 32
+      "load_index": 33
     },
     "uspron-module.js": {
       "factory": "UsPron",
@@ -1159,12 +1177,12 @@
     "js": "frontend/vue_latest/js/*.js"
   },
   "stats": {
-    "ctx_hub_points": 205,
-    "ctx_peer_points": 66,
-    "factory_modules": 28,
-    "fetch_calls": 25,
+    "ctx_hub_points": 206,
+    "ctx_peer_points": 67,
+    "factory_modules": 29,
+    "fetch_calls": 26,
     "global_dep_points": 60,
     "global_symbols": 46,
-    "js_files": 35
+    "js_files": 36
   }
 }

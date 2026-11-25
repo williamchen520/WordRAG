@@ -38,6 +38,7 @@
       "removeFromVocabBook": "vocab-module-v2.js",
       "renderGraph": "graph-module.js",
       "resetCollocations": "collocation-module.js",
+      "resetConfusables": "confusables-module.js",
       "resetEcdict": "ecdict-module.js",
       "resetEtymologyStory": "etymology-story-module.js",
       "resetMorphologyAnalysis": "morphology-module.js",
@@ -95,6 +96,6 @@
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 205,
+  "hub_baseline": 206,
   "dangling_must_be_empty": true
 }

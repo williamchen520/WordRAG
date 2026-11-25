@@ -150,6 +150,19 @@ CASES = [
          require={'available': 'is:true'}),
     dict(name='pron_us_status', path='/api/pron-us/status',
          require={'available': 'is:true', 'entries': 'count>=1'}),
+    # V11.126：易混词。夹具里 bank 的形近音近邻居是 bang/bunk/rank 三个（both 档），
+    # there/their 是音同形距 2（只能进 phon 档）—— 两条读数分别钉住「分档」与「三档都在」。
+    # ⚠️ 这里不写 `counts.form: eq:0`：`eq:` 是**字符串**比较（`0 == '0'` 恒假），
+    #    别为了这一条去改通用判据。「there 的 form 档必须为空」由
+    #    check_confusables.py §3.9 真判（那里能比 dict）。
+    dict(name='word_confusables', path='/api/word/bank/confusables',
+         require={'form_rule': 'nonempty', 'phon_rule': 'nonempty',
+                  'groups': 'count>=3', 'counts.both': 'count>=1'}),
+    dict(name='confusables_phon_only', path='/api/word/there/confusables',
+         require={'counts.phon': 'count>=1', 'found': 'is:true'}),
+    dict(name='confusables_status', path='/api/confusables/status',
+         require={'available': 'is:true', 'indexed_words': 'count>=1',
+                  'basis_labels': 'nonempty'}),
     dict(name='vocab_status', path='/api/vocab/status', require={}),
     dict(name='word_family_status', path='/api/word-family/status',
          require={'ready': 'is:true', 'stems': 'count>=1'}),

@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.125';
+var APP_VERSION = 'V11.126';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1030,6 +1030,8 @@ createApp({
             if (ctx.resetPath) ctx.resetPath();
             // V11.125：词源故事同理 —— 上一个词的叙事挂着会误导
             if (ctx.resetEtymologyStory) ctx.resetEtymologyStory();
+            // V11.126：易混词更严重 —— 别的词的「形近词」挂在新词下面会让人认错词
+            if (ctx.resetConfusables) ctx.resetConfusables();
         }
 
         // 翻译「当前可见」的例句 / 释义 / 词源：已搬进 translation-module.js。
@@ -1389,6 +1391,10 @@ createApp({
         // 展示结构化词源链原始数据；排在最后，diff 只落在末尾。
         var etymologyStoryModule = window.createEtymologyStoryModule(ctx);
         for (var kB in etymologyStoryModule) { ctx[kB] = etymologyStoryModule[kB]; }
+        // V11.126：易混词（三档功能 ⑧）。只读 ctx.searchWord，打
+        // /api/word/<w>/confusables；按钮触发，不做换词自动拉（后端首查要建索引）。
+        var confusablesModule = window.createConfusablesModule(ctx);
+        for (var kC in confusablesModule) { ctx[kC] = confusablesModule[kC]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -1651,6 +1657,7 @@ createApp({
         ...translationModule,   // V11.121 后：单词详情双语翻译（三态 + 请求闸门）
         ...pathModule,          // V11.122：语义最短路径（双向 BFS，三态 + reversed 边）
         ...etymologyStoryModule, // V11.125：AI 词源叙事（有 AI 显故事、无 AI 显词源链）
+        ...confusablesModule,   // V11.126：易混词（形近/音近三档，按钮触发）
             // 版本号
             appVersion: APP_VERSION,
 

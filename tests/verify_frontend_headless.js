@@ -5204,6 +5204,116 @@ function checkGraphLayers() {
     }
 }
 
+async function checkConfusables() {
+    say('\n=== 38) 易混词三档（V11.126）===');
+    const ex = global.__EX;
+    if (!ex) { say('  跳过：setup 未成功'); return; }
+
+    if (!ex.confusablesData || !ex.confusablesGroups || !ex.confusablesReasonText
+        || !ex.loadConfusables || !ex.resetConfusables) {
+        say('  FAIL ctx 里没有易混词那几个键（模块没接进 app.js → 界面不会有任何变化）');
+        ok = false;
+        return;
+    }
+
+    const check = (cond, msg) => { if (cond) { say('  OK   ' + msg); } else { say('  FAIL ' + msg); ok = false; } };
+
+    // 后端响应形状（与 confusables.py 的返回一致，含三档全下发、空组也在）
+    const RESP = {
+        word: 'bank', available: true, found: true, reason: '', reason_text: '',
+        form_rule: 'R-form', phon_rule: 'R-phon', combine_rule: 'R-combine',
+        basis_labels: { both: '后端甲', form: '后端乙', phon: '后端丙' },
+        groups: [
+            { basis: 'both', label: '后端甲', count: 2, items: [
+                { word: 'bunk', form_dist: 1, phon_dist: 1, hint: 'hint-bunk', zipf: null },
+                { word: 'bang', form_dist: 1, phon_dist: 1, hint: 'hint-bang', zipf: null }] },
+            { basis: 'form', label: '后端乙', count: 0, items: [] },
+            { basis: 'phon', label: '后端丙', count: 1, items: [
+                { word: 'their', form_dist: null, phon_dist: 0, hint: 'hint-their', zipf: null }] }
+        ],
+        items: [],
+        counts: { both: 2, form: 0, phon: 1, total: 3 },
+        hidden: 4, hidden_text: '后端截断说明',
+        sort_by: 'zipf', sort_text: '后端排序说明', zipf_covered: 2,
+        stats: { per_group: 6, max_total: 15 }, note: ''
+    };
+
+    // ---- 38.1 空组被过滤，档位标签取后端下发的那几个字 ----
+    ex.confusablesData.value = RESP;
+    if (ex.confusablesGroups.value.length !== 2) {
+        say('  FAIL 空组没被过滤，实际 ' + ex.confusablesGroups.value.length + ' 组（应为 2）');
+        ok = false;
+    } else if (ex.confusablesGroups.value[0].label !== '后端甲'
+        || ex.confusablesGroups.value[1].label !== '后端丙') {
+        say('  FAIL 档位标签不是后端下发的：'
+            + JSON.stringify(ex.confusablesGroups.value.map(g => g.label)));
+        ok = false;
+    } else {
+        say('  OK   三档下发 → 空组被过滤、标签用后端的字（前端没存映射表）');
+    }
+
+    // ---- 38.2 计数与截断文案都来自后端 ----
+    check(ex.confusablesTotal.value === 3, '总数取 counts.total = 3');
+    check(ex.confusablesHiddenText.value === '后端截断说明',
+        '截断说明整句取后端的 hidden_text（前端只显示不拼）');
+    check(ex.confusablesSortText.value === '后端排序说明',
+        '排序说明整句取后端的 sort_text（后端加档位前端不会说错话）');
+
+    // ---- 38.3 判据文案也是后端的 ----
+    const rules = ex.confusablesRules.value;
+    check(rules.form === 'R-form' && rules.phon === 'R-phon',
+        '判据行取后端的 form_rule / phon_rule');
+
+    // ---- 38.4 空结果：用 reason_text，不许显示成「有 0 个」的空壳 ----
+    ex.confusablesData.value = {
+        word: 'big', available: true, found: false, reason: 'no-neighbors',
+        reason_text: '后端原因文案', groups: [], items: [],
+        counts: { both: 0, form: 0, phon: 0, total: 0 }, hidden: 0,
+        hidden_text: '', sort_by: 'dist', sort_text: '后端排序说明2',
+        form_rule: '', phon_rule: '', combine_rule: '', basis_labels: {},
+        stats: {}, note: ''
+    };
+    check(ex.confusablesGroups.value.length === 0, '无邻居时没有任何档位组');
+    check(ex.confusablesReasonText.value === '后端原因文案',
+        '无邻居时显示后端的原因文案（不是空串也不是「0 个」）');
+
+    // ---- 38.5 库不可用：与「没有邻居」是两种状态，各走各的 ----
+    ex.confusablesData.value = {
+        word: 'bank', available: false, found: false, reason: 'db-missing',
+        reason_text: '音标库不存在', groups: [], items: [],
+        counts: { both: 0, form: 0, phon: 0, total: 0 }, hidden: 0,
+        hidden_text: '', sort_by: 'none', sort_text: '',
+        form_rule: '', phon_rule: '', combine_rule: '', basis_labels: {},
+        stats: {}, note: ''
+    };
+    check(ex.confusablesUnavailable.value === true,
+        '库不可用单独标出来（available=false）');
+    check(ex.confusablesReasonText.value === '音标库不存在',
+        '库不可用显示缺库原因，而不是「没有易混词」');
+
+    // ---- 38.6 真打接口：URL 与请求次数 ----
+    const calls = [];
+    const realFetch = global.fetch;
+    global.fetch = (url) => {
+        calls.push(String(url));
+        return Promise.resolve({ ok: true, status: 200,
+            json: () => Promise.resolve(RESP) });
+    };
+    try {
+        await ex.loadConfusables('Bank');
+        check(calls.length === 1 && calls[0] === '/api/word/bank/confusables',
+            '请求 URL 是 /api/word/bank/confusables（词形先转小写）');
+        check(ex.confusablesGroups.value.length === 2, '回来后正常渲染出 2 组');
+    } finally {
+        global.fetch = realFetch;
+    }
+
+    // ---- 38.7 换词必须清空（不清空会把上一个词的易混词挂在新词下面） ----
+    ex.resetConfusables();
+    check(ex.confusablesData.value === null && ex.confusablesGroups.value.length === 0,
+        'resetConfusables 清空数据与分组');
+}
+
 checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(checkAIAdvice)
     .then(checkDailyPlan).then(checkFavoritesMerge).then(checkVocabIO).then(checkStoreShape)
     .then(checkCloze)
@@ -5226,6 +5336,7 @@ checkWordFamily().then(checkTranslationFailure).then(checkGraphExport).then(chec
     .then(checkAISettings)
     .then(checkEtymologyTree)
     .then(checkGraphLayers)
+    .then(checkConfusables)
     .then(() => {
     say('\n' + (ok ? '=== 无头运行时验证：通过 ===' : '=== 无头运行时验证：发现问题（见上）==='));
     process.exit(ok ? 0 : 1);

@@ -83,6 +83,11 @@
     },
     {
       "dynamic": true,
+      "file": "frontend/vue_latest/js/confusables-module.js",
+      "target": "/api/word/"
+    },
+    {
+      "dynamic": true,
       "file": "frontend/vue_latest/js/ecdict-module.js",
       "target": "/api/word/"
     },
@@ -158,6 +163,7 @@
     "js/origin-module.js",
     "js/etymology-story-module.js",
     "js/etymology-tree-module.js",
+    "js/confusables-module.js",
     "js/degree-scale-module.js",
     "js/ai-settings-module.js",
     "js/consent-module.js",
@@ -190,6 +196,10 @@
     {
       "factory": "createCollocationModule",
       "file": "frontend/vue_latest/js/collocation-module.js"
+    },
+    {
+      "factory": "createConfusablesModule",
+      "file": "frontend/vue_latest/js/confusables-module.js"
     },
     {
       "factory": "createConsentModule",
@@ -382,6 +392,26 @@
     [
       "web_service/collocation.py",
       "web_service/paths.py"
+    ],
+    [
+      "web_service/confusables.py",
+      "web_service/db_switch.py"
+    ],
+    [
+      "web_service/confusables.py",
+      "web_service/opendb.py"
+    ],
+    [
+      "web_service/confusables.py",
+      "web_service/paths.py"
+    ],
+    [
+      "web_service/confusables.py",
+      "web_service/us_pron.py"
+    ],
+    [
+      "web_service/confusables.py",
+      "web_service/zipf.py"
     ],
     [
       "web_service/consent.py",
@@ -674,6 +704,10 @@
     [
       "web_service/routes/word.py",
       "web_service/collocation.py"
+    ],
+    [
+      "web_service/routes/word.py",
+      "web_service/confusables.py"
     ],
     [
       "web_service/routes/word.py",
@@ -975,6 +1009,16 @@
       ],
       "layer": "query_layer"
     },
+    "web_service/confusables.py": {
+      "imports": [
+        "web_service/db_switch.py",
+        "web_service/opendb.py",
+        "web_service/paths.py",
+        "web_service/us_pron.py",
+        "web_service/zipf.py"
+      ],
+      "layer": "query_layer"
+    },
     "web_service/consent.py": {
       "imports": [
         "web_service/paths.py"
@@ -1200,6 +1244,7 @@
     "web_service/routes/word.py": {
       "imports": [
         "web_service/collocation.py",
+        "web_service/confusables.py",
         "web_service/cooccurrence.py",
         "web_service/db_session.py",
         "web_service/degree_scale.py",
@@ -1336,6 +1381,9 @@
     "/api/ask": [
       "web_service/routes/ai_routes.py"
     ],
+    "/api/confusables/status": [
+      "web_service/routes/word.py"
+    ],
     "/api/data-status": [
       "web_service/routes/app.py"
     ],
@@ -1408,6 +1456,9 @@
     "/api/word/<word>/collocations": [
       "web_service/routes/word.py"
     ],
+    "/api/word/<word>/confusables": [
+      "web_service/routes/word.py"
+    ],
     "/api/word/<word>/cooccurrence": [
       "web_service/routes/word.py"
     ],
@@ -1445,6 +1496,7 @@
     "/api/app/firstrun",
     "/api/app/open-folder",
     "/api/ask",
+    "/api/confusables/status",
     "/api/data-status",
     "/api/degree-scale/status",
     "/api/etymology/story",
@@ -1469,6 +1521,7 @@
     "/api/word/<a>/path/<b>",
     "/api/word/<word>",
     "/api/word/<word>/collocations",
+    "/api/word/<word>/confusables",
     "/api/word/<word>/cooccurrence",
     "/api/word/<word>/full_network",
     "/api/word/<word>/metadata",
@@ -1571,6 +1624,16 @@
       "path": "/api/ask"
     },
     {
+      "file": "web_service/routes/word.py",
+      "handler": "api_confusables_status",
+      "layer": "service_entry",
+      "line": 325,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/confusables/status"
+    },
+    {
       "file": "web_service/routes/app.py",
       "handler": "api_data_status",
       "layer": "service_entry",
@@ -1584,7 +1647,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_degree_scale_status",
       "layer": "service_entry",
-      "line": 304,
+      "line": 342,
       "methods": [
         "GET"
       ],
@@ -1634,7 +1697,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_pron_us_status",
       "layer": "service_entry",
-      "line": 298,
+      "line": 336,
       "methods": [
         "GET"
       ],
@@ -1644,7 +1707,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_search",
       "layer": "service_entry",
-      "line": 40,
+      "line": 41,
       "methods": [
         "GET"
       ],
@@ -1804,7 +1867,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_full",
       "layer": "service_entry",
-      "line": 70,
+      "line": 71,
       "methods": [
         "GET"
       ],
@@ -1814,7 +1877,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_collocations",
       "layer": "service_entry",
-      "line": 111,
+      "line": 112,
       "methods": [
         "GET"
       ],
@@ -1822,9 +1885,19 @@
     },
     {
       "file": "web_service/routes/word.py",
+      "handler": "api_word_confusables",
+      "layer": "service_entry",
+      "line": 299,
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/word/<word>/confusables"
+    },
+    {
+      "file": "web_service/routes/word.py",
       "handler": "api_word_cooccurrence",
       "layer": "service_entry",
-      "line": 174,
+      "line": 175,
       "methods": [
         "GET"
       ],
@@ -1844,7 +1917,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_metadata",
       "layer": "service_entry",
-      "line": 91,
+      "line": 92,
       "methods": [
         "GET"
       ],
@@ -1864,7 +1937,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_pron_us",
       "layer": "service_entry",
-      "line": 266,
+      "line": 267,
       "methods": [
         "GET"
       ],
@@ -1874,7 +1947,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_reference",
       "layer": "service_entry",
-      "line": 206,
+      "line": 207,
       "methods": [
         "GET"
       ],
@@ -1884,7 +1957,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_relations",
       "layer": "service_entry",
-      "line": 101,
+      "line": 102,
       "methods": [
         "GET"
       ],
@@ -1894,7 +1967,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_wordnet",
       "layer": "service_entry",
-      "line": 229,
+      "line": 230,
       "methods": [
         "GET"
       ],
@@ -1904,7 +1977,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_wordnet_status",
       "layer": "service_entry",
-      "line": 260,
+      "line": 261,
       "methods": [
         "GET"
       ],
@@ -1917,13 +1990,13 @@
     "python": "web_service/**/*.py"
   },
   "stats": {
-    "frontend_fetch_calls": 25,
-    "frontend_modules": 28,
-    "import_edges": 153,
-    "py_modules": 54,
-    "route_declarations": 43,
+    "frontend_fetch_calls": 26,
+    "frontend_modules": 29,
+    "import_edges": 159,
+    "py_modules": 55,
+    "route_declarations": 45,
     "tables_touched": 28,
-    "unique_route_paths": 41
+    "unique_route_paths": 43
   },
   "table_writers": {
     "family_stems": [
@@ -1950,6 +2023,12 @@
       "reads": [
         "collocations",
         "meta"
+      ],
+      "writes": []
+    },
+    "web_service/confusables.py": {
+      "reads": [
+        "pron"
       ],
       "writes": []
     },

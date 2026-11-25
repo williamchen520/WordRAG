@@ -186,7 +186,20 @@ COLLOCATIONS = [
 TARGETS = [('bank', 1200, 'nn'), ('river', 5000, 'nn'), ('blood', 3000, 'nn'),
            ('account', 8000, 'nn'), ('loan', 4000, 'nn'), ('on', 9000, 'in')]
 
-PRON = [('bank', 1, 'B AE1 NG K', 4), ('big', 1, 'B IH1 G', 3)]
+PRON = [
+    ('bank', 1, 'B AE1 NG K', 4), ('big', 1, 'B IH1 G', 3),
+    # V11.126：易混词的端到端夹具。`bank` 的三个邻居都是**单次编辑** ——
+    # bunk 换元音、bang 少一个末尾辅音、rank 换首辅音 —— 所以它们落在 both 档
+    # （形近且音近）。要测「形近但音不近」得另造词，这里不掺进来，免得
+    # 一个用例同时依赖两条判据、失败时分不清是谁的问题。
+    ('bunk', 1, 'B AH1 NG K', 4),
+    ('bang', 1, 'B AE1 NG', 3),
+    ('rank', 1, 'R AE1 NG K', 4),
+    # 音完全相同、词形差两处（there/their）—— 形近判据**不**认它们（差 2 处），
+    # 只能靠 phon 档捞。这一对是「phon 档存在的理由」的活样本，别删。
+    ('there', 1, 'DH EH1 R', 3),
+    ('their', 1, 'DH EH1 R', 3),
+]
 
 SCALES = [dict(id=1, source='sentiwordnet', name='size', pole=None, pole_in_chain=1,
                n_levels=4, n_forms=4)]

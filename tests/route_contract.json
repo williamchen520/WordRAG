@@ -1,6 +1,6 @@
 {
   "_note": "HTTP 路由契约（冻结基线）。由 tests/check_route_table.py --freeze 生成，取自 Flask app.url_map —— 不是手抄。重构期间必须零差异；确需变更时有意识地重冻结，diff 就是变更清单。",
-  "count": 43,
+  "count": 45,
   "rules": [
     {
       "rule": "/",
@@ -64,6 +64,13 @@
         "POST"
       ],
       "endpoint": "ai.api_ask"
+    },
+    {
+      "rule": "/api/confusables/status",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "word.api_confusables_status"
     },
     {
       "rule": "/api/data-status",
@@ -239,6 +246,13 @@
         "GET"
       ],
       "endpoint": "word.api_word_collocations"
+    },
+    {
+      "rule": "/api/word/<word>/confusables",
+      "methods": [
+        "GET"
+      ],
+      "endpoint": "word.api_word_confusables"
     },
     {
       "rule": "/api/word/<word>/cooccurrence",

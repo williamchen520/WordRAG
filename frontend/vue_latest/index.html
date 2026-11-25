@@ -616,6 +616,76 @@
                                 </div>
                             </div>
 
+                            <!-- 易混词（V11.126：形近 / 音近三档，判据在后端 confusables.py） -->
+                            <div class="section">
+                                <div class="section-head-row">
+                                    <h3>⚠️ 易混词</h3>
+                                    <button
+                                        class="confusable-btn"
+                                        :disabled="confusablesLoading"
+                                        @click="loadConfusables(searchWord)"
+                                    >{{ confusablesLoading ? '查找中…' : (confusablesData ? '重新查找' : '查找易混词') }}</button>
+                                </div>
+
+                                <div v-if="confusablesLoading" class="confusable-loading">
+                                    <span class="confusable-spinner"></span>
+                                    正在比对拼写与读音…（首次查询要建音标索引，稍慢）
+                                </div>
+
+                                <div v-else-if="confusablesError" class="confusable-error">
+                                    ⚠️ {{ confusablesError }}
+                                </div>
+
+                                <template v-else-if="confusablesData">
+                                    <div v-if="confusablesUnavailable" class="confusable-empty">
+                                        {{ confusablesReasonText || '读音库不可用' }}
+                                    </div>
+
+                                    <div v-else-if="!confusablesTotal" class="confusable-empty">
+                                        {{ confusablesReasonText || '没有找到易混词' }}
+                                    </div>
+
+                                    <div v-else class="confusable-body">
+                                        <div
+                                            v-for="g in confusablesGroups"
+                                            :key="'confusable-' + g.basis"
+                                            class="confusable-group"
+                                        >
+                                            <div class="confusable-group-head">
+                                                <span class="confusable-basis" :class="'confusable-basis-' + g.basis">{{ g.label }}</span>
+                                                <span class="confusable-group-count">{{ g.count }} 个</span>
+                                            </div>
+                                            <div class="confusable-chips">
+                                                <span
+                                                    v-for="it in g.items"
+                                                    :key="'confusable-word-' + g.basis + '-' + it.word"
+                                                    class="confusable-chip"
+                                                    :title="it.hint"
+                                                    @click="quickSearch(it.word)"
+                                                >
+                                                    <span class="confusable-word">{{ it.word }}</span>
+                                                    <span class="confusable-hint">{{ it.hint }}</span>
+                                                    <span v-if="it.band_label" class="confusable-band">{{ it.band_label }}</span>
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <p class="confusable-meta">
+                                            {{ confusablesSortText }}
+                                            <span v-if="confusablesHiddenText">· {{ confusablesHiddenText }}</span>
+                                        </p>
+                                        <p class="confusable-rule">
+                                            判据：形近 = {{ confusablesRules.form }}；音近 = {{ confusablesRules.phon }}
+                                        </p>
+                                    </div>
+                                </template>
+
+                                <div v-else class="confusable-idle">
+                                    点击「查找易混词」，列出与这个词<b>拼写相近</b>或<b>读音相近</b>的词
+                                    （如 affect / effect、there / their），按置信度分档显示。
+                                </div>
+                            </div>
+
                             <!-- 词族学习路径（V11.17：同族词 + 一键加入词表） -->
                             <div class="section">
                                 <div class="section-head-row">
@@ -3220,6 +3290,9 @@
     <script src="js/etymology-story-module.js"></script>
     <!-- V11.97：词源树折叠（把压平的 Etymology tree 收起来） -->
     <script src="js/etymology-tree-module.js"></script>
+    <!-- V11.126：易混词提示（三档功能 ⑧；打 /api/word/<w>/confusables，按钮触发 ——
+         后端首查要建索引，不做换词自动拉） -->
+    <script src="js/confusables-module.js"></script>
     <!-- V11.73：程度级阶（只读 ctx.wordInfo.metadata.degree_scale） -->
     <script src="js/degree-scale-module.js"></script>
     <!-- V11.79：AI 设置弹窗（只打 /api/ai/*；依赖 api.js 的 AIConfigAPI） -->

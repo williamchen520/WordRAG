@@ -163,6 +163,12 @@ def _norm_word(word):
     return w.replace('\u2019', "'").replace('\u02bc', "'")
 
 
+# V11.126：把归一化**也**给外部用（`confusables.py` 要按同一个词形去 cmudict 里找邻居）。
+# 不另写一份 `strip().lower()` —— 那样弯引号的处理就会两处不一致，同一个词在
+# `get_word` 能查到、在易混词里查不到，用户看不出来是哪个环节的锅（铁律 1）。
+norm_word = _norm_word
+
+
 def _parse_tokens(tokens):
     """ARPAbet token 序列 → [(base, stress, is_vowel)]。**解析只此一份实现。**
 
@@ -184,6 +190,23 @@ def _parse_tokens(tokens):
     if not seq:
         raise ValueError('empty pronunciation')
     return seq
+
+
+def phoneme_skel(tokens):
+    """ARPAbet token 序列 → **去重音**的音素基符元组。音近比较用的骨架（V11.126）。
+
+    重音数字只说明「这个音念得重不重」，不改变「是不是同一个音」——判断两个词
+    念得像不像时，`B AE1 NG K` 与 `B AE0 NG K` 是同一串音，必须剥掉数字再比。
+    （`bank` / `bunk` 的音差是 `AE` vs `AH`，不是 `AE1` vs `AH0`；留着数字比，
+    会把每个词都算成不完全相同，音近判据立刻失真。）
+
+    解析复用 `_parse_tokens`（**唯一实现**）—— 这里只做投影，不另写一遍 ARPAbet
+    拆分。另写一遍的典型错法是把 `AE1` 整个当基符，于是元音/辅音分不清，
+    「辅音算不算音」也就没法统一（铁律 1）。
+
+    tokens 例：`['B', 'AE1', 'NG', 'K']` → `('B', 'AE', 'NG', 'K')`
+    """
+    return tuple(base for base, _stress, _is_vowel in _parse_tokens(tokens))
 
 
 def _syllable_starts(seq):
