@@ -28,6 +28,8 @@ MY_FILES = dict(FILES)
 MY_FILES['const'] = ROOT + '/frontend/vue_latest/js/constants.js'   # V11.32 起才用到
 MY_FILES['tax'] = ROOT + '/data_processing/antonym_taxonomy.py'
 MY_FILES['aguard'] = ROOT + '/tests/check_antonym_taxonomy.py'
+# V11.121 后：关系面板（含 hidden 标记/过滤）从 app.js 拆到 relation-module.js，G/H 靶点跟着搬。
+MY_FILES['rel'] = ROOT + '/frontend/vue_latest/js/relation-module.js'
 
 
 def run_all():
@@ -91,17 +93,17 @@ CHECKS = [
         '是空名单',
     ),
     (
-        'G app.js 的过滤不再跳过 hidden —— 无效条目会重新出现在关系词里',
-        'app',
-        "                if (it.hidden) continue;\n",
+        'G relation-module.js 的过滤不再跳过 hidden —— 无效条目会重新出现在关系词里',
+        'rel',
+        "            if (it.hidden) continue;\n",
         "",
         'relationsCount 应为 2',
     ),
     (
-        'H app.js 不再给条目打 hidden 标记 —— 隐藏逻辑整个失效',
-        'app',
-        "                                        hidden: isHiddenRelationSub(sub),\n",
-        "                                        hidden: false,\n",
+        'H relation-module.js 不再给条目打 hidden 标记 —— 隐藏逻辑整个失效',
+        'rel',
+        "                                    hidden: isHiddenRelationSub(sub),\n",
+        "                                    hidden: false,\n",
         'hiddenRelationCount 应为 2',
     ),
     (
