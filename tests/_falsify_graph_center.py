@@ -54,10 +54,10 @@ def main():
         "var nType = (n && n.is_center) ? 'center' : extractRelationType(n);",
         "var nType = extractRelationType(n);"))
 
-    # B. 中文名表没有 center
+    # B. 中文名表没有 center（表在 constants.js 的 RELATION_TYPE_NAMES，V11.113 起）
     results.append(mutate(
         'B 中文名表删 center',
-        APP_JS,
+        CONSTANTS,
         "center: '中心词',",
         ""))
 

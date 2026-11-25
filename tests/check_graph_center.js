@@ -48,13 +48,15 @@ ok(gm.indexOf('extractRelationType(n)') !== -1, '非中心节点仍走 extractRe
 
 console.log('=== 2) 中文名表：center → 中心词 ===');
 // V11.113：这张表搬到 constants.js 的 RELATION_TYPE_NAMES 了（原型页也要用同一份），
-// 所以判据跟着表走；同时判 app.js **不再**留第二份拷贝 —— 两处映射表迟早改一处忘一处。
+// 所以判据跟着表走；同时判 relationTypeName 的宿主**不再**留第二份拷贝 ——
+// 两处映射表迟早改一处忘一处。
+// V11.121 后：relationTypeName 从 app.js 拆到 relation-module.js，判据跟着搬。
 const consts = read(path.join(JS, 'constants.js'));
-const appjs = read(path.join(JS, 'app.js'));
+const relmod = read(path.join(JS, 'relation-module.js'));
 ok(consts.indexOf("center: '中心词'") !== -1,
     'RELATION_TYPE_NAMES 有 center → 中心词（否则显示英文 center）');
-ok(appjs.indexOf("center: '中心词'") === -1 && appjs.indexOf('RELATION_TYPE_NAMES') !== -1,
-    'app.js 里没有第二份中文名表（relationTypeName 只查表 + 兜底）');
+ok(relmod.indexOf("center: '中心词'") === -1 && relmod.indexOf('RELATION_TYPE_NAMES') !== -1,
+    'relation-module.js 里没有第二份中文名表（relationTypeName 只查表 + 兜底）');
 
 console.log('=== 3) 真跑 utils：中心词取到红色 ===');
 const sandbox = { window: {}, console: console };

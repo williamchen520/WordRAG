@@ -29,7 +29,10 @@ MY_FILES['guard'] = ROOT + '/tests/check_wordnet_field_map.py'
 
 def run_guard_suite():
     import subprocess
-    r = subprocess.run([ROOT + '/venv_rag/Scripts/python.exe', 'tests/check_wordnet_field_map.py'],
+    # 与 _falsify_v1126.PY 一致：venv_rag 存在则沿用，否则退回当前解释器。
+    _venv_py = ROOT + '/venv_rag/Scripts/python.exe'
+    py = _venv_py if os.path.isfile(_venv_py) else sys.executable
+    r = subprocess.run([py, 'tests/check_wordnet_field_map.py'],
                        cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
     return r.returncode, (r.stdout or '') + (r.stderr or '')
 
@@ -72,11 +75,11 @@ CHECKS = [
         '又自带了一份映射',
     ),
     (
-        'F 从 app.js 的中文名表里删掉一个库内类型（meronym）',
-        'app',
-        "                meronym: '组成部分',\n",
+        'F 从 constants.js 的中文名表里删掉一个库内类型（meronym）',
+        'const',
+        "    meronym: '组成部分',\n",
         "",
-        'relationTypeName(app.js) 缺这些类型',
+        'RELATION_TYPE_NAMES(constants.js) 缺这些类型（界面会显示英文原名或默认紫色）',
     ),
     (
         'G 从 constants.js 的 NODE_COLORS 里删掉一个库内类型（meronym）',

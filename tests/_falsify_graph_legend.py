@@ -14,6 +14,7 @@ CONSTANTS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'constants.js')
 HTML = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 GRAPH_MOD = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'graph-module.js')
 APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
+REL_MOD = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'relation-module.js')
 
 
 def read(p):
@@ -76,10 +77,10 @@ def main():
         "=== 'etymology' ? 2.5 : 1.2",
         "=== 'etymology' ? 1.2 : 1.2"))
 
-    # E. 侧栏退回逐类色（与画布不一致）
+    # E. 侧栏退回逐类色（与画布不一致）—— V11.121 后 getRelationColor 在 relation-module.js
     results.append(mutate(
         'E 侧栏退回逐类色',
-        APP_JS,
+        REL_MOD,
         'var g = NODE_GROUP_COLORS[typeGroup(type)];',
         'var g = NODE_COLORS[type];'))
 

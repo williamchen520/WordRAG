@@ -423,24 +423,26 @@ def sec_api():
 def sec_frontend():
     says('§6 前端契约（只翻 relation_type，不许为 sub 写第二份映射表）')
     app_js = read(os.path.join(FRONT, 'js', 'app.js'))
+    # V11.121 后：relationTypeName / sub_category 处理从 app.js 拆到 relation-module.js
+    rel_js = read(os.path.join(FRONT, 'js', 'relation-module.js'))
     consts = read(os.path.join(FRONT, 'js', 'constants.js'))
     html = read(os.path.join(FRONT, 'index.html'))
 
-    check('var relationTypeName = function' in app_js,
-          '§6.1 app.js 里仍有 relationTypeName()（relation_type 的展示名）')
-    check("sub_category: sub" in app_js,
-          '§6.2 app.js 的 sub_category 直接取自接口（不经过翻译表）')
+    check('var relationTypeName = function' in rel_js,
+          '§6.1 relation-module.js 里仍有 relationTypeName()（relation_type 的展示名）')
+    check("sub_category: sub" in rel_js,
+          '§6.2 relation-module.js 的 sub_category 直接取自接口（不经过翻译表）')
 
     # 6.3 不许出现「英文 sub → 中文」的第二份表（那会把数据缺陷藏起来）。
     #     判据是**符号名**，不是字面量：`related: '相关词'`（V11.32 的 relationTypeName）
     #     是合法的（它翻的是 relation_type），而一张 sub 专用的表一定有自己的名字。
     bad = [n for n in ('subCategoryName', 'subName', 'SUB_LABELS',
                        'subCategoryLabel', 'RELATION_SUB_LABELS')
-           if n in app_js or n in consts or n in html]
+           if n in app_js or n in rel_js or n in consts or n in html]
     check(not bad,
           '§6.3 前端没有为 sub_category 另写翻译表（实得 %r）' % (bad,))
     # 反向：同一个搜索方法必须能在前端找到 relationTypeName（证明判据不是恒真）
-    check('relationTypeName' in app_js and 'relationTypeName' in html,
+    check('relationTypeName' in rel_js and 'relationTypeName' in html,
           '§6.3b 反向：relationTypeName 确实出现在前端（判据本身有效）')
 
     # 6.4 隐藏名单只有中文（它比对的是 sub_category）

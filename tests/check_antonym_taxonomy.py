@@ -50,6 +50,7 @@ from antonym_taxonomy import (  # noqa: E402
 DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
 CONST_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'constants.js')
 APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
+REL_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'relation-module.js')
 
 LEGAL_SUBS = {SUB_LEXICAL, SUB_DERIVED, SUB_COINED, SUB_INVALID}
 FAILS = []
@@ -222,14 +223,15 @@ def sec_frontend(conn, invalid_sub=SUB_INVALID):
     check(len(_frontend_mismatch(['反义关系·我自己编的'], db_invalid, invalid_sub)) == 2,
           '§5 自测：伪造名单必须被比对抓住（两项都应报）')
 
-    app_src = read_text(APP_JS)
-    check('HIDDEN_RELATION_SUB_CATEGORIES.indexOf(sub)' in app_src,
-          'app.js 真的在读这份名单（不是只写注释）')
-    check('hidden: isHiddenRelationSub(sub)' in app_src,
+    # V11.121 后：关系面板从 app.js 拆到 relation-module.js，判据跟着搬。
+    rel_src = read_text(REL_JS)
+    check('HIDDEN_RELATION_SUB_CATEGORIES.indexOf(sub)' in rel_src,
+          'relation-module.js 真的在读这份名单（不是只写注释）')
+    check('hidden: isHiddenRelationSub(sub)' in rel_src,
           'relationItems 给每条打了 hidden 标记')
-    check('if (it.hidden) continue;' in app_src,
+    check('if (it.hidden) continue;' in rel_src,
           'filteredRelationItems 真的跳过了 hidden')
-    check('var hiddenRelationCount = computed' in app_src,
+    check('var hiddenRelationCount = Vue.computed' in rel_src,
           'hiddenRelationCount 存在（隐藏了多少条要能读出来）')
     html = read_text(os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html'))
     check('hiddenRelationCount' in html,

@@ -101,11 +101,11 @@ const gm = stripComments(fs.readFileSync(path.join(JS, 'graph-module.js'), 'utf8
 ok(gm.indexOf("=== 'etymology' ? 2.5 : 1.2") !== -1, '边宽：词源链 2.5 / 其余 1.2（主链加粗）');
 
 console.log('=== 7) 侧栏也走 5 组色（与画布一致）===');
-// ⚠️ app.js 不剥注释读：它里面有字符串含 /*，朴素正则会把后面几十 KB 吞掉（见 check_graph_center.js）。
-const appjs = fs.readFileSync(path.join(JS, 'app.js'), 'utf8');
-ok(appjs.indexOf('NODE_GROUP_COLORS[typeGroup(type)]') !== -1,
+// V11.121 后：getRelationColor 从 app.js 拆到 relation-module.js，判据跟着搬。
+const relmod = fs.readFileSync(path.join(JS, 'relation-module.js'), 'utf8');
+ok(relmod.indexOf('NODE_GROUP_COLORS[typeGroup(type)]') !== -1,
     'getRelationColor 走 typeGroup + NODE_GROUP_COLORS（侧栏与画布同色）');
-ok(appjs.indexOf('return NODE_COLORS[type] || NODE_COLORS.default;') !== -1,
+ok(relmod.indexOf('return NODE_COLORS[type] || NODE_COLORS.default;') !== -1,
     '逐类 NODE_COLORS 只作为兜底保留（不是唯一来源）');
 
 console.log('\n======================================================================');

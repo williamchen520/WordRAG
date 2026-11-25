@@ -3033,6 +3033,8 @@
     <script src="js/morphology-module.js"></script>
     <script src="js/radial-layout.js"></script>   <!-- V11.108：径向布局（纯函数，第 2 步接线） -->
     <script src="js/radial-categories.js"></script>    <!-- V11.116：径向类别整形（按关系类型分类；旧状态机已删） -->
+    <!-- V11.121 后：关系面板（从 app.js setup 拆出；graph-module 的悬停/径向用其 relationTypeName） -->
+    <script src="js/relation-module.js"></script>
     <script src="js/graph-module.js"></script>
     <script src="js/vocab-sync.js"></script>
     <!-- V11.27：挖空模块要排在 quiz-module 之前 ——
@@ -3072,6 +3074,9 @@
     <!-- V11.81 第 4/5 项：帮助与常见问题（只读 /api/sysinfo + 白名单开目录；
          「打开 AI 设置」转调 ctx.openAISettings，所以必须排在 ai-settings 之后） -->
     <script src="js/help-module.js"></script>
+    <!-- V11.121 后：单词详情双语翻译（三态 + 请求闸门，从 app.js setup 拆出；
+         依赖 ctx.etymologyTranslationSource，故排在 etymology-tree-module 之后） -->
+    <script src="js/translation-module.js"></script>
     <!-- 5. 主入口（最后加载：创建各模块并整合） -->
     <script src="js/app.js"></script>
 </body>

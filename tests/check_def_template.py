@@ -51,6 +51,7 @@ import measure_template_patterns as mtpat  # noqa: E402  拆框口径唯一一�
 MAIN_DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
 INDEX_HTML = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
+TRANS_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'translation-module.js')
 
 # §2 的期望规则集：**故意**抄第二份。
 # 铁律 1 禁止手抄第二份清单，这里是有理由的例外 —— 如果只遍历 def_template.RULES，
@@ -383,8 +384,10 @@ def check_api_criterion5():
 TRANSLATE_STATE_ROOTS = ('translateMode', 'zhRequestedForWord', 'alwaysHidden',
                          'showBilingual')
 
+# V11.121 后：翻译状态的 computed 从 app.js 拆到 translation-module.js，
+# 且那里用的是 Vue.computed（模块工厂里没有 setup 的 computed 别名）。
 _COMPUTED_DEF = re.compile(
-    r'var\s+([A-Za-z_$][\w$]*)\s*=\s*computed\s*\(\s*function\s*\([^)]*\)\s*\{')
+    r'var\s+([A-Za-z_$][\w$]*)\s*=\s*(?:Vue\.)?computed\s*\(\s*function\s*\([^)]*\)\s*\{')
 
 
 def _strip_literals(expr):
@@ -501,12 +504,13 @@ def check_criterion6_static():
     # 上面 §7.1~7.5 只覆盖「同一行 / 上方 4 行」，两种真实写法能绕过去：
     #   <div v-if="!showBilingual">   ← 包住整个释义区，锚点在 20 行之外
     #   <span v-if="defTextVisible">  ← 间接：defTextVisible = computed(() => !showBilingual.value)
-    # 这一段沿祖先链收集 gate，并用 app.js 的依赖闭包判「间接引用」。
-    with open(APP_JS, encoding='utf-8') as f:
-        app_js = f.read()
-    state, bodies = translate_state_closure(app_js)
+    # 这一段沿祖先链收集 gate，并用 translation-module.js 的依赖闭包判「间接引用」。
+    # V11.121 后：showBilingual / translateButtonLabel 等 computed 从 app.js 拆到这里。
+    with open(TRANS_JS, encoding='utf-8') as f:
+        trans_js = f.read()
+    state, bodies = translate_state_closure(trans_js)
     ok('showBilingual' in bodies,
-       '§7.6 没在 app.js 里解析到 showBilingual 的 computed 体（源码形状变了，§7.8 会空转）')
+       '§7.6 没在 translation-module.js 里解析到 showBilingual 的 computed 体（源码形状变了，§7.8 会空转）')
     ok(len(state) >= len(TRANSLATE_STATE_ROOTS),
        '§7.7 依赖闭包比根还少（%d < %d），解析坏了'
        % (len(state), len(TRANSLATE_STATE_ROOTS)))

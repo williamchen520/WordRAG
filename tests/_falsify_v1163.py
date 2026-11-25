@@ -32,6 +32,8 @@ NODE = os.environ.get('NODE_BIN') or 'node'
 
 FILES = {
     'fe': os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js'),
+    # V11.121 后：翻译三态从 app.js 拆到 translation-module.js
+    'tm': os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'translation-module.js'),
     # P2：`query_word_metadata` 已迁至 query_layer 的 query_graph.py
     'api': os.path.join(ROOT, 'web_service', 'query_graph.py'),
     'hl': os.path.join(ROOT, 'tests', 'verify_frontend_headless.js'),
@@ -46,17 +48,17 @@ MSG_CLICK = '点「翻译本词」应翻 4 条'
 MSG_OFF = '关闭模式点按钮后应切到 ondemand'
 MSG_POS = '与 pos_label() 算出的'
 
-# ---- A：闸门换回裸调用（老形状） ----
-A_OLD = "                    applyTranslateModeOnWordLoad();\n"
-A_BAD = "                    translateDetailContent();\n"
+# ---- A：闸门换回裸调用（老形状）。handleSearch 仍在 app.js，经 ctx 调 applyTranslateModeOnWordLoad ----
+A_OLD = "                    ctx.applyTranslateModeOnWordLoad();\n"
+A_BAD = "                    ctx.translateDetailContent();\n"
 
-# ---- B：按需模式下点了也不翻 ----
-B_OLD = "            if (zhRequestedForWord.value) translateDetailContent();\n"
-B_BAD = "            if (false) translateDetailContent();\n"
+# ---- B：按需模式下点了也不翻（在 translation-module.js 的 onTranslateButton） ----
+B_OLD = "        if (zhRequestedForWord.value) translateDetailContent();\n"
+B_BAD = "        if (false) translateDetailContent();\n"
 
-# ---- C：「关」模式不切回 ondemand ----
-C_OLD = "                translateMode.value = 'ondemand';\n"
-C_BAD = "                translateMode.value = 'off';\n"
+# ---- C：「关」模式不切回 ondemand（在 translation-module.js 的 onTranslateButton） ----
+C_OLD = "            translateMode.value = 'ondemand';\n"
+C_BAD = "            translateMode.value = 'off';\n"
 
 # ---- D：把中文标签替换成英文码（视同「前端自己猜」/ 映射没生效） ----
 D_OLD = "    result['merged']['pos_labels'] = [pos_label(p) for p in result['merged']['pos_list']]\n"
@@ -64,8 +66,8 @@ D_BAD = "    result['merged']['pos_labels'] = [p for p in result['merged']['pos_
 
 FORWARD_FE = [
     ('A handleSearch 里换回裸的 translateDetailContent()（绕开闸门）', 'fe', A_OLD, A_BAD, MSG_GATE),
-    ('B 按需模式点「翻译本词」不翻译', 'fe', B_OLD, B_BAD, MSG_CLICK),
-    ('C 「关」模式点按钮后不切回 ondemand', 'fe', C_OLD, C_BAD, MSG_OFF),
+    ('B 按需模式点「翻译本词」不翻译', 'tm', B_OLD, B_BAD, MSG_CLICK),
+    ('C 「关」模式点按钮后不切回 ondemand', 'tm', C_OLD, C_BAD, MSG_OFF),
 ]
 
 FORWARD_API = [
@@ -105,7 +107,7 @@ def main():
     print()
     problems += reverse_checks(
         [('E 坏源码（B）+ 删掉 §32.1 那条断言', [
-            ('fe', B_OLD, B_BAD),
+            ('tm', B_OLD, B_BAD),
             ('hl', GUARD_RELAX, GUARD_RELAX_NEW),
         ], MSG_CLICK)],
         dict(FILES), '第 32 节（反向约束）',

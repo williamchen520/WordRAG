@@ -177,17 +177,6 @@ createApp({
             '用这个单词造几个例句'
         ];
 
-        // 展开的关系类型
-        var expandedRelations = reactive({});
-
-        // V11.47：关系列表**每类先渲染这么多条**，超出的部分必须**报数**（铁律 2：隐藏必须报数）。
-        // 之前模板里直接写死 `slice(0, 30)`：`take` 有 927 条关系，每类只给 30 条，
-        // 标题上却写着「(342)」——用户看得见的和被告知的差 695 条，谁也不知道。
-        // 现在上限提成常量、超出的条数由 relationHiddenCount() 算出来显示，
-        // 并给「展开剩余」按钮（一次性放到全量）。
-        var RELATION_PAGE = 30;
-        var relationLimit = reactive({});
-
         // 关系筛选：数据源 / 分类槽 / 标签（五源联合索引，不合并展示）
         var sourceFilter = ref([]);           // 选中的数据源（空 = 全部）
         var slotFilter = ref([]);             // 选中的分类槽
@@ -781,308 +770,6 @@ createApp({
             return text || '';
         });
 
-        // ==================== 关系筛选（数据源 / 分类槽 / 标签）====================
-
-        // 从单条关系里收集可筛选的标签（tags / pos / 词素类型 / 语言 / 来源）
-        var collectRelationTags = function(item, source) {
-            var tags = [];
-            var push = function(v) {
-                if (v === null || v === undefined || v === '') return;
-                if (Array.isArray(v)) {
-                    for (var i = 0; i < v.length; i++) push(v[i]);
-                    return;
-                }
-                v = String(v);
-                if (tags.indexOf(v) === -1) tags.push(v);
-            };
-
-            var extra = (item && item.extra) || {};
-            push(extra.tags);
-            push(extra.pos);
-            push(extra.morpheme_type);
-            push(extra.language);
-            push(extra.related_language);
-            push(extra.schema);
-
-            var refs = (item && item.refs) || [];
-            for (var i = 0; i < refs.length; i++) {
-                if (refs[i] && typeof refs[i] === 'object') push(refs[i].tags);
-            }
-
-            // 多源共同命中的关系，把每个源也当作可筛选标签
-            var sources = (item && item.sources) || [];
-            for (var j = 0; j < sources.length; j++) push(sources[j]);
-
-            return tags;
-        };
-
-        // V11.33：反义里有一类「结构上不是词形」的条目（Wiki 模板/义项注解泄漏，
-        // 如 `absolute -> antonym(s) of “independent of references`）。它们不展示，
-        // 但**不许静默消失** —— 隐藏了多少条由 hiddenRelationCount 报给界面。
-        // 名单只有一份，在 constants.js 的 HIDDEN_RELATION_SUB_CATEGORIES。
-        var isHiddenRelationSub = function(sub) {
-            return HIDDEN_RELATION_SUB_CATEGORIES.indexOf(sub) !== -1;
-        };
-
-        // 扁平关系项：每条关系带 数据源 / 分类槽 / 标签（各源独立，不合并）
-        var relationItems = computed(function() {
-            var info = wordInfo.value;
-            if (!info) return [];
-            var items = [];
-
-            var bySource = info.relations_by_source;
-            if (bySource && typeof bySource === 'object') {
-                var sources = Object.keys(bySource);
-                for (var i = 0; i < sources.length; i++) {
-                    var src = sources[i];
-                    var cats = bySource[src] || {};
-                    var catKeys = Object.keys(cats);
-                    for (var a = 0; a < catKeys.length; a++) {
-                        var cat = catKeys[a];
-                        var subs = cats[cat] || {};
-                        var subKeys = Object.keys(subs);
-                        for (var b = 0; b < subKeys.length; b++) {
-                            var sub = subKeys[b];
-                            var dets = subs[sub] || {};
-                            var detKeys = Object.keys(dets);
-                            for (var c = 0; c < detKeys.length; c++) {
-                                var det = detKeys[c];
-                                var arr = dets[det] || [];
-                                for (var d = 0; d < arr.length; d++) {
-                                    var it = arr[d] || {};
-                                    if (!it.target) continue;
-                                    items.push({
-                                        target: it.target,
-                                        relation_type: it.relation_type,
-                                        source: src,
-                                        sub_category: sub,
-                                        hidden: isHiddenRelationSub(sub),
-                                        detail_category: det,
-                                        slot: src + ' / ' + cat + ' / ' + sub + ' / ' + det,
-                                        tags: collectRelationTags(it, src)
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 兜底：接口无分类槽数据时退回 relations_flat
-            if (!items.length && info.relations_flat) {
-                var flat = info.relations_flat;
-                var types = Object.keys(flat);
-                for (var t = 0; t < types.length; t++) {
-                    var arr2 = flat[types[t]];
-                    if (!Array.isArray(arr2)) continue;
-                    for (var k = 0; k < arr2.length; k++) {
-                        var it2 = arr2[k];
-                        var target = (typeof it2 === 'string') ? it2 : (it2 && it2.target);
-                        if (!target) continue;
-                        var srcList = (it2 && it2.sources) || [];
-                        items.push({
-                            target: target,
-                            relation_type: types[t],
-                            source: srcList.length ? srcList.join(' + ') : '未知数据源',
-                            sub_category: '未分类',
-                            hidden: false,
-                            detail_category: '未分类',
-                            slot: '未分类',
-                            tags: collectRelationTags(it2 || {}, '未知数据源')
-                        });
-                    }
-                }
-            }
-
-            return items;
-        });
-
-        // 可选筛选项：数据源
-        var sourceOptions = computed(function() {
-            var seen = {}, out = [];
-            var items = relationItems.value;
-            for (var i = 0; i < items.length; i++) {
-                if (!seen[items[i].source]) {
-                    seen[items[i].source] = 1;
-                    out.push(items[i].source);
-                }
-            }
-            return out.sort();
-        });
-
-        // V11.1：固定的五个数据源（侧栏永远显示这五个，源无关系时显示 0）
-        var allSources = ['kaikki', 'wordnet', 'etymology_db', 'unimorph', 'morpholex'];
-
-        // 可选筛选项：分类槽
-        var slotOptions = computed(function() {
-            var seen = {}, out = [];
-            var items = relationItems.value;
-            for (var i = 0; i < items.length; i++) {
-                var s = items[i].slot;
-                if (!seen[s]) {
-                    seen[s] = 1;
-                    out.push({ slot: s, detail: items[i].detail_category, source: items[i].source });
-                }
-            }
-            return out;
-        });
-
-        // V11.1：侧栏用的分类槽（与数据源过滤组合：只显示当前选中数据源下的分类槽）
-        var sidebarSlotOptions = computed(function() {
-            var sel = sourceFilter.value;
-            var seen = {}, out = [];
-            var items = relationItems.value;
-            for (var i = 0; i < items.length; i++) {
-                if (sel.length && sel.indexOf(items[i].source) === -1) continue;
-                var s = items[i].slot;
-                if (!seen[s]) {
-                    seen[s] = 1;
-                    out.push({ slot: s, detail: items[i].detail_category, source: items[i].source });
-                }
-            }
-            return out;
-        });
-
-        // 可选筛选项：标签
-        var tagOptions = computed(function() {
-            var seen = {}, out = [];
-            var items = relationItems.value;
-            for (var i = 0; i < items.length; i++) {
-                var tags = items[i].tags;
-                for (var j = 0; j < tags.length; j++) {
-                    if (!seen[tags[j]]) {
-                        seen[tags[j]] = 1;
-                        out.push(tags[j]);
-                    }
-                }
-            }
-            return out.sort().slice(0, 80);
-        });
-
-        // 过滤后的关系项（多选条件之间是 AND，同组内是 OR）
-        var filteredRelationItems = computed(function() {
-            var items = relationItems.value;
-            var srcSel = sourceFilter.value;
-            var slotSel = slotFilter.value;
-            var tagSel = tagFilter.value;
-
-            // V11.33：这里**不再**写「没有任何筛选就直接 return items」的捷径。
-            // 那条路会绕过下面所有过滤条件（包括 hidden），是埋着的坑 ——
-            // 只要以后再加一个过滤维度，很容易只顾循环、漏了捷径。
-            var out = [];
-            for (var i = 0; i < items.length; i++) {
-                var it = items[i];
-                if (it.hidden) continue;
-                if (srcSel.length && srcSel.indexOf(it.source) === -1) continue;
-                if (slotSel.length && slotSel.indexOf(it.slot) === -1) continue;
-                if (tagSel.length) {
-                    var hit = false;
-                    for (var j = 0; j < tagSel.length; j++) {
-                        if (it.tags.indexOf(tagSel[j]) !== -1) { hit = true; break; }
-                    }
-                    if (!hit) continue;
-                }
-                out.push(it);
-            }
-            return out;
-        });
-
-        // 已选筛选条件数
-        var activeRelationFilterCount = computed(function() {
-            return sourceFilter.value.length + slotFilter.value.length + tagFilter.value.length;
-        });
-
-        // 关系词按类型分组（统计数量，受筛选影响）
-        var relationsByType = computed(function() {
-            var items = filteredRelationItems.value;
-            var result = {};
-            for (var i = 0; i < items.length; i++) {
-                var type = items[i].relation_type;
-                result[type] = (result[type] || 0) + 1;
-            }
-            return result;
-        });
-
-        // 按数据源分组的展示视图：source -> 分类槽 -> [关系词]
-        var relationsBySourceView = computed(function() {
-            var items = filteredRelationItems.value;
-            var out = {};
-            for (var i = 0; i < items.length; i++) {
-                var it = items[i];
-                if (!out[it.source]) out[it.source] = {};
-                var slots = out[it.source];
-                if (!slots[it.slot]) slots[it.slot] = [];
-                if (slots[it.slot].indexOf(it.target) === -1) {
-                    slots[it.slot].push(it.target);
-                }
-            }
-            return out;
-        });
-
-        // V11.2 按大类折叠视图：category(大类) -> sub(子类) -> items[]
-        // 默认只显示大类，点击展开看子类和细节
-        var relationsByCategory = computed(function() {
-            var items = filteredRelationItems.value;
-            var tree = {};
-            for (var i = 0; i < items.length; i++) {
-                var it = items[i];
-                // slot 形如 "source / 大类 / 子类 / detail"，逐段拆分兜底
-                var parts = (it.slot || '').split(' / ');
-                var cat = parts[1] || '未分类';
-                var sub = parts[2] || '未细分';
-                if (!tree[cat]) tree[cat] = { _count: 0, _sub: {} };
-                if (!tree[cat]._sub[sub]) tree[cat]._sub[sub] = { _count: 0, _items: [] };
-                var arr = tree[cat]._sub[sub]._items;
-                var exists = false;
-                for (var j = 0; j < arr.length; j++) {
-                    if (arr[j].target === it.target) { exists = true; break; }
-                }
-                if (!exists) {
-                    arr.push(it);
-                    tree[cat]._sub[sub]._count++;
-                    tree[cat]._count++;
-                }
-            }
-            return tree;
-        });
-
-        // V11.2：按大类/子类展开状态（默认全部折叠）
-        var expandedCategories = ref({});
-
-        // V11.2：切换大类折叠
-        var toggleCategory = function(cat) {
-            var cur = expandedCategories.value;
-            cur[cat] = !cur[cat];
-        };
-
-        // V11.2：切换子类折叠（key 形如 "cat::sub"）
-        var toggleSubCategory = function(cat, sub) {
-            var key = cat + '::' + sub;
-            expandedCategories.value[key] = !expandedCategories.value[key];
-        };
-
-        // 关系词总数
-        var relationsCount = computed(function() {
-            var total = 0;
-            var counts = relationsByType.value;
-            var keys = Object.keys(counts);
-            for (var i = 0; i < keys.length; i++) {
-                total += counts[keys[i]];
-            }
-            return total;
-        });
-
-        // V11.33：被隐藏的无效条目数（反义里那些模板/注解泄漏）。
-        // 界面上要显示这个数 —— 「结果变少了」必须说清楚少了什么、为什么。
-        var hiddenRelationCount = computed(function() {
-            var items = relationItems.value;
-            var n = 0;
-            for (var i = 0; i < items.length; i++) {
-                if (items[i].hidden) n++;
-            }
-            return n;
-        });
-
         // V11.24：是否已在单词本（详情页「📒 加入单词本」按钮的状态）
         // 数据源只有一个 —— 单词本。旧版这份 computed 读的是另一份收藏列表，口径不一致。
         var inVocabBook = computed(function() {
@@ -1097,173 +784,6 @@ createApp({
 
         // ==================== 方法 ====================
 
-        // 获取某类型的关系词列表（提取纯单词字符串，受筛选条件影响）
-        var getRelationWords = function(type) {
-            if (!wordInfo.value) return [];
-            var items = filteredRelationItems.value;
-            var result = [];
-            for (var i = 0; i < items.length; i++) {
-                if (items[i].relation_type !== type) continue;
-                var w = items[i].target;
-                if (w && result.indexOf(w) === -1) result.push(w);
-            }
-            // 兜底：接口无分类槽数据且筛选未启用时，退回 relations_flat
-            if (!result.length && !activeRelationFilterCount.value && wordInfo.value.relations_flat) {
-                var words = wordInfo.value.relations_flat[type];
-                if (Array.isArray(words)) {
-                    for (var j = 0; j < words.length; j++) {
-                        var w2 = extractWord(words[j]);
-                        if (w2 && result.indexOf(w2) === -1) result.push(w2);
-                    }
-                }
-            }
-            return result;
-        };
-
-        // 取某类型下带来源信息的关系项（供列表项显示数据源标签 / 提示）
-        var getRelationItems = function(type) {
-            var items = filteredRelationItems.value;
-            var result = [];
-            for (var i = 0; i < items.length; i++) {
-                if (items[i].relation_type === type) result.push(items[i]);
-            }
-            return result;
-        };
-
-        // ---------------- V11.47 关系列表的分页与「还剩多少」 ----------------
-        // 判据只有一处：`总数 - limitOf(key)`。模板里**不许**再出现 `.slice(0, 数字)`。
-        // ⚠️ 三个视图都会截断（按大类 / 按类型 / 按数据源），所以 key 必须区分视图：
-        //    按类型用 `type`、按大类用 `cat::sub`、按数据源用 `src::slot`。
-        //    只修一个视图 = 换个视图照样静默少一截（V11.47 第一版就漏了另外两个）。
-        var relationLimitOf = function(key) {
-            return relationLimit[key] || RELATION_PAGE;
-        };
-        var relationHiddenCount = function(key, total) {
-            var n = (typeof total === 'number') ? total : getRelationItems(key).length;
-            var hidden = n - relationLimitOf(key);
-            return hidden > 0 ? hidden : 0;
-        };
-        var expandRelationType = function(key, total) {
-            relationLimit[key] = (typeof total === 'number') ? total : getRelationItems(key).length;
-        };
-        // 换词时把「已展开」的状态清掉：上一个词展开了 417 条派生词，
-        // 下一个词不该一进来就是全展开（计数会跳，看起来像出了别的事）
-        var resetRelationLimits = function() {
-            var keys = Object.keys(relationLimit);
-            for (var i = 0; i < keys.length; i++) delete relationLimit[keys[i]];
-        };
-
-        // 关系类型名称转换
-        // V11.113：表搬到 constants.js（RELATION_TYPE_NAMES）—— 原型页的「类别方框」
-        // 也要用同一份中文名。这里只做查表 + 兜底，不再存第二份。
-        var relationTypeName = function(type) {
-            var names = (typeof RELATION_TYPE_NAMES !== 'undefined') ? RELATION_TYPE_NAMES : {};
-            return names[type] || type;
-        };
-
-        // 获取关系类型对应的节点颜色
-        var getRelationColor = function(type) {
-            // V11.105：与画布同源 —— 走 5 组色（typeGroup + NODE_GROUP_COLORS），
-            // 不再用旧的逐类 NODE_COLORS（否则侧栏「下位词」是紫、画布上是语义组蓝）。
-            if (typeof NODE_GROUP_COLORS !== 'undefined' && typeof typeGroup === 'function') {
-                var g = NODE_GROUP_COLORS[typeGroup(type)];
-                if (g) return g;
-            }
-            return NODE_COLORS[type] || NODE_COLORS.default;
-        };
-
-        // V11.104（B 方案）：多选面板按**5 个语义组**分组展示「图上真实出现的类型」。
-        // 组顺序 / 组名 / 组色与画布（V11.99 的 typeGroup + NODE_GROUP_COLORS）同源 ——
-        // 面板与画布不再各说各话（之前面板用旧的逐类色，同义词蓝、下位词紫，画布却是语义组蓝）。
-        var RELATION_GROUP_ORDER = ['etymology', 'morphology', 'semantic', 'related'];
-        var RELATION_GROUP_LABELS = {
-            etymology: '词源链', morphology: '构词', semantic: '语义', related: '其他 / 短语成分'
-        };
-        var relationGroupOptions = computed(function() {
-            var byGroup = {};
-            var list = graphRelationTypes.value || [];
-            for (var i = 0; i < list.length; i++) {
-                var t = list[i];
-                var g = typeGroup(t);
-                if (RELATION_GROUP_ORDER.indexOf(g) === -1) g = 'related';
-                (byGroup[g] = byGroup[g] || []).push({ value: t, name: relationTypeName(t) });
-            }
-            var out = [];
-            for (var k = 0; k < RELATION_GROUP_ORDER.length; k++) {
-                var key = RELATION_GROUP_ORDER[k];
-                var types = byGroup[key];
-                if (!types || !types.length) continue;
-                types.sort(function(a, b) { return String(a.name).localeCompare(String(b.name)); });
-                out.push({
-                    key: key,
-                    label: RELATION_GROUP_LABELS[key],
-                    color: (typeof NODE_GROUP_COLORS !== 'undefined' && NODE_GROUP_COLORS[key]) || '#888780',
-                    types: types
-                });
-            }
-            return out;
-        });
-
-        // 切换关系类型展开
-        var toggleRelationType = function(type) {
-            expandedRelations[type] = !expandedRelations[type];
-        };
-
-        // 切换筛选面板显示
-        var toggleRelationTagPanel = function() {
-            showRelationTagFilter.value = !showRelationTagFilter.value;
-        };
-
-        // 切换关系视图（按大类 / 按类型 / 按数据源）
-        var toggleRelationViewMode = function() {
-            var cur = relationsViewMode.value;
-            relationsViewMode.value = (cur === 'category') ? 'type'
-                                    : (cur === 'type') ? 'source' : 'category';
-        };
-
-        // 当前视图模式的按钮标签
-        var viewModeLabel = computed(function() {
-            var m = relationsViewMode.value;
-            if (m === 'category') return '📂 按大类';
-            if (m === 'type') return '🗂 按类型';
-            if (m === 'source') return '📚 按数据源';
-            return m;
-        });
-
-        // 通用：在筛选数组里增删一项
-        var toggleFilterValue = function(filterRef, value) {
-            var arr = filterRef.value.slice();
-            var idx = arr.indexOf(value);
-            if (idx === -1) arr.push(value);
-            else arr.splice(idx, 1);
-            filterRef.value = arr;
-        };
-
-        var toggleSourceFilter = function(source) { toggleFilterValue(sourceFilter, source); };
-        var toggleSlotFilter = function(slot) { toggleFilterValue(slotFilter, slot); };
-        var toggleTagFilter = function(tag) { toggleFilterValue(tagFilter, tag); };
-
-        // 清空全部关系筛选
-        var clearRelationFilters = function() {
-            sourceFilter.value = [];
-            slotFilter.value = [];
-            tagFilter.value = [];
-        };
-
-        // 是否命中某筛选条件（给模板做高亮）
-        var isRelationSourceActive = function(source) { return sourceFilter.value.indexOf(source) !== -1; };
-        var isRelationSlotActive = function(slot) { return slotFilter.value.indexOf(slot) !== -1; };
-        var isRelationTagActive = function(tag) { return tagFilter.value.indexOf(tag) !== -1; };
-
-        // 某数据源的关系数（按数据源视图标题显示）
-        var getSourceRelationCount = function(source) {
-            var items = filteredRelationItems.value;
-            var n = 0;
-            for (var i = 0; i < items.length; i++) {
-                if (items[i].source === source) n++;
-            }
-            return n;
-        };
 
         // 搜索单词
         var handleSearch = function() {
@@ -1281,13 +801,13 @@ createApp({
                     // V11.3：换词后重置双语缓存与例句折叠
                     resetDetailTranslation();
                     // V11.63：换词后的翻译策略（只有「总是」自动翻）—— 抽成
-                    // applyTranslateModeOnWordLoad() 是为了能被无头验证直接调用：
+                    // ctx.applyTranslateModeOnWordLoad() 是为了能被无头验证直接调用：
                     // handleSearch 后面还牵着图谱渲染，整条链在无头里跑不全。
-                    applyTranslateModeOnWordLoad();
+                    ctx.applyTranslateModeOnWordLoad();
                     // 换词后清空关系筛选（筛选条件跟着上一个词走没有意义）
-                    clearRelationFilters();
+                    ctx.clearRelationFilters();
                     // V11.47：同时复位「已展开」的分页状态（见 resetRelationLimits 的说明）
-                    resetRelationLimits();
+                    ctx.resetRelationLimits();
                     // V11.111：换词 = 新的一轮，径向的「换中心历史」也跟着清掉
                     // （不清的话「返回」会把你带回上一个搜索词，看起来像搜索没生效）
                     if (resetRadialHistory) resetRadialHistory();
@@ -1482,149 +1002,16 @@ createApp({
         //   · 'ondemand' 点「翻译本词」才请求 —— 这是翻译记忆（TM）唯一的数据来源；
         //   · 'off' 不请求也不显示，但那个按钮点一下就能切回 'ondemand' 并立刻翻译
         //     （能力常驻，见 docs/TRANSLATION_PLAN.md §5 判据 1/2/3）。
-        var TRANSLATE_MODE_KEY = 'etymology_translate_mode';
-        var TRANSLATE_DEFAULT_MODE = 'ondemand';
-        var TRANSLATE_MODES = ['off', 'ondemand', 'always'];
-
-        // 铁律 4：外部数据（localStorage 也算外部）进状态前先验形态 ——
-        // 存了别的值就当没存，绝不把脏值当模式用。
-        function loadTranslateMode() {
-            try {
-                var raw = localStorage.getItem(TRANSLATE_MODE_KEY);
-                if (raw && TRANSLATE_MODES.indexOf(raw) !== -1) return raw;
-            } catch (e) {}
-            return TRANSLATE_DEFAULT_MODE;
-        }
-
-        var translateMode = ref(loadTranslateMode());
-        var zhRequestedForWord = ref(false);   // 按需：本词是否已经点过「翻译本词」
-        var alwaysHidden = ref(false);         // 总是：本词是否临时收起中文（不改变模式）
-        var isDetailTranslating = ref(false);
-        var translatedDefs = ref({});
-
-        // 「中文栏要不要显示」= 纯派生量，不再是可随手赋值的 ref。
-        // off 一律不显示；always 默认显示（可临时收起）；ondemand 点过才显示。
-        var showBilingual = computed(function() {
-            var m = translateMode.value;
-            if (m === 'off') return false;
-            if (m === 'always') return !alwaysHidden.value;
-            return zhRequestedForWord.value;
-        });
-        // V11.34：正在翻译中的释义下标（"翻译中…"只在该显示的时候显示）
-        var pendingDefs = ref({});
-        var translatedExamples = ref({});
-        var translatedEtymology = ref('');
-
         // V11.34：不再有「前 N 条释义才翻译」的上限 —— 翻哪几条由
         // visibleDefinitionIndices 决定（展开分组后要能补翻新露出来的那些）
         // V11.3：展开例句后最多翻译多少条（避免一次打太多 /api/translate）
+        // 翻译三态/缓存/闸门已搬进 translation-module.js，这个常量经 ctx 传给它。
         var EX_TRANSLATE_LIMIT = 20;
 
-        // V11.19：翻译失败要「说出来」，并且点一下能只重试失败的那些。
-        // 背景：后端翻译失败（Ollama 冷启动超时）时，旧实现会把英文原文当
-        // 译文返回、HTTP 还是 200，于是英文被渲染进中文栏 —— 用户看到的现象
-        // 就是「英文翻译不出中文」。后端 V11.19 改成失败返回 503，
-        // 这里把失败显式标出来（红字 + 可点重试），不再让英文冒充中文。
-        var TRANSLATION_FAIL_TEXT = '翻译失败，点击重试';
-
-        function isTranslationFailed(text) {
-            return text === TRANSLATION_FAIL_TEXT;
-        }
-
-        // 点一下失败的译文：清掉失败标记，再补翻；成功的条目不受影响
-        function retryFailedTranslations() {
-            var changed = false;
-            var i;
-            var dk = Object.keys(translatedDefs.value);
-            for (i = 0; i < dk.length; i++) {
-                if (isTranslationFailed(translatedDefs.value[dk[i]])) {
-                    delete translatedDefs.value[dk[i]];
-                    changed = true;
-                }
-            }
-            var ek = Object.keys(translatedExamples.value);
-            for (i = 0; i < ek.length; i++) {
-                if (isTranslationFailed(translatedExamples.value[ek[i]])) {
-                    delete translatedExamples.value[ek[i]];
-                    changed = true;
-                }
-            }
-            if (isTranslationFailed(translatedEtymology.value)) {
-                translatedEtymology.value = '';
-                changed = true;
-            }
-            if (changed) translateDetailContent();
-        }
-
-        function persistTranslateMode() {
-            try { localStorage.setItem(TRANSLATE_MODE_KEY, translateMode.value); } catch (e) {}
-        }
-
-        // 切模式（模板 v-model 先改 translateMode，@change 再调这里落盘）。
-        // 也允许显式传值，方便无头测试与将来的设置面板。
-        function setTranslateMode(mode) {
-            if (typeof mode === 'string' && TRANSLATE_MODES.indexOf(mode) !== -1) {
-                translateMode.value = mode;
-            }
-            persistTranslateMode();
-            // 换模式后「本词已请求 / 已收起」都没意义了，复位到该模式的初态
-            zhRequestedForWord.value = false;
-            alwaysHidden.value = false;
-            if (translateMode.value === 'always') translateDetailContent();
-        }
-
-        // 那个 🌐 按钮在不同模式下的语义（同一个按钮，不新增控件）
-        function onTranslateButton() {
-            var m = translateMode.value;
-            if (m === 'off') {
-                // 判据 2：off ≠ 删除 —— 一次点击回到可用状态，并立刻翻译本词
-                translateMode.value = 'ondemand';
-                persistTranslateMode();
-                zhRequestedForWord.value = true;
-                translateDetailContent();
-                return;
-            }
-            if (m === 'always') {
-                alwaysHidden.value = !alwaysHidden.value;
-                if (!alwaysHidden.value) translateDetailContent();
-                return;
-            }
-            // ondemand：点一下翻译本词；再点一下收起（译文已缓存，不会重复请求）
-            zhRequestedForWord.value = !zhRequestedForWord.value;
-            if (zhRequestedForWord.value) translateDetailContent();
-        }
-
-        // V11.63：换词后的翻译策略 —— **唯一**决定「要不要自动请求」的地方。
-        // 旧版在 handleSearch 里无条件调 translateDetailContent()，所以「关掉双语」
-        // 只是不显示，请求照发（每次换词 7 条）。现在只有 always 会自动翻。
-        function applyTranslateModeOnWordLoad() {
-            if (translateMode.value === 'always') translateDetailContent();
-        }
-
-        var translateButtonLabel = computed(function() {
-            var m = translateMode.value;
-            if (m === 'off') return '🌐 打开翻译';
-            if (m === 'always') return alwaysHidden.value ? '🌐 显示中文' : '🌐 隐藏中文';
-            return zhRequestedForWord.value ? '🌐 收起中文' : '🌐 翻译本词';
-        });
-
-        var translateButtonTitle = computed(function() {
-            var m = translateMode.value;
-            if (m === 'off') return '翻译当前关着（能力一直在）：点一下切到「按需」并翻译本词';
-            if (m === 'always') return '总是：换词自动翻译。点一下临时收起 / 显示中文';
-            return '按需：点一下才翻译当前词，换词不会自动请求';
-        });
-
-        // V11.3：切换单词时清空上一个词的翻译缓存，并把例句折叠状态复位
+        // V11.3：切换单词时清空上一个词的翻译缓存，并把例句折叠状态复位。
+        // 翻译缓存已搬进 translation-module.js，这里经 ctx.resetTranslation() 复位。
         function resetDetailTranslation() {
-            translatedDefs.value = {};
-            pendingDefs.value = {};
-            translatedExamples.value = {};
-            translatedEtymology.value = '';
-            // V11.63：本词的「已请求 / 已收起」跟着词走 —— 换词就复位，
-            // 否则按需模式下换到新词会沿用上一词的「已请求」，等于自动翻译
-            zhRequestedForWord.value = false;
-            alwaysHidden.value = false;
+            ctx.resetTranslation();
             examplesExpanded.value = false;
             // V11.34：换词后分组展开状态复位（上一个词的组 key 对新词没有意义）
             definitionGroupsExpanded.value = false;
@@ -1639,135 +1026,24 @@ createApp({
             if (ctx.resetEcdict) ctx.resetEcdict();
         }
 
-        // 翻译「当前可见」的例句：折叠时只翻前 2 条，展开后翻到上限
-        function translateVisibleExamples() {
-            var list = examplesList.value;
-            var limit = examplesExpanded.value ? Math.min(EX_TRANSLATE_LIMIT, list.length)
-                                               : Math.min(EXAMPLES_PREVIEW_COUNT, list.length);
-            var promises = [];
-            for (var j = 0; j < limit; j++) {
-                (function(index) {
-                    var ex = list[index];
-                    var exKey = 'ex_' + index;
-                    if (!translatedExamples.value[exKey]) {
-                        promises.push(
-                            WordAPI.translate(ex)
-                                .then(function(result) {
-                                    translatedExamples.value[exKey] = result;
-                                })
-                                .catch(function() {
-                                    // V11.19：明确标成失败（可点击重试），不要留白
-                                    translatedExamples.value[exKey] = TRANSLATION_FAIL_TEXT;
-                                })
-                        );
-                    }
-                })(j);
-            }
-            return promises;
-        }
-
-        function translateDetailContent() {
-            var allPromises = [];
-
-            // 翻译释义：翻**当前可见**的那些。V11.34 起可见集合由分组决定，
-            // 不再是「前 5 个」—— 展开某一组后要能补翻那组新露出来的释义。
-            allPromises = allPromises.concat(ensureDefTranslations(visibleDefinitionIndices.value));
-
-            // 翻译例句（按需：折叠时只翻可见的 2 条）
-            allPromises = allPromises.concat(translateVisibleExamples());
-
-            // 翻译词源。V11.97：送进模型的**只该是散文**，不是压平的那棵词源树 ——
-            // 树是「Proto-Indo-European *deyḱ- …」这种逐行结构，既没有语法可翻，
-            // 又特别容易把模型带进复读（V11.95 的 `biology` 事故就是它触发的）。
-            // 有散文用散文，切不出来就还是整段原文（与改版前完全一致，降级不许更差）。
-            var etySource = (ctx.etymologyTranslationSource && ctx.etymologyTranslationSource.value)
-                || etymologyText.value;
-            if (etySource && !translatedEtymology.value) {
-                allPromises.push(
-                    WordAPI.translate(etySource)
-                        .then(function(result) {
-                            translatedEtymology.value = result;
-                        })
-                        .catch(function() {
-                            // V11.19：明确标成失败（可点击重试）
-                            translatedEtymology.value = TRANSLATION_FAIL_TEXT;
-                        })
-                );
-            }
-
-            if (!allPromises.length) return Promise.resolve();
-
-            isDetailTranslating.value = true;
-            // V11.19：返回 Promise —— 调用方（含无头测试）可以 await 到翻译真正落地，
-            // 而不是只能靠猜时间。每条内层 promise 自己 catch 过，这里不会 reject。
-            return Promise.all(allPromises).then(function() {
-                isDetailTranslating.value = false;
-            }).catch(function() {
-                isDetailTranslating.value = false;
-            });
-        }
+        // 翻译「当前可见」的例句 / 释义 / 词源：已搬进 translation-module.js。
+        // 这里只留「展开/收起例句」这一个展示层方法，补翻经 ctx 调回模块。
 
         // V11.3：展开/收起例句（展开时才补翻剩余例句）
         // V11.63：没在显示中文时不补翻 —— 展开例句是「多看点例子」，不是「要翻译」
         function toggleExamples() {
             examplesExpanded.value = !examplesExpanded.value;
-            if (examplesExpanded.value && showBilingual.value) {
-                var promises = translateVisibleExamples();
+            if (examplesExpanded.value && ctx.showBilingual.value) {
+                var promises = ctx.translateVisibleExamples();
                 if (promises.length) {
-                    isDetailTranslating.value = true;
+                    ctx.isDetailTranslating.value = true;
                     Promise.all(promises).then(function() {
-                        isDetailTranslating.value = false;
+                        ctx.isDetailTranslating.value = false;
                     }).catch(function() {
-                        isDetailTranslating.value = false;
+                        ctx.isDetailTranslating.value = false;
                     });
                 }
             }
-        }
-
-        // V11.34：翻译指定下标的释义（幂等：已翻过 / 正在翻的跳过）
-        function isDefTranslationPending(index) {
-            return !!pendingDefs.value['def_' + index];
-        }
-
-        function ensureDefTranslations(indices) {
-            var promises = [];
-            var list = definitionsList.value;
-            for (var i = 0; i < indices.length; i++) {
-                (function(index) {
-                    var def = list[index];
-                    if (!def || !def.text) return;
-                    var key = 'def_' + index;
-                    if (translatedDefs.value[key]) return;
-                    if (pendingDefs.value[key]) return;
-                    pendingDefs.value[key] = true;
-                    promises.push(
-                        WordAPI.translate(def.text)
-                            .then(function(result) {
-                                translatedDefs.value[key] = result;
-                            })
-                            .catch(function() {
-                                // V11.19：明确标成失败（可点击重试），不要留白
-                                translatedDefs.value[key] = TRANSLATION_FAIL_TEXT;
-                            })
-                            .then(function() {
-                                delete pendingDefs.value[key];
-                            })
-                    );
-                })(indices[i]);
-            }
-            return promises;
-        }
-
-        // 翻了才有东西可显示 —— 展开分组时调用
-        function translateVisibleDefinitions() {
-            var promises = ensureDefTranslations(visibleDefinitionIndices.value);
-            if (!promises.length) return;
-            isDetailTranslating.value = true;
-            Promise.all(promises).then(function() {
-                isDetailTranslating.value = false;
-            }).catch(function() {
-                isDetailTranslating.value = false;
-            });
         }
 
         // 展开/收起某一组
@@ -1777,21 +1053,13 @@ createApp({
             var pos = arr.indexOf(key);
             if (pos === -1) arr.push(key); else arr.splice(pos, 1);
             expandedDefinitionGroups.value = arr;
-            if (showBilingual.value) translateVisibleDefinitions();
+            if (ctx.showBilingual.value) ctx.translateVisibleDefinitions();
         }
 
         // 展开/收起其余全部分组
         function toggleAllDefinitionGroups() {
             definitionGroupsExpanded.value = !definitionGroupsExpanded.value;
-            if (showBilingual.value) translateVisibleDefinitions();
-        }
-
-        function getDefTranslation(index) {
-            return translatedDefs.value['def_' + index] || '';
-        }
-
-        function getExampleTranslation(index) {
-            return translatedExamples.value['ex_' + index] || '';
+            if (ctx.showBilingual.value) ctx.translateVisibleDefinitions();
         }
 
         // ==================== 构词法分析（V11.6） ====================
@@ -1817,7 +1085,6 @@ createApp({
             DEF_GROUP_ITEM_LIMIT: DEF_GROUP_ITEM_LIMIT,
             EXAMPLES_PREVIEW_COUNT: EXAMPLES_PREVIEW_COUNT,
             EX_TRANSLATE_LIMIT: EX_TRANSLATE_LIMIT,
-            activeRelationFilterCount: activeRelationFilterCount,
             activeTab: activeTab,
             addToHistory: addToHistory,
             aiEnabled: aiEnabled,
@@ -1828,11 +1095,8 @@ createApp({
             aiSettings: aiSettings,
             aiStatus: aiStatus,
             aiSuggestions: aiSuggestions,
-            allSources: allSources,
             audioContext: audioContext,
             clearHistory: clearHistory,
-            clearRelationFilters: clearRelationFilters,
-            collectRelationTags: collectRelationTags,
             // V11.81：首次启动的免责声明（consent-module.js 读写这一个对象）
             consent: consent,
             copyWord: copyWord,
@@ -1841,18 +1105,14 @@ createApp({
             definitionGroups: definitionGroups,
             definitionGroupsExpanded: definitionGroupsExpanded,
             definitionsList: definitionsList,
-            ensureDefTranslations: ensureDefTranslations,
             expandedDefinitionGroups: expandedDefinitionGroups,
             hasMultipleDefinitionGroups: hasMultipleDefinitionGroups,
             // V11.81：帮助与常见问题（help-module.js 读写这一个对象）
             help: help,
             hiddenDefinitionGroupsCount: hiddenDefinitionGroupsCount,
             hiddenDefinitionGroupsSenses: hiddenDefinitionGroupsSenses,
-            isDefTranslationPending: isDefTranslationPending,
-            pendingDefs: pendingDefs,
             toggleAllDefinitionGroups: toggleAllDefinitionGroups,
             toggleDefinitionGroup: toggleDefinitionGroup,
-            translateVisibleDefinitions: translateVisibleDefinitions,
             visibleDefinitionGroups: visibleDefinitionGroups,
             visibleDefinitionIndices: visibleDefinitionIndices,
             displayDepth: displayDepth,
@@ -1865,27 +1125,15 @@ createApp({
             etymologyText: etymologyText,
             examplesExpanded: examplesExpanded,
             examplesList: examplesList,
-            expandedCategories: expandedCategories,
             expandedNodeSet: expandedNodeSet,
-            expandedRelations: expandedRelations,
             filterRelationType: filterRelationType,
-            filteredRelationItems: filteredRelationItems,
             fisheyeEnabled: fisheyeEnabled,
             fisheyeMousePos: fisheyeMousePos,
             fullNetworkMode: fullNetworkMode,
             radialMode: radialMode,
             radialCanGoBack: radialCanGoBack,
             radialCrumb: radialCrumb,
-            getDefTranslation: getDefTranslation,
-            getExampleTranslation: getExampleTranslation,
             getMergedField: getMergedField,
-            getRelationColor: getRelationColor,
-            getRelationItems: getRelationItems,
-            relationLimitOf: relationLimitOf,
-            relationHiddenCount: relationHiddenCount,
-            expandRelationType: expandRelationType,
-            getRelationWords: getRelationWords,
-            getSourceRelationCount: getSourceRelationCount,
             graphExportErr: graphExportErr,
             graphExportMsg: graphExportMsg,
             ankiExportErr: ankiExportErr,     // V11.25
@@ -1899,10 +1147,6 @@ createApp({
             hiddenExamplesCount: hiddenExamplesCount,
             importText: importText,
             isAIRecording: isAIRecording,
-            isDetailTranslating: isDetailTranslating,
-            isRelationSlotActive: isRelationSlotActive,
-            isRelationSourceActive: isRelationSourceActive,
-            isRelationTagActive: isRelationTagActive,
             isSearchRecording: isSearchRecording,
             lastCollisionTime: lastCollisionTime,
             loading: loading,
@@ -1925,67 +1169,27 @@ createApp({
             posList: posList,
             quickSearch: quickSearch,
             quickWords: quickWords,
-            relationItems: relationItems,
-            relationTypeName: relationTypeName,
             relationTypeOptions: relationTypeOptions,
             graphRelationTypes: graphRelationTypes,
-            relationGroupOptions: relationGroupOptions,
             filterActive: filterActive,
-            relationsByCategory: relationsByCategory,
-            relationsBySourceView: relationsBySourceView,
-            relationsByType: relationsByType,
-            relationsCount: relationsCount,
-            hiddenRelationCount: hiddenRelationCount,
             relationsViewMode: relationsViewMode,
             resetDetailTranslation: resetDetailTranslation,
             searchHistory: searchHistory,
             searchWord: searchWord,
             selectedRelationTypes: selectedRelationTypes,
-            showBilingual: showBilingual,
             showImportPanel: showImportPanel,
             showRelationFilter: showRelationFilter,
             showRelationTagFilter: showRelationTagFilter,
-            sidebarSlotOptions: sidebarSlotOptions,
             slotFilter: slotFilter,
-            slotOptions: slotOptions,
             soundEnabled: soundEnabled,
             sourceFilter: sourceFilter,
-            sourceOptions: sourceOptions,
             speakWord: speakWord,
             speechRecognition: speechRecognition,
             tabs: tabs,
             tagFilter: tagFilter,
-            tagOptions: tagOptions,
-            // V11.63：原 toggleBilingual（纯显示开关）已被 onTranslateButton 取代
-            onTranslateButton: onTranslateButton,
-            toggleCategory: toggleCategory,
             toggleExamples: toggleExamples,
-            toggleFilterValue: toggleFilterValue,
-            toggleRelationTagPanel: toggleRelationTagPanel,
-            toggleRelationType: toggleRelationType,
-            toggleRelationViewMode: toggleRelationViewMode,
-            toggleSlotFilter: toggleSlotFilter,
-            toggleSourceFilter: toggleSourceFilter,
-            toggleSubCategory: toggleSubCategory,
-            toggleTagFilter: toggleTagFilter,
-            translateDetailContent: translateDetailContent,
-            translateVisibleExamples: translateVisibleExamples,
-            // V11.63：翻译三态（off / ondemand / always）+ 请求闸门
-            translateMode: translateMode,
-            setTranslateMode: setTranslateMode,
-            onTranslateButton: onTranslateButton,
-            translateButtonLabel: translateButtonLabel,
-            translateButtonTitle: translateButtonTitle,
-            applyTranslateModeOnWordLoad: applyTranslateModeOnWordLoad,
             // V11.63：词性中文标签（唯一来源是后端 pos_labels）
             posZh: posZh,
-            translatedDefs: translatedDefs,
-            translatedEtymology: translatedEtymology,
-            translatedExamples: translatedExamples,
-            // V11.19：翻译失败态判定 + 一键重试（模板与模块共用同一实现）
-            isTranslationFailed: isTranslationFailed,
-            retryFailedTranslations: retryFailedTranslations,
-            viewModeLabel: viewModeLabel,
             visibleExamples: visibleExamples,
             vocabActiveTab: vocabActiveTab,
             vocabSettings: vocabSettings,
@@ -2100,6 +1304,10 @@ createApp({
         // 所以位置随意；放这里是为了靠近同属「词条展示」的 morphology。
         var senseTagModule = window.createSenseTagModule(ctx);
         for (var k in senseTagModule) { ctx[k] = senseTagModule[k]; }
+        // V11.121 后：关系面板（筛选/分组/颜色/标签/分页）从 setup 拆出。
+        // 必须在 graphModule 之前 —— graph-module 的悬停提示 / 径向布局用 ctx.relationTypeName。
+        var relationModule = window.createRelationModule(ctx);
+        for (var kr in relationModule) { ctx[kr] = relationModule[kr]; }
         var graphModule = window.createGraphModule(ctx);
         for (var k in graphModule) { ctx[k] = graphModule[k]; }
         var syncModule = window.createVocabSyncModule(ctx);
@@ -2162,6 +1370,10 @@ createApp({
         // 「打开 AI 设置」这一处会转手调 ctx.openAISettings（声明在契约里）。
         var helpModule = window.createHelpModule(ctx);
         for (var k8 in helpModule) { ctx[k8] = helpModule[k8]; }
+        // V11.121 后：单词详情双语翻译（三态 + 请求闸门）从 setup 拆出。
+        // 依赖 ctx.etymologyTranslationSource（etymologyTreeModule 提供），故排在其后。
+        var translationModule = window.createTranslationModule(ctx);
+        for (var k9 in translationModule) { ctx[k9] = translationModule[k9]; }
         var resetWordFamily = ctx.resetWordFamily;
 
         // V11.23：任何改变「当前词表」的路径都必须刷新「每日计划」的输入框
@@ -2402,6 +1614,7 @@ createApp({
         ...aiModule,
         ...morphologyModule,
         ...senseTagModule,   // V11.35：义项级语域 / 主题标签
+        ...relationModule,   // V11.121 后：关系面板（筛选/分组/颜色/标签/分页）
         ...graphModule,
         ...syncModule,
         ...clozeModule,
@@ -2420,6 +1633,7 @@ createApp({
         ...aiSettingsModule,    // V11.79：AI 设置（模式/预设/测试/保存；key 只写不读）
         ...consentModule,       // V11.81：首次启动的免责声明（没同意过就压住整页）
         ...helpModule,          // V11.81：帮助与常见问题（路径全部来自 /api/sysinfo）
+        ...translationModule,   // V11.121 后：单词详情双语翻译（三态 + 请求闸门）
             // 版本号
             appVersion: APP_VERSION,
 
@@ -2437,7 +1651,6 @@ createApp({
             tabs: tabs,
             quickWords: quickWords,
             searchHistory: searchHistory,
-            expandedRelations: expandedRelations,
 
             // V11.24：详情页「加入单词本」按钮状态 + 单词本角标 + 旧收藏迁移提示
             // （三个都绑在模板上，漏一个就是整站白屏）
@@ -2480,7 +1693,6 @@ createApp({
             filterRelationType: filterRelationType,
             relationTypeOptions: relationTypeOptions,
             graphRelationTypes: graphRelationTypes,
-            relationGroupOptions: relationGroupOptions,
             filterActive: filterActive,
             graphStats: graphStats,
             // 节点简要信息框
@@ -2507,31 +1719,11 @@ createApp({
             visibleDefinitionGroups: visibleDefinitionGroups,
             hiddenDefinitionGroupsCount: hiddenDefinitionGroupsCount,
             hiddenDefinitionGroupsSenses: hiddenDefinitionGroupsSenses,
-            isDefTranslationPending: isDefTranslationPending,
-            pendingDefs: pendingDefs,
-            translateVisibleDefinitions: translateVisibleDefinitions,
             toggleDefinitionGroup: toggleDefinitionGroup,
             toggleAllDefinitionGroups: toggleAllDefinitionGroups,
             examplesList: examplesList,
             phoneticDisplay: phoneticDisplay,
             etymologyText: etymologyText,
-            relationsByType: relationsByType,
-            relationsCount: relationsCount,
-            hiddenRelationCount: hiddenRelationCount,
-            relationItems: relationItems,
-            filteredRelationItems: filteredRelationItems,
-            relationsBySourceView: relationsBySourceView,
-            relationsByCategory: relationsByCategory,
-            expandedCategories: expandedCategories,
-            toggleCategory: toggleCategory,
-            toggleSubCategory: toggleSubCategory,
-            viewModeLabel: viewModeLabel,
-            sourceOptions: sourceOptions,
-            slotOptions: slotOptions,
-            sidebarSlotOptions: sidebarSlotOptions,
-            allSources: allSources,
-            tagOptions: tagOptions,
-            activeRelationFilterCount: activeRelationFilterCount,
 
             // 方法
             handleSearch: handleSearch,
@@ -2544,24 +1736,6 @@ createApp({
             wordProgressList: wordProgressList,
             speakWord: speakWord,
             copyWord: copyWord,
-            getRelationWords: getRelationWords,
-            getRelationItems: getRelationItems,
-            relationLimitOf: relationLimitOf,
-            relationHiddenCount: relationHiddenCount,
-            expandRelationType: expandRelationType,
-            relationTypeName: relationTypeName,
-            getRelationColor: getRelationColor,
-            toggleRelationType: toggleRelationType,
-            toggleRelationTagPanel: toggleRelationTagPanel,
-            toggleRelationViewMode: toggleRelationViewMode,
-            toggleSourceFilter: toggleSourceFilter,
-            toggleSlotFilter: toggleSlotFilter,
-            toggleTagFilter: toggleTagFilter,
-            clearRelationFilters: clearRelationFilters,
-            isRelationSourceActive: isRelationSourceActive,
-            isRelationSlotActive: isRelationSlotActive,
-            isRelationTagActive: isRelationTagActive,
-            getSourceRelationCount: getSourceRelationCount,
 
             // AI聊天方法
 
@@ -2596,27 +1770,10 @@ createApp({
                     });
             },
 
-            // 单词详情双语翻译（V11.63：三态 + 请求闸门；例句折叠仍归这里）
-            showBilingual: showBilingual,
-            isDetailTranslating: isDetailTranslating,
-            translatedDefs: translatedDefs,
-            translatedExamples: translatedExamples,
-            translatedEtymology: translatedEtymology,
-            // V11.63：原来的 toggleBilingual（只切显示）换成 onTranslateButton（按模式决定动作）
-            translateMode: translateMode,
-            setTranslateMode: setTranslateMode,
-            onTranslateButton: onTranslateButton,
-            translateButtonLabel: translateButtonLabel,
-            translateButtonTitle: translateButtonTitle,
-            applyTranslateModeOnWordLoad: applyTranslateModeOnWordLoad,
-            translateDetailContent: translateDetailContent,
+            // 单词详情双语翻译（V11.63：三态 + 请求闸门）已搬进 translation-module.js，
+            // 其方法经上面 return 开头的 ...translationModule 展开，这里不再逐一列出。
             // V11.19：换词清空（含清掉上一次的失败标记）也暴露出来，与 ctx 保持一致
             resetDetailTranslation: resetDetailTranslation,
-            getDefTranslation: getDefTranslation,
-            getExampleTranslation: getExampleTranslation,
-            // V11.19：失败态判定 + 一键重试失败的译文
-            isTranslationFailed: isTranslationFailed,
-            retryFailedTranslations: retryFailedTranslations,
             examplesExpanded: examplesExpanded,
             visibleExamples: visibleExamples,
             hiddenExamplesCount: hiddenExamplesCount,
