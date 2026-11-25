@@ -24,16 +24,33 @@ from query_graph import query_full_network, query_network, query_shortest_path
 bp = Blueprint('graph', __name__)
 
 
+def _int_arg(name, default, lo, hi):
+    """Query 里的整数参数：坏值退回默认，越界夹取。
+
+    旧版三个网络接口直接 `int(request.args.get(...))`：`?max_nodes=abc`
+    抛 ValueError → 500；`?max_nodes=100000000` 又会把上限放大到几乎无界。
+    `/api/search` 早已有 `clamp_limit`，这里把同一判据补到图接口。
+    """
+    try:
+        v = int(request.args.get(name, default))
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(v, hi))
+
+
 @bp.route('/api/word/<word>/network')
 def api_word_network(word):
     """查询单词网络（探索模式，1跳邻居，用于点击节点增量扩展）"""
     word = word.lower().strip()
-    max_nodes = int(request.args.get('max_nodes', 50))
+    max_nodes = _int_arg('max_nodes', 50, 1, 200)
     relation_types = request.args.get('relation_types', '')
 
     conn = get_db()
-    network = query_network(conn, word, max_nodes=max_nodes, relation_types=relation_types)
-    conn.close()
+    try:
+        network = query_network(conn, word, max_nodes=max_nodes,
+                               relation_types=relation_types)
+    finally:
+        conn.close()
 
     return jsonify(network)
 
@@ -42,20 +59,24 @@ def api_word_network(word):
 def api_word_full_network(word):
     """查询完整网络（全图模式，BFS多跳扩展，一键生成全图）"""
     word = word.lower().strip()
-    max_depth = int(request.args.get('max_depth', 3))
-    max_breadth = int(request.args.get('max_breadth', 30))
-    max_nodes = int(request.args.get('max_nodes', 500))
+    # 四个参数都夹取：BFS 的深度/宽度/节点数任意一个无界，单请求就能把
+    # 494 万边的图扫成整连通分量（本机 4.2GB 主库，线程会被占住几分钟）。
+    max_depth = _int_arg('max_depth', 3, 1, 5)
+    max_breadth = _int_arg('max_breadth', 30, 1, 100)
+    max_nodes = _int_arg('max_nodes', 500, 1, 1000)
     relation_types = request.args.get('relation_types', '')
 
     conn = get_db()
-    network = query_full_network(
-        conn, word,
-        max_depth=max_depth,
-        max_breadth=max_breadth,
-        max_nodes=max_nodes,
-        relation_types=relation_types
-    )
-    conn.close()
+    try:
+        network = query_full_network(
+            conn, word,
+            max_depth=max_depth,
+            max_breadth=max_breadth,
+            max_nodes=max_nodes,
+            relation_types=relation_types
+        )
+    finally:
+        conn.close()
 
     return jsonify(network)
 
@@ -72,13 +93,6 @@ def api_word_path(a, b):
     """
     a = a.lower().strip()
     b = b.lower().strip()
-
-    def _int_arg(name, default, lo, hi):
-        try:
-            v = int(request.args.get(name, default))
-        except (TypeError, ValueError):
-            return default
-        return max(lo, min(v, hi))
 
     max_depth = _int_arg('max_depth', 6, 1, 10)
     max_neighbors = _int_arg('max_neighbors', 200, 10, 500)

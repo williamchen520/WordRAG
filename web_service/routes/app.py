@@ -111,7 +111,9 @@ def api_open_folder():
     开放「打开任意路径」等于给了别人一个本地文件系统入口。
     """
     import subprocess
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'error': '请求体必须是 JSON 对象'}), 400
     which = body.get('which')
     targets = {
         'log': paths.log_dir(create=True),
@@ -154,7 +156,9 @@ def api_app_firstrun():
 
 @bp.route('/api/app/consent', methods=['POST'])
 def api_app_consent():
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'error': '请求体必须是 JSON 对象'}), 400
     if body.get('accepted') is not True:
         return jsonify({'error': '只有 accepted=true 才记录（收到 %r）'
                                  % (body.get('accepted'),)}), 400
@@ -186,10 +190,13 @@ FEEDBACK_FILE = os.path.join(paths.log_dir(), 'feedback.jsonl')
 def api_submit_feedback():
     """提交意见反馈"""
     try:
-        data = request.get_json(force=True)
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': '请求体必须是 JSON 对象'}), 400
 
         # 基本验证
-        suggestion = (data.get('suggestion') or '').strip()
+        suggestion = data.get('suggestion')
+        suggestion = suggestion.strip() if isinstance(suggestion, str) else ''
         if not suggestion:
             return jsonify({'error': '请填写您的意见和建议'}), 400
 
@@ -207,8 +214,10 @@ def api_submit_feedback():
             'suggestion': suggestion[:2000],
         }
 
-        # 确保logs目录存在
-        os.makedirs('logs', exist_ok=True)
+        # 目录必须跟着 FEEDBACK_FILE 走。旧版写死 CWD 相对的 'logs'：
+        # 反馈实际写到 paths.log_dir()，这里却去建另一个目录；装进 Program Files
+        # 时还会因无权限直接 500。
+        os.makedirs(os.path.dirname(FEEDBACK_FILE), exist_ok=True)
 
         # 追加写入文件（每行一个JSON）
         with open(FEEDBACK_FILE, 'a', encoding='utf-8') as f:

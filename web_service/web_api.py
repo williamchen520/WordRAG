@@ -39,6 +39,7 @@ import argparse
 import logging
 import os
 import sys
+import threading
 import time
 import types
 from datetime import datetime
@@ -144,7 +145,7 @@ from ai import config as ai_config
 # ============================================================================
 # 版本号（唯一来源，后续小版本递增只改这里：V11.1、V11.2 ...）
 # ============================================================================
-API_VERSION = 'V11.126'
+API_VERSION = 'V11.134'
 API_ARCHITECTURE = 'multi_source_federated_retrieval'
 
 
@@ -183,7 +184,7 @@ except ImportError as _e:
     vocab_sync_set_db = None
     vocab_sync_db_path = None
     VOCAB_SYNC_AVAILABLE = False
-    logger.warning('vocab_sync 模块未加载（%s），单词本将只存本地', _e)
+    app.logger.warning('vocab_sync 模块未加载（%s），单词本将只存本地', _e)
 
 if VOCAB_SYNC_AVAILABLE:
     app.register_blueprint(vocab_sync_bp)
@@ -204,7 +205,7 @@ except ImportError as _e:
     wf_family_db_path = None
     wf_default_family_db = None
     WORD_FAMILY_AVAILABLE = False
-    logger.warning('word_family 模块未加载（%s），词族功能不可用', _e)
+    app.logger.warning('word_family 模块未加载（%s），词族功能不可用', _e)
 
 if WORD_FAMILY_AVAILABLE:
     app.register_blueprint(word_family_bp)
@@ -293,6 +294,9 @@ request_stats = {
     'translate': 0,
     'errors': 0,
 }
+# Flask 是 threaded=True，`d[k] += 1` 是读-改-写、不是原子操作；
+# `/api/translate/stats` 又拿这个分母跟加锁的账本对账，丢一次就永久不守恒。
+_request_stats_lock = threading.Lock()
 
 
 @app.before_request
@@ -312,28 +316,23 @@ def after_request_log(response):
     # 获取用户IP
     user_ip = request.remote_addr or 'unknown'
 
-    # 请求路径分类
+    # 请求路径分类（只决定类型，计数统一放到锁里做）
     path = request.path
     req_type = 'other'
     if '/api/search' in path:
         req_type = 'search'
-        request_stats['search'] += 1
     elif '/api/word/' in path and '/network' not in path and '/relations' not in path and '/metadata' not in path:
         req_type = 'word_detail'
-        request_stats['word_detail'] += 1
     elif '/network' in path or '/full_network' in path:
         req_type = 'network'
-        request_stats['network'] += 1
     elif '/api/ask' in path or '/api/etymology/story' in path:
         req_type = 'ai_ask'
-        request_stats['ai_ask'] += 1
     # ⚠️ 必须**精确**匹配：原来是 `'/api/translate' in path`，于是
     # `/api/translate/memory`（查账本这个动作本身）也被算成一次翻译请求 ——
     # 查一次账、账上的请求数就 +1。账本要拿来对账，分母就不能自己骗自己。
     # 这条修复是 V11.69 账本能成立的**前提**，不是顺手优化。
     elif path.rstrip('/') == '/api/translate':
         req_type = 'translate'
-        request_stats['translate'] += 1
         # 兜底记账：正常出口都会在函数里 hit() 过一次（那里能分辨是哪一层）。
         # 走到这里还没记，说明有出口漏记了 —— 或者函数中途抛了异常。
         # 两种都要暴露，不许让它悄悄不计入总数（否则守恒律永远成立、永远抓不到 bug）。
@@ -344,7 +343,12 @@ def after_request_log(response):
             recorded = True
         if not recorded:
             translate_ledger.hit('unrecorded')
-    request_stats['total'] += 1
+    with _request_stats_lock:
+        if req_type != 'other':
+            request_stats[req_type] += 1
+        request_stats['total'] += 1
+        if response.status_code >= 400:
+            request_stats['errors'] += 1
 
     # 详细日志写到文件（DEBUG级别，终端不显示）
     app.logger.debug(
@@ -356,7 +360,6 @@ def after_request_log(response):
 
     # 错误日志（终端和文件都显示）
     if response.status_code >= 400:
-        request_stats['errors'] += 1
         app.logger.warning(
             f'[{user_ip}] {request.method} {path} '
             f'| 状态:{response.status_code} '
@@ -398,7 +401,8 @@ def api_translate_stats():
     读数会短暂「分子多 1」。这是采样时刻的偏差，不是记账错误；串行请求下恒等。
     """
     snap = translate_ledger.snapshot()
-    requests_seen = request_stats['translate']
+    with _request_stats_lock:
+        requests_seen = request_stats['translate']
     mt = snap['mt']
     return jsonify({
         'layers': snap['layers'],
@@ -465,7 +469,8 @@ def api_stats():
         'ai_ask': request_stats['ai_ask'],
         'translate': request_stats['translate'],
         'errors': request_stats['errors'],
-        'log_file': os.path.join('logs', f'app_{datetime.now().strftime("%Y%m%d")}.log'),
+        'log_file': os.path.join(DEFAULT_LOG_DIR,
+                                 f'app_{datetime.now().strftime("%Y%m%d")}.log'),
         'server_time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
         'version': API_VERSION,
         'architecture': API_ARCHITECTURE,

@@ -51,11 +51,14 @@ def api_ask():
         }), 400
 
     try:
-        data = request.get_json()
-        if not data:
-            return jsonify({'error': '请提供问题内容'}), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': '请求体必须是 JSON 对象'}), 400
 
-        question = data.get('question', '').strip()
+        question = data.get('question', '')
+        if not isinstance(question, str):
+            return jsonify({'error': 'question 必须是字符串'}), 400
+        question = question.strip()
         if not question:
             return jsonify({'error': '问题不能为空'}), 400
 
@@ -78,11 +81,14 @@ def api_analyze_morphology():
         }), 400
 
     try:
-        data = request.get_json()
-        if not data:
-            return jsonify({'error': '请提供单词'}), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': '请求体必须是 JSON 对象'}), 400
 
-        word = data.get('word', '').strip()
+        word = data.get('word', '')
+        if not isinstance(word, str):
+            return jsonify({'error': 'word 必须是字符串'}), 400
+        word = word.strip()
         if not word:
             return jsonify({'error': '单词不能为空'}), 400
 
@@ -112,11 +118,14 @@ def api_etymology_story():
         }), 400
 
     try:
-        data = request.get_json()
-        if not data:
-            return jsonify({'error': '请提供单词'}), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': '请求体必须是 JSON 对象'}), 400
 
-        word = data.get('word', '').strip()
+        word = data.get('word', '')
+        if not isinstance(word, str):
+            return jsonify({'error': 'word 必须是字符串'}), 400
+        word = word.strip()
         if not word:
             return jsonify({'error': '单词不能为空'}), 400
 
@@ -235,11 +244,28 @@ def api_ai_config_post():
         new_cfg.online_timeout = float(timeout)
 
     # 保存失败**不许**静默：用户可以接受「这次没存上」，但不能接受「以为存上了」
+    #
+    # key 的落盘判据（V11.134）：
+    #   · 请求显式给了 persist_key → 听它的；
+    #   · 请求里带了 api_key / clear_key → 用户明确在改 key，落盘；
+    #   · 生效中的 key 来自 ai.json（origins=file）→ 继续保存，别把旧 key 弄丢；
+    #   · 生效中的 key 来自 --ai-key（origins=cli）且本次没改 key → **不落盘**
+    #     （旧代码无条件 persist_key=True，改一次 mode 就把 CLI 临时 key 写进文件）。
+    explicit = body.get('persist_key')
+    if isinstance(explicit, bool):
+        persist_key = explicit
+    else:
+        key_from_file = (new_cfg.origins.get('online_key') == 'file'
+                         and bool(new_cfg.online_key))
+        persist_key = bool(body.get('clear_key')
+                           or online.get('api_key')
+                           or key_from_file)
+
     saved_to = None
     if body.get('persist', True):
         try:
             saved_to = ai_config.save_config(new_cfg, state.ai_config_path,
-                                            persist_key=True)
+                                            persist_key=persist_key)
         except OSError as e:
             return jsonify({'error': '配置保存失败（%s）：%s —— 本次修改未生效'
                                      % (state.ai_config_path, e)}), 500

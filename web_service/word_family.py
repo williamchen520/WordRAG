@@ -374,6 +374,19 @@ def _family_conn():
     return opendb.connect_ro(p, row=True)
 
 
+def _family_conn_rw():
+    """建索引专用：可写连接。
+
+    查询路径必須只读；但 `--build` 要 DROP/CREATE/INSERT，用 `connect_ro`
+    会得到「unable to open database file」（文件还不存在）或
+    「attempt to write a readonly database」（文件已存在）。
+    """
+    p = _FAMILY_DB.path()
+    if not p:
+        raise RuntimeError('词族库未配置或已关闭（--family-db off）')
+    return opendb.connect_rw(p, row=True)
+
+
 # ---------------------------------------------------------------- 建索引
 
 def _add_prefix_links(conn, forms, batch=50000, verbose=True):
@@ -442,7 +455,7 @@ def build_index(batch=50000, verbose=True):
         os.makedirs(d, exist_ok=True)
 
     t0 = time.time()
-    conn = _family_conn()
+    conn = _family_conn_rw()
     try:
         conn.execute('DROP TABLE IF EXISTS family_stems')
         conn.execute('''CREATE TABLE family_stems (
@@ -1006,17 +1019,42 @@ bp = Blueprint('word_family', __name__)
 
 
 def _not_ready():
+    """「不可用」的三种原因分开说 —— 被关掉不许说成没建。
+
+    V11.60 已经给六个小库定了 `db-off` 口径；词族这里一直只回
+    「尚未构建 + 去跑 --build」，于是用户主动 `--family-db off` 也会被
+    劝去花 100 秒重建一个自己关掉的功能。
+    """
+    reason = family_unavailable_reason()
+    if reason == 'db-off':
+        return jsonify({
+            'ok': False,
+            'reason': 'db-off',
+            'error': '词族功能已关闭（--family-db off）',
+        }), 503
     return jsonify({
         'ok': False,
+        'reason': reason or 'db-missing',
         'error': '词族索引尚未构建',
         'hint': '运行：python web_service/word_family.py --build（约 100 秒，只需一次）',
     }), 503
 
 
+def family_unavailable_reason():
+    """词族不可用的原因：db-off / db-missing / db-empty / None（可用）。"""
+    p = family_db_path()
+    if not p:
+        return 'db-off'
+    if not os.path.exists(p):
+        return 'db-missing'
+    return None if is_ready() else 'db-empty'
+
+
 @bp.route('/api/word-family/status')
 def api_family_status():
     ready = is_ready()
-    info = {'ok': True, 'ready': ready, 'db': family_db_path()}
+    info = {'ok': True, 'ready': ready, 'db': family_db_path(),
+            'reason': None if ready else family_unavailable_reason()}
     # 当代词频库不在也**不算错**：排序会自动退化，接口照常工作。
     # 但「退化到哪一档」必须能一眼看出来 —— 否则用户以为看到的是当代词频。
     #

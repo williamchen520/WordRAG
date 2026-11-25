@@ -25,6 +25,7 @@ from console_io import make_console_safe, safe_print
 make_console_safe()
 
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -35,6 +36,8 @@ import prefix_search  # V11.84：前缀分支的唯一出口（区间扫描；`L
 import morph_shape  # DEBT-004：「词素书写形式」判据的唯一实现（原在本类里，显示层也要用）
 import time
 from collections import defaultdict
+
+logger = logging.getLogger(__name__)
 
 try:
     import requests
@@ -2611,6 +2614,14 @@ class AIHelper:
             if info:
                 word_infos.append(info)
 
+        # DB 错误不是「这个词不在库里」：旧版 build_context 遇到 error 条目直接
+        # continue，缺表 / 密文库无 key / 磁盘错误与「词条真的没有」完全不可区分。
+        # 这里把错误收进响应并在日志里留一条，至少售后能看见真实原因。
+        query_errors = {info.get('word'): info.get('error')
+                        for info in word_infos if info and info.get('error')}
+        if query_errors:
+            logger.warning('word query errors: %s', query_errors)
+
         # 3b. V11.49：查 6 个小库 + 词族库（**与主库同批词**，口径一致）。
         #     失败不静默 —— 每个源要么给数据、要么给 `__error__`，渲染层会写进数据边界。
         extras = {}
@@ -2652,6 +2663,7 @@ class AIHelper:
                 'keywords': keywords,
                 'question_type': q_type,
                 'words_queried': [info.get('word') for info in word_infos if info],
+                'query_errors': query_errors,
                 'query_time': round(time.time() - start_time, 2),
                 'model': None,
                 'ai': ai,
@@ -2683,6 +2695,7 @@ class AIHelper:
             'keywords': keywords,
             'question_type': q_type,
             'words_queried': [info.get('word') for info in word_infos if info],
+            'query_errors': query_errors,
             'query_time': round(time.time() - start_time, 2),
             'model': ai['model'],
             'ai': ai,

@@ -41,6 +41,7 @@ import time
 
 #: 桶名 → 含义。**顺序 = 运行时顺序**，不是字母序。
 LAYER_ORDER = (
+    ('invalid', '请求体 / text 形状不合法（400），没有进入任何翻译层'),
     ('template', '模板层命中（`plural of pie` 这类有固定译法）'),
     ('ecdict', '词条直查命中（整条就是 ECDICT 词条）'),
     ('glossary', '术语表命中且整条只有一个标签（无需 MT）'),

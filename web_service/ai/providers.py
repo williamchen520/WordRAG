@@ -146,6 +146,9 @@ def _post(url, payload, timeout, headers=None):
         raise ProviderError('timeout', '请求超时（>%ss）：%s' % (timeout, url))
     except requests.exceptions.RequestException as e:
         raise ProviderError('unreachable', '%s: %s' % (type(e).__name__, e))
+    finally:
+        # 每次调用一个 Session 却不关，连接池/句柄只能等 GC；高频翻译时是纯浪费。
+        sess.close()
 
 
 def _get(url, timeout, headers=None):
@@ -159,6 +162,8 @@ def _get(url, timeout, headers=None):
         raise ProviderError('timeout', '请求超时（>%ss）：%s' % (timeout, url))
     except requests.exceptions.RequestException as e:
         raise ProviderError('unreachable', '%s: %s' % (type(e).__name__, e))
+    finally:
+        sess.close()
 
 
 def _probe_error_dict(provider_name, detail, reason='unreachable'):

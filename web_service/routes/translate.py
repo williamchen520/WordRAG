@@ -178,8 +178,14 @@ def api_translate():
         没命中就如实返回失败（503 + success=false），前端据此显示「翻译失败」，
         绝不把英文原文伪装成译文。
     """
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        translate_ledger.hit('invalid')
+        return jsonify({'error': '请求体必须是 JSON 对象'}), 400
     text = data.get('text', '')
+    if not isinstance(text, str):
+        translate_ledger.hit('invalid')
+        return jsonify({'error': 'text 必须是字符串'}), 400
     source_lang = data.get('source_lang', 'en')
     target_lang = data.get('target_lang', 'zh')
 

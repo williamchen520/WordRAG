@@ -962,6 +962,12 @@ def query_full_network(conn, word, max_depth=3, max_breadth=30, max_nodes=500, r
         top_rows = scored_rows[:max_breadth]
 
         for score, row, sources in top_rows:
+            # 上限必须在**内层**也判：旧版只在 while 入口判一次，于是一次
+            # 就把 max_breadth 个邻居全加进去 —— 实测 `max_nodes=2` 返回
+            # 31 个节点（2 + 30 - 1），参数语义失效。
+            if len(nodes) >= max_nodes:
+                truncated = True
+                break
             target = row['target']
             if target and target not in visited:
                 visited.add(target)

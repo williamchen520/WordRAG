@@ -156,6 +156,21 @@ def _now():
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
+def _int_field(obj, key, default, label):
+    """取一个整数字段；坏值抛 ValueError（由路由翻成 400，不许 500）。
+
+    旧版直接 `int(d.get('planDays', 30) or 30)`：客户端传 `"abc"` 时
+    ValueError 一路冒到 Flask，整次同步 500，客户端拿不到是哪条坏。
+    """
+    value = obj.get(key, default)
+    if value is None or value == '':
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ValueError('%s.%s 必须是整数（收到 %r）' % (label, key, value))
+
+
 def _user_by_token(token):
     rec = _TOKENS.get(token or '')
     if not rec:
@@ -295,9 +310,32 @@ def api_sync():
         return jsonify({'ok': False, 'error': '未登录或登录已过期'}), 401
     uid = user['user_id']
     data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'ok': False, 'error': '请求体必须是 JSON 对象'}), 400
     decks = data.get('decks') or {}
     words = data.get('words') or {}
     settings = data.get('settings') or {}
+    if not isinstance(decks, dict) or not isinstance(words, dict):
+        return jsonify({'ok': False, 'error': 'decks / words 必须是对象'}), 400
+    if not isinstance(settings, dict):
+        return jsonify({'ok': False, 'error': 'settings 必须是对象'}), 400
+
+    # 先验形状与整数，再碰库：坏输入返回 400 + 具体字段，而不是 500 丢整次同步。
+    for did, d in decks.items():
+        if not isinstance(d, dict):
+            return jsonify({'ok': False, 'error': 'decks.%s 必须是对象' % did}), 400
+        try:
+            _int_field(d, 'planDays', 30, 'decks.%s' % did)
+            _int_field(d, 'wordsPerDay', 0, 'decks.%s' % did)
+        except ValueError as e:
+            return jsonify({'ok': False, 'error': str(e)}), 400
+    for wname, w in words.items():
+        if not isinstance(w, dict):
+            return jsonify({'ok': False, 'error': 'words.%s 必须是对象' % wname}), 400
+        try:
+            _int_field(w, 'reviewCount', 0, 'words.%s' % wname)
+        except ValueError as e:
+            return jsonify({'ok': False, 'error': str(e)}), 400
     now = _now()
 
     with _conn() as conn:
@@ -313,7 +351,8 @@ def api_sync():
                     updated_at=excluded.updated_at
             ''', (
                 str(did), uid, d.get('name', ''), d.get('source', ''),
-                int(d.get('planDays', 30) or 30), int(d.get('wordsPerDay', 0) or 0),
+                _int_field(d, 'planDays', 30, 'decks.%s' % did),
+                _int_field(d, 'wordsPerDay', 0, 'decks.%s' % did),
                 d.get('createdAt', ''), d.get('targetDate', ''),
                 json.dumps(d, ensure_ascii=False), now
             ))
@@ -332,7 +371,8 @@ def api_sync():
             ''', (
                 uid, str(wname), w.get('phonetic', ''), w.get('meaning', ''),
                 w.get('deckId', '') or '', w.get('addedDate', ''),
-                int(w.get('reviewCount', 0) or 0), w.get('nextReviewDate', ''),
+                _int_field(w, 'reviewCount', 0, 'words.%s' % wname),
+                w.get('nextReviewDate', ''),
                 w.get('lastReviewDate') or '', 1 if w.get('mastered') else 0,
                 json.dumps(w, ensure_ascii=False), now
             ))

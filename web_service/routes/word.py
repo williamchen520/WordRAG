@@ -74,10 +74,12 @@ def api_word_full(word):
     start = time.time()
 
     conn = get_db()
-    metadata = query_word_metadata(conn, word)
-    relations_by_source = query_relations_by_source(conn, word)
-    relations_flat = query_relations_flat(conn, word)
-    conn.close()
+    try:
+        metadata = query_word_metadata(conn, word)
+        relations_by_source = query_relations_by_source(conn, word)
+        relations_flat = query_relations_flat(conn, word)
+    finally:
+        conn.close()
 
     return jsonify({
         'word': word,
@@ -93,8 +95,10 @@ def api_word_metadata(word):
     """查询单词元数据"""
     word = word.lower().strip()
     conn = get_db()
-    metadata = query_word_metadata(conn, word)
-    conn.close()
+    try:
+        metadata = query_word_metadata(conn, word)
+    finally:
+        conn.close()
     return jsonify(metadata)
 
 
@@ -103,8 +107,10 @@ def api_word_relations(word):
     """查询单词关系（按数据源分组，用各自分类槽展示）"""
     word = word.lower().strip()
     conn = get_db()
-    relations = query_relations_by_source(conn, word)
-    conn.close()
+    try:
+        relations = query_relations_by_source(conn, word)
+    finally:
+        conn.close()
     return jsonify(relations)
 
 
