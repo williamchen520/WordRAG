@@ -35,7 +35,8 @@ GUARD = os.path.join(ROOT, 'tests', 'check_etymology_split.py')
 SPLIT = os.path.join(ROOT, 'web_service', 'etymology_split.py')
 # P2：注入点（`query_word_metadata`）已迁至 query_layer 的 query_graph.py
 API = os.path.join(ROOT, 'web_service', 'query_graph.py')
-APP_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
+# V11.121 后：词源翻译从 app.js 拆到 translation-module.js，变异 E 靶点跟着搬。
+TRANSLATION_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'translation-module.js')
 MOD_JS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'etymology-tree-module.js')
 
 _BACKUP = {}
@@ -117,7 +118,7 @@ def mut_d():
 
 def mut_e():
     """翻译改回送整段原文：整棵树又进模型（V11.95 biology 复读事故的原样回归）。"""
-    replace_text(APP_JS, 'WordAPI.translate(etySource)',
+    replace_text(TRANSLATION_JS, 'WordAPI.translate(etySource)',
                  'WordAPI.translate(etymologyText.value)   // 变异 E：又送整棵树')
 
 

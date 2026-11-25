@@ -47,21 +47,25 @@ MAIN_DB = os.path.join(ROOT, 'data', 'unified_db', 'vocabulary.db')
 FRONT = os.path.join(ROOT, 'frontend', 'vue_latest')
 MODULE_JS = os.path.join(FRONT, 'js', 'etymology-tree-module.js')
 APP_JS = os.path.join(FRONT, 'js', 'app.js')
+# V11.121 后：单词详情双语翻译（含词源翻译）从 app.js 拆到 translation-module.js
+TRANSLATION_JS = os.path.join(FRONT, 'js', 'translation-module.js')
 INDEX_HTML = os.path.join(FRONT, 'index.html')
 BACKEND = os.path.join(ROOT, 'web_service', 'web_api.py')
 # P2：注入点（`query_word_metadata`）已迁至 query_layer
 QUERY_GRAPH = os.path.join(ROOT, 'web_service', 'query_graph.py')
 
-# 构建时全量实测（2026-10-22，主库；来源 tests/measure_etymology_tree.py）。
+# 构建时全量实测（主库；来源 tests/measure_etymology_tree.py）。
 # **改这些数就是要改这条守卫** —— 它们不是阈值，是「数据源本身有多少」的实测值。
-N_ROWS = 2380743          # words 总行数
-N_HAS_TEXT = 1009584      # etymology_text 非空
-N_MARKED = 98699          # 首行 = Etymology tree（行）
-N_WORDS = 46396           # 同上，去重后词形
-N_SPLIT_OK = 98507        # 切出两半
-N_SPLIT_FAIL = 192        # 切不出（前端退回原样）
-N_MARK_IN_TREE = 75574    # 树块带 ▲ / der. / bor. 等标记
-TREE_LINE_MAX = 151       # 最长的一棵树有多少行
+# 2026-11-25 D 盘重建重基线：跳过 nltk/morphelex/Brown、OEWN 2025 取代旧 wordnet，
+# 故 8 个数全部与 2026-10-22 原始库不同（words 2,380,743 → 2,300,362 等）。
+N_ROWS = 2300362          # words 总行数
+N_HAS_TEXT = 1013418      # etymology_text 非空
+N_MARKED = 107238         # 首行 = Etymology tree（行）
+N_WORDS = 50272           # 同上，去重后词形
+N_SPLIT_OK = 107009       # 切出两半
+N_SPLIT_FAIL = 229        # 切不出（前端退回原样）
+N_MARK_IN_TREE = 82539    # 树块带 ▲ / der. / bor. 等标记
+TREE_LINE_MAX = 170       # 最长的一棵树有多少行
 
 PASS = [0]
 FAIL = []
@@ -380,12 +384,16 @@ def s7():
        '没有 etymologyDisplayText 计算属性')
 
     app = read(APP_JS)
-    ok('etySource' in app, 'app.js 没用 etySource（翻译仍在送整段 etymologyText）')
-    ok(re.search(r'WordAPI\.translate\(etySource\)', app),
+    tjs = read(TRANSLATION_JS)
+    # V11.121 后：词源翻译从 app.js 拆到 translation-module.js，判据跟着搬。
+    ok('etySource' in tjs, 'translation-module.js 没用 etySource（翻译仍在送整段 etymologyText）')
+    ok(re.search(r'WordAPI\.translate\(etySource\)', tjs),
        'WordAPI.translate 的入参不是 etySource —— 整棵树还是会进模型（V11.95 复读事故）')
-    ok('WordAPI.translate(etymologyText.value)' not in app,
-       'app.js 里还有 WordAPI.translate(etymologyText.value)')
-    print('  模块暴露 source=prose||raw；app.js 用 etySource 调 translate')
+    ok('WordAPI.translate(etymologyText.value)' not in tjs,
+       'translation-module.js 里还有 WordAPI.translate(etymologyText.value)')
+    ok('etySource' not in app,
+       'app.js 里又出现了一份 etySource（应只查 translation-module.js）')
+    print('  模块暴露 source=prose||raw；translation-module.js 用 etySource 调 translate')
 
 
 # ================================================================== §8

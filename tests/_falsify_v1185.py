@@ -43,6 +43,7 @@ APPJS = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
 _BACKUP = {}
 HITS = []
 MISSES = []
+SKIPS = []
 
 
 def read_bytes(p):
@@ -55,11 +56,18 @@ def replace_text(p, old, new, count=1, encoding='utf-8'):
         _BACKUP[p] = read_bytes(p)
     with io.open(p, encoding=encoding, newline='') as fh:
         s = fh.read()
-    n = s.count(old)
+    # 与共享驱动器 _falsify_v1126.run_checks 一致：锚点按 LF 写，盘上可能是 CRLF
+    # （core.autocrlf=true）。先归一成 LF 再比，改完按原换行符写回。
+    crlf = '\r\n' in s
+    norm = s.replace('\r\n', '\n')
+    n = norm.count(old)
     assert n == count, '%s：锚点命中 %d 次（期望 %d）：%r' % (
         os.path.basename(p), n, count, old[:60])
+    patched = norm.replace(old, new)
+    if crlf:
+        patched = patched.replace('\n', '\r\n')
     with io.open(p, 'w', encoding=encoding, newline='') as fh:
-        fh.write(s.replace(old, new))
+        fh.write(patched)
 
 
 def restore_all():
@@ -144,8 +152,8 @@ def mut_g():
 
 def mut_h():
     """未签名的包不再带 -unsigned —— 试出来的包会被当成分发件。"""
-    replace_text(MAKE, "    suffix = '-unsigned' if args.no_sign else ''",
-                 "    suffix = ''")
+    replace_text(MAKE, "    tags = ('-withdata' if args.with_data else '') + ('-unsigned' if args.no_sign else '')",
+                 "    tags = ('-withdata' if args.with_data else '') + ''")
 
 
 def mut_i():
@@ -168,7 +176,7 @@ def mut_j():
 
 def mut_k():
     """版本号涨了但没重打包 —— 用户装完发现还是上一版。"""
-    replace_text(APPJS, "var APP_VERSION = 'V11.85';", "var APP_VERSION = 'V11.86';")
+    replace_text(APPJS, "var APP_VERSION = 'V11.121';", "var APP_VERSION = 'V11.122';")
 
 
 MUTATIONS = [
@@ -208,6 +216,13 @@ def main():
             rc, out = run_guard()
             red = [l.strip() for l in out.splitlines() if l.strip().startswith('FAIL')]
             hit = [e for e in expects if any(e in l for l in red)]
+            # K 依赖「已打好的包」：没打包产物时守卫 §5 整节 SKIP（正确行为），
+            # 此时 K 无包可比，判 SKIP 而非 MISS（与 check_warmup 缺 requests 同口径）。
+            if name == 'K' and rc == 0 and not hit and any('§5.*' in l for l in out.splitlines()):
+                SKIPS.append(name)
+                print('%s\n    [SKIP] 无打包产物，§5 跳过（%s 需已打好的 .msix 才能比）'
+                      % (line, desc))
+                continue
             if rc != 0 and hit:
                 HITS.append(name)
                 print('%s\n    rc=%d  命中 %s' % (line, rc, hit))
@@ -228,7 +243,8 @@ def main():
     tail2 = [l for l in out2.splitlines() if l.startswith('PASS ')]
     print('\n还原后：rc=%d  %s' % (rc2, tail2[-1:]))
     print('=' * 74)
-    print('变异 %d 个：命中 %d，未命中 %d' % (len(MUTATIONS), len(HITS), len(MISSES)))
+    print('变异 %d 个：命中 %d，未命中 %d，跳过 %d'
+          % (len(MUTATIONS), len(HITS), len(MISSES), len(SKIPS)))
     print('=' * 74)
     return 0 if (rc2 == 0 and not MISSES) else 1
 

@@ -32,7 +32,8 @@ except Exception:                                   # noqa: BLE001
 
 GUARD = os.path.join(ROOT, 'tests', 'check_prefix_search.py')
 PS = os.path.join(ROOT, 'web_service', 'prefix_search.py')
-WEBAPI = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P3b：`/api/prefix` 的 handler 已从 web_api.py 拆进 routes/word.py，变异 C 靶点跟着搬。
+ROUTES_WORD = os.path.join(ROOT, 'web_service', 'routes', 'word.py')
 AIHELPER = os.path.join(ROOT, 'web_service', 'ai_helper.py')
 
 _BACKUP = {}
@@ -50,11 +51,18 @@ def replace_text(p, old, new, count=1):
         _BACKUP[p] = read_bytes(p)
     with io.open(p, encoding='utf-8', newline='') as fh:
         s = fh.read()
-    n = s.count(old)
+    # 与共享驱动器 _falsify_v1126.run_checks 一致：锚点按 LF 写，盘上可能是 CRLF
+    # （core.autocrlf=true）。先归一成 LF 再比，改完按原换行符写回。
+    crlf = '\r\n' in s
+    norm = s.replace('\r\n', '\n')
+    n = norm.count(old)
     assert n == count, '%s：锚点命中 %d 次（期望 %d）：%r' % (
         os.path.basename(p), n, count, old[:60])
+    patched = norm.replace(old, new, 1)
+    if crlf:
+        patched = patched.replace('\n', '\r\n')
     with io.open(p, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(s.replace(old, new))
+        fh.write(patched)
 
 
 def restore_all():
@@ -96,8 +104,8 @@ def mut_b():
 
 
 def mut_c():
-    """web_api 回到 `LIKE 'p%'`（整表 SCAN，且通配符当通配符）。"""
-    replace_text(WEBAPI,
+    """routes/word.py 回到 `LIKE 'p%'`（整表 SCAN，且通配符当通配符）。"""
+    replace_text(ROUTES_WORD,
                  "        words = prefix_search.query_prefix(conn, prefix, limit)",
                  "        cur = conn.cursor()\n"
                  "        cur.execute('SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?',"

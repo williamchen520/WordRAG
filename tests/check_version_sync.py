@@ -352,7 +352,9 @@ else:
 sect('§6 规模数字：不许手抄第二份，直接跟 measure_code_size.py 对账')
 
 num_agents = re.search(r'约 [\d.]+ 万行（([\d,]+)）', agents_src)
-num_arch = re.search(r'tools 656 = \*\*([\d,]+)\*\*', arch_src)
+# tools 行数会随工具增减变化（V11.121 后 tools 656 → 2,790），不许把它钉死，
+# 只钉「tools N = **总数**」这个形状。
+num_arch = re.search(r'tools [\d,]+ = \*\*([\d,]+)\*\*', arch_src)
 ok(bool(num_agents) and bool(num_arch),
    '§6.1 两处都找得到规模数字（AGENTS %s / 架构 %s）'
    % (num_agents.group(1) if num_agents else '无', num_arch.group(1) if num_arch else '无'))

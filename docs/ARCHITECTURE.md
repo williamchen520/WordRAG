@@ -13,10 +13,10 @@
 
 ## 1. 基本盘
 
-- **规模**：约 **11.65 万行**（frontend 22,303 = js 12,427 + css 6,514 + html 3,362 /
-  data_processing 12,114 / web_service 17,079 / tests 62,385 / morpheme_processing 1,954 /
-  tools 656 = **116,491**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-10-23 V11.121 实测：**116,491** —— +12：css **+4**（`consent-more` 的衬底与 padding）/ tests **+8**（§11.18–§11.19 与两条假绿变异）；`check_consent_gate.js` 的增行同样**不计入**（`tests/` 只统计 `.py`，与历次同口径））
+- **规模**：约 **12.4 万行**（frontend 22,284 = js 12,403 + css 6,514 + html 3,367 /
+  data_processing 12,804 / web_service 17,826 / tests 66,330 / morpheme_processing 1,959 /
+  tools 2,790 = **123,993**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-11-25 V11.121 实测：**123,993** —— `feature/morphology-databases` 分支重构后复测：P1~P4 web_api 拆分 + 前端 relation/translation 模块拆分 + 架构图/同步门禁 + falsify 锚点修复，版本号未动、规模增长 +7,502；`check_consent_gate.js` 的增行同样**不计入**（`tests/` 只统计 `.py`，与历次同口径））
   （2026-10-23 V11.118 实测：**116,002** —— +684：`relation_label.py` **+115**（新模块）/ `web_api.py` **+44**（两条查询路径各一处清洗 + 去重）/ tests **+525**（`measure_relation_labels.py` 231 + `check_relation_label.py` 186 + `_falsify_relation_label.py` 108））；V11.117 当时（**115,318** —— +19：`graph-module.js` **+12**（`radialFittedWord` + 「只在中心词变化时 fit」）/ `check_radial_graph.js` **+7**（§A7 九项 / §B 三项 / 假 cy 的 zoom·pan·fit 计数；`_falsify_radial.py` 的 C12 也在行数内））
   （2026-10-23 V11.116 实测：**115,299** —— **−567**：`radial-state.js` **−439**（两级状态机整份删除）/ `radial-layout.js` **−166**（两级布局砍掉）/ `radial-categories.js` **+124**（抽出真正在用的部分）/ tests **−86**（`check_radial_state.js` / `check_radial_layout.js` / `_falsify_radial_layout.py` 删除，`check_radial_categories.js` 新增））
   （2026-10-23 V11.115 实测：**115,866** —— +53：tests **+28**（`check_radial_tree.js` 20 → 24 项，新增 §10 真实宽度形态 + 假绿 3 个 D 组变异）/ `radial-layout.js` **+25**（按各自宽度累加容量 / 扇区权重改弧长需求 / 环距收紧））

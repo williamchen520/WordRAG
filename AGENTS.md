@@ -9,8 +9,8 @@
 
 词源智能 RAG：基于词源学的英语词汇学习系统。数据高度结构化（词素、派生关系、例句），
 AI 只组织语言、不产生事实。前端 Vue 3（**CDN 方式，无构建步骤**），后端 Flask + SQLite。
-**约 11.65 万行（116,491），模块化单体**（不要因为规模考虑微服务）。
-（2026-10-23 V11.121 实测：**116,491** —— +12：css **+4**（`consent-more` 衬底 + padding）/ tests **+8**（§11.18–§11.19 + 两条假绿变异）；`check_consent_gate.js` 的增行**不计入**（`tests/` 只统计 `.py`））
+**约 12.4 万行（123,993），模块化单体**（不要因为规模考虑微服务）。
+（2026-11-25 V11.121 实测：**123,993** —— `feature/morphology-databases` 分支重构后复测：P1~P4 web_api 拆分 + 前端 relation/translation 模块拆分 + 架构图/同步门禁 + 一批 falsify 锚点修复，版本号未动、规模增长 +7,502；`check_consent_gate.js` 的增行**不计入**（`tests/` 只统计 `.py`））
 （V11.120 当时：**116,479** —— +154：css **+48**（`#app[v-cloak]` + 启动画面）/ html **+17**（`v-cloak` + `.boot-splash`）/ tests **+89**（`_falsify_consent_fouc.py`））
 （V11.119 当时：**116,325** —— +323：tests **+320**（`check_icon.py` 211 + `_falsify_icon.py` 109）/ html **+3**；`build/windows/make_icon.py` **318 行不计入**（构建工具，与 `build_app.py` 同口径））
 🧊 **冻结（2026-10-24）：自 V11.121 起本仓库不再改代码** —— 后续安卓版**另立工程**，不动这份桌面主项目代码；

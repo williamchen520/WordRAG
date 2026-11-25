@@ -32,7 +32,8 @@ except Exception:                                   # noqa: BLE001
 
 GUARD = os.path.join(ROOT, 'tests', 'check_tm_runaway.py')
 TM = os.path.join(ROOT, 'web_service', 'tm_store.py')
-API = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P3b：`/api/translate` handler 已从 web_api.py 拆进 routes/translate.py，变异 D 靶点跟着搬。
+API = os.path.join(ROOT, 'web_service', 'routes', 'translate.py')
 
 _BACKUP = {}
 HITS = []
@@ -49,11 +50,18 @@ def replace_text(p, old, new, count=1):
         _BACKUP[p] = read_bytes(p)
     with io.open(p, encoding='utf-8', newline='') as fh:
         s = fh.read()
-    n = s.count(old)
+    # 与共享驱动器 _falsify_v1126.run_checks 一致：锚点按 LF 写，盘上可能是 CRLF
+    # （core.autocrlf=true）。先归一成 LF 再比，改完按原换行符写回。
+    crlf = '\r\n' in s
+    norm = s.replace('\r\n', '\n')
+    n = norm.count(old)
     assert n == count, '%s：锚点命中 %d 次（期望 %d）：%r' % (
         os.path.basename(p), n, count, old[:70])
+    patched = norm.replace(old, new, 1)
+    if crlf:
+        patched = patched.replace('\n', '\r\n')
     with io.open(p, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(s.replace(old, new))
+        fh.write(patched)
 
 
 def restore_all():

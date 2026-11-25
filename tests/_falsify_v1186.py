@@ -35,7 +35,8 @@ except Exception:                                   # noqa: BLE001
 GUARD = os.path.join(ROOT, 'tests', 'check_datacheck.py')
 DK = os.path.join(ROOT, 'web_service', 'datacheck.py')
 LAUNCHER = os.path.join(ROOT, 'web_service', 'launcher.py')
-WEBAPI = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P3b：`/api/data-status` handler 已从 web_api.py 拆进 routes/app.py，变异 I/M 靶点跟着搬。
+WEBAPI = os.path.join(ROOT, 'web_service', 'routes', 'app.py')
 SHIM = os.path.join(ROOT, 'web_service', '_stream_shim.py')
 
 _BACKUP = {}
