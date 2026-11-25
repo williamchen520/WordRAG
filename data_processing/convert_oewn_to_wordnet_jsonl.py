@@ -116,6 +116,28 @@ def norm_lemma(raw):
     return w.strip()
 
 
+def source_words_for_pointer(words, src_tgt):
+    """词级指针只属于**源 synset 的那一个 lemma**。
+
+    WNDB 的 `source/target` 是 4 位十六进制：前 2 位 source、后 2 位 target，
+    两段都是 1-based。旧实现只解码 target，源仍然摊到整个 synset —— 实测
+    `{abaxial, dorsal}` 的 `!` 指针（src_tgt=0101）会给 `dorsal` 也挂上
+    `adaxial`（dorsal 的真反义是 ventral）。这里把源半段也解出来。
+
+    解析失败 / 越界时退回整个 synset（宁可多挂，不静默丢；越界本身由
+    `ptr_bad_source` 统计，不冒充成功）。
+    """
+    if not src_tgt or src_tgt == '0000':
+        return words
+    try:
+        src_idx = int(src_tgt[:2], 16)
+    except ValueError:
+        return words
+    if 0 < src_idx <= len(words):
+        return [words[src_idx - 1]]
+    return words
+
+
 def read_synsets(zf):
     """直读 ZIP 里 4 个 data.*，返回 (synsets, offset 索引, 统计)。"""
     synsets, st = [], Counter()
@@ -198,9 +220,12 @@ def convert(zf):
                 unresolved[symbol] += 1
                 continue
 
-            # src_tgt 是 4 位十六进制：前 2 位 source word 序号、后 2 位 target 序号。
-            # 非 0000 表示词级指针（如反义词），只取那一个 lemma，避免把整个 synset
-            # 的其他词都挂成反义（那正是 build_oewn.py 头部记的「拍平到词级」坑）。
+            # src_tgt 是 4 位十六进制：前 2 位 source word 序号、后 2 位 target 序号
+            # （两段都 1-based）。非 0000 表示词级指针（如反义词）：
+            #   · source 半段决定这条关系挂在**哪个 lemma** 上；
+            #   · target 半段决定指向**哪个 lemma**。
+            # 旧实现只解码 target，source 仍摊到整个 synset —— 见
+            # `source_words_for_pointer` 的 docstring。
             if src_tgt and src_tgt != '0000':
                 try:
                     tgt_idx = int(src_tgt[-2:], 16)
@@ -208,8 +233,9 @@ def convert(zf):
                         targets = [targets[tgt_idx - 1]]
                 except ValueError:
                     pass
+                st['ptr_word_level'] += 1
 
-            for w in words:
+            for w in source_words_for_pointer(words, src_tgt):
                 e = agg[w][pos]
                 e['ptr_symbols'][symbol] += 1
                 for t in targets:

@@ -37,6 +37,7 @@ from wordnet_fields import (  # noqa: E402
     FIELD_TO_RELATION_TYPE as WORDNET_FIELD_MAPPING,
     classify as wordnet_classify,
 )
+from morph_text import clean_template_arg, is_placeholder_form  # noqa: E402
 
 
 # ============================================================================
@@ -311,13 +312,19 @@ class UnifiedIndexBuilder:
         """
         word = word.lower().strip()
         target = target.lower().strip()
-        
+
+        # 最后一道闸：任何路径（kaikki forms / etymology_db / 模板）都不许把
+        # 占位符或未清洗的模板标记写成关系目标。
+        if is_placeholder_form(target) or '<id:' in target:
+            return
+
         if not word or not target or word == target:
             return
         
         key = (word, target, relation_type)
+        is_new_relation = key not in self.relations
         
-        if key not in self.relations:
+        if is_new_relation:
             self.relations[key] = {
                 'word': word,
                 'target': target,
@@ -354,8 +361,12 @@ class UnifiedIndexBuilder:
             if merged_cat:
                 cat_key = f"{merged_cat.get('category', '')}/{merged_cat.get('sub_category', '')}/{merged_cat.get('detail_category', '')}"
                 self.category_stats[source][cat_key] += 1
-        
-        self.stats[relation_type] += 1
+
+            # 只在**真的新增了一条关系**时计数。旧版按「新增一个 source」计数，
+            # 多源重复命中时关系只保留一次、统计却每次加 → 多报 11.2%；改成
+            # 按 key 首次出现计数，index_meta 才与 relations 行数守恒。
+            if is_new_relation:
+                self.stats[relation_type] += 1
     
     def extract_from_kaikki(self, filepath):
         """从 kaikki.org 提取关系（带分类）"""
@@ -375,6 +386,9 @@ class UnifiedIndexBuilder:
                     for form in forms:
                         if isinstance(form, dict):
                             form_word = form.get('form', '').lower().strip()
+                            if is_placeholder_form(form_word):
+                                # 部分屈折表把「无此形态」写成 `-`；它不是词形
+                                continue
                             if form_word and form_word != word:
                                 categories = KaikkiClassifier.classify_infection(form)
                                 self._add_relation(
@@ -411,15 +425,19 @@ class UnifiedIndexBuilder:
                             args = t.get('args', {})
                             template_name = t.get('name', '')
                             for arg_key, arg_val in args.items():
-                                if isinstance(arg_val, str) and arg_val and len(arg_val) < 50:
-                                    if arg_val.startswith('*') or '-' in arg_val or arg_val.endswith('-'):
-                                        categories = KaikkiClassifier.classify_morphophonology(arg_val, template_name)
-                                        self._add_relation(
-                                            word, arg_val.lower().strip(), 'morphophonology', 'kaikki',
-                                            {'line_num': line_num, 'template': template_name},
-                                            categories,
-                                            extra={'template': template_name}
-                                        )
+                                form = clean_template_arg(arg_val)
+                                if (form and len(form) < 50
+                                        and (form.startswith('*') or '-' in form
+                                             or form.endswith('-'))):
+                                    form = form.lower()
+                                    categories = KaikkiClassifier.classify_morphophonology(
+                                        form, template_name)
+                                    self._add_relation(
+                                        word, form, 'morphophonology', 'kaikki',
+                                        {'line_num': line_num, 'template': template_name},
+                                        categories,
+                                        extra={'template': template_name}
+                                    )
                     
                     # 4. 语义关系
                     # kaikki 的字段名和 wordnet 不完全一样（`related` 对 `related_words`、
@@ -551,7 +569,13 @@ class UnifiedIndexBuilder:
                             source_language = ''
                         else:
                             continue
-                        
+
+                        # etymology_db 是**旧产物**时也可能带未闭合的 <id:…；
+                        # 在消费端再洗一次，别让它在重建主库时复活。
+                        morpheme_form = clean_template_arg(morpheme_form)
+                        if is_placeholder_form(morpheme_form):
+                            continue
+
                         if morpheme_form and morpheme_form != word:
                             categories = EtymologyDBClassifier.classify_morpheme(morpheme_type, source_language)
                             self._add_relation(

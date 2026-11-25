@@ -244,8 +244,13 @@ def corpora_factory(oanc_zip=None, written_only=False, brown_zip=None,
     return out
 
 
-def build_rows(data, min_count=MIN_COUNT):
-    """把共现对变成入库行；词性不在允许范围内的直接丢（并报数）。"""
+def build_rows(data, min_count=MIN_COUNT, window=WINDOW):
+    """把共现对变成入库行；词性不在允许范围内的直接丢（并报数）。
+
+    `window` 必须与 collect_corpora 用的窗口一致 —— PMI 的分母是
+    `n_tok * 2 * window`，用常量 WINDOW 会让 `--window 6` 的库出现
+    「count 按 ±6 算、pmi 按 ±4 算」，而 meta.window 又写 6。
+    """
     freq, pos_of, targets = data['freq'], data['pos_of'], data['targets']
     colloc_list = data['colloc_list']
     n_tok = data['n_tok']
@@ -267,7 +272,7 @@ def build_rows(data, min_count=MIN_COUNT):
             if pb not in COLLOC_POS:
                 dropped['pos:' + pb] += 1
                 continue
-            rows.append((a, side, b, c, bc.pmi(c, freq[a], freq[b], n_tok, WINDOW), pb,
+            rows.append((a, side, b, c, bc.pmi(c, freq[a], freq[b], n_tok, window), pb,
                          freq[b]))
     rows.sort(key=lambda r: (r[0], r[1], -r[3], r[2]))
     return rows, dropped
@@ -392,7 +397,7 @@ def main():
     factory = corpora_factory(a.oanc, a.oanc_written_only, a.zip,
                               no_brown=a.no_brown)
     data = collect_corpora(factory, a.window)
-    rows, dropped = build_rows(data, a.min_count)
+    rows, dropped = build_rows(data, a.min_count, a.window)
 
     words = {r[0] for r in rows}
     sides = Counter(r[1] for r in rows)

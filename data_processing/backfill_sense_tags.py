@@ -71,7 +71,9 @@ from register_taxonomy import (  # noqa: E402
 )
 
 DEFAULT_DB = os.path.join(_ROOT, 'data', 'unified_db', 'vocabulary.db')
-DEFAULT_SRC = os.path.join(_ROOT, 'data', 'sources', 'wiktionary',
+# 真实落点是 data/sources/kaikki.org-dictionary-English.jsonl（见
+# build_etymology_db_from_kaikki.py 文件头）；旧默认多一层 wiktionary/，必失败。
+DEFAULT_SRC = os.path.join(_ROOT, 'data', 'sources',
                            'kaikki.org-dictionary-English.jsonl')
 
 SCHEMA_SQL = '''

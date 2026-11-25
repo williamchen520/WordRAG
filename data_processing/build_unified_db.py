@@ -39,7 +39,13 @@ class UnifiedDBBuilder:
     """统一数据库构建器"""
     
     def __init__(self, db_path):
-        self.db_path = db_path
+        # 先写 `<out>.tmp`，全部成功后再 os.replace —— 否则重复 --apply 会在
+        # 旧库上继续 INSERT（CREATE TABLE IF NOT EXISTS + 无 DELETE），words/
+        # relations 直接翻倍；中途失败还会留下一个永久半成品库。
+        self.final_path = db_path
+        self.db_path = db_path + '.tmp'
+        if os.path.exists(self.db_path):
+            os.remove(self.db_path)
         self.conn = None
         self.stats = defaultdict(int)
     
@@ -677,7 +683,7 @@ class UnifiedDBBuilder:
         print("=" * 70)
         print("🔧 统一数据库构建器")
         print("=" * 70)
-        print(f"  数据库: {self.db_path}")
+        print(f"  数据库: {self.final_path}（先写 .tmp，成功后替换）")
         print(f"  索引目录: {index_dir}")
         print("=" * 70)
         
@@ -719,14 +725,16 @@ class UnifiedDBBuilder:
         print("\n" + "=" * 70)
         print("📊 数据库构建完成")
         print("=" * 70)
-        print(f"  数据库文件: {self.db_path}")
+        print(f"  数据库文件: {self.final_path}")
         print(f"  单词数: {word_count:,}")
         print(f"  关系数: {relation_count:,}")
         print(f"  分类数: {category_count:,}")
         print(f"  总耗时: {elapsed:.1f}秒")
         print("=" * 70)
-        
+
         self.conn.close()
+        if os.path.abspath(self.db_path) != os.path.abspath(self.final_path):
+            os.replace(self.db_path, self.final_path)
 
 
 def main():

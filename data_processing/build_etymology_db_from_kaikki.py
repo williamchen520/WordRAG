@@ -30,6 +30,10 @@ import sys
 import time
 from collections import defaultdict
 
+# 模板参数清洗的唯一口径（与 build_unified_index_v2 共用，别在这里抄第二份）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from morph_text import clean_template_arg  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_KAIKKI = os.path.join(ROOT, 'data', 'sources',
                               'kaikki.org-dictionary-English.jsonl')
@@ -40,9 +44,12 @@ try:
 except Exception:
     pass
 
-# 维基标题 → 语言 的解析
+# 维基标题 → 语言 的解析。
+# ⚠️ 真实标题是 `dictio#Latin` / `dixionare#Middle_English`（**没有**冒号），
+#    旧正则 `#([^:]+):` 要求冒号，实测前 30 万行丢 63.6% 的语言。
+#    这里把冒号改成「可选」：有 `#Latin:gloss` 也吃，只有 `#Latin` 也吃。
 RECONSTRUCTION_RE = re.compile(r'^Reconstruction:([^/]+)/')
-LINK_TITLE_RE = re.compile(r'^[^#]+#([^:]+):')
+LINK_TITLE_RE = re.compile(r'^[^#]+#([^:]+)(?::|$)')
 
 LANGUAGE_NORMALIZE = {
     'proto-indo-european': 'Proto-Indo-European',
@@ -105,10 +112,10 @@ def extract_morphemes_from_templates(templates):
             continue
         args = t.get('args', {})
         for arg_val in args.values():
-            if (isinstance(arg_val, str) and arg_val
-                    and len(arg_val) < 50
-                    and (arg_val.startswith('*') or '-' in arg_val)):
-                form = arg_val.lower().strip()
+            form = clean_template_arg(arg_val)
+            if (form and len(form) < 50
+                    and (form.startswith('*') or '-' in form)):
+                form = form.lower()
                 if form and form not in seen:
                     seen.add(form)
                     morphemes.append({
