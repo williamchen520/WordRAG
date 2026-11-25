@@ -289,10 +289,14 @@ def sec1_wiring():
           "只关 colloc 却把 ecdict 也一起关了")
     check(all(v is None for v in only.values()), 'guard internal: only dict broken')
 
-    # 源码层面：web_api 必须把 extra_db 传进去
-    api = io.open(API_SRC, encoding='utf-8').read()
+    # 源码层面：入口必须把 extra_db 传进去
+    # P4：`AIHelper(...)` 的构造在 `main()` 里，已搬进 server_main.py ——
+    # 两处都读，因为「传没传」这件事不该取决于它住在哪个文件。
+    api = (io.open(API_SRC, encoding='utf-8').read()
+           + io.open(os.path.join(os.path.dirname(API_SRC), 'server_main.py'),
+                     encoding='utf-8').read())
     check('extra_db=EXTRA_DB_FOR_AI' in api,
-          'web_api.py 没有把 extra_db 传给 AIHelper —— AI 会退回「只连主库」')
+          '入口没有把 extra_db 传给 AIHelper —— AI 会退回「只连主库」')
 
 
 def sec2_accounting():

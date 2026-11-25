@@ -3,23 +3,15 @@
   "source": "web_service/web_api.py",
   "count": 62,
   "skipped_ambiguous": {},
-  "qualified": [
-    {
-      "name": "main",
-      "also_in": [
-        "web_service/launcher.py",
-        "web_service/word_family.py"
-      ]
-    }
-  ],
+  "qualified": [],
   "functions": [
     {
       "name": "_record_http_500",
       "sha256": "940ecb346da9a6b09792ad216ddb15ebb939b3655aaf92016ffbcaa2fbe5cbdc",
       "body_sha256": "1c5d0050d40571243c1708a8efeab472764879808419e16e92d50c60d210e6eb",
       "lines": [
-        210,
-        220
+        164,
+        174
       ]
     },
     {
@@ -27,8 +19,8 @@
       "sha256": "3c1b800d12d050036c182af196209e550076deab5c291080c3229c1cd40ccd9e",
       "body_sha256": "3c1b800d12d050036c182af196209e550076deab5c291080c3229c1cd40ccd9e",
       "lines": [
-        274,
-        316
+        241,
+        283
       ]
     },
     {
@@ -36,8 +28,8 @@
       "sha256": "98e1875154de8cd438dace2679c78d2461bf88755edf8a4ebb120240bdea3852",
       "body_sha256": "248455e96a3f737219bd6a5122baab11177dee100e445c40347e52f025360f12",
       "lines": [
-        332,
-        334
+        299,
+        301
       ]
     },
     {
@@ -45,8 +37,8 @@
       "sha256": "504f4955453b49921bd08a33d8c628e6b6f249cd7c31c04e78ad1740cfcf0ce7",
       "body_sha256": "a0de939f7b4e1008dda53cfb0057b6c59457917bae6a38a76318afc8448a4732",
       "lines": [
-        338,
-        399
+        305,
+        366
       ]
     },
     {
@@ -54,8 +46,8 @@
       "sha256": "ed63cfed9eb6f899464a6f394ed8451aff90b17624859df4b920b212aeb56697",
       "body_sha256": "1afa854f9ef0aeffc21a6e89e0b0b9fb9d1d77d201a145dfc9c2eba66581ebd0",
       "lines": [
-        408,
-        410
+        374,
+        376
       ]
     },
     {
@@ -65,6 +57,24 @@
       "lines": [
         404,
         411
+      ]
+    },
+    {
+      "name": "api_translate_stats",
+      "sha256": "f0be07cef46a389586206952d7074765611a729624839cffd3f8dfd2672d3ba8",
+      "body_sha256": "9bc91c15743f68e259337d91ff255a7631a4ea06d787bbbc24ab2ce4dcd9854b",
+      "lines": [
+        380,
+        415
+      ]
+    },
+    {
+      "name": "api_translate_memory",
+      "sha256": "20c973a2238cb85dd19eee3e8d31d0e73ebe226f727d20819a668127cb663815",
+      "body_sha256": "899bdc978a9442179dc9c55f030150ff395481855cef52f59b4275cc2e6f4421",
+      "lines": [
+        419,
+        444
       ]
     },
     {
@@ -83,6 +93,15 @@
       "lines": [
         448,
         465
+      ]
+    },
+    {
+      "name": "api_stats",
+      "sha256": "3781f81d58ce9ac2d8460250e6a523525e43380654b3a31c78cb4aa9372ff516",
+      "body_sha256": "ffcdd107ecef487c26c558d70e073074c4346f7ac5a21b2b4bdb01063815c662",
+      "lines": [
+        458,
+        472
       ]
     },
     {
@@ -110,6 +129,24 @@
       "lines": [
         489,
         529
+      ]
+    },
+    {
+      "name": "__getattr__",
+      "sha256": "a85b625b616b948718c1a193db16131a77d077289d49b8bd990296e43ea3d4b4",
+      "body_sha256": "a85b625b616b948718c1a193db16131a77d077289d49b8bd990296e43ea3d4b4",
+      "lines": [
+        528,
+        546
+      ]
+    },
+    {
+      "name": "__dir__",
+      "sha256": "c85acfa417e9dfc4f9f140945cfadb43e86bfa1e41419faab1d67a7e3306ab0c",
+      "body_sha256": "c85acfa417e9dfc4f9f140945cfadb43e86bfa1e41419faab1d67a7e3306ab0c",
+      "lines": [
+        549,
+        551
       ]
     },
     {
@@ -236,24 +273,6 @@
       "lines": [
         778,
         1066
-      ]
-    },
-    {
-      "name": "api_translate_stats",
-      "sha256": "f0be07cef46a389586206952d7074765611a729624839cffd3f8dfd2672d3ba8",
-      "body_sha256": "9bc91c15743f68e259337d91ff255a7631a4ea06d787bbbc24ab2ce4dcd9854b",
-      "lines": [
-        1070,
-        1105
-      ]
-    },
-    {
-      "name": "api_translate_memory",
-      "sha256": "20c973a2238cb85dd19eee3e8d31d0e73ebe226f727d20819a668127cb663815",
-      "body_sha256": "899bdc978a9442179dc9c55f030150ff395481855cef52f59b4275cc2e6f4421",
-      "lines": [
-        1109,
-        1134
       ]
     },
     {
@@ -482,15 +501,6 @@
       ]
     },
     {
-      "name": "api_stats",
-      "sha256": "3781f81d58ce9ac2d8460250e6a523525e43380654b3a31c78cb4aa9372ff516",
-      "body_sha256": "ffcdd107ecef487c26c558d70e073074c4346f7ac5a21b2b4bdb01063815c662",
-      "lines": [
-        1659,
-        1673
-      ]
-    },
-    {
       "name": "lemmatize",
       "sha256": "8bbc3652e32f20fa7aeb4bd50703a7a614fe1712af650a7c4301d7321c09634d",
       "body_sha256": "8bbc3652e32f20fa7aeb4bd50703a7a614fe1712af650a7c4301d7321c09634d",
@@ -545,30 +555,12 @@
       ]
     },
     {
-      "name": "web_service/web_api.py::main",
+      "name": "web_service/server_main.py::main",
       "sha256": "bb1be4db856afdd0c8debfdc2b230b0be931bbdd5d648532825f41ec33dfbc3e",
       "body_sha256": "bb1be4db856afdd0c8debfdc2b230b0be931bbdd5d648532825f41ec33dfbc3e",
       "lines": [
-        1786,
-        2199
-      ]
-    },
-    {
-      "name": "__getattr__",
-      "sha256": "5aeeb855f62218efc20aa66715e8ef7e55215d1575fde38ab2f646c47cedab07",
-      "body_sha256": "5aeeb855f62218efc20aa66715e8ef7e55215d1575fde38ab2f646c47cedab07",
-      "lines": [
-        2242,
-        2250
-      ]
-    },
-    {
-      "name": "__dir__",
-      "sha256": "463d410e613b778deadc0223bba2ea3ba2ccdbe93d76b74a2ceaa580e8d38d26",
-      "body_sha256": "463d410e613b778deadc0223bba2ea3ba2ccdbe93d76b74a2ceaa580e8d38d26",
-      "lines": [
-        2253,
-        2254
+        82,
+        495
       ]
     }
   ],
@@ -578,6 +570,18 @@
       "reason": "WARM_TRANSLATE 的唯一存储搬到 warmup.py；global 赋值绕过模块 __setattr__，所以 main 必须显式写 warmup.WARM_TRANSLATE（写入+读取共 3 行）",
       "sha256_before": "27651cf131e98822100e6a0edab4e3cca95a0d5b9d874904362836f0c161585d",
       "body_sha256_before": "27651cf131e98822100e6a0edab4e3cca95a0d5b9d874904362836f0c161585d"
+    },
+    {
+      "name": "__getattr__",
+      "reason": "P4 把 main() 搬到 server_main.py 后，web_api.main 必须继续可用（launcher 与两个测试按名字取它）；用 PEP 562 惰性转发，且刻意不留同名 def 以免指纹锚点冻到空壳上",
+      "sha256_before": "5aeeb855f62218efc20aa66715e8ef7e55215d1575fde38ab2f646c47cedab07",
+      "body_sha256_before": "5aeeb855f62218efc20aa66715e8ef7e55215d1575fde38ab2f646c47cedab07"
+    },
+    {
+      "name": "__dir__",
+      "reason": "P4 配合 __getattr__ 的 main 转发，把 main 补进 dir() 结果，避免名字在反射层面消失",
+      "sha256_before": "463d410e613b778deadc0223bba2ea3ba2ccdbe93d76b74a2ceaa580e8d38d26",
+      "body_sha256_before": "463d410e613b778deadc0223bba2ea3ba2ccdbe93d76b74a2ceaa580e8d38d26"
     }
   ]
 }

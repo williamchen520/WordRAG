@@ -142,7 +142,10 @@ a = Analysis(
     pathex=[SERVICE],                 # ← 文件头第 2 条
     binaries=[],
     datas=DATAS,                      # ← 文件头第 1、3 条
-    hiddenimports=['flask_cors'],
+    # P4：`server_main` 是 `web_api.__getattr__('main')` 里**惰性** import 的。
+    # 分析器其实扫得到函数体内的 import，但把它显式列出来更稳 —— 少了它，
+    # 打包产物会在「第一次调 main」时才 ImportError，而那已经是用户点开 exe 的那一刻。
+    hiddenimports=['flask_cors', 'server_main'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

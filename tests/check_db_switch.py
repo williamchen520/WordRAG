@@ -43,6 +43,10 @@ import db_switch  # noqa: E402  唯一的三态实现
 
 DATA = os.path.join(ROOT, 'data')
 WEB_API = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P4：`main()`（argparse + 十个 `--*-db` 的三态归一）整块搬进 server_main.py。
+# §8/§9 断的是**启动参数**的接线，靶文件必须跟着走 —— 继续读 web_api.py 只会
+# 得到「开关数 0 个」「解析式出现 0 次」这种集体崩，而那种红很容易被顺手放宽。
+MAIN_SRC = os.path.join(ROOT, 'web_service', 'server_main.py')
 MODULES = os.path.join(ROOT, 'web_service')
 
 # 六个小库 → (键, 模块名, setter, 默认库文件名, 启动参数, 查询入口(词) → 响应)
@@ -274,8 +278,21 @@ def s7():
 
 # ================================================================== §8
 def s8():
-    head('§8 `web_api.py` 九个开关必须是**三态直传**，不许再有跳过式 `!= \'off\'`')
-    src = read(WEB_API)
+    head('§8 `server_main.py` 十个开关必须是**三态直传**，不许再有跳过式 `!= \'off\'`')
+    src = read(MAIN_SRC)
+    # P4：启动参数搬走之后，web_api.py 里**不该**再出现解析式（出现了就是第二份）。
+    # ⚠️ 只数**代码行**：这个文件的注释里就在解释 `db_switch.resolve()` 是什么
+    #    （铁律 51 —— 本项目已经栽过 11 次「守卫读到自己写的说明」）。
+    api_src = read(WEB_API)
+    api_code = [ln for ln in api_src.splitlines() if not ln.strip().startswith('#')]
+    n_api_resolve = sum(1 for ln in api_code if 'db_switch.resolve(' in ln)
+    check(n_api_resolve == 0,
+          'web_api.py 里还有 %d 行 `db_switch.resolve(` —— 启动参数不该在装配层出现第二份'
+          % n_api_resolve)
+    n_api_args = sum(1 for ln in api_code if 'add_argument(' in ln)
+    check(n_api_args == 0,
+          'web_api.py 里还有 %d 行 `add_argument(` —— argparse 只许住在 server_main.py'
+          % n_api_args)
     # 铁律 39 / 51：先确认锚点出现几次，>1 次就换判据
     n_skip = len(re.findall(r"if getattr\(args, '\w+_db', None\) != 'off'", src))
     check(n_skip == 0,
@@ -315,7 +332,7 @@ def s8():
 # ================================================================== §9
 def s9():
     head('§9 已知未修已清零：词族 / 单词本也走同一个三态（V11.72）')
-    src = read(WEB_API)
+    src = read(MAIN_SRC)          # P4：这些接线都在 main() 里，靶文件跟着函数走
     wf = read(os.path.join(MODULES, 'word_family.py'))
     vs = read(os.path.join(MODULES, 'vocab_sync.py'))
 

@@ -56,6 +56,9 @@ WARM_MODULE = os.path.join(ROOT, 'web_service', 'warmup.py')
 AI_STATUS = os.path.join(ROOT, 'web_service', 'ai_status.py')
 # P3：`api_ai_status` 这个 handler 搬进了蓝图模块
 ROUTES_AI = os.path.join(ROOT, 'web_service', 'routes', 'ai_routes.py')
+# P4：`main()` 整块搬进 server_main.py —— §8.1~§8.4 断的是「预热调用与 app.run 的先后」，
+# 那四行现在住在那儿。web_api.py 只剩装配，里面**不该**再有 main（§8.14 钉着）。
+MAIN_MODULE = os.path.join(ROOT, 'web_service', 'server_main.py')
 AI_HELPER_PY = os.path.join(ROOT, 'web_service', 'ai_helper.py')
 
 PASS = [0]
@@ -396,6 +399,11 @@ def check_static():
     sec('§8 静态：位置、daemon、字段集合（改坏也看不出来的那些）')
     src = open(WEB_API, encoding='utf-8').read()
     tree = ast.parse(src)
+    # P4：main() 搬进 server_main.py。这里同时留两份解析结果，各有各的用处：
+    #   main_tree —— §8.1~§8.4 断「预热调用与 app.run 的先后」，那四行只在那里；
+    #   tree      —— §8.14 断「这些名字在 web_api.py 里**没有**第二份」。
+    main_src = open(MAIN_MODULE, encoding='utf-8').read()
+    main_tree = ast.parse(main_src)
     # 三个宿主文件：入口（main 的位置）/ 预热状态机 / AI 状态体。
     # 每条判据只打**它真正住着的**那个文件，并额外断言它在别的文件里**没有第二份**
     # （判据见 §8.14）。
@@ -404,8 +412,9 @@ def check_static():
     ai_src = open(AI_STATUS, encoding='utf-8').read()
     ai_tree = ast.parse(ai_src)
 
-    fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'main'), None)
-    ok(fn is not None, '§8.1 找不到 main()')
+    fn = next((n for n in main_tree.body if isinstance(n, ast.FunctionDef)
+               and n.name == 'main'), None)
+    ok(fn is not None, '§8.1 找不到 main()（应在 server_main.py）')
     if fn is not None:
         calls = []
         joins = []
@@ -504,7 +513,11 @@ def check_static():
 
     # P3 新增：搬完之后「源头只有一份」这件事也得有人看着。
     # 判据不是"新文件里有"，而是"老文件里没有 + 老名字仍能取到同一个对象"。
-    for name in ('_warmup_worker', 'warmup_snapshot', 'start_warmup'):
+    # P4 把 `main` 加进这张单子：web_api.py 里**不许**再长出 `def main()`。
+    # 理由不是洁癖 —— 指纹锚点按「文件::函数」冻结，一旦这里出现一个 3 行的空壳
+    # `def main()`，下次 `--freeze` 就会把 414 行那个锚点重新冻到空壳上，
+    # 最该盯的启动装配从此失去保护，而输出只会说"已冻结 62 个函数"。
+    for name in ('_warmup_worker', 'warmup_snapshot', 'start_warmup', 'main'):
         ok(not any(isinstance(n, ast.FunctionDef) and n.name == name for n in tree.body),
            '§8.14 `%s` 在 web_api.py 里又长出了第二份定义' % name)
     ok(not any(isinstance(n, ast.Assign) and any(

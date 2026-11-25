@@ -450,7 +450,7 @@ curl http://localhost:5000/api/word/take/reference    # V11.37 起：有 phoneti
 
 ```powershell
 # 声明层（人写意图）→ 事实层（代码图）→ 门禁（一致性判定）
-python tools/build_codegraph.py --check      # 图与代码零差异；53 模块 / 150 边 / 41 路由
+python tools/build_codegraph.py --check      # 图与代码零差异；54 模块 / 153 边 / 41 路由 / 39 唯一路径
 python tests/check_architecture.py           # 按 manifest 复算 ARCH-001~012；warn 9 处是有意留的
 python tests/check_schema_contract.py --selftest
 #   schema 契约 = 9 库 / 33 表 / 39 方言变体；SC-05 让 **sqlite3 自己**解析 raw 再比列，
@@ -458,7 +458,8 @@ python tests/check_schema_contract.py --selftest
 python tools/extract_schema.py --apply       # 只在**改过建库脚本**后跑；产物过期 check 会红
 python tests/check_route_table.py            # 41 条路由冻结（取自 Flask url_map，不是手抄）+ 32 个 handler 名字还在 web_api 上解析得到
 python tools/ast_fingerprint.py --check      # 62 个顶层函数；**每个函数算两把哈希**（见下）
-#   `web_api.py::main` 按「文件::函数」冻结（它和 launcher/word_family 重名，早先被跳过 → 400 行在盲区）
+#   `main` 按「文件::函数」冻结（和 launcher/word_family 重名，早先被跳过 → 400 行在盲区）；
+#   P4 后锚点键跟着函数搬到 `web_service/server_main.py::main`（`RELOCATED` 连键带哈希继承，不重算）
 #   ⚠️ 两把哈希不能合并成一把：`sha256` 是整节点 dump（**含 `decorator_list`**），
 #      `body_sha256` 深拷贝后清空装饰器再 dump。判据落在 **body** 上，因为
 #      `@app.route` → `@bp.route` 会让整节点哈希全变（P3 拆蓝图时 32 个函数一起变），
@@ -469,8 +470,8 @@ python tools/ast_fingerprint.py --check      # 62 个顶层函数；**每个函�
 #   有意改逻辑才 `--freeze --accept 名字:理由`，理由会写进 JSON 留痕
 
 # 启动期状态收口守卫（P1）：6 个全局只剩一份 + 旧写法必须真穿透
-python tests/check_state_ownership.py --selftest   # 静态判据，不需要 flask；自证 24/24
-python tests/check_state_ownership.py --boot       # 要 flask；额外**真跑两遍 main()** 的启动装配
+python tests/check_state_ownership.py --selftest   # 静态判据，不需要 flask；自证 27/27
+python tests/check_state_ownership.py --boot       # 要 flask；额外**真跑两遍 main()**（现在住在 server_main.py）
 #   SO-03 拦的是最隐蔽的一种：只做读代理时 `web_api.DB_PATH = x` 会变成**没人读的模块属性**，
 #   16 个旧测试照旧"通过"、实际跑的是生产库。兼容层 `_StateCompatModule` 就是为这个存在，
 #   **别删**（除非先改掉那 47 处赋值）。
@@ -489,7 +490,8 @@ python tests/run_fixture_smoke.py --data .tmp_fixture/data --freeze  # 行为**�
 ```
 
 **为什么这些必须存在**：`docs/REFACTOR-WEBAPI-PLAN.md` 要拆 `web_api.py`（收口前 3302 行 → P1 后 3359 行 →
-P2 后 2516 行 + `query_graph.py` 890 行 → P3a 后 2277 行 → **P3b 后 970 行 + `routes/` 6 个文件 1533 行**；
+P2 后 2516 行 + `query_graph.py` 890 行 → P3a 后 2277 行 → P3b 后 970 行 +
+`routes/` 6 个文件 1533 行 → **P4 后 584 行 + `server_main.py` 495 行**；
 6 个可变全局经 AST 实测是 80 处参照）。
 路由契约只能证"路由还在"，AST 指纹只能证"函数体没动"。
 只有夹具冒烟能回答"把 `DB_PATH` 收进 `app_state` 之后，`/api/word/bank` 的响应是不是还一样"。
@@ -507,6 +509,7 @@ P3 把 32 个 handler 搬出 `web_api.py` 之后，这条规矩扩成两种**定
 | 断一个**函数**的行为 | 按函数名找宿主，找不到 / 多处定义都判红 | `check_datacheck.find_handler('api_data_status')` |
 | 断一条**路由**的行为 | 按路径字面量找注册它的函数，再在函数体里数调用点 | `check_prefix_search.route_handlers('/api/search')` |
 | 断"后端某处有这个" | 整体扫 `web_api.py` + `routes/*.py` | `check_defense.backend_src()`、`check_watermark.backend_src()` |
+| 断启动 / CLI 装配 | 靶文件跟着 `main()` 走到 `server_main.py` | `check_warmup` §8、`check_db_switch` §8/§9、`check_ai_context`、`check_startup_guards` §3.3 |
 
 ⚠️ 第三种只在"**存在性**"断言上成立。想断"这个 handler 走了唯一出口"，用前两种 ——
 按文件整体扫会假绿（别的接口也调同一个函数，于是 handler 里那行删了都不报）。

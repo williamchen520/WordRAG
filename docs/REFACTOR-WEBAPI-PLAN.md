@@ -51,7 +51,8 @@ web_service/
   app_state.py          状态唯一持有者（infra 层）：db_path()/ai_helper()/ai_config() + setter
   query_graph.py        574 行 SQL 编排下沉（query_layer 层）—— **P2 实做 890 行**，
                         因为要带上 5 个私有助手（见 P2 那节）；签名不用改，P1 已统一收 conn
-  server_main.py        main() 408 行：argparse + 装配 + 运行（service_entry 层）—— **P4 未做**
+  server_main.py        main() 414 行：argparse + 装配 + 运行（service_entry 层）
+                        —— **P4 实做 495 行**（81 行头部 + 414 行函数体，逐字搬运）
   routes/
     __init__.py         register_blueprints(app) + handler_exports()（P3 实际形态，见下）
     word.py             /api/word/* + search + degree-scale/wordnet/pron-us status   ≈ 250 行
@@ -61,11 +62,13 @@ web_service/
                         （不能叫 ai.py：`web_service/ai/` 是包，`import ai` 会撞名）
     app.py              /api/app/* + sysinfo + data-status + stats + feedback       ≈ 280 行
   web_api.py            只剩：import、app 创建、错误处理、注册、__main__ 转发  ≈ 250 行
-                        —— **P3 实做 970 行**，差额就是 P4 的 main()
+                        —— **P3b 实做 970 行 → P4 实做 584 行**，差额就是 main()；
+                           `web_api.main` 仍可用：__getattr__ 惰性转发到 server_main.main
 ```
 
 拆分后单文件最大的是 `query_graph.py`（890 行），仍高于 500 行警戒线，可再按 word / graph 分两个；
-`routes/translate.py` 425 行里有一个 289 行的 `api_translate`，那是下一轮的事，不在本次范围。
+`web_api.py` 584 行、`routes/translate.py` 427 行也越线 —— 后者里有一个 289 行的
+`api_translate`，那是下一轮的事，不在本次范围。（≈ 号是目标估算，实测行数见 P3/P4 两节。）
 
 **指纹为什么是两把（P3 才发现的）**：`ast.dump` 的输出**包含 `decorator_list`**，
 所以「函数体没动、只把 `@app.route` 换成 `@bp.route`」也会改变整节点哈希。于是
@@ -88,7 +91,8 @@ web_service/
 - `tools/build_codegraph.py` + `architecture/codegraph.json`：41 模块 / 104 边 / 41 路由声明
 - `tests/check_route_table.py` + `tests/route_contract.json`：**41 条路由冻结**，取自 Flask 的 `url_map`
   （运行期真值），并与 codegraph 的 AST 抽取互校 —— 两份独立实现互相校对
-- `tools/ast_fingerprint.py` + `architecture/ast_baseline.json`：**62 个顶层函数的 AST 指纹**（含 `web_api.py::main`）
+- `tools/ast_fingerprint.py` + `architecture/ast_baseline.json`：**62 个顶层函数的 AST 指纹**
+  （含 `server_main.py::main`；P4 后锚点键跟着函数一起搬，哈希不重算）
 
 ### P1 状态收口（已完成，2026-11-25）
 
@@ -237,17 +241,46 @@ PEP 562 `__getattr__`（读）+ 模块类 `__setattr__`（写），让仓库里 
 内部，而在 `tests/` 里按字面量找函数。留在原文件上查，结果只有两种：崩（找不到）或
 恒真（假绿），后者更危险。
 
-### P4 启动器拆出（可选，收益最低）
+### P4 启动器拆出（已完成，2026-11-25）
 
-`main()` 408 行里约 200 行是 argparse 与注释。拆到 `server_main.py` 后 `web_api.py` 才能降到 250 行。
-不拆也不影响正确性，只是"入口文件长得像个入口"这件事没做到。
+`main()` 414 行（十来个 `--xxx-db` 的三态解析、启动日志、预热线程、`app.run()`）整块搬进
+`web_service/server_main.py` —— 实做 **495 行 = 81 行头部 + 414 行函数体**，函数体**一字未改**。
+`web_api.py` 970 → **584 行**。
+
+**`web_api.main` 必须继续可用**：`launcher.py` 和两个测试按名字取它。做法是
+`web_api.__getattr__('main')` 惰性 `import server_main` 转发；**刻意不留**一层三行的
+`def main(): return server_main.main()` —— 留了就是「同名两份定义」，指纹工具会把那个
+414 行的锚点重新冻到空壳上，等于自己关掉最该盯的检测。
+
+三个坑（都有守卫钉住）：
+
+1. **PEP 562 只对「从外部取模块属性」生效**：`if __name__ == '__main__': main()` 里的
+   裸名不走 `__getattr__`，会 `NameError`。`__main__` 块必须显式
+   `from server_main import main as _main_entry`。
+2. **直接 `python web_api.py` 会把本文件再执行一遍**：此时模块名叫 `__main__`，而
+   `main()` 里的 `import web_api` 拿不到它 → 第二个 Flask app、第二套蓝图注册、第二个
+   500 钩子，而且日志里看不出来（第二次执行的 `__name__` 不是 `__main__`，不会打印
+   启动日志）。`__main__` 块先 `sys.modules.setdefault('web_api', ...)`
+   才断得掉；launcher 走正常模块名，不受影响。
+3. **PyInstaller 看不见惰性 import**：`.spec` 的 `hiddenimports` 要显式列
+   `server_main`，否则打包后 `web_api.main` 取不到。
+
+判据（全部实测）：指纹锚点 `web_service/server_main.py::main` 的 `body_sha256` 与旧锚点
+一致（`--check` 打印「已迁至 …（逻辑未变）」；`--freeze` 用 `RELOCATED` 把键**连名带哈希**
+一起继承，不重算）；路由契约 41/41 零差异；夹具冒烟 28 用例 / 49 项非空覆盖逐字节相同；
+55 个守卫在 HEAD 与当前树上 `(退出码, 失败数)` 完全一致。
+
+守卫靶点跟着函数走：`check_warmup` §8 的 `main`、`check_db_switch` §8/§9、
+`check_ai_context`、`check_startup_guards` §3.3 全改读 `server_main.py`；
+`SO-07` 从「钉死 `web_api.py::main`」改成「恰好一个 `文件::main` 锚点，且它指向的文件里
+**真的**有顶层 `def main`」（搬家只换文件，判据含义不变），自证扩到 **27/27**。
 
 ## 五、这套护栏能证明什么、不能证明什么
 
 | 判据 | 能证明 | 不能证明 |
 |---|---|---|
 | 路由契约（41 条） | HTTP 契约没变：路径、方法、数量、函数名；`url_for(` 无依赖 | handler 内部行为 |
-| AST 指纹（62 个 `body_sha256`） | 函数体一字未动：P3 全场 0 个 `--allow-changed`；P1/P2 改过的**只有**那 13 个 | 改的理由对不对 |
+| AST 指纹（62 个 `body_sha256`） | 函数体一字未动：P3/P4 全场 0 个 `--allow-changed`；P1/P2 改过的**只有**那 13 个；`main` 的锚点连键搬到 `server_main.py`、哈希不变 | 改的理由对不对 |
 | 状态守卫（SO-01~10 + 两趟 `--boot`） | 状态只有一份、`global` 不绕过转发、旧写法读写都穿透、启动装配能跑 | 状态里的值对不对（那要靠真库） |
 | codegraph `--check` | 图的数字与代码一致 | 图抽得对不对（只覆盖字面量 SQL，f-string 表名全漏） |
 | ARCH-001~012 | 层间依赖方向没被拆坏 | 层内职责是否合理 |
@@ -263,7 +296,7 @@ PEP 562 `__getattr__`（读）+ 模块类 `__setattr__`（写），让仓库里 
 
 所以 P1 不再是"无证明"：收了状态之后跑一次冒烟，**哪条接口的响应变了就立刻看得见**
 （已实测：在 `query_relations_flat` 里塞一行 `continue` 丢掉 `synonym`，
-`word_full` 立刻报漂移）。P2/P3 依然是纯搬运，指纹 + 冒烟双重。
+`word_full` 立刻报漂移）。P2/P3/P4 依然是纯搬运，指纹 + 冒烟双重。
 
 两条限制要说清楚：
 
@@ -272,7 +305,7 @@ PEP 562 `__getattr__`（读）+ 模块类 `__setattr__`（写），让仓库里 
   但实测**跨进程不可复现**（str 哈希种子每进程不同，坐标差 10~20 px，同进程内两次一致）。
   这条已记在冒烟用例的注释里，不是悄悄放过。
 
-所以 P2/P3 必须严格保持"纯搬运"，一旦掺进一行逻辑改动，就等于在没有安全网的高空改动作。
+所以 P2/P3/P4 必须严格保持"纯搬运"，一旦掺进一行逻辑改动，就等于在没有安全网的高空改动作。
 （上一节那个由夹具库补上的空缺，现在把 P1 从"只能靠眼睛"变成了"有读数"。）
 
 ## 六、明确不做

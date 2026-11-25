@@ -681,6 +681,14 @@
       "web_service/us_pron.py"
     ],
     [
+      "web_service/server_main.py",
+      "web_service/web_api.py"
+    ],
+    [
+      "web_service/server_main.py",
+      "web_service/word_family.py"
+    ],
+    [
       "web_service/tm_store.py",
       "web_service/db_switch.py"
     ],
@@ -787,6 +795,10 @@
     [
       "web_service/web_api.py",
       "web_service/query_graph.py"
+    ],
+    [
+      "web_service/web_api.py",
+      "web_service/server_main.py"
     ],
     [
       "web_service/web_api.py",
@@ -1169,6 +1181,13 @@
       ],
       "layer": "service_entry"
     },
+    "web_service/server_main.py": {
+      "imports": [
+        "web_service/web_api.py",
+        "web_service/word_family.py"
+      ],
+      "layer": "service_entry"
+    },
     "web_service/sysenv.py": {
       "imports": [],
       "layer": "infra"
@@ -1230,6 +1249,7 @@
         "web_service/paths.py",
         "web_service/polarity.py",
         "web_service/query_graph.py",
+        "web_service/server_main.py",
         "web_service/tm_store.py",
         "web_service/translate_ledger.py",
         "web_service/us_pron.py",
@@ -1840,8 +1860,8 @@
   "stats": {
     "frontend_fetch_calls": 23,
     "frontend_modules": 24,
-    "import_edges": 150,
-    "py_modules": 53,
+    "import_edges": 153,
+    "py_modules": 54,
     "route_declarations": 41,
     "tables_touched": 28,
     "unique_route_paths": 39

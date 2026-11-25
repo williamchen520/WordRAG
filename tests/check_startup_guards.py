@@ -51,6 +51,11 @@ import web_api    # noqa: E402
 
 PY = sys.executable
 ENTRY = os.path.join(ROOT, 'web_service', 'web_api.py')
+# P4：`main()`（--host 的默认值、setup_logging 的调用、以及「有没有裸 connect」）
+# 整块搬进 server_main.py。ENTRY 仍是子进程入口（`python web_api.py` 照旧能跑），
+# 但**源码文本**判据要覆盖两个文件 —— 只读 web_api.py 会让 §4.1 变成「找不到」，
+# 而找不到很容易被顺手放宽成 `if re.search(...)`，那这条就废了。
+MAIN_ENTRY = os.path.join(ROOT, 'web_service', 'server_main.py')
 
 PASS = []
 FAIL = []
@@ -260,9 +265,11 @@ def main():
 
     with open(ENTRY, encoding='utf-8') as fp:
         whole = fp.read()
+    with open(MAIN_ENTRY, encoding='utf-8') as fp:
+        whole += '\n' + fp.read()          # P4：main() 在那边，文本判据要一起看
     calls = bare_connects(whole)
     ok(not calls,
-       '§3.3 web_api.py 里没有任何裸 sqlite3.connect **调用**（%s）' % (calls or '无'))
+       '§3.3 入口两个文件里没有任何裸 sqlite3.connect **调用**（%s）' % (calls or '无'))
 
     # ---------------------------------------------------------------- §4
     sec('§4  --host 默认 127.0.0.1')

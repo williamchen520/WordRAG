@@ -56,6 +56,21 @@ TARGET = 'web_service/web_api.py'
 # `main` 是 400 行的启动装配：P2/P3 一定会动它，跳过等于把最该盯的留在盲区。
 QUALIFIED = {'main'}
 
+# 整体搬家、而且**没法按名字在别处找**的那几个（P4）。
+#
+# 普通的搬运靠「旧基线里有、web_api.py 里没有 → 去全仓库找唯一位置」就够了。
+# `main` 不行：`def main` 在 launcher.py / word_family.py 里也有，按名字找必然多份，
+# 于是冻结时会掉进「找不到唯一位置」而被**悄悄删掉** —— 414 行的启动装配就此失去
+# 保护，而输出只会说"已冻结 N 个函数"，看不出少了什么。
+# 所以这里写明它现在住哪：锚点键也一起改过去，避免键说 web_api、代码在别处的别扭。
+#
+# ⚠️ 只在**目标文件里确实没有同名定义**时才生效（见 cmd_freeze 的 `key in funcs` 早退）：
+#    哪天有人在 web_api.py 里补一个 3 行的 `def main()` 空壳，这里不会把锚点搬过去，
+#    而是照样冻在空壳上 —— 那种情况由 `tests/check_warmup.py` §8.14 判红。
+RELOCATED = {
+    'web_service/web_api.py::main': 'web_service/server_main.py::main',
+}
+
 
 def rel(path):
     return os.path.relpath(path, ROOT).replace('\\', '/')
@@ -163,9 +178,17 @@ def cmd_freeze(accept=None):
             key = rec['name']
             if key in funcs:
                 continue
-            bare = key.split('::')[-1]
-            if '::' in key:                     # 已限定文件：只在那份文件里找
-                hits = [h for h in found.get(bare, []) if h[0] == key.split('::')[0]]
+            # 键名可能整体改到新文件（RELOCATED，见文件头的说明）：连键一起搬。
+            # 值必须是**完整的新键**（`文件::函数`）；只写路径会让 `'::' in new_key`
+            # 为假，于是退化成「按名字全仓库找」—— `def main` 有三份，被判成
+            # "找不到唯一位置"直接删掉，而输出只会在角落提一句。
+            new_key = RELOCATED.get(key, key)
+            if new_key in funcs:                # 新键已有同名定义（不该发生）→ 留给判红
+                lost.append(key)
+                continue
+            bare = new_key.split('::')[-1]
+            if '::' in new_key:
+                hits = [h for h in found.get(bare, []) if h[0] == new_key.split('::')[0]]
             else:
                 hits = found.get(bare, [])
             if len(hits) != 1:
@@ -173,8 +196,8 @@ def cmd_freeze(accept=None):
                 continue
             path, cur_full, cur_body, line = hits[0]
             ln = rec.get('lines') or [line, line]
-            funcs[key] = (rec['sha256'], rec.get('body_sha256') or cur_body, ln[0], ln[1])
-            carried.append((key, path))
+            funcs[new_key] = (rec['sha256'], rec.get('body_sha256') or cur_body, ln[0], ln[1])
+            carried.append((new_key, path))
 
     # 通用名（main / setup / run）在多个模块里都存在，按名字跨模块核对必然误报。
     # 冻结时就跳过它们并明确列出 —— 不许等到核对时才"容忍重名"，
@@ -376,8 +399,11 @@ def cmd_selftest():
 def main():
     ap = argparse.ArgumentParser(description='AST 指纹：证明重构只搬位置、没改逻辑')
     ap.add_argument('--freeze', action='store_true', help='冻结当前基线')
-    ap.add_argument('--accept', nargs='*', default=[],
-                    help='冻结时接受有意改动，格式「名字:理由」（理由会写进基线）')
+    ap.add_argument('--accept', action='append', nargs='*', default=[],
+                    help='冻结时接受有意改动，格式「名字:理由」（理由会写进基线）；'
+                         '可重复传，也可一次跟多个值。以前是纯 nargs="*" —— 传两次时'
+                         'argparse 会用后一次覆盖前一次，第一条理由静默丢失、哈希却被'
+                         '洗白，等于造出一条没有审计记录的改动')
     ap.add_argument('--check', action='store_true', help='核对指纹')
     ap.add_argument('--allow-changed', nargs='*', default=[], help='允许逻辑变更的函数名')
     ap.add_argument('--selftest', action='store_true', help='验证判定逻辑本身')
@@ -386,7 +412,8 @@ def main():
     if args.selftest:
         return cmd_selftest()
     if args.freeze:
-        return cmd_freeze(_parse_accept(args.accept))
+        # action='append' + nargs='*' → [[a, b], [c]]，先摊平再解析
+        return cmd_freeze(_parse_accept([x for group in args.accept for x in group]))
     return cmd_check(set(args.allow_changed))
 
 

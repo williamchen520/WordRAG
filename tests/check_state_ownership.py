@@ -28,7 +28,7 @@ FAMILY_DB_PATH / AI_HELPER / AI_CONFIG / AI_CONFIG_PATH）。P1 把它们搬进
 | SO-04 | `web_api.py` 里不出现 `state.x = ...` | 绕过 `set_*()` 直接赋（半收口） |
 | SO-05 | `web_api.py` 里不出现这 6 个裸名、也不 `global` 它们 | 改了一半 |
 | SO-06 | `app_state.py` 不 import 任何项目模块 | 又造出一个环 |
-| SO-07 | 指纹基线必须覆盖 `web_api.py::main` | 用"跳过重名"把最该盯的函数放走 |
+| SO-07 | 指纹基线必须覆盖 `main`（一个 `文件::main` 锚点，且该文件里真有 `def main`） | 用"跳过重名"把最该盯的函数放走 |
 | SO-08 | `set_*()` 必须落在存在的对象上（实例 vs 模块别搞混） | 把实例 setter 写成模块函数（真踩过，冒烟看不见，跑 `main()` 才炸） |
 | SO-09 | 转发名不许被任何函数 `global` 写 | 函数内 global 赋值绕过 `__setattr__` → 开关写进副本，**静默失效且冒烟看不出** |
 | SO-10 | 转发名不许有本地副本，写要落到属主模块、回读一致 | import 一份字符串进来当缓存（两个真相，没有守卫能看出分叉） |
@@ -50,6 +50,7 @@ SO-01~SO-03 要真 import `web_api`（需要 flask），缺依赖时判 **2（�
 
 import argparse
 import ast
+import io
 import json
 import os
 import sys
@@ -225,12 +226,36 @@ def check_no_project_imports(src):
 
 
 def check_baseline_covers_main(data):
-    """SO-07：指纹基线必须有 `web_api.py::main`。"""
-    keys = {f['name'] for f in data.get('functions') or []}
-    want = 'web_service/web_api.py::main'
-    if want not in keys:
-        return ['SO-07 指纹基线里没有 %s —— 400 行启动装配又进了盲区'
-                '（别用"跳过重名"绕过，那正是这一条要防的）' % want]
+    """SO-07：指纹基线必须覆盖 `main`（按「文件::函数」限定，不许按名字混过去）。
+
+    P4 把 main 搬到了 `server_main.py`，锚点键跟着搬（`文件::函数` 表示「只在该文件
+    里找」）。所以这里不再钉死 `web_api.py::main` 这一条字面量 —— 那只会让搬家
+    顺带把判据弄红，而红的原因跟「main 进了盲区」毫无关系。
+    改判「名字以 `::main` 结尾的锚点恰好一个，且它指向的文件里**真的**定义着 main」：
+    搬家只换文件，判据的含义不变；而被 skip 掉（裸名、无 `::`）照样判红。
+    """
+    recs = [f for f in data.get('functions') or [] if f['name'].split('::')[-1] == 'main']
+    if not recs:
+        return ['SO-07 指纹基线里没有 main 的锚点 —— 400 行启动装配又进了盲区'
+                '（别用"跳过重名"绕过，那正是这一条要防的）']
+    if len(recs) > 1:
+        return ['SO-07 基线里有 %d 个 main 锚点（%s）—— 同一件事长了两份'
+                % (len(recs), '、'.join(r['name'] for r in recs))]
+    key = recs[0]['name']
+    if '::' not in key:
+        return ['SO-07 main 的锚点没按「文件::函数」限定（%r）—— 别处的同名 main '
+                '会把它变成歧义条目被跳过' % key]
+    path = os.path.join(ROOT, key.split('::')[0])
+    if not os.path.isfile(path):
+        return ['SO-07 锚点指向的 %s 不存在 —— 基线与代码脱节了' % key.split('::')[0]]
+    try:
+        with io.open(path, encoding='utf-8') as fh:
+            tree = ast.parse(fh.read())
+    except SyntaxError as exc:
+        return ['SO-07 读不了锚点文件 %s：%s' % (key.split('::')[0], exc)]
+    if not any(isinstance(n, ast.FunctionDef) and n.name == 'main' for n in tree.body):
+        return ['SO-07 锚点写着 %s，但那份文件里没有顶层 def main —— 锚点指错了地方'
+                % key]
     return []
 
 
@@ -466,10 +491,19 @@ def selftest():
            tag='SO-10')
 
     # SO-07
+    # P4：锚点键跟着 main 搬去 server_main.py；正例必须指向**真的定义着 main** 的文件。
     expect('基线缺 main', check_baseline_covers_main(
         {'functions': [{'name': '_ai_model'}]}), tag='SO-07')
-    expect('基线有 main', check_baseline_covers_main(
-        {'functions': [{'name': 'web_service/web_api.py::main'}]}), want_red=False)
+    expect('基线有 main（当前位置）', check_baseline_covers_main(
+        {'functions': [{'name': 'web_service/server_main.py::main'}]}),
+        want_red=False, tag='SO-07')
+    expect('main 只写了裸名（不限定文件）', check_baseline_covers_main(
+        {'functions': [{'name': 'main'}]}), tag='SO-07')
+    expect('锚点指向的文件里没有 main（指错地方）', check_baseline_covers_main(
+        {'functions': [{'name': 'web_service/flask_app.py::main'}]}), tag='SO-07')
+    expect('同一件事两个锚点', check_baseline_covers_main(
+        {'functions': [{'name': 'web_service/server_main.py::main'},
+                       {'name': 'web_service/web_api.py::main'}]}), tag='SO-07')
 
     return fails, ran
 
@@ -519,6 +553,16 @@ def boot_check(data_dir):
             if warm['switch'] != 'off' or warm['state'] != 'off':
                 problems.append('BOOT[off] 预热状态机没按 off 落定（switch=%r / state=%r）'
                                 % (warm['switch'], warm['state']))
+        else:
+            # 第一遍是**桩**（start_warmup = lambda）。桩没生效的话，预热状态机要么被
+            # 真跑一次、要么整段没走到 —— 两种都会让第二遍的判据失真，所以这里先钉住：
+            # 「打过桩的那一遍，状态机必须**一点没动**（仍是 reset 的 switch=on / state=off）」。
+            # 没有这条，patch 打到别的模块上时（P4 就这么发生过一次）第一遍会静默变成
+            # 「真的起了预热」，而第二遍又会因为快照被污染而恒真/恒假 —— 全是假信号。
+            if warm['switch'] != 'on' or warm['state'] != 'off':
+                problems.append('BOOT 第一遍的打桩没生效（switch=%r / state=%r）'
+                                '—— start_warmup 的 patch 打到别的模块上了'
+                                % (warm['switch'], warm['state']))
     return problems
 
 
@@ -533,15 +577,23 @@ def _run_main_once(db, data_dir, extra, patch_warmup, tempfile):
         import app_state
         import warmup
         import web_api
+        # P4：main() 搬进了 server_main.py，它用 `from web_api import ...` 取装配结果 ——
+        # 那是一次**快照**。所以桩必须打在 server_main 上：
+        #   · 打 web_api.start_warmup 只在「server_main 还没被导入」时碰巧生效
+        #     （第一次 `web_api.main` 会触发 __getattr__ 里的惰性 import，那时才取快照）；
+        #   · 一旦 server_main 已导入，第二遍那个「恢复真身」的赋值就**静默失效**，
+        #     桩永远是那个 lambda —— 于是「预热状态机按 off 落定」这条判据变成恒真。
+        # 显式 import 再打桩，去掉这层偶然性。
+        import server_main
 
         app_state.state.reset()
         warmup.reset_warmup()
         warmup.WARM_TRANSLATE = 'on'                   # 每遍都从默认值起
-        web_api.app.run = lambda *a, **kw: None        # 不真监听
+        web_api.app.run = lambda *a, **kw: None        # 不真监听（app 是同一个对象）
         if patch_warmup:
-            web_api.start_warmup = lambda: None        # 第一遍不启后台线程
+            server_main.start_warmup = lambda: None    # 第一遍不启后台线程
         else:
-            web_api.start_warmup = warmup.start_warmup  # 第二遍要它真读开关
+            server_main.start_warmup = warmup.start_warmup  # 第二遍要它真读开关
         web_api.main()
         return True, (app_state.state.snapshot(), warmup.warmup_snapshot())
     except SystemExit as exc:                          # argparse 出错会 sys.exit
