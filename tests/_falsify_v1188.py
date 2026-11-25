@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""_falsify_v1188.py —— V11.88 版本号同步守卫的假绿检验（把每个落点逐个弄回旧版）
+"""_falsify_v1188.py —— 版本号同步守卫的假绿检验（把每个落点逐个弄回旧版）
 
 判据（与 `_falsify_v1186.py` / `_falsify_v1187.py` 一致）：
   · 每个变异必须让 `check_version_sync.py` **退出码非 0**，且红的行里出现预期断言编号
@@ -14,6 +14,10 @@
   I    「本版三数」写错一个（手抄而不是现算）
   J    规模数字落后（不做与 measure_code_size.py 的对账）
   K    反向约束：把守卫自己的 `cn2int` 改成常数 → 内建自测 §7.2 必须红
+
+⚠️ 锚点跟着版本号走：升一版（APP_VERSION 变化）就要把 A~J 的锚点 rebase 到新版本。
+   K 的锚点是守卫源码里的 `cn2int` 代码，不随版本号变，但**跨行**（依赖 replace_text
+   的 CRLF→LF 归一，否则 CRLF 盘上匹配不到 LF 锚点）。
 
 用法：
     ./venv_rag/Scripts/python.exe tests/_falsify_v1188.py
@@ -59,11 +63,19 @@ def replace_text(p, old, new, count=1):
         _BACKUP[p] = read_bytes(p)
     with io.open(p, encoding='utf-8', newline='') as fh:
         s = fh.read()
-    n = s.count(old)
+    # 锚点按 LF 写（跨行锚点 mut_k 就是两行），但盘上可能是 CRLF
+    # （core.autocrlf=true）。先把内容归一到 LF 再比，改完按原换行符写回。
+    # 与 _falsify_v1189.py 的 replace_text 同一套处理。
+    crlf = '\r\n' in s
+    norm = s.replace('\r\n', '\n')
+    n = norm.count(old)
     assert n == count, '%s：锚点命中 %d 次（期望 %d）：%r' % (
         os.path.basename(p), n, count, old[:70])
+    patched = norm.replace(old, new)
+    if crlf:
+        patched = patched.replace('\n', '\r\n')
     with io.open(p, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(s.replace(old, new))
+        fh.write(patched)
 
 
 def restore_all():
@@ -97,56 +109,64 @@ for _sig in (signal.SIGINT, getattr(signal, 'SIGTERM', None)):
 
 def mut_a():
     """`app.js` 落后一版 —— 整体号是唯一来源，改它等于「代码没改、文档改了」。"""
-    replace_text(APPJS, "var APP_VERSION = 'V11.88';", "var APP_VERSION = 'V11.87';")
+    replace_text(APPJS, "var APP_VERSION = 'V11.121';", "var APP_VERSION = 'V11.120';")
 
 
 def mut_b():
     """README 顶部落后一版 —— V11.34 那次事故的原样复现。"""
-    replace_text(README, '> 当前版本：**V11.88**', '> 当前版本：**V11.87**')
+    replace_text(README, '> 当前版本：**V11.121**', '> 当前版本：**V11.120**')
 
 
 def mut_c():
     """版本历史头部落后一版。"""
-    replace_text(VH, '> 最新版本：V11.88', '> 最新版本：V11.87')
+    replace_text(VH, '> 最新版本：V11.121', '> 最新版本：V11.120')
 
 
 def mut_d():
     """交接板状态行落后一版 —— V11.85 / V11.86 那两次事故的形态。"""
-    replace_text(HANDOFF, '| 版本 | **V11.88**', '| 版本 | **V11.87**')
+    replace_text(HANDOFF, '| 版本 | **V11.121**', '| 版本 | **V11.120**')
 
 
 def mut_e():
     """MSIX 文档标题落后一版。"""
-    replace_text(MSIXDOC, '当前产物 11.88', '当前产物 11.87')
+    replace_text(MSIXDOC, '当前产物 11.121', '当前产物 11.120')
 
 
 def mut_f():
     """架构文档的次第落后一次（版本与次第一起退）。"""
     replace_text(ARCH,
-                 '最新一次是 V11.88（自 V11.19 起第五十一次）',
-                 '最新一次是 V11.87（自 V11.19 起第五十次）')
+                 '最新一次是 V11.121（自 V11.19 起第八十四次）',
+                 '最新一次是 V11.120（自 V11.19 起第八十三次）')
 
 
 def mut_g():
     """AGENTS 的次第落后一次 —— 两处次第不同数必须能发现。"""
     replace_text(AGENTS,
-                 '第五十一次（`APP_VERSION` = V11.88',
-                 '第五十次（`APP_VERSION` = V11.87')
+                 '第八十四次（`APP_VERSION` = V11.121',
+                 '第八十三次（`APP_VERSION` = V11.120')
 
 
 def mut_h():
-    """两套号分开了，但架构文档里的后端号写错 —— 声明与事实不符。"""
-    replace_text(ARCH, '`API_VERSION` 仍停在 **V11.87**', '`API_VERSION` 仍停在 **V11.86**')
+    """两套号分开了，但架构文档里的后端号写错 —— 声明与事实不符。
+
+    锚点必须带上「= V11.121、」前缀：`API_VERSION` 仍停在 V11.118 在架构文档里
+    出现 3 次（V11.119 / V11.120 / V11.121 三版都没动 web_service，后端号都停在
+    V11.118），不带前缀就命中 3 处、replace 断言炸掉。语义是「最新一条」分开
+    声明写错，所以只改最新那条。
+    """
+    replace_text(ARCH,
+                 '= V11.121、`API_VERSION` 仍停在 **V11.118**',
+                 '= V11.121、`API_VERSION` 仍停在 **V11.117**')
 
 
 def mut_i():
     """「本版三数」写错一个 —— 手抄数字而不是当场上算。"""
-    replace_text(VH, '**153 / 89 / 90**', '**152 / 89 / 90**')
+    replace_text(VH, '**186 / 122 / 123**', '**185 / 122 / 123**')
 
 
 def mut_j():
     """规模数字落后 —— 不与 measure_code_size.py 对账就发现不了。"""
-    replace_text(AGENTS, '（108,029）', '（107,392）')
+    replace_text(AGENTS, '（124,705）', '（124,204）')
 
 
 def mut_k():
