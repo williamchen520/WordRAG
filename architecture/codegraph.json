@@ -1570,7 +1570,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_degree_scale_status",
       "layer": "service_entry",
-      "line": 285,
+      "line": 304,
       "methods": [
         "GET"
       ],
@@ -1610,7 +1610,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_pron_us_status",
       "layer": "service_entry",
-      "line": 279,
+      "line": 298,
       "methods": [
         "GET"
       ],
@@ -1800,7 +1800,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_cooccurrence",
       "layer": "service_entry",
-      "line": 155,
+      "line": 174,
       "methods": [
         "GET"
       ],
@@ -1840,7 +1840,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_pron_us",
       "layer": "service_entry",
-      "line": 247,
+      "line": 266,
       "methods": [
         "GET"
       ],
@@ -1850,7 +1850,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_reference",
       "layer": "service_entry",
-      "line": 187,
+      "line": 206,
       "methods": [
         "GET"
       ],
@@ -1870,7 +1870,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_word_wordnet",
       "layer": "service_entry",
-      "line": 210,
+      "line": 229,
       "methods": [
         "GET"
       ],
@@ -1880,7 +1880,7 @@
       "file": "web_service/routes/word.py",
       "handler": "api_wordnet_status",
       "layer": "service_entry",
-      "line": 241,
+      "line": 260,
       "methods": [
         "GET"
       ],

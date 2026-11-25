@@ -28,6 +28,14 @@
  * - 三档分工：`polarity`（单条搭配词）/ `prosody.score`（全量汇总）/ 证据量
  *   （`evidence_tokens` / `evidence_share`）。**分数永远和证据一起显示**，
  *   否则用户会把「2 个搭配词算出来的数」当成「这个词的属性」。
+ *
+ * V11.124 加了**语境例句**（`example_stats`，句子来自 `oewn.db`）：
+ * - 搭配库**只存共现次数，没有语料原句**。真句子只能去词网借，但词网例句挂在义项上，
+ *   不一定含这个词、更不一定含那条搭配词。
+ * - 所以口径是**只认同一句里同时出现中心词与该搭配词**。只含搭配词的那是「搭配词自己
+ *   的义项例句」，拿它冒充共现证据就是编 —— 宁可如实报「没有」。
+ * - 空状态必须分四种说清（库不可用 / 词没收录 / 义项无例句 / 有句子但没匹配上），
+ *   第四种是**有意的严格口径**，不是缺数据。
  */
 window.createCollocationModule = function(ctx) {
     var collocations = ctx.collocations;      // 接口原样响应
@@ -393,6 +401,91 @@ window.createCollocationModule = function(ctx) {
         return '';
     };
 
+    // ---------------- V11.124 ⑤ 真共现例句 ----------------
+
+    // 统计原样透传（`rule` 文案由后端给，前端不写第二份 —— 铁律 12）。
+    var collocExampleStats = Vue.computed(function() {
+        return (collocations.value && collocations.value.example_stats) || {
+            rule: '', sentences_scanned: 0, sentences_with_head: 0,
+            items_total: 0, items_with_examples: 0, examples_shown: 0,
+            hidden: 0, per_item: 0, available: false, oewn_reason: '',
+            source: '', truncated_by_oewn: false
+        };
+    });
+
+    // 只挑**真的有例句**的条目。空数组的条目一律不进模板 ——
+    // 那 99% 的情况会让「语境例句」变成一排空行，比不显示更糟。
+    // 左右合并成一条列表（不塞进两列的 chips 里）：句子很长，挤在侧栏会断成碎行。
+    var collocExampleList = Vue.computed(function() {
+        var out = [];
+        ['left', 'right'].forEach(function(side) {
+            var bucket = side === 'left' ? collocLeft.value : collocRight.value;
+            ['content', 'function'].forEach(function(g) {
+                _picked(bucket[g]).forEach(function(it) {
+                    var texts = _picked(it.examples);
+                    if (it && texts.length) {
+                        out.push({ word: it.word, side: side, side_label: side === 'left' ? '左' : '右',
+                                   count: it.count, examples: texts });
+                    }
+                });
+            });
+        });
+        return out;
+    });
+
+    var collocHasExamples = Vue.computed(function() {
+        var s = collocExampleStats.value;
+        return (s.items_with_examples || 0) > 0;
+    });
+
+    // 「凭什么这里是空的」——**四种原因不许合并**，因为用户要做的事完全不同：
+    //   库不可用 → 换部署；词没收录 → 这个词就是没有；义项无例句 → 词网覆盖率问题；
+    //   有句子但没匹配上 → 这是**正常且有意的**严格口径，不是缺数据。
+    var collocExampleReason = Vue.computed(function() {
+        var s = collocExampleStats.value;
+        if (!s || !s.rule) return '';
+        if (collocHasExamples.value) return '';
+        if (s.available === false) return 'db';
+        if (s.oewn_reason === 'not-found') return 'not-found';
+        if (s.oewn_reason === 'no-examples') return 'no-examples';
+        return 'no-match';
+    });
+
+    var collocExampleReasonText = Vue.computed(function() {
+        var s = collocExampleStats.value;
+        var r = collocExampleReason.value;
+        var w = collocWord.value || '';
+        if (r === 'db') return '词网库不可用，取不到例句';
+        if (r === 'not-found') return '词网没有收录「' + w + '」';
+        if (r === 'no-examples') return '词网里「' + w + '」的义项都没有例句';
+        if (r === 'no-match') {
+            return '扫了 ' + (s.sentences_with_head || 0) + ' 句含「' + w
+                + '」的句子，没有一句同时出现这些搭配词 —— 搭配库只存共现次数、不存原句，'
+                + '这里如实留空，没有拿「义项例句」充数';
+        }
+        return '';
+    });
+
+    // 有例句时的口径说明：规则 + 覆盖（多少条搭配找到了真句子 / 共多少条）。
+    var collocExampleCaption = Vue.computed(function() {
+        var s = collocExampleStats.value;
+        if (!collocHasExamples.value) return '';
+        var src = s.source ? s.source : '词网';
+        var txt = '例句来自 ' + src + '：' + (s.rule || '');
+        txt += '；' + s.items_with_examples + '/' + s.items_total + ' 条搭配找到共现句';
+        if (s.sentences_scanned > s.sentences_with_head) {
+            txt += '（扫 ' + s.sentences_scanned + ' 句，含中心词 ' + s.sentences_with_head + ' 句）';
+        }
+        return txt;
+    });
+
+    // 被 per_item 截掉的条数也要报（铁律 2）
+    var collocExampleHiddenText = Vue.computed(function() {
+        var s = collocExampleStats.value;
+        if (!(s.hidden > 0)) return '';
+        return '另有 ' + s.hidden + ' 条例句未显示（每条搭配最多 ' + s.per_item + ' 句）';
+    });
+
     return {
         loadCollocations: loadCollocations,
         resetCollocations: resetCollocations,
@@ -430,5 +523,12 @@ window.createCollocationModule = function(ctx) {
         collocPolarityClass: collocPolarityClass,
         collocPolarityText: collocPolarityText,
         collocPolarityHint: collocPolarityHint,
+        // V11.124 ⑤ 真共现例句
+        collocExampleStats: collocExampleStats,
+        collocExampleList: collocExampleList,
+        collocHasExamples: collocHasExamples,
+        collocExampleReasonText: collocExampleReasonText,
+        collocExampleCaption: collocExampleCaption,
+        collocExampleHiddenText: collocExampleHiddenText,
     };
 };

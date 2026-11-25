@@ -284,6 +284,100 @@ def get_word(word, path=None, limit=DEFAULT_LIMIT):
     }
 
 
+EXAMPLES_MAX = 400
+
+
+def _empty_examples(word, reason, meta=None, available=False):
+    """空响应的**键集合**必须和成功时一样（与 `_empty` 同一条规矩）。"""
+    out = _empty(word, reason, meta, available)
+    out.pop('senses', None)
+    out['examples'] = []
+    out['truncated'] = False
+    return out
+
+
+def get_examples(word, path=None, limit=EXAMPLES_MAX):
+    """一个词**全部义项**的例句，扁平成一串（V11.124 ⑤ 搭配例句用）。
+
+    为什么不复用 `get_word`：那个按义项装在 `senses[i]['examples']` 里，还要顺带
+    查 lemmas / domains / antonyms —— 只为了拿一句话却多扫三张表。搭配面板要的是
+    「这个词在哪些句子里出现过」，不需要义项结构。
+
+    返回与 `get_word` 同口径的三态（`available` / `found` / `reason`），并按
+    `POS_ORDER` + `sense_no` + `idx` 排序 —— 与义项面板的顺序一致，用户不会觉得
+    这是两套数据。
+
+    ⚠️ **按 `text` 去重、保留最先出现的那条**：同一条句子可能被同一个词的两个义项
+    共享（两个 synset 各带自己的例句，句子里那个词形相同）。不去重的话同一条搭配会
+    在例句列表里出现两遍，看起来像「两个独立证据」。
+    """
+    w = _norm_word(word)
+    conn, meta, err = _open(path)
+    if err:
+        return _empty_examples(w, err, meta, available=(not _db_is_down(err)))
+    try:
+        try:
+            limit = max(1, min(int(limit), EXAMPLES_MAX))
+        except (TypeError, ValueError):
+            limit = EXAMPLES_MAX
+        rows = conn.execute(
+            'SELECT s.pos, s.ss_type, s.sense_no, s.head, sy.gloss, e.idx, e.text'
+            '  FROM sense s'
+            '  JOIN synset sy ON sy.pos = s.pos AND sy.off = s.off'
+            '  JOIN synset_example e ON e.pos = s.pos AND e.off = s.off'
+            ' WHERE s.word = ?', (w,)).fetchall()
+        if not rows:
+            # 「词不在库里」与「词在、但它的义项都没带例句」是两件事（后者很常见：
+            # OEWN 只有 31.71% 的 synset 带例句），合并报会让用户以为查错了词。
+            has_word = conn.execute(
+                'SELECT 1 FROM sense WHERE word = ? LIMIT 1', (w,)).fetchone()
+            return _empty_examples(w, 'no-examples' if has_word else 'not-found',
+                                   meta, available=True)
+    finally:
+        conn.close()
+
+    order = sorted(rows, key=lambda r: (
+        POS_ORDER.get(SS_TO_POS.get(r['ss_type'], ''), 9),
+        r['sense_no'], r['pos'], r['idx']))
+    seen = set()
+    uniq = []
+    for r in order:
+        t = (r['text'] or '').strip()
+        if not t or t.lower() in seen:
+            continue
+        seen.add(t.lower())
+        uniq.append(r)
+
+    total = len(uniq)
+    shown = uniq[:limit]
+    out = []
+    for r in shown:
+        pos = SS_TO_POS.get(r['ss_type'], '')
+        out.append({
+            'pos': pos,
+            'pos_label': pos_label(pos),
+            'sense_no': r['sense_no'],
+            'head': r['head'] or '',
+            'gloss': r['gloss'],
+            'text': (r['text'] or '').strip(),
+        })
+    return {
+        'word': w,
+        'available': True,
+        'found': True,
+        'reason': 'ok',
+        'source': meta.get('source'),
+        'license': meta.get('license'),
+        'version': meta.get('version'),
+        'total': total,
+        'shown': len(out),
+        # 截断必须报数（规则 15）
+        'truncated': total > len(out),
+        'examples': out,
+        'stats': _stats(meta),
+    }
+
+
 def get_status(path=None):
     """库状态（判「这份库在不在、多大、哪版」，也给前端显示覆盖规模）。"""
     p = path or db_path()

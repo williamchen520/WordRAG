@@ -860,6 +860,36 @@
                                         </div>
                                     </div>
 
+                                    <!-- V11.124 ⑤ 语境例句：**只认同一句里同时出现中心词与该搭配词**。
+                                         只含搭配词的是「搭配词自己的义项例句」，不是这对搭配的
+                                         共现证据 —— 宁可空着如实说，也不拿它充数。
+                                         空状态四种原因分开说（见 collocExampleReasonText）。 -->
+                                    <div v-if="collocHasExamples" class="colloc-examples">
+                                        <div class="colloc-examples-head">
+                                            语境例句
+                                            <span class="colloc-examples-cap">{{ collocExampleCaption }}</span>
+                                        </div>
+                                        <div
+                                            v-for="e in collocExampleList"
+                                            :key="'ce-' + e.side + e.word"
+                                            class="colloc-example"
+                                        >
+                                            <span :class="['colloc-example-word', 'is-' + e.side]">{{ e.word }}</span>
+                                            <span class="colloc-example-count">{{ e.count }} 次</span>
+                                            <div
+                                                v-for="(t, ti) in e.examples"
+                                                :key="'cet-' + e.side + e.word + ti"
+                                                class="colloc-example-text"
+                                            >{{ t }}</div>
+                                        </div>
+                                        <div v-if="collocExampleHiddenText" class="colloc-examples-more">
+                                            {{ collocExampleHiddenText }}
+                                        </div>
+                                    </div>
+                                    <div v-else-if="collocExampleReasonText" class="colloc-examples-empty">
+                                        {{ collocExampleReasonText }}
+                                    </div>
+
                                     <!-- 语义韵（V11.38）：**搭配倾向**，不是这个词自身的褒贬。
                                          分数永远和证据一起显示；不可用时说清是哪一种原因。 -->
                                     <div class="prosody">

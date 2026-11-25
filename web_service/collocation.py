@@ -15,6 +15,7 @@
    「另有 N 条」；不允许悄悄截断（铁律：降级/隐藏必须报数）。
 """
 import os
+import re
 import paths   # V11.77：路径唯一出口
 import sqlite3
 import opendb
@@ -200,3 +201,99 @@ def get_collocations(word, limit=DEFAULT_LIMIT, path=None, include_all=False):
     if include_all:
         out['all_content'] = all_content
     return out
+
+
+# ---------------- V11.124 ⑤：真共现例句 ----------------
+#
+# 搭配库**只存共现次数，没有语料原句**（`collocations` 表的列就是
+# word / side / colloc / count / pmi / pos / colloc_freq）。要显示一句真话，
+# 就得去 WordNet 借句子 —— 但 WordNet 的例句是**挂在义项上**的，不一定含这个词，
+# 更不一定含那条搭配词。
+#
+# 于是这版的产品决定（比覆盖率重要）：**只认「同一句里同时出现中心词与该搭配词」
+# 的句子**。只含搭配词、不含中心词的句子是「搭配词自己的义项例句」，拿它冒充
+# 这对搭配的共现证据，就是在编 —— 用户点开搭配面板想看的是「bank 和 account
+# 怎么一起用」，不是「account 是什么意思」。宁可如实报「暂无例句」。
+EXAMPLE_RULE = '同一句内同时出现中心词与该搭配词（整词匹配、不分大小写）'
+EXAMPLES_PER_ITEM = 2       # 每条搭配最多挂几句（再多面板就没法看了）
+
+_RE_CACHE = {}
+
+
+def _phrase_re(phrase):
+    """整词匹配的正则（不分大小写）。
+
+    为什么不用 `\\b`：`\\b` 的边界定义跟着 Python 的 `re.UNICODE` 走，遇到
+    `bank's` / `well-known` 这类带标点、连字符的写法时松紧不一致。这里显式用
+    「左右都不是 ASCII 字母数字」做边界，口径唯一。
+
+    ⚠️ **不认屈折**（`banks` / `banking` 都不算命中 `bank`）。加一条屈折规则就要
+    为「`banker` 算不算 `bank`」辩护一次，而判断一旦松，`items_with_examples`
+    这个数就不再等于「真的有共现证据的搭配数」。少而真是这个功能的前提。
+    """
+    r = _RE_CACHE.get(phrase)
+    if r is None:
+        r = re.compile(r'(?<![0-9A-Za-z])' + re.escape(phrase) + r'(?![0-9A-Za-z])',
+                       re.IGNORECASE)
+        _RE_CACHE[phrase] = r
+    return r
+
+
+def attach_examples(items, head, examples, per_item=EXAMPLES_PER_ITEM):
+    """给每条搭配挂「真共现例句」（原地写入 `examples`）。
+
+    `items`：`/collocations` 已筛好、要下发的条目（每项至少有 `word`）。
+    `head`：查询的中心词。
+    `examples`：`oewn.get_examples()` 的 `examples` 列表（`[{text, pos, ...}]`）。
+
+    每项写入：
+      - `examples`：命中句子的**文本**列表（`<= per_item` 条）
+      - `examples_hidden`：命中了但被 `per_item` 截掉的条数（隐藏必须报数）
+    返回统计字典（`example_stats`）：扫描了多少句、多少条搭配拿到例句、为什么没有。
+
+    ⚠️ `head` 与某条搭配词相同时（自搭配，语料里常见于 `had had`），只查一次就够，
+    不要去重成空 —— 但也别把它算成两条证据。
+    """
+    items = items or []
+    examples = examples or []
+    head_re = _phrase_re(head) if head else None
+    # 先按中心词过滤一次：不含中心词的句子，对**所有**搭配都不可能是共现证据。
+    # 这一步把 O(搭配数 × 句数) 降到 O(搭配数 × 含中心词的句数)，下面再逐条匹配。
+    head_hit = [e for e in examples if (e.get('text') and head_re and head_re.search(e['text']))]
+
+    stats = {
+        'rule': EXAMPLE_RULE,
+        'sentences_scanned': len(examples),
+        'sentences_with_head': len(head_hit),
+        'items_total': len(items),
+        'items_with_examples': 0,
+        'examples_shown': 0,
+        'hidden': 0,
+        'per_item': per_item,
+    }
+    for item in items:
+        phrase = (item.get('word') or '').strip()
+        if not phrase:
+            item['examples'] = []
+            item['examples_hidden'] = 0
+            continue
+        rx = _phrase_re(phrase)
+        hits = [e['text'].strip() for e in head_hit
+                if e.get('text') and rx.search(e['text'])]
+        # 同一条句子可能在多个义项下重复（oewn.get_examples 已按 text 去重，
+        # 这里再保一道 —— 这个函数也被单测直接调，别假设上游一定去过重）
+        seen = set()
+        uniq = []
+        for t in hits:
+            k = t.lower()
+            if k in seen:
+                continue
+            seen.add(k)
+            uniq.append(t)
+        item['examples'] = uniq[:per_item]
+        item['examples_hidden'] = max(0, len(uniq) - per_item)
+        if item['examples']:
+            stats['items_with_examples'] += 1
+            stats['examples_shown'] += len(item['examples'])
+        stats['hidden'] += item['examples_hidden']
+    return stats

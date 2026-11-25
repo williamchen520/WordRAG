@@ -1,6 +1,6 @@
 {
   "content": {
-    "baseline": "V11.123",
+    "baseline": "V11.124",
     "diagram_version": 1,
     "frontend_load_order": [
       "vendor/vue.global.prod.js",
@@ -993,7 +993,7 @@
       [
         "/api/degree-scale/status",
         "web_service/routes/word.py",
-        285
+        304
       ],
       [
         "/api/feedback",
@@ -1013,7 +1013,7 @@
       [
         "/api/pron-us/status",
         "web_service/routes/word.py",
-        279
+        298
       ],
       [
         "/api/search",
@@ -1108,7 +1108,7 @@
       [
         "/api/word/<word>/cooccurrence",
         "web_service/routes/word.py",
-        155
+        174
       ],
       [
         "/api/word/<word>/full_network",
@@ -1128,12 +1128,12 @@
       [
         "/api/word/<word>/pron-us",
         "web_service/routes/word.py",
-        247
+        266
       ],
       [
         "/api/word/<word>/reference",
         "web_service/routes/word.py",
-        187
+        206
       ],
       [
         "/api/word/<word>/relations",
@@ -1143,12 +1143,12 @@
       [
         "/api/word/<word>/wordnet",
         "web_service/routes/word.py",
-        210
+        229
       ],
       [
         "/api/wordnet/status",
         "web_service/routes/word.py",
-        241
+        260
       ]
     ],
     "stats": {
@@ -1281,5 +1281,5 @@
       ]
     }
   },
-  "fingerprint": "df2f4b11a9063862f6d62cf3e5c66be3b729cb6613ce600ae2c3deeaef3523bd"
+  "fingerprint": "e29a97e16863af992a8378ada180ec93daffb5bac337a4fc4a993a24763ad991"
 }

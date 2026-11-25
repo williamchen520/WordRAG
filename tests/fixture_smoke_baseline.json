@@ -23,7 +23,7 @@
       "status": 200
     },
     "index": {
-      "digest": "8f70077df15d11616e73d8714e0289af28fa4e4fd3ee8cd328e3baa079639c1a",
+      "digest": "318003ad3752b92bb7d6749c2971db7d719f997774e860ee504e9ea1d5816ab0",
       "shape_only": false,
       "status": 200
     },
@@ -43,7 +43,7 @@
       "status": 200
     },
     "stats": {
-      "digest": "75187a2f1889ca4c91b8d81de3b612c1e9d12151a05007b7391b67384cee57f8",
+      "digest": "d5cf481a33fcea46f76474466645d6104a658c7c867528fadccab162a12edfc4",
       "shape_only": false,
       "status": 200
     },
@@ -53,12 +53,12 @@
       "status": 200
     },
     "translate_memory": {
-      "digest": "51bc137231a8081f385afb0297184d14da5c585dd1788ad61a9e437271326b4d",
+      "digest": "e9e7c9651e713fc41f4ab05c7c7520da9930fb38dba6ced1224846e64fe6b8a1",
       "shape_only": false,
       "status": 200
     },
     "translate_stats": {
-      "digest": "154ba6efdcc72aa8b0168d352f1e03f4cd9733c84847f9472ae62df7245b72ea",
+      "digest": "d0637906a6d506a3aca5cfe71105ebaa3aba98f335195204fd8c1aa9ad3513a0",
       "shape_only": false,
       "status": 200
     },
@@ -68,7 +68,7 @@
       "status": 200
     },
     "word_collocations": {
-      "digest": "ec4ad6fa3a03728b9d4952af22908be0021eb14b6250dafe7ebdccae54ecda6d",
+      "digest": "a659361e339a1e6dcd1dd95c560e6daf3d85e31834c20a59eda066e328b11fe7",
       "shape_only": false,
       "status": 200
     },
@@ -143,7 +143,7 @@
       "status": 200
     },
     "word_wordnet": {
-      "digest": "41d318dd02a6ce8be4f474edccd3d7ad755881cd3e28478d382a356ab7fd2275",
+      "digest": "c338a10471b18fd9bb3ede99bc4c47f40d63dd9ab93facf7c4301befad8b12c4",
       "shape_only": false,
       "status": 200
     },
@@ -154,5 +154,5 @@
     }
   },
   "generated_by": "tests/run_fixture_smoke.py --freeze",
-  "require_count": 57
+  "require_count": 60
 }

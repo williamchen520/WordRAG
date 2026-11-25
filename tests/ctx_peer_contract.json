@@ -13,16 +13,18 @@
     },
     "app.js": {
       "addToVocabBook": "vocab-module-v2.js",
+      "applyTranslateModeOnWordLoad": "translation-module.js",
       "checkAIStatus": "ai-module.js",
+      "clearRelationFilters": "relation-module.js",
       "clozeRejectReason": "anki-module.js",
       "createDeck": "vocab-module-v2.js",
       "describeVocabFile": "anki-module.js",
-      "etymologyTranslationSource": "etymology-tree-module.js",
       "getDailyQuota": "vocab-module-v2.js",
       "getForgettingCurve": "vocab-module-v2.js",
       "getWordProgressList": "vocab-module-v2.js",
       "importWordsFromText": "vocab-module-v2.js",
       "initGraph": "graph-module.js",
+      "isDetailTranslating": "translation-module.js",
       "isInVocabBook": "vocab-module-v2.js",
       "loadCollocations": "collocation-module.js",
       "loadConsent": "consent-module.js",
@@ -38,12 +40,18 @@
       "resetCollocations": "collocation-module.js",
       "resetEcdict": "ecdict-module.js",
       "resetMorphologyAnalysis": "morphology-module.js",
+      "resetPath": "path-module.js",
       "resetRadialHistory": "graph-module.js",
+      "resetRelationLimits": "relation-module.js",
+      "resetTranslation": "translation-module.js",
       "resetWordFamily": "family-module.js",
       "scheduleSync": "vocab-sync.js",
       "setActiveDeck": "vocab-module-v2.js",
+      "showBilingual": "translation-module.js",
       "syncInit": "vocab-sync.js",
-      "syncPlanForm": "plan-module.js"
+      "syncPlanForm": "plan-module.js",
+      "translateVisibleDefinitions": "translation-module.js",
+      "translateVisibleExamples": "translation-module.js"
     },
     "cloze-module.js": {
       "ankiFileName": "anki-module.js",
@@ -55,8 +63,14 @@
       "isInVocabBook": "vocab-module-v2.js",
       "switchTab": "ai-module.js"
     },
+    "graph-module.js": {
+      "relationTypeName": "relation-module.js"
+    },
     "help-module.js": {
       "openAISettings": "ai-settings-module.js"
+    },
+    "path-module.js": {
+      "relationTypeName": "relation-module.js"
     },
     "plan-module.js": {
       "countNewLearnedToday": "vocab-module-v2.js",
@@ -72,11 +86,14 @@
       "fetchClozeSentences": "cloze-module.js",
       "markWordReviewed": "vocab-module-v2.js"
     },
+    "translation-module.js": {
+      "etymologyTranslationSource": "etymology-tree-module.js"
+    },
     "vocab-module-v2.js": {
       "clozeRejectReason": "anki-module.js",
       "parseVocabText": "anki-module.js"
     }
   },
-  "hub_baseline": 189,
+  "hub_baseline": 204,
   "dangling_must_be_empty": true
 }

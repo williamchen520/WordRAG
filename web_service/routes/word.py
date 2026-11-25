@@ -148,6 +148,25 @@ def api_word_collocations(word):
     # 语义韵：**只用实词**（介词/小品词没有褒贬），且用全量而不是前 8 条。
     data['prosody'] = polarity_query.compute_prosody(
         [(w, n) for w, n, _ in all_content])
+
+    # V11.124 ⑤ 真共现例句：搭配库只有次数、没有原句，真句子只在 oewn 里。
+    # **只认同一句里同时出现中心词与该搭配词**（规则见 collocation.EXAMPLE_RULE）——
+    # 只含搭配词的是「搭配词自己的义项例句」，拿它冒充共现证据就是编。
+    ex = oewn_query.get_examples(word)
+    picked = []
+    for side in ('left', 'right'):
+        for group in ('content', 'function'):
+            picked.extend(data.get(side, {}).get(group, []) or [])
+    ex_stats = collocation_query.attach_examples(picked, word, ex.get('examples') or [])
+    # 三态分开报，不许合成一个「无例句」：
+    #   库不在/被关 → available=false；库在但这个词无例句 → oewn_reason='no-examples'；
+    #   有候选句但一条都没同时含搭配词 → items_with_examples=0（这是「暂无」而非「没有」）。
+    ex_stats['available'] = bool(ex.get('available'))
+    ex_stats['oewn_reason'] = ('' if (ex.get('available') and ex.get('found'))
+                               else (ex.get('reason') or ''))
+    ex_stats['source'] = ex.get('source') or ''
+    ex_stats['truncated_by_oewn'] = bool(ex.get('truncated'))
+    data['example_stats'] = ex_stats
     return jsonify(data)
 
 

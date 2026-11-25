@@ -42,7 +42,7 @@ var watch = Vue.watch;
 // V11.84 换掉 `/api/search` 的取数方式（`LIKE` → 区间扫描），后端真改了，继续同步。
 // V11.85 打包线换 MSIX：`launcher.py` 的词库目录不再写死「exe 旁边」，改成按候选
 //    逐个探测（MSIX 装在 WindowsApps 只读目录、包里也没有词库）→ 后端真改，继续同步。
-var APP_VERSION = 'V11.123';
+var APP_VERSION = 'V11.124';
 
 // ==================== 图谱配置常量 ====================
 
@@ -1643,6 +1643,7 @@ createApp({
         ...consentModule,       // V11.81：首次启动的免责声明（没同意过就压住整页）
         ...helpModule,          // V11.81：帮助与常见问题（路径全部来自 /api/sysinfo）
         ...translationModule,   // V11.121 后：单词详情双语翻译（三态 + 请求闸门）
+        ...pathModule,          // V11.122：语义最短路径（双向 BFS，三态 + reversed 边）
             // 版本号
             appVersion: APP_VERSION,
 

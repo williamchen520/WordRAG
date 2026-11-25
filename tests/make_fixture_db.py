@@ -220,7 +220,10 @@ SENSES = [
     ('bank', 'n', 'n', 0, 2, 'bank', 2000, 'bank%1:17:00::', 4),
 ]
 ANTONYMS = [('n', 2000, 'bank', 'n', 3000, 'shore')]
-SYNSET_EXAMPLES = [('n', 1000, 1, 'he cashed a check at the bank')]
+SYNSET_EXAMPLES = [('n', 1000, 1, 'he cashed a check at the bank'),
+                   # V11.124 ⑤：**含中心词也含搭配词**（bank + account）才算共现例句；
+                   # 上面那条只含 bank，正是「严格过滤要拒掉」的反例，故意留着。
+                   ('n', 1000, 2, 'he opened a bank account at the branch')]
 SYNSET_DOMAINS = [('n', 1000, 'topic', 'finance'), ('n', 2000, 'topic', 'geography')]
 
 WORD_POLARITY = [

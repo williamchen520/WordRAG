@@ -278,6 +278,9 @@ if (!captured || typeof captured.setup !== 'function') {
             'collocStats', 'collocLoading', 'collocError', 'collocEmptyReason', 'collocWord',
             'collocFound', 'collocLeft', 'collocRight', 'collocHidden', 'collocStrength',
             'loadCollocations', 'resetCollocations', 'collocMatchesWord', 'collocAvailable',
+            // V11.124 ⑤ 语境例句（模板里绑了 v-if / v-for / :class / {{ }}）
+            'collocHasExamples', 'collocExampleList', 'collocExampleCaption',
+            'collocExampleHiddenText', 'collocExampleReasonText',
             'currentScopeName',
             // V11.79 AI 设置弹窗（模板里绑了 click / v-if / v-for / v-model / :class，
             // 漏一个就是整站白屏；key 只显示掩码，所以 aiMask 也必须在）
@@ -3237,6 +3240,77 @@ async function checkCollocations() {
         say('  FAIL collocStrength 分档应为 strong/mid/weak，实际 ' + st3.join(',')); ok = false;
     } else {
         say('  OK   共现次数分档：≥20 strong / ≥5 mid / 其余 weak');
+    }
+
+    // ---- V11.124 ⑤ 语境例句：只显示真命中，四种空状态分开说 ----
+    const exStats = (o) => Object.assign({
+        rule: '同一句内同时出现中心词与该搭配词（整词匹配、不分大小写）',
+        sentences_scanned: 2, sentences_with_head: 2, items_total: 3,
+        items_with_examples: 1, examples_shown: 1, hidden: 0, per_item: 2,
+        available: true, oewn_reason: '', source: 'oewn', truncated_by_oewn: false
+    }, o || {});
+    const withEx = (w, exs) => ({ word: w, count: 10, pmi: 3.0, pos: 'nn', pos_label: '名词',
+                                  group: 'content', examples: exs, examples_hidden: 0 });
+
+    ex.collocations.value = {
+        word: 'bank', available: true, found: true,
+        left: side([withEx('river', [])], []),                      // 没命中 → 不该出现
+        right: side([withEx('account', ['he opened a bank account at the branch'])], []),
+        stats: stats, example_stats: exStats()
+    };
+    const exList = ex.collocExampleList.value;
+    if (!ex.collocHasExamples.value) {
+        say('  FAIL 24.10 有 1 条搭配拿到例句，collocHasExamples 应为 true'); ok = false;
+    } else if (exList.length !== 1 || exList[0].word !== 'account') {
+        say('  FAIL 24.10 例句列表只含真有例句的条目，实际 ' + JSON.stringify(exList.map(e => e.word)));
+        ok = false;
+    } else if (exList[0].side !== 'right' || exList[0].side_label !== '右') {
+        say('  FAIL 24.10 例句条目要标左右侧，实际 ' + JSON.stringify([exList[0].side, exList[0].side_label]));
+        ok = false;
+    } else {
+        say('  OK   24.10 例句列表只列真命中的搭配，并标清左/右侧（空数组的条目被排除）');
+    }
+    if (!ex.collocExampleCaption.value.includes('1/3')) {
+        say('  FAIL 24.11 caption 必须含覆盖数「1/3 条搭配找到共现句」，实际 '
+            + ex.collocExampleCaption.value); ok = false;
+    } else if (!ex.collocExampleCaption.value.includes('整词匹配')) {
+        say('  FAIL 24.11 caption 必须含后端下发的 rule 文案（前端不写第二份口径）'); ok = false;
+    } else {
+        say('  OK   24.11 caption 同时给「口径」和「覆盖数」（1/3 条），不夸大');
+    }
+
+    // 四种空状态：文案必须两两不同（合并成一个「无例句」就分不清该做什么）
+    const say4 = (o) => {
+        ex.collocations.value = { word: 'bank', available: true, found: true,
+            left: side([], []), right: side([], []), stats: stats,
+            example_stats: exStats(Object.assign({ items_with_examples: 0, examples_shown: 0 }, o)) };
+        return ex.collocExampleReasonText.value;
+    };
+    const tDb = say4({ available: false });
+    const tNf = say4({ oewn_reason: 'not-found' });
+    const tNe = say4({ oewn_reason: 'no-examples' });
+    const tNm = say4({});
+    const texts4 = [tDb, tNf, tNe, tNm];
+    if (texts4.some(t => !t)) {
+        say('  FAIL 24.12 四种空状态都必须有文案，实际 ' + JSON.stringify(texts4)); ok = false;
+    } else if (new Set(texts4).size !== 4) {
+        say('  FAIL 24.12 四种空状态文案必须两两不同（库不可用/未收录/义项无例句/没匹配上），实际 '
+            + JSON.stringify(texts4)); ok = false;
+    } else if (tNm.indexOf('如实留空') < 0) {
+        say('  FAIL 24.12 「没匹配上」必须说清这是严格口径、没拿义项例句充数'); ok = false;
+    } else {
+        say('  OK   24.12 四种空状态分开说：库不可用 / 词没收录 / 义项无例句 / 有句但没匹配上');
+    }
+
+    // 截断报数（铁律 2）
+    ex.collocations.value = { word: 'bank', available: true, found: true,
+        left: side([], []), right: side([], []), stats: stats,
+        example_stats: exStats({ hidden: 3, per_item: 2 }) };
+    if (!ex.collocExampleHiddenText.value.includes('3')) {
+        say('  FAIL 24.13 被截掉的例句数必须报出来，实际 ' + ex.collocExampleHiddenText.value);
+        ok = false;
+    } else {
+        say('  OK   24.13 截断报数：另有 3 条例句未显示（每条最多 2 句）');
     }
 
     ex.collocations.value = {};

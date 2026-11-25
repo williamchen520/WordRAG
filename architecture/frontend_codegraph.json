@@ -355,7 +355,7 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 631,
+    "provided_total": 637,
     "read_total": 208,
     "wiring": {
       "created": [
@@ -417,9 +417,7 @@
         "wordnetModule"
       ],
       "not_merged": [],
-      "not_spread": [
-        "pathModule"
-      ],
+      "not_spread": [],
       "spread": [
         "aiAdviceModule",
         "aiModule",
@@ -436,6 +434,7 @@
         "helpModule",
         "morphologyModule",
         "originModule",
+        "pathModule",
         "planModule",
         "quizModule",
         "relationModule",
@@ -963,7 +962,7 @@
     "app.js": {
       "factory": "Vocab",
       "kind": "app",
-      "lines": 1916,
+      "lines": 1917,
       "load_index": 33
     },
     "cloze-module.js": {
@@ -975,7 +974,7 @@
     "collocation-module.js": {
       "factory": "Collocation",
       "kind": "factory",
-      "lines": 435,
+      "lines": 535,
       "load_index": 21
     },
     "consent-module.js": {

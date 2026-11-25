@@ -120,8 +120,13 @@ CASES = [
     dict(name='word_path_unreachable', path='/api/word/bank/path/zzzzzz',
          require={'reachable': 'is:false'}),
     dict(name='word_collocations', path='/api/word/bank/collocations',
+         # V11.124 ⑤：`example_stats` 必须**真的扫过句子**、且至少有 1 条搭配
+         # 拿到「同时含中心词与搭配词」的例句 —— 只断言键存在挡不住「恒为 0」。
          require={'left.content': 'count>=1', 'right.content': 'count>=1',
-                  'prosody.reason': 'eq:ok'}),
+                  'prosody.reason': 'eq:ok',
+                  'example_stats.sentences_scanned': 'count>=1',
+                  'example_stats.items_with_examples': 'count>=1',
+                  'example_stats.rule': 'nonempty'}),
     dict(name='word_cooccurrence', path='/api/word/bank/cooccurrence',
          require={'nodes': 'count>=2', 'edges': 'count>=1'}),
     dict(name='word_wordnet', path='/api/word/bank/wordnet',
