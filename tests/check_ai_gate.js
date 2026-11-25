@@ -33,22 +33,15 @@ function ok(cond, msg) {
 }
 
 // ---- 最小 Vue 替身：模块只用到 Vue.computed ----
-const sandbox = {
-    window: {},
-    console: console,
-    Vue: {
-        computed: function (fn) {
-            return {
-                get value() { return fn(); }
-            };
-        }
-    },
+// 沙盒（含 Vue 桩）走统一构造器。这里原来手写了个只有 computed 的 Vue 桩 ——
+// 那时 utils.js 还没在加载期用 Vue.ref，所以它对；第四份手写桩就是这么长出来的。
+const sandbox = require('./_js_sandbox')({
     // 模块里只在「点按钮」时才用这两个，构造期不会调
     AIConfigAPI: {
         getConfig: function () { return { then: function () { return { catch: function () {}, finally: function () {} }; }, catch: function () {}, finally: function () {} }; },
         saveConfig: function () { return { then: function () { return { catch: function () {}, finally: function () {} }; }, catch: function () {}, finally: function () {} }; }
     }
-};
+});
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox, { filename: SRC });
 

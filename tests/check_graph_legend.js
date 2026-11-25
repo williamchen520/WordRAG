@@ -34,7 +34,9 @@ function ok(cond, msg) {
 }
 
 // ---- 最小沙盒：constants.js / utils.js 顶部只有 var 定义，无副作用 ----
-const sandbox = { window: {}, console: console };
+// 沙盒（含 Vue 桩）走统一构造器：utils.js 在加载期就会用 Vue.ref，
+// 自己手写 { window, console } 会在第一个断言之前崩掉（V11.130 修）。
+const sandbox = require('./_js_sandbox')();
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(JS, 'constants.js'), 'utf8'), sandbox, { filename: 'constants.js' });
 vm.runInContext(fs.readFileSync(path.join(JS, 'utils.js'), 'utf8'), sandbox, { filename: 'utils.js' });

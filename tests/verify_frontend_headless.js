@@ -95,49 +95,15 @@ global.TextDecoder = TextDecoder; global.TextEncoder = TextEncoder;
 //    近似之处：只认「整个 .value 被换掉」这一层，不做深层 proxy 追踪（deep: true 也只看这一层）。
 let captured = null;
 const mounted = [];
-const refState = new WeakMap();          // ref 对象 -> { v, subs }，用 WeakMap 避免改动 ref 自身的形状
-const makeRef = (v) => {
-    const st = { v: v, subs: [] };
-    const r = {};
-    Object.defineProperty(r, 'value', {
-        get() { return st.v; },
-        set(nv) {
-            const old = st.v;
-            st.v = nv;
-            if (old === nv) return;
-            for (const w of st.subs.slice()) {
-                if (w.sync) w.cb(nv, old);
-                else Vue.nextTick(() => w.cb(nv, old));
-            }
-        },
-        enumerable: true,
-        configurable: true
-    });
-    refState.set(r, st);
-    return r;
-};
-const makeWatch = (src, cb, opts) => {
-    const w = { sync: !!(opts && opts.flush === 'sync'), cb: cb };
-    const list = Array.isArray(src) ? src : [src];
-    list.forEach((s) => { const st = refState.get(s); if (st) st.subs.push(w); });
-    return () => list.forEach((s) => {
-        const st = refState.get(s);
-        if (!st) return;
-        const i = st.subs.indexOf(w);
-        if (i >= 0) st.subs.splice(i, 1);
-    });
-};
-global.Vue = {
-    ref: makeRef,
-    reactive: (o) => o,
-    computed: (fn) => ({ get value() { try { return fn(); } catch (e) { return null; } } }),
-    watch: makeWatch,
-    nextTick: (f) => (f && f()),
+// V11.130：桩搬到 tests/_vue_stub.js，全仓唯一一份。
+// 原来这里手写一份、13 个 JS 守卫各自手写沙盒（都没有 Vue）—— 于是 utils.js 一在
+// 加载期加 `Vue.ref(getTodayStr())`，7 个守卫在第一个断言之前就 ReferenceError 崩掉，
+// 而本文件因为**自带桩**照样全绿。两份桩谁也不校验谁，这是最贵的假绿：
+// 一边绿得毫无意义，另一边的"失败"看起来像判据失效。
+global.Vue = require('./_vue_stub')({
     onMounted: (fn) => mounted.push(fn),
-    // V11.128：加了 `directive` —— app.js 现在在 mount 前注册 v-press，
-    // 桩里没有这个方法就会在启动时抛 TypeError，整轮回归变成"白屏"而不是"某节失败"。
-    createApp: (opts) => { captured = opts; return { mount: () => ({}), use: noop, component: noop, config: {}, directive: noop }; }
-};
+    onCreateApp: (opts) => { captured = opts; }
+});
 
 // V11.29：FILES 不再手抄一份 —— 直接从 index.html 解析（顺序 = 依赖顺序）。
 // 原来这里手抄了同样的 17 个文件、index.html 里再写一遍，两份谁都不校验谁：

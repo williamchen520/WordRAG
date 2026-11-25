@@ -38,12 +38,8 @@ function ok(cond, msg) {
 // 假后端：每个用例换一次
 const api = { get: null, openFolder: null, calls: { get: 0, folder: [] } };
 
-const sandbox = {
-    window: {},
-    console: console,
-    Vue: {
-        computed: function (fn) { return { get value() { return fn(); } }; }
-    },
+// 沙盒（含 Vue 桩）走统一构造器。
+const sandbox = require('./_js_sandbox')({
     SysInfoAPI: {
         get: function () {
             api.calls.get += 1;
@@ -54,7 +50,7 @@ const sandbox = {
             return api.openFolder(which);
         }
     }
-};
+});
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox, { filename: SRC });
 

@@ -22,6 +22,8 @@ import os
 import shutil
 import subprocess
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _falsify_io import AnchorMissing, mutated, verify_restored  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NODE = os.environ.get('NODE_BIN') or shutil.which('node') or 'node'
@@ -41,23 +43,18 @@ def read(p):
         return fh.read()
 
 
-def write(p, s):
-    with open(p, 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write(s)
-
-
 def run(guard):
     return subprocess.run([NODE, guard], capture_output=True, text=True, encoding='utf-8')
 
 
 def mutate(name, old, new, src=CAT_SRC, guard=CAT_GUARD):
-    s = read(src)
-    if old not in s:
-        print('  [skip] 锚点没命中：%s' % name)
+    try:
+        with mutated(src, old, new):
+            r = run(guard)
+    except AnchorMissing:
+        # 锚点过时 ≠ 守卫没红。静默 skip 会让「靶子早就失效」看起来像「全绿」。
+        print('  [skip] 锚点没命中（靶子需要重新定位）：%s' % name)
         return False
-    write(src, s.replace(old, new, 1))
-    r = run(guard)
-    write(src, s)   # 还原（无论红绿都还原）
     hit = ('FAIL' in r.stdout)
     ok = (r.returncode != 0) and hit
     print('  %s %s  rc=%d' % ('HIT ' if ok else 'MISS', name, r.returncode))
@@ -271,6 +268,9 @@ def main():
     hit_all = hits + hits2 + hits3 + hits4
     print('\n变异 %d + %d + %d + %d = %d 个：命中 %d，未命中 %d'
           % (len(results), len(results2), len(results3), len(results4), total, hit_all, total - hit_all))
+    if not verify_restored():
+        return 2            # 没还原比没命中更严重：生产文件被留在改坏状态
+
     return 0 if hit_all == total else 1
 
 

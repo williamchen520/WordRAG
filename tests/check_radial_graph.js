@@ -154,8 +154,10 @@ function makeCtx(cy) {
 }
 
 /* ================= 装配 ================= */
-const sandbox = {
-    window: {}, console: console, Math: Math, JSON: JSON, Promise: Promise,
+// 沙盒（含 Vue 桩）走统一构造器：utils.js 在加载期就会用 Vue.ref，
+// 自己手写沙盒会在第一个断言之前崩掉（V11.130 修）。
+const sandbox = require('./_js_sandbox')({
+    Math: Math, JSON: JSON, Promise: Promise,
     Object: Object, Array: Array, String: String, Number: Number, Date: Date,
     document: {
         getElementById: () => null,
@@ -164,7 +166,7 @@ const sandbox = {
         addEventListener: () => {}
     },
     setTimeout: setTimeout, clearTimeout: clearTimeout
-};
+});
 vm.createContext(sandbox);
 ['constants.js', 'utils.js', 'radial-layout.js', 'radial-categories.js'].forEach(f => {
     vm.runInContext(fs.readFileSync(path.join(JS, f), 'utf8'), sandbox, { filename: f });

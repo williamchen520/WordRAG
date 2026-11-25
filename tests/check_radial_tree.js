@@ -28,7 +28,9 @@ function ok(cond, msg) {
     else { fail += 1; console.log('  FAIL  ' + msg); }
 }
 
-const sandbox = { window: {}, console: console, Math: Math };
+// 沙盒（含 Vue 桩）走统一构造器：本守卫只用算术，但沙盒形状必须跟其他守卫一致，
+// 否则「沙盒里有什么」又变成每个文件一份（V11.130 修）。
+const sandbox = require('./_js_sandbox')({ Math: Math });
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox, { filename: 'radial-layout.js' });
 

@@ -59,7 +59,9 @@ ok(relmod.indexOf("center: '中心词'") === -1 && relmod.indexOf('RELATION_TYPE
     'relation-module.js 里没有第二份中文名表（relationTypeName 只查表 + 兜底）');
 
 console.log('=== 3) 真跑 utils：中心词取到红色 ===');
-const sandbox = { window: {}, console: console };
+// 沙盒（含 Vue 桩）走统一构造器：utils.js 在加载期就会用 Vue.ref，
+// 自己手写 { window, console } 会在第一个断言之前崩掉（V11.130 修）。
+const sandbox = require('./_js_sandbox')();
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(JS, 'constants.js'), 'utf8'), sandbox, { filename: 'constants.js' });
 vm.runInContext(fs.readFileSync(path.join(JS, 'utils.js'), 'utf8'), sandbox, { filename: 'utils.js' });

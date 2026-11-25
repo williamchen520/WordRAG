@@ -33,8 +33,12 @@ function ok(cond, msg) {
     else { fail += 1; console.log('  FAIL  ' + msg); }
 }
 
-const sandbox = { window: {}, console: console, Math: Math, JSON: JSON,
-                  Object: Object, Array: Array, String: String, isFinite: isFinite };
+// 沙盒（含 Vue 桩）走统一构造器：utils.js 在加载期就会用 Vue.ref，
+// 自己手写沙盒会在第一个断言之前崩掉（V11.130 修）。
+const sandbox = require('./_js_sandbox')({
+    Math: Math, JSON: JSON,
+    Object: Object, Array: Array, String: String, isFinite: isFinite
+});
 vm.createContext(sandbox);
 // 真跑 constants.js + utils.js（`radialNodeWidth` 的口径要与主图谱一致）
 ['constants.js', 'utils.js', 'radial-categories.js'].forEach(f => {

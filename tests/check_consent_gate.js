@@ -44,7 +44,8 @@ function ok(cond, msg) {
 const store = {};
 const api = {};          // 每个用例换一次，模块里通过 sandbox.ConsentAPI 转调
 
-const sandbox = {
+// 沙盒（含 Vue 桩）走统一构造器；window 用本测试的 localStorage 假实现覆盖。
+const sandbox = require('./_js_sandbox')({
     window: {
         localStorage: {
             getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
@@ -52,17 +53,11 @@ const sandbox = {
             removeItem: function (k) { delete store[k]; }
         }
     },
-    console: console,
-    Vue: {
-        computed: function (fn) {
-            return { get value() { return fn(); } };
-        }
-    },
     ConsentAPI: {
         getFirstRun: function () { return api.getFirstRun(); },
         accept: function () { return api.accept(); }
     }
-};
+});
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox, { filename: SRC });
 

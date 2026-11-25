@@ -33,7 +33,11 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PY = os.path.join(ROOT, 'venv_rag', 'Scripts', 'python.exe')
+_VENV_PY = os.path.join(ROOT, 'venv_rag', 'Scripts', 'python.exe')
+# venv_rag 不在就退回当前解释器：硬钉路径时，没建虚拟环境的机器上第一句
+# subprocess 就 FileNotFoundError —— 而变异通常在它之前已经写盘了
+# （V11.130：那条路径曾把 constants.js 的 maxDepth 永久留在改坏状态）。
+PY = _VENV_PY if os.path.isfile(_VENV_PY) else sys.executable
 AI = os.path.join(ROOT, 'web_service', 'ai_helper.py')
 GUARD = os.path.join(ROOT, 'tests', 'check_question_type.py')
 
@@ -51,8 +55,10 @@ FORWARD = [
       (GUARD, "    r'does .+ mean[^\\w]*$',\n", "    r'does .+ mean',\n")], '§11.8'),
     ('D 整条删掉 derivatives? of',
      [(AI, ", " + DER_RE, '')], '§11.1'),
-    ('E 条数钉 92 → 80',
-     [(GUARD, 'ok(len(flat) == 92', 'ok(len(flat) == 80')], '§2.2'),
+    # V11.130：锚点从 92 重定位到 95 —— V11.87 把关键词总数钉改成了 95（92 → 95），
+    # 靶子却一直按 92 找，于是 E 从那时起就静默"MISS（改坏没落上）"。
+    ('E 条数钉 95 → 80',
+     [(GUARD, 'ok(len(flat) == 95', 'ok(len(flat) == 80')], '§2.2'),
     ('F EXPECTED_META 少一项',
      [(GUARD, "    'derivatives? of',\n", "")], '§4.4'),
 ]
@@ -81,7 +87,9 @@ def fails_of(out):
 
 paths = (AI, GUARD)
 before = {p: md5(p) for p in paths}
-snap = {p: open(p, encoding='utf-8').read() for p in paths}
+# 快照按**字节**存：文本模式读会把 CRLF 归一成 LF，写回去整个文件就换了行尾 ——
+# 内容一样、diff 却像重写（V11.130 前这两个脚本每次跑都留下这种脏）。
+snap = {p: open(p, 'rb').read() for p in paths}
 
 
 def apply(edits):
@@ -100,7 +108,7 @@ for name, edits, marker in FORWARD:
     if not apply(edits):
         results.append((name, 'MISS（改坏没落上）', '找不到原文'))
         for p in paths:
-            open(p, 'w', encoding='utf-8', newline='').write(snap[p])
+            open(p, 'wb').write(snap[p])
         continue
     try:
         rc, out = run_guard()
@@ -113,7 +121,7 @@ for name, edits, marker in FORWARD:
             results.append((name, 'MISS', '期望 %s，实红：%s' % (marker, reasons)))
     finally:
         for p in paths:
-            open(p, 'w', encoding='utf-8', newline='').write(snap[p])
+            open(p, 'wb').write(snap[p])
 
 for name, edits in REVERSE:
     if not apply(edits):
@@ -128,7 +136,7 @@ for name, edits in REVERSE:
                         else '; '.join(f[:60] for f in fails[:2])))
     finally:
         for p in paths:
-            open(p, 'w', encoding='utf-8', newline='').write(snap[p])
+            open(p, 'wb').write(snap[p])
 
 after = {p: md5(p) for p in paths}
 

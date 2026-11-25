@@ -35,15 +35,8 @@ function ok(cond, msg) {
 }
 
 // ---- 最小 Vue 替身：模块只用到 Vue.computed ----
-const sandbox = {
-    window: {},
-    console: console,
-    Vue: {
-        computed: function (fn) {
-            return { get value() { return fn(); } };
-        }
-    }
-};
+// 沙盒（含 Vue 桩）走统一构造器。
+const sandbox = require('./_js_sandbox')();
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox, { filename: SRC });
 

@@ -490,9 +490,15 @@ def sec_frontend():
 def main():
     print('ECDICT 补充库守卫（V11.37）')
     conn = connect()
-    check(conn is not None, '库不存在：%s（先跑 data_processing/build_ecdict.py --apply）' % DB)
+    # 库不在 = 这条守卫**在本机跑不了**，不是守卫失败（跟 check_warmup 缺 requests 一样）。
+    # 以前这里先 `check(conn is not None, ...)` 再 `return 1`：失败清单要等到函数末尾
+    # 才打印，于是退出的那一刻只有「rc=1」，**一条理由都看不到** —— 看日志的人只能猜
+    # 是库缺了还是断言真红了。缺依赖用 2 表示，与「跑了并且红了」的 1 分开。
     if conn is None:
-        return 1
+        print('\n[SKIP] 库不存在：%s' % DB)
+        print('       先跑 data_processing/build_ecdict.py --apply 再造库。')
+        print('       返回 2 = 本机跑不了（既不是 PASS，也不是 FAIL）。')
+        return 2
     meta = ecdict.read_meta(conn)
     try:
         sec_schema(conn, meta)

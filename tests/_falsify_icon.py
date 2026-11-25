@@ -36,12 +36,15 @@ GUARD = os.path.join(ROOT, 'tests', 'check_icon.py')
 
 
 def read(p):
-    with open(p, 'r', encoding='utf-8') as fh:
+    # newline='' 原样保留 CRLF：通用换行读会把 \r\n 归一成 \n，写回去整个文件就换了行尾
+    # —— 内容一样、diff 却像重写（V11.130）。
+    with open(p, 'r', encoding='utf-8', newline='') as fh:
         return fh.read()
 
 
 def write(p, s):
-    with open(p, 'w', encoding='utf-8', newline='\n') as fh:
+    # 同理：写端也不能指定 newline='\n'，那是「每跑一次就把文件变 LF 一次」。
+    with open(p, 'w', encoding='utf-8', newline='') as fh:
         fh.write(s)
 
 

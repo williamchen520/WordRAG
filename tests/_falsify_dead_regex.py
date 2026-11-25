@@ -8,7 +8,11 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = os.path.join(ROOT, 'tests', 'measure_dead_regex.py')
-PY = os.path.join(ROOT, 'venv_rag', 'Scripts', 'python.exe')
+_VENV_PY = os.path.join(ROOT, 'venv_rag', 'Scripts', 'python.exe')
+# venv_rag 不在就退回当前解释器：硬钉路径时，没建虚拟环境的机器上第一句
+# subprocess 就 FileNotFoundError —— 而变异通常在它之前已经写盘了
+# （V11.130：那条路径曾把 constants.js 的 maxDepth 永久留在改坏状态）。
+PY = _VENV_PY if os.path.isfile(_VENV_PY) else sys.executable
 
 orig = open(TARGET, 'rb').read()
 md5_before = hashlib.md5(orig).hexdigest()

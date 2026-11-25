@@ -25,6 +25,8 @@ import os
 import shutil
 import subprocess
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _falsify_io import AnchorMissing, mutated, verify_restored  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
@@ -41,23 +43,18 @@ def read(p):
         return fh.read()
 
 
-def write(p, s):
-    with open(p, 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write(s)
-
-
 def run():
     return subprocess.run([PY, GUARD], capture_output=True, text=True, encoding='utf-8')
 
 
 def mutate(name, old, new, path=LIB):
-    s = read(path)
-    if old not in s:
-        print('  [skip] %-22s 锚点没命中' % name)
+    try:
+        with mutated(path, old, new):
+            r = run()
+    except AnchorMissing:
+        # 锚点过时 ≠ 守卫没红。静默 skip 会让「靶子早就失效」看起来像「全绿」。
+        print('  [skip] 锚点没命中（靶子需要重新定位）：%s' % name)
         return None
-    write(path, s.replace(old, new, 1))
-    r = run()          # 无论红绿都还原
-    write(path, s)
     out = (r.stdout or '') + (r.stderr or '')
     fails = out.count('FAIL §')
     # 「rc≠0 但 0 个 FAIL」= 守卫自己崩了 → 不算命中
@@ -69,16 +66,16 @@ def mutate(name, old, new, path=LIB):
 def main():
     results = []
     results.append(mutate('D1 不剥 <…>',
-                          's = ai_helper.AIHelper._clean_morph_form(raw)',
+                          's = morph_shape.clean_morph_form(raw)',
                           's = raw'))
     results.append(mutate('D2 不去语言码前缀',
                           "s = _LANG_PREFIX.sub('', s).strip()",
                           's = s.strip()'))
     results.append(mutate('D3 不剔占位符',
-                          'if not ai_helper.AIHelper._usable_morph_form(s):\n        return None',
+                          'if not morph_shape.usable_morph_form(s):\n        return None',
                           'pass'))
     results.append(mutate('D4 不剔英文释义',
-                          'if ai_helper.AIHelper._is_gloss_morph_form(s):\n        return None',
+                          'if morph_shape.is_gloss_morph_form(s):\n        return None',
                           'pass'))
     results.append(mutate('D5 不去重',
                           'if key in seen:\n            continue\n        seen.add(key)',
@@ -103,6 +100,9 @@ def main():
     skipped = sum(1 for r in results if r is None)
     print('\n变异 %d 个：命中 %d / 未命中 %d / 跳过 %d'
           % (len(results) - skipped, hit, len(results) - skipped - hit, skipped))
+    if not verify_restored():
+        return 2            # 没还原比没命中更严重：生产文件被留在改坏状态
+
     return 0 if hit == len(results) - skipped and skipped == 0 else 1
 
 

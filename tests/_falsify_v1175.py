@@ -14,12 +14,16 @@ r"""_falsify_v1175.py —— 对 V11.75 的守卫做假绿检验（跑完自动�
   C 删掉英文 `in this context`    → §12.1（H3 洞必须判对）
   D 删掉同族 `怎么来的`           → §12.2（同族措辞必须判对）
   E `comes? from` 退化成 `come from` → §12.2（`comes from` 就是这么漏的）
-  F 条数钉 92 → 90                → §2.2
+  F 条数钉 95 → 93                → §2.2
 
   ⚠️ A / B / E 必须**同时**把守卫里的「集合钉」也改掉（EXPECTED_META、结构条数、
      关键词总数），否则 §4.4 / §12.4 / §2.2 会抢先红，看着像"抓住了"，
      其实目标断言的效力没被证明。这条是 V11.74 踩过的坑（当时的 C 项）。
      **要证明某条断言有独立效力，就得让其它断言都闭嘴。**
+
+  ⚠️ 这些「集合钉」是**守卫里的常量**，守卫改了它们没跟着改，整个目标就变成
+     「改坏没落上」—— 看着像 MISS，其实是脚本自己过期了。V11.75 写下时是
+     92 / 3，V11.87 补 3 条关键词后变成 95 / 4；本次（V11.130）跟着重钉。
 
 一处反向（**必须保持绿**）：
   G 在 etymology 内调换新增条目的位置 —— 同类型内顺序不影响任何判定，
@@ -34,7 +38,11 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PY = os.path.join(ROOT, 'venv_rag', 'Scripts', 'python.exe')
+_VENV_PY = os.path.join(ROOT, 'venv_rag', 'Scripts', 'python.exe')
+# venv_rag 不在就退回当前解释器：硬钉路径时，没建虚拟环境的机器上第一句
+# subprocess 就 FileNotFoundError —— 而变异通常在它之前已经写盘了
+# （V11.130：那条路径曾把 constants.js 的 maxDepth 永久留在改坏状态）。
+PY = _VENV_PY if os.path.isfile(_VENV_PY) else sys.executable
 AI = os.path.join(ROOT, 'web_service', 'ai_helper.py')
 GUARD = os.path.join(ROOT, 'tests', 'check_question_type.py')
 
@@ -48,23 +56,23 @@ FORWARD = [
     ('A 来自 回退成裸词',
      [(AI, LAI, "'来自'"),
       (GUARD, "    " + LAI + ",\n", ""),
-      (GUARD, 'ok(len(et_meta) == 3', 'ok(len(et_meta) == 2')], '§12.3 表里**没有**裸 \'来自\''),
+      (GUARD, 'ok(len(et_meta) == 4', 'ok(len(et_meta) == 3')], '§12.3 表里**没有**裸 \'来自\''),
     ('B wsd 的 mean 绑定拆掉',
      [(AI, WSD_CN, "'在这个上下文里'"),
       (GUARD, "    " + WSD_CN + ",\n", "")], '§12.9'),
     ('C 删掉英文 in this context',
      [(AI, ", " + WSD_EN, ''),
       (GUARD, "    " + WSD_EN + ",\n", ""),
-      (GUARD, 'ok(len(flat) == 92', 'ok(len(flat) == 91')], '§12.1'),
+      (GUARD, 'ok(len(flat) == 95', 'ok(len(flat) == 94')], '§12.1'),
     ('D 删掉同族 怎么来的',
      [(AI, "'怎么来的', ", ''),
-      (GUARD, 'ok(len(flat) == 92', 'ok(len(flat) == 91')], '§12.2'),
+      (GUARD, 'ok(len(flat) == 95', 'ok(len(flat) == 94')], '§12.2'),
     ('E comes? from 退化成 come from',
      [(AI, COMES, "'come from'"),
       (GUARD, "    " + COMES + ",\n", ""),
-      (GUARD, 'ok(len(et_meta) == 3', 'ok(len(et_meta) == 2')], '§12.2'),
-    ('F 条数钉 92 → 90',
-     [(GUARD, 'ok(len(flat) == 92', 'ok(len(flat) == 90')], '§2.2'),
+      (GUARD, 'ok(len(et_meta) == 4', 'ok(len(et_meta) == 3')], '§12.2'),
+    ('F 条数钉 95 → 93',
+     [(GUARD, 'ok(len(flat) == 95', 'ok(len(flat) == 93')], '§2.2'),
 ]
 
 # (名字, [(文件, 原文, 改成), ...]) —— 必须保持绿
@@ -91,7 +99,9 @@ def fails_of(out):
 
 paths = (AI, GUARD)
 before = {p: md5(p) for p in paths}
-snap = {p: open(p, encoding='utf-8').read() for p in paths}
+# 快照按**字节**存：文本模式读会把 CRLF 归一成 LF，写回去整个文件就换了行尾 ——
+# 内容一样、diff 却像重写（V11.130 前这两个脚本每次跑都留下这种脏）。
+snap = {p: open(p, 'rb').read() for p in paths}
 
 
 def _emergency_restore(signum, _frame):
@@ -103,7 +113,10 @@ def _emergency_restore(signum, _frame):
     SIGTERM 的默认行为是立刻终止，`finally` 不会跑，所以只能靠信号处理器。
     """
     for path, text in snap.items():
-        open(path, 'w', encoding='utf-8', newline='').write(text)
+        # snap 存的是**字节**（见下方注释），这里也必须按字节写回；
+        # 文本模式写 bytes 会 TypeError —— 而这条路径只在收到信号时才走到，
+        # 平时永远不执行，等于把"能还原"的承诺写成了一句空话。
+        open(path, 'wb').write(text)
     print('\n被信号 %d 打断，已还原 %d 个文件' % (signum, len(snap)))
     sys.exit(3)
 
@@ -131,7 +144,7 @@ for name, edits, marker in FORWARD:
     if not apply(edits):
         results.append((name, 'MISS（改坏没落上）', '找不到原文'))
         for p in paths:
-            open(p, 'w', encoding='utf-8', newline='').write(snap[p])
+            open(p, 'wb').write(snap[p])
         continue
     try:
         rc, out = run_guard()
@@ -144,7 +157,7 @@ for name, edits, marker in FORWARD:
             results.append((name, 'MISS', '期望 %s，实红：%s' % (marker, reasons)))
     finally:
         for p in paths:
-            open(p, 'w', encoding='utf-8', newline='').write(snap[p])
+            open(p, 'wb').write(snap[p])
 
 for name, edits in REVERSE:
     if not apply(edits):
@@ -159,7 +172,7 @@ for name, edits in REVERSE:
                         else '; '.join(f[:60] for f in fails[:2])))
     finally:
         for p in paths:
-            open(p, 'w', encoding='utf-8', newline='').write(snap[p])
+            open(p, 'wb').write(snap[p])
 
 after = {p: md5(p) for p in paths}
 
