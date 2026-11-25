@@ -4024,7 +4024,10 @@ async function checkUsPron() {
     // ---- 29.8 前端代码里 0 个 IPA 字符 / 0 个 ARPAbet token ----
     // 只查代码，不查注释：文件头注释举了 `/ˈɹid/` 与 `D IH1 K ...` 做例子，
     // 连注释一起查等于「不许解释」（V11.40 假绿 E 项同款教训）
+    // V11.122：归一化行尾再剥注释 —— 工作区是 CRLF（core.autocrlf），而 JS 里
+    // `.` 不匹配 \r，`//.*$` 会吃不到 \r 前的注释尾，注释里的 `ˈ` 泄漏成假 FAIL。
     const mod = fs.readFileSync(path.join(D, 'uspron-module.js'), 'utf8')
+        .replace(/\r\n/g, '\n')
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
     const ipaLeak = ['ɪ', 'ʃ', 'ɹ', 'ɚ', 'ʌ', 'ˈ', 'ˌ', 'ŋ', 'θ', 'ð', 'ɔ'].filter(c => mod.indexOf(c) >= 0);
