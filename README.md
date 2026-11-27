@@ -1,7 +1,7 @@
-# WordRAG · 词汇智能体
+# EngNet · 词汇智能体
 
 > **输入一个英文单词，把它的词源链、同源词族、语义关系、搭配与真实语料一起摊开。**
-> WordRAG 不是“再做一个词典”，而是一个**把词源、形态、语义、语料与 AI 解释串成一条证据链**的英语词汇智能体。
+> EngNet 不是“再做一个词典”，而是一个**把词源、形态、语义、语料与 AI 解释串成一条证据链**的英语词汇智能体。
 
 > 当前版本：**V11.134**（`frontend/vue_latest/js/app.js` 的 `APP_VERSION` 是唯一版本源）
 > 许可：**AGPL-3.0-or-later**，见 [LICENSE](LICENSE)
@@ -11,7 +11,7 @@
 
 ## 0. 它解决什么问题
 
-普通词典回答“这个词是什么意思”；WordRAG 继续回答：
+普通词典回答“这个词是什么意思”；EngNet 继续回答：
 
 - 它**从哪来**：哪条词源链、哪个语言层、哪些同源词；
 - 它**怎么构成**：词根、前缀、后缀、屈折与派生；
@@ -159,7 +159,7 @@ data\
 
 ## 5. 数据与架构
 
-![WordRAG 端到端架构](architecture/e2e_data_to_frontend.png)
+![EngNet 端到端架构](architecture/e2e_data_to_frontend.png)
 
 **一图看懂**：原始语料 → 离线构建 → 9 个只读库 → Flask 查询层 → Vue 前端。
 完整说明、边界与 Mermaid 可编辑版见 [docs/E2E_ARCHITECTURE.md](docs/E2E_ARCHITECTURE.md)。
@@ -242,7 +242,7 @@ node tests\verify_frontend_headless.js
 ## 8. 目录结构
 
 ```
-WordRAG/
+EngNet/
 ├─ web_service\             Flask 后端（55 个 .py / 45 条路由）
 │  ├─ routes\               5 个蓝图：word / graph / translate / ai_routes / app
 │  ├─ ai\                   Off / Local / Online provider 抽象
@@ -269,11 +269,11 @@ WordRAG/
 
 ## 9. 品牌与兼容
 
-对外名称统一为 **WordRAG**：README、界面、About、商店文案都用这个名字。
+对外名称统一为 **EngNet**：README、界面、About、商店文案都用这个名字。
 
 桌面安装包与用户数据目录的**内部包标识**仍沿用历史英文名，用来兼容老用户升级与数据接管；
 重命名包身份会让 `%LOCALAPPDATA%` 下的旧数据失联，所以本版不做强行改名。
-如果你在命令行里看到历史英文名，那是内部标识，不影响 WordRAG 的产品名称与功能。
+如果你在命令行里看到历史英文名，那是内部标识，不影响 EngNet 的产品名称与功能。
 
 ---
 
