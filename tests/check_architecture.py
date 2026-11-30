@@ -490,40 +490,41 @@ def selftest(man):
         cases.append((rid, label, fn, probe_graph, tmp))
 
     # ARCH-013 读的是 ROOT 下的真实 meta 文件，无法用假 root 隔离；
-    # 做法：临时把磁盘 fingerprint 改成坏值 → 检测应变红 → 恢复原值。
+    # 做法：临时把磁盘 fingerprint 改成坏值 → 检测应变红 → **finally 按原始字节**恢复。
     meta_path = os.path.join(ROOT, 'architecture', 'diagram_meta.json')
+    meta_orig = None
+    if os.path.exists(meta_path):
+        with open(meta_path, 'rb') as fh:
+            meta_orig = fh.read()
     cases.append(('ARCH-013', '篡改架构图指纹', chk_diagram_fresh, {}, ROOT))
-    # 在真正执行前，把坏指纹写进 meta（由下方的临时篡改逻辑处理）
 
     fails, checked = [], 0
     for rid, label, fn, graph, root in cases:
         tampered = False
         if rid == 'ARCH-013':
-            if os.path.exists(meta_path):
-                with io.open(meta_path, encoding='utf-8') as fh:
-                    orig = fh.read()
-                try:
-                    data = json.loads(orig)
-                    data['fingerprint'] = 'deadbeef' * 8
-                    with io.open(meta_path, 'w', encoding='utf-8', newline='\n') as fh:
-                        fh.write(json.dumps(data, ensure_ascii=False))
-                    tampered = True
-                except Exception:
-                    tampered = False
+            if meta_orig is None:
+                fails.append('%s %s：meta 文件不存在，不能算通过' % (rid, label))
+                continue
+            try:
+                data = json.loads(meta_orig.decode('utf-8'))
+                data['fingerprint'] = 'deadbeef' * 8
+                with open(meta_path, 'wb') as fh:
+                    fh.write(json.dumps(data, ensure_ascii=False).encode('utf-8'))
+                tampered = True
+            except Exception as exc:
+                fails.append('%s %s：篡改 meta 失败 %r' % (rid, label, exc))
+                continue
         try:
             out = fn(man, graph, root)
         except Exception as exc:
             fails.append('%s %s：执行异常 %r' % (rid, label, exc))
+            out = None
+        finally:
             if tampered:
-                with io.open(meta_path, 'w', encoding='utf-8', newline='\n') as fh:
-                    fh.write(orig)
-            continue
-        if tampered:
-            # 恢复原值
-            with io.open(meta_path, 'w', encoding='utf-8', newline='\n') as fh:
-                fh.write(orig)
+                with open(meta_path, 'wb') as fh:
+                    fh.write(meta_orig)
         checked += 1
-        if not out:
+        if out is not None and not out:
             fails.append('%s %s：样本没被判红（假绿）' % (rid, label))
 
     print('自证：%d 条样本，%d 条未变红' % (checked, len(fails)))

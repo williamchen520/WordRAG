@@ -11,53 +11,21 @@
   C  深度上限失效：max_depth+1 改成 max_depth+100（§5「depth-exceeded」红）
   D  target-absent 与 depth-exceeded 混成一个 reason（§3 红）
 
-CRLF 处理：仓库 core.autocrlf=true，工作区是 CRLF。锚点按 LF 写、读盘先归一成 LF
-再比，改完按原换行符写回；还原用字节级备份（与 _falsify_v1188.py 同一套）。
+V11.135 / WO-26：还原统一走 `_falsify_io`（原始字节 + finally + atexit/SIGTERM 兜底），
+不再自己维护一份 `_BACKUP`。锚点按 LF 写，`_falsify_io` 会按文件实际行尾对齐。
 
 用法：python tests/_falsify_shortest_path.py
 """
-import io
 import os
 import subprocess
 import sys
 
+from _falsify_io import PY, AnchorMissing, mutated, verify_restored
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'web_service', 'query_graph.py')
 GUARD = os.path.join(ROOT, 'tests', 'check_shortest_path.py')
-_VENV_PY = ROOT + '/venv_rag/Scripts/python.exe'
-PY = _VENV_PY if os.path.isfile(_VENV_PY) else sys.executable
 TIMEOUT = 30
-
-_BACKUP = {}
-
-
-def read_bytes(p):
-    with io.open(p, 'rb') as fh:
-        return fh.read()
-
-
-def replace_text(p, old, new):
-    if p not in _BACKUP:
-        _BACKUP[p] = read_bytes(p)
-    with io.open(p, encoding='utf-8', newline='') as fh:
-        s = fh.read()
-    crlf = '\r\n' in s
-    norm = s.replace('\r\n', '\n')
-    if old not in norm:
-        return False
-    patched = norm.replace(old, new, 1)
-    if crlf:
-        patched = patched.replace('\n', '\r\n')
-    with io.open(p, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(patched)
-    return True
-
-
-def restore_all():
-    for p, blob in list(_BACKUP.items()):
-        with io.open(p, 'wb') as fh:
-            fh.write(blob)
-    _BACKUP.clear()
 
 
 def run():
@@ -70,13 +38,12 @@ def run():
 
 
 def mutate(name, old, new, expect_section):
-    if not replace_text(SRC, old, new):
+    try:
+        with mutated(SRC, old, new):
+            r, timed_out = run()
+    except AnchorMissing:
         print('  [skip] 锚点没命中，变异没生效：%s' % name)
         return False
-    try:
-        r, timed_out = run()
-    finally:
-        restore_all()   # 还原（无论红绿/超时都还原）
     if timed_out:
         print('  MISS %s  rc=TIMEOUT（改坏后拖死，守卫没干净地红）' % name)
         return False
@@ -122,11 +89,10 @@ def main():
     hits = sum(1 for r in results if r)
     total = len(results)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (total, hits, total - hits))
+    if not verify_restored():
+        return 1
     return 0 if hits == total else 1
 
 
 if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    finally:
-        restore_all()
+    sys.exit(main())
