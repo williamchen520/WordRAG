@@ -37,6 +37,7 @@
 """
 
 import json
+import logging
 from collections import defaultdict
 
 # V11.73：程度级阶（独立小库、只读、三态开关）
@@ -55,6 +56,20 @@ from pos_norm import normalize_pos, normalize_pos_list, pos_label, pos_rank_of_l
 from register_taxonomy import (
     REGISTER_ORDER, TOPIC_DISPLAY_LIMIT, register_group_rank, register_of, topic_label,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _json_field(raw, default, field, word=''):
+    """JSON 列容错：坏一行按空值降级并 warning，不让整条词条 500。"""
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        logger.warning('词条 %r 的 %s JSON 解析失败（%s）—— 按空值降级',
+                       word, field, exc)
+        return default
 
 
 # ============================================================================
@@ -237,13 +252,13 @@ def query_word_metadata(conn, word):
         metadata = {
             'source': source,
             'word': row['word'],
-            'pos_list': json.loads(row['pos_list']) if row['pos_list'] else [],
-            'pronunciation': json.loads(row['pronunciation']) if row['pronunciation'] else [],
-            'definitions': json.loads(row['definitions']) if row['definitions'] else [],
-            'examples': json.loads(row['examples']) if row['examples'] else [],
+            'pos_list': _json_field(row['pos_list'], [], 'pos_list', row['word']),
+            'pronunciation': _json_field(row['pronunciation'], [], 'pronunciation', row['word']),
+            'definitions': _json_field(row['definitions'], [], 'definitions', row['word']),
+            'examples': _json_field(row['examples'], [], 'examples', row['word']),
             'etymology_text': row['etymology_text'] or '',
-            'morphemes': json.loads(row['morphemes']) if row['morphemes'] else [],
-            'cognates': json.loads(row['cognates']) if row['cognates'] else [],
+            'morphemes': _json_field(row['morphemes'], [], 'morphemes', row['word']),
+            'cognates': _json_field(row['cognates'], [], 'cognates', row['word']),
         }
 
         # V11.90：`sources[source]` 是**该源全部条目**的列表。
@@ -417,8 +432,8 @@ def query_relations_flat(conn, word):
             if key in seen[rel_type]:
                 continue
             seen[rel_type].add(key)
-        sources = json.loads(row['sources']) if row['sources'] else []
-        refs = json.loads(row['refs']) if row['refs'] else []
+        sources = _json_field(row['sources'], [], 'sources')
+        refs = _json_field(row['refs'], [], 'refs')
 
         item = {
             'target': label,
@@ -459,10 +474,10 @@ def query_relations_by_source(conn, word):
     # 两条路都给前端喂 target，只清一条会出现「主图干净、词条页还是 `-ly<id:…>`」。
     deduped = set()
     for row in rows:
-        sources = json.loads(row['sources']) if row['sources'] else []
-        refs = json.loads(row['refs']) if row['refs'] else []
+        sources = _json_field(row['sources'], [], 'sources')
+        refs = _json_field(row['refs'], [], 'refs')
         try:
-            extra = json.loads(row['extra']) if row['extra'] else {}
+            extra = _json_field(row['extra'], {}, 'extra')
         except (TypeError, ValueError):
             extra = {}
 
@@ -554,10 +569,13 @@ def query_shortest_path(conn, a, b, max_depth=6, max_neighbors=200):
     visited = {a}
     prev = {}
     frontier = [a]
+    neighbors_truncated = False
     for depth in range(1, max_depth + 1):
         nxt = []
         for node in frontier:
             rows = cursor.execute(_NEIGH, (node, node)).fetchall()
+            if len(rows) > max_neighbors:
+                neighbors_truncated = True
             for r in rows[:max_neighbors]:
                 nbr = r['nbr']
                 if not nbr or nbr in visited:
@@ -598,10 +616,11 @@ def query_shortest_path(conn, a, b, max_depth=6, max_neighbors=200):
 
     # 循环走完没到 b：深度上限内确认不可达（frontier 空 = 图连通分量走完了）。
     if not frontier:
-        return {'reachable': False, 'reason': 'unreachable', 'depth': depth}
+        return {'reachable': False, 'reason': 'unreachable', 'depth': depth,
+                'neighbors_truncated': neighbors_truncated}
     # frontier 非空但到顶了：还没确认不可达，只是深度不够。
     return {'reachable': False, 'reason': 'depth-exceeded', 'depth_exceeded': True,
-            'depth': max_depth}
+            'depth': max_depth, 'neighbors_truncated': neighbors_truncated}
 
 
 def lemmatize(word):
@@ -749,8 +768,8 @@ def query_network(conn, word, max_nodes=50, relation_types=''):
     def do_query(query_word):
         """执行单次查询，返回是否查到了关系"""
         cursor = conn.cursor()
-        if relation_types:
-            types = relation_types.split(',')
+        types = [t.strip() for t in (relation_types or '').split(',') if t.strip()]
+        if types:
             placeholders = ','.join(['?'] * len(types))
             flt = f' AND relation_type IN ({placeholders})'
             params = [query_word] + types
@@ -770,7 +789,7 @@ def query_network(conn, word, max_nodes=50, relation_types=''):
                     break       # 够了就停，不再吞后面的行
                 found = True
                 rel_type = row['relation_type']
-                sources = json.loads(row['sources']) if row['sources'] else []
+                sources = _json_field(row['sources'], [], 'sources')
 
                 nodes[target] = {
                     'id': target,
@@ -932,8 +951,8 @@ def query_full_network(conn, word, max_depth=3, max_breadth=30, max_nodes=500, r
             continue
 
         # 查询当前节点的所有邻居（不限制数量，后面按价值分排序截断）
-        if relation_types:
-            types = relation_types.split(',')
+        types = [t.strip() for t in (relation_types or '').split(',') if t.strip()]
+        if types:
             placeholders = ','.join(['?'] * len(types))
             cursor.execute(
                 f'SELECT * FROM relations WHERE word = ? AND relation_type IN ({placeholders})',
@@ -953,7 +972,7 @@ def query_full_network(conn, word, max_depth=3, max_breadth=30, max_nodes=500, r
             target = row['target']
             if target and target not in visited:
                 rel_type = row['relation_type']
-                sources = json.loads(row['sources']) if row['sources'] else []
+                sources = _json_field(row['sources'], [], 'sources')
                 score = calc_relation_score(rel_type, sources)
                 scored_rows.append((score, row, sources))
 

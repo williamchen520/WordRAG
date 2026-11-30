@@ -378,6 +378,8 @@ def cmd_verify(args: argparse.Namespace, config: PipelineConfig) -> int:
     if args.json:
         print(json.dumps(report.as_dict(), ensure_ascii=False, indent=2))
     else:
+        print("⚠️ 本工具审计的是 generated/ 桩，不覆盖 web_service；"
+              "ACC-002 只检查测试函数存在性。")
         print(render_guard_section(report))
     return report.exit_code()
 

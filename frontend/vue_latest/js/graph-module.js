@@ -1812,8 +1812,10 @@ window.createGraphModule = function(ctx) {
             ctx.graphStats.edges = 0;
             ctx.graphStats.depth = 0;
             ctx.graphStats.ringHidden = 0;
+            fullNetworkToken++;              // 换词：作废在途的全图请求
             fullNetworkMode.value = false;
         };
+        var fullNetworkToken = 0;   // 换词/退出全图时作废在途的全图请求
         var toggleFullNetwork = function() {
             if (!wordInfo.value) {
                 error.value = '请先搜索一个单词';
@@ -1822,6 +1824,7 @@ window.createGraphModule = function(ctx) {
 
             // 如果是退出全图模式
             if (fullNetworkMode.value) {
+                fullNetworkToken++;
                 fullNetworkMode.value = false;
                 if (wordInfo.value) {
                     renderGraph(wordInfo.value.word, wordInfo.value);
@@ -1842,9 +1845,11 @@ window.createGraphModule = function(ctx) {
             fullNetworkMode.value = true;
             loading.value = true;
             error.value = '';
+            var token = ++fullNetworkToken;
 
             // 超时保护
             var timeoutId = setTimeout(function() {
+                if (token !== fullNetworkToken) return;
                 error.value = '全图加载超时（超过' + (GRAPH_CONFIG.fullNetworkTimeout / 1000) + '秒），已取消。建议使用探索式模式。';
                 fullNetworkMode.value = false;
                 loading.value = false;
@@ -1859,6 +1864,7 @@ window.createGraphModule = function(ctx) {
                     return Http.jsonStrict(res);
                 })
                 .then(function(data) {
+                    if (token !== fullNetworkToken) return;
                     if (!ctx.cy) return;
 
                     ctx.cy.elements().remove();
@@ -1924,12 +1930,13 @@ window.createGraphModule = function(ctx) {
                 })
                 .catch(function(err) {
                     clearTimeout(timeoutId);
+                    if (token !== fullNetworkToken) return;
                     console.error('全图模式加载失败:', err);
                     error.value = '全图模式加载失败：' + err.message + '。建议使用探索式模式。';
                     fullNetworkMode.value = false;
                 })
                 .finally(function() {
-                    loading.value = false;
+                    if (token === fullNetworkToken) loading.value = false;
                 });
         };
         var togglePhysics = function() {

@@ -1602,7 +1602,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_get_feedback",
       "layer": "service_entry",
-      "line": 240,
+      "line": 253,
       "methods": [
         "GET"
       ],
@@ -1692,7 +1692,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_login",
       "layer": "service_domain",
-      "line": 252,
+      "line": 260,
       "methods": [
         "POST"
       ],
@@ -1712,7 +1712,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_logout",
       "layer": "service_domain",
-      "line": 404,
+      "line": 416,
       "methods": [
         "POST"
       ],
@@ -1722,7 +1722,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_get_state",
       "layer": "service_domain",
-      "line": 269,
+      "line": 281,
       "methods": [
         "GET"
       ],
@@ -1742,7 +1742,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_sync",
       "layer": "service_domain",
-      "line": 304,
+      "line": 316,
       "methods": [
         "POST"
       ],

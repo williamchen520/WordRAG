@@ -126,12 +126,24 @@ def api_calculate_layout():
     import networkx as nx
 
     data = request.get_json()
-    if not data:
+    if not data or not isinstance(data, dict):
         return jsonify({'error': 'No data provided'}), 400
 
     nodes = data.get('nodes', [])
     edges = data.get('edges', [])
     layout_type = data.get('layout_type', 'force')  # force / cluster / circular
+
+    # V11.135：坏输入 400 化 + 节点上限。
+    # 旧实现 `node['id']` 缺键直接 500；5 万节点 + 800 次迭代会占住一个线程数分钟。
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return jsonify({'error': 'nodes / edges 必须是数组'}), 400
+    if len(nodes) > 1000:
+        return jsonify({'error': '节点数超过上限 1000'}), 400
+    for node in nodes:
+        if not isinstance(node, dict) or not str(node.get('id') or '').strip():
+            return jsonify({'error': '每个节点必须有非空 id'}), 400
+    if layout_type not in ('force', 'cluster', 'circular'):
+        return jsonify({'error': 'layout_type 只支持 force / cluster / circular'}), 400
 
     if not nodes:
         return jsonify({'positions': {}})
@@ -268,8 +280,8 @@ def api_calculate_layout():
                 positions[nid] = {'x': 0.0, 'y': 0.0}
             else:
                 # 保持角度，调整到目标半径（加一点随机扰动，避免同层节点完全重叠）
-                random.seed(hash(nid) % 10000)
-                jitter = random.uniform(-30, 30)  # 半径方向的小扰动
+                # V11.135：局部 Random，不再 `random.seed()` 污染全局随机状态
+                jitter = random.Random(hash(nid) % 10000).uniform(-30, 30)  # 半径方向的小扰动
                 final_r = target_r + jitter
                 positions[nid] = {
                     'x': final_r * math.cos(angle),

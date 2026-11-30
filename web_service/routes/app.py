@@ -200,15 +200,28 @@ def api_submit_feedback():
         if not suggestion:
             return jsonify({'error': '请填写您的意见和建议'}), 400
 
+        raw_rating = data.get('rating', 0)
+        try:
+            rating = int(raw_rating)
+        except (TypeError, ValueError):
+            return jsonify({'error': 'rating 必须是整数'}), 400
+        if rating < 0 or rating > 5:
+            return jsonify({'error': 'rating 必须在 0~5 之间'}), 400
+
+        raw_name = data.get('name')
+        raw_contact = data.get('contact')
+        name = raw_name.strip()[:50] if isinstance(raw_name, str) else ''
+        contact = raw_contact.strip()[:100] if isinstance(raw_contact, str) else ''
+
         # 构建反馈记录
         feedback = {
             'id': int(time.time() * 1000),
             'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
             'ip': request.remote_addr or 'unknown',
             'user_agent': request.headers.get('User-Agent', '')[:200],
-            'name': (data.get('name') or '').strip()[:50],
-            'contact': (data.get('contact') or '').strip()[:100],
-            'rating': int(data.get('rating', 0)),
+            'name': name,
+            'contact': contact,
+            'rating': rating,
             'problems': data.get('problems', []),
             'favorite_features': data.get('favorite_features', []),
             'suggestion': suggestion[:2000],

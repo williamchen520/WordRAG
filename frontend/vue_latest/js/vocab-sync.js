@@ -28,6 +28,7 @@ window.createVocabSyncModule = function(ctx) {
     var USER_KEY = 'vue_vocab_user';
     var _timer = null;
     var _pushing = false;
+    var _dirty = false;
 
     var getToken = function() {
         try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
@@ -114,8 +115,14 @@ window.createVocabSyncModule = function(ctx) {
 
     // 上传本地状态（整表 upsert）
     var syncPush = function() {
-        if (!isLoggedIn() || _pushing) { return Promise.resolve(false); }
+        if (!isLoggedIn()) { return Promise.resolve(false); }
+        if (_pushing) {
+            // 在途期间的新改动不能丢：收尾时再补推一次
+            _dirty = true;
+            return Promise.resolve(false);
+        }
         _pushing = true;
+        _dirty = false;
         syncStatus.value = 'syncing';
         syncMessage.value = '正在上传…';
         return _post('/api/vocab/sync', {
@@ -140,12 +147,20 @@ window.createVocabSyncModule = function(ctx) {
             syncStatus.value = 'offline';
             syncMessage.value = '同步失败：' + e.message;
             return false;
-        }).then(function(v) { _pushing = false; return v; });
+        }).then(function(v) {
+            _pushing = false;
+            if (_dirty && v) {
+                _dirty = false;
+                return syncPush();
+            }
+            return v;
+        });
     };
 
     // 变更后的防抖上传
     var scheduleSync = function() {
         if (!isLoggedIn()) return;
+        if (_pushing) { _dirty = true; return; }
         if (_timer) clearTimeout(_timer);
         _timer = setTimeout(function() { syncPush(); }, 1500);
     };

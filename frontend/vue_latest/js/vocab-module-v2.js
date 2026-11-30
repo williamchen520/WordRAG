@@ -164,8 +164,9 @@ window.createVocabModule = function(ctx) {
             return removed;
         };
 
-        // 词表列表 + 每个词表的进度统计
-        var getDeckList = function() {
+        // 词表列表 + 每个词表的进度统计（V11.135：computed，模板多次调用只算一次）
+        var deckListComputed = Vue.computed(function() {
+            todayRef.value;      // 只建立依赖：跨天时 ticker 改它 → 本 computed 失效
             var today = getTodayStr();
             var out = [];
             var ids = Object.keys(vocabDecks.value);
@@ -199,7 +200,8 @@ window.createVocabModule = function(ctx) {
             }
             out.sort(function(a, b) { return (a.createdAt || '').localeCompare(b.createdAt || ''); });
             return out;
-        };
+        });
+        var getDeckList = function() { return deckListComputed.value; };
 
         // 「未分类」里有多少词（历史数据，导入前手动加的）
         var getUnsortedCount = function() {

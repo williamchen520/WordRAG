@@ -363,7 +363,7 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 666,
+    "provided_total": 667,
     "read_total": 210,
     "wiring": {
       "created": [
@@ -1085,7 +1085,7 @@
     "graph-module.js": {
       "factory": "Graph",
       "kind": "factory",
-      "lines": 2258,
+      "lines": 2265,
       "load_index": 12
     },
     "help-module.js": {
@@ -1109,7 +1109,7 @@
     "path-module.js": {
       "factory": "Path",
       "kind": "factory",
-      "lines": 142,
+      "lines": 147,
       "load_index": 34
     },
     "plan-module.js": {
@@ -1181,13 +1181,13 @@
     "vocab-module-v2.js": {
       "factory": "Vocab",
       "kind": "factory",
-      "lines": 783,
+      "lines": 785,
       "load_index": 3
     },
     "vocab-sync.js": {
       "factory": "VocabSync",
       "kind": "factory",
-      "lines": 243,
+      "lines": 258,
       "load_index": 13
     },
     "wordnet-module.js": {

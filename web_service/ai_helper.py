@@ -756,9 +756,11 @@ class AIHelper:
             else:
                 # 查询以这个变体结尾的单词 —— **只能 LIKE**：没有倒排索引，
                 # 后缀匹配天生是 SCAN（`LIMIT` 会让它在常见后缀上提前收工）。
+                # V11.135：`%` / `_` / `\` 必须转义，否则用户输入 `%` 会匹配全部。
+                escaped = variant.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
                 cursor.execute(
-                    'SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?',
-                    ('%' + variant, max_words)
+                    "SELECT DISTINCT word FROM words WHERE word LIKE ? ESCAPE '\\' LIMIT ?",
+                    ('%' + escaped, max_words)
                 )
                 words = [row[0] for row in cursor.fetchall() if row and row[0]]
 

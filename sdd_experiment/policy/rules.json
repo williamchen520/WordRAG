@@ -69,8 +69,8 @@
     {
       "id": "ACC-002",
       "kind": "acceptance_coverage",
-      "severity": "block",
-      "title": "验收用例落地",
+      "severity": "warn",
+      "title": "测试函数存在性检查",
       "params": { "test_prefix": "test_accept_" },
       "fix": {
         "action": "generate_acceptance_tests",

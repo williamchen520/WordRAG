@@ -109,6 +109,10 @@ window.createPathModule = function(ctx) {
         var r = pathResult.value;
         return !!(r && r.depth_exceeded);
     });
+    var pathNeighborsTruncated = Vue.computed(function() {
+        var r = pathResult.value;
+        return !!(r && r.neighbors_truncated);
+    });
     // 每条边的中文关系名：走 ctx.relationTypeName，前端不存映射表
     var pathEdgeLabel = function(e) {
         var name = '';
@@ -135,6 +139,7 @@ window.createPathModule = function(ctx) {
         pathDepth: pathDepth,
         pathReason: pathReason,
         pathDepthExceeded: pathDepthExceeded,
+        pathNeighborsTruncated: pathNeighborsTruncated,
         pathEdgeLabel: pathEdgeLabel,
         pathHasResult: pathHasResult,
     };

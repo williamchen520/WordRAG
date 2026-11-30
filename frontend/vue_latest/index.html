@@ -2929,7 +2929,10 @@
                         <div class="path-meta">共 {{ pathDepth }} 步</div>
                     </div>
                     <div v-if="pathHasResult && !pathReachable" class="path-result path-result-empty">
-                        <span v-if="pathDepthExceeded">
+                        <span v-if="pathNeighborsTruncated">
+                            在当前展开范围内未找到 —— 部分邻居被截断，不代表两词真的不可达
+                        </span>
+                        <span v-else-if="pathDepthExceeded">
                             在 {{ pathDepth }} 跳深度内没走到 —— 两个词隔得太远（加大深度会拖慢查询）
                         </span>
                         <span v-else-if="pathReason === 'target-absent'">

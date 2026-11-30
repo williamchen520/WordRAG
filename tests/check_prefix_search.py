@@ -52,7 +52,7 @@ EXECUTORS = ('execute', 'executemany', 'executescript')
 ALLOWED_LIKE = {
     ('oewn.py', "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'"):
         'schema 自省，不碰 words',
-    ('ai_helper.py', 'SELECT DISTINCT word FROM words WHERE word LIKE ? LIMIT ?'):
+    ('ai_helper.py', "SELECT DISTINCT word FROM words WHERE word LIKE ? ESCAPE '\\' LIMIT ?"):
         '后缀分支：绑定的是 %x，没有倒排索引只能 SCAN',
 }
 

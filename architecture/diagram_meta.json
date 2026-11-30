@@ -1045,7 +1045,7 @@
       [
         "/api/feedback",
         "web_service/routes/app.py",
-        240
+        253
       ],
       [
         "/api/layout",
@@ -1090,7 +1090,7 @@
       [
         "/api/vocab/auth/login",
         "web_service/vocab_sync.py",
-        252
+        260
       ],
       [
         "/api/vocab/auth/register",
@@ -1100,12 +1100,12 @@
       [
         "/api/vocab/logout",
         "web_service/vocab_sync.py",
-        404
+        416
       ],
       [
         "/api/vocab/state",
         "web_service/vocab_sync.py",
-        269
+        281
       ],
       [
         "/api/vocab/status",
@@ -1115,7 +1115,7 @@
       [
         "/api/vocab/sync",
         "web_service/vocab_sync.py",
-        304
+        316
       ],
       [
         "/api/word-family/<word>",
@@ -1334,5 +1334,5 @@
       ]
     }
   },
-  "fingerprint": "805fed47587a0d4fd2f469f7a4f37ea093a6f410b1230d25b7293e4efd736473"
+  "fingerprint": "4267a52ee8abaa5ea677f082352dc6f50c0d9c4dc756253267201cc993887e56"
 }

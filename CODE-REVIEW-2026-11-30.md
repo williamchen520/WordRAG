@@ -197,3 +197,18 @@
 - **S1** SDD 验收测试生成器：delta 用例没有 `path`/`method` 字段，生成器无法凭空生成真实 HTTP 调用；需要先扩契约字段，不能只改模板。
 - **D2 旧库重建**：主库 4.5 GB，需单独窗口重跑 `build_unified_db.py` 并复核 230 万行。
 - 工单 P2/P3（WO-14~35）尚未开始；版本号未 bump，避免在工单未完成时制造发布号。
+
+### 阶段二 P2 进度（2026-11-30 续）
+
+已完成：
+
+- **WO-12（Q5=B）**：`sdd_experiment/` 标为实验，README + `verify` 输出加“不覆盖 web_service”横幅；ACC-002 改名为“测试函数存在性检查”并降为 warn。
+- **WO-14（部分）**：`/api/layout` 缺 `id`/超 1000 节点/非法 `layout_type` → 400；`random.Random()` 局部化；注册 `name`/`pass` 非字符串 → 400，并发 UNIQUE → 409；feedback `rating` 坏值 → 400；`relation_types` strip + 滤空段。
+- **WO-15**：`providers._PROBE_LOCK` 改模块级 `threading.Lock()`，删懒创建。
+- **WO-16（Q8=布尔）**：`query_shortest_path` 新增 `neighbors_truncated`；前端在截断时改文案“当前展开范围内未找到”。
+- **WO-18**：`query_graph` JSON 列统一 `_json_field` 容错 + warning；`ai_helper` 后缀 LIKE 转义 `%`/`_`/`\` 并加 `ESCAPE`。
+- **WO-19（部分）**：全图模式加 `fullNetworkToken`，换词/退出/超时作废在途响应；`expandNode` 的独立 loading 尚未拆。
+- **WO-20（部分）**：`getDeckList` 改 computed（挂 `todayRef`）；`tabs`/`getQuizStats` 尚未改。
+
+已验证：`check_concurrency` 34/0、`check_ai_modes` 108/0、`check_shortest_path` 19/0、`check_word_payload` 549/0、`check_prefix_search` 39/0（1 SKIP）、`check_vocab_sync` 16/0、`check_architecture` 0 违规。
+

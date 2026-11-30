@@ -224,8 +224,12 @@ def api_register():
     if _gone:
         return _gone
     data = request.get_json(silent=True) or {}
-    name = (data.get('name') or '').strip()
-    passwd = data.get('pass') or ''
+    raw_name = data.get('name')
+    raw_pass = data.get('pass')
+    if not isinstance(raw_name, str) or not isinstance(raw_pass, str):
+        return jsonify({'ok': False, 'error': '用户名和密码必须是字符串'}), 400
+    name = raw_name.strip()
+    passwd = raw_pass
     if not name or not passwd:
         return jsonify({'ok': False, 'error': '用户名和密码都不能为空'}), 400
     if len(passwd) < 4:
@@ -236,10 +240,14 @@ def api_register():
         if row:
             return jsonify({'ok': False, 'error': '用户名已存在'}), 409
         salt = secrets.token_hex(16)
-        conn.execute(
-            'INSERT INTO vocab_users (name, salt, pass_hash, created_at) VALUES (?, ?, ?, ?)',
-            (name, salt, _hash_pass(passwd, salt), _now())
-        )
+        try:
+            conn.execute(
+                'INSERT INTO vocab_users (name, salt, pass_hash, created_at) VALUES (?, ?, ?, ?)',
+                (name, salt, _hash_pass(passwd, salt), _now())
+            )
+        except opendb.IntegrityError:
+            # 并发注册同名：UNIQUE 冲突转 409，不冒到 500
+            return jsonify({'ok': False, 'error': '用户名已存在'}), 409
         row = conn.execute('SELECT id FROM vocab_users WHERE name = ?', (name,)).fetchone()
 
     token = secrets.token_urlsafe(32)
@@ -254,8 +262,12 @@ def api_login():
     if _gone:
         return _gone
     data = request.get_json(silent=True) or {}
-    name = (data.get('name') or '').strip()
-    passwd = data.get('pass') or ''
+    raw_name = data.get('name')
+    raw_pass = data.get('pass')
+    if not isinstance(raw_name, str) or not isinstance(raw_pass, str):
+        return jsonify({'ok': False, 'error': '用户名和密码必须是字符串'}), 400
+    name = raw_name.strip()
+    passwd = raw_pass
     with _conn() as conn:
         row = conn.execute('SELECT * FROM vocab_users WHERE name = ?', (name,)).fetchone()
     if not row or not hmac.compare_digest(row['pass_hash'], _hash_pass(passwd, row['salt'])):

@@ -33,6 +33,7 @@ Moonshot / 自己搭的 vLLM / LM Studio / Ollama 的 `/v1`）。所以这里没
 `check_ai_modes.py` §6 用假服务端钉死这一条：服务关掉时 `ready` 必须变 False。
 """
 
+import threading
 import time
 from urllib.parse import urlparse
 
@@ -59,21 +60,14 @@ REASON_OFF = MODE_OFF
 # 比人的「我刚启动了 Ollama，怎么还没好」短，比「刷新十次打十次」长。
 PROBE_TTL = 10.0
 _PROBE_CACHE = {}
-_PROBE_LOCK = None
-
-
-def _lock():
-    """懒创建锁（模块导入时不碰 threading，纯函数测试更好写）。"""
-    global _PROBE_LOCK
-    if _PROBE_LOCK is None:
-        import threading
-        _PROBE_LOCK = threading.Lock()
-    return _PROBE_LOCK
+# V11.135：模块级锁，不再懒创建。
+# 懒创建本身有竞态：并发首探时两个线程可能各拿一把锁，互斥形同虚设。
+_PROBE_LOCK = threading.Lock()
 
 
 def reset_probe_cache():
     """清空探活缓存（守卫用；改配置后也应清一次）。"""
-    with _lock():
+    with _PROBE_LOCK:
         _PROBE_CACHE.clear()
 
 
@@ -637,12 +631,12 @@ def _probe_cached(provider, use_cache=True):
     key = provider.cache_key()
     now = time.time()
     if use_cache:
-        with _lock():
+        with _PROBE_LOCK:
             hit = _PROBE_CACHE.get(key)
         if hit and (now - hit[0]) < PROBE_TTL:
             return dict(hit[1]), True
     result = provider.probe()
-    with _lock():
+    with _PROBE_LOCK:
         _PROBE_CACHE[key] = (now, dict(result))
     return result, False
 
