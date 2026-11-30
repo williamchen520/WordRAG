@@ -234,9 +234,13 @@ class VocabularyNetworkIndexBuilder:
                         print(f"    已加载 {count:,} 个单词元数据（去重后 {len(self.word_metadata):,} 个）")
 
                 except Exception as e:
+                    self.stats['bad_metadata'] += 1
+                    if self.stats['bad_metadata'] <= 5:
+                        print(f"    ⚠️  第 {count + 1} 条元数据解析失败: {e}")
                     continue
 
-        print(f"    完成，共加载 {count:,} 条元数据，去重后 {len(self.word_metadata):,} 个单词")
+        print(f"    完成，共加载 {count:,} 条元数据，去重后 {len(self.word_metadata):,} 个单词；"
+              f"坏行 {self.stats['bad_metadata']:,} 条")
         return count
 
     def deduplicate_indexes(self):

@@ -136,6 +136,23 @@ def main():
     left = conn.execute('SELECT COUNT(*) FROM word_sense_tags').fetchone()[0]
     ok(left == 1, 'mismatch 回滚后原有行仍在（实际 %d）' % left)
 
+    print('\n=== §7 已收口的导入器：except 后不许裸 continue/pass ===')
+    import re
+    targets = [
+        os.path.join(ROOT, 'data_processing', 'build_unified_db.py'),
+        os.path.join(ROOT, 'data_processing', 'build_vocabulary_db_multi.py'),
+        os.path.join(ROOT, 'data_processing', 'build_morpheme_index.py'),
+        os.path.join(ROOT, 'data_processing', 'build_vocabulary_network_index.py'),
+        os.path.join(ROOT, 'morpheme_processing', 'morpheme_annotator.py'),
+    ]
+    bad = []
+    for path in targets:
+        text = open(path, encoding='utf-8').read()
+        for m in re.finditer(r'except[^\n]*:\n\s*(continue|pass)\b', text):
+            bad.append('%s:%d' % (os.path.basename(path),
+                                  text[:m.start()].count('\n') + 1))
+    ok(not bad, '5 个导入器无裸 except→continue/pass（实际 %r）' % (bad,))
+
     print('\n' + '=' * 60)
     if FAIL:
         print('数据脚本守卫：PASS %d / FAIL %d' % (PASS, FAIL))

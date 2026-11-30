@@ -95,8 +95,13 @@ def run_guards():
                     if f.startswith('check_') and f.endswith('.js'))
     bad = []
     for f in guards:
-        p = subprocess.run([NODE, os.path.join(TESTS, f)], capture_output=True, text=True,
-                           encoding='utf-8', errors='replace', timeout=300)
+        try:
+            p = subprocess.run([NODE, os.path.join(TESTS, f)], capture_output=True, text=True,
+                               encoding='utf-8', errors='replace', timeout=300)
+        except subprocess.TimeoutExpired:
+            bad.append((f, 'crash', 'timeout>300s'))
+            print('  FAIL %-32s timeout>300s' % f)
+            continue
         out = (p.stdout or '') + (p.stderr or '')
         verdict, why = classify(p.returncode, out)
         npass = len(re.findall(r'^\s*ok\s', out, re.M))

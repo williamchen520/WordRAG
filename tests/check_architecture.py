@@ -506,7 +506,7 @@ def selftest(man):
     print('自证：%d 条样本，%d 条未变红' % (checked, len(fails)))
     for f in fails:
         print('  FAIL  ' + f)
-    return 0 if not fails else 2
+    return 0 if not fails else 1
 
 
 # ------------------------------------------------------------------ 主流程

@@ -59,8 +59,10 @@ def main():
 
     stats = {'count': 0, 'start': time.time(), 'last_log': time.time()}
 
-    # 单句柄写入，重跑时覆盖旧输出（'w' 模式）
-    out_f = open(out_path, 'w', encoding='utf-8')
+    # V11.135：先写 `.tmp`，成功后再 os.replace —— 数小时任务中断时不会留下
+    # 一个「看起来正常」的半截 kaikki 源，下游 line_num 锚点也不会随之漂。
+    tmp_path = out_path + '.tmp'
+    out_f = open(tmp_path, 'w', encoding='utf-8')
 
     def word_cb(data):
         out_f.write(json.dumps(data, ensure_ascii=False) + '\n')
@@ -93,9 +95,17 @@ def main():
     start = time.time()
 
     try:
+        ok = False
         parse_wiktionary(ctx, in_path, config, word_cb)
+        ok = True
     finally:
         out_f.close()
+        if not ok:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+    os.replace(tmp_path, out_path)
 
     elapsed = time.time() - start
     size_mb = os.path.getsize(out_path) / 1e6

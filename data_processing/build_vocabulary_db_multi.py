@@ -28,6 +28,15 @@ class VocabularyDBBuilderMulti:
         # 数据库连接参数
         self.db_params = kwargs
 
+        # 坏行统计（V11.135：不许静默 continue）
+        self.stats = defaultdict(int)
+
+    def _record_error(self, kind, line_num, exc):
+        key = 'errors_%s' % kind
+        self.stats[key] += 1
+        if self.stats[key] <= 5:
+            print(f"    ⚠️  {kind} 第 {line_num} 行解析失败: {exc}")
+
     def connect(self):
         """连接数据库"""
         if self.db_type == 'sqlite':
@@ -372,6 +381,7 @@ class VocabularyDBBuilderMulti:
                         print(f"    已导入 {count:,} 个单词元数据")
 
                 except Exception as e:
+                    self._record_error('word', count, e)
                     continue
 
         # 插入剩余数据
@@ -403,7 +413,8 @@ class VocabularyDBBuilderMulti:
                                 new_words_dict[word_id] = (word_id, w, '[]', '[]', '')
                                 new_word_count += 1
 
-                except Exception:
+                except Exception as e:
+                    self._record_error('preload', new_word_count, e)
                     continue
 
         # 批量插入新单词
@@ -450,6 +461,7 @@ class VocabularyDBBuilderMulti:
                         print(f"    已导入 {count:,} 条关系")
 
                 except Exception as e:
+                    self._record_error('relation', count, e)
                     continue
 
         # 插入剩余数据
@@ -498,6 +510,7 @@ class VocabularyDBBuilderMulti:
                     count += 1
 
                 except Exception as e:
+                    self._record_error('morpheme', count, e)
                     continue
 
         self.batch_insert('morphemes', ['id', 'morpheme', 'type', 'standard_form', 'semantic'], morphemes_data)
@@ -583,6 +596,9 @@ class VocabularyDBBuilderMulti:
         print(f"  单词数: {word_count:,}")
         print(f"  关系数: {relation_count:,}")
         print(f"  词素数: {morpheme_count:,}")
+        errors = {k: v for k, v in self.stats.items() if k.startswith('errors_')}
+        if errors:
+            print("  坏行统计: " + " / ".join('%s=%s' % (k[7:], v) for k, v in sorted(errors.items())))
         print(f"  总耗时: {elapsed:.1f}秒")
         print(f"{'='*70}")
 

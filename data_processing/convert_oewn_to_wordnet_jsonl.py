@@ -116,7 +116,7 @@ def norm_lemma(raw):
     return w.strip()
 
 
-def source_words_for_pointer(words, src_tgt):
+def source_words_for_pointer(words, src_tgt, stats=None):
     """词级指针只属于**源 synset 的那一个 lemma**。
 
     WNDB 的 `source/target` 是 4 位十六进制：前 2 位 source、后 2 位 target，
@@ -132,9 +132,13 @@ def source_words_for_pointer(words, src_tgt):
     try:
         src_idx = int(src_tgt[:2], 16)
     except ValueError:
+        if stats is not None:
+            stats['ptr_bad_source'] += 1
         return words
     if 0 < src_idx <= len(words):
         return [words[src_idx - 1]]
+    if stats is not None:
+        stats['ptr_bad_source'] += 1
     return words
 
 
@@ -232,10 +236,10 @@ def convert(zf):
                     if 0 < tgt_idx <= len(targets):
                         targets = [targets[tgt_idx - 1]]
                 except ValueError:
-                    pass
+                    st['ptr_bad_target'] += 1
                 st['ptr_word_level'] += 1
 
-            for w in source_words_for_pointer(words, src_tgt):
+            for w in source_words_for_pointer(words, src_tgt, st):
                 e = agg[w][pos]
                 e['ptr_symbols'][symbol] += 1
                 for t in targets:
