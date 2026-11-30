@@ -112,6 +112,7 @@ window.createConfusablesModule = function(ctx) {
     };
 
     var resetConfusables = function() {
+        _seq.next();                    // 换词：作废在途请求（否则迟到响应仍持旧票）
         // 换词必须清空：上一个词的易混词挂在新词下面，比不显示更糟（会认错词）
         confusablesData.value = null;
         confusablesError.value = '';

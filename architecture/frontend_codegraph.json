@@ -363,7 +363,7 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 664,
+    "provided_total": 666,
     "read_total": 210,
     "wiring": {
       "created": [
@@ -694,6 +694,9 @@
       ],
       "computeFamilyTreeLayout": [
         "family-tree.js"
+      ],
+      "createSeqTicket": [
+        "utils.js"
       ]
     },
     "graph-module.js": {
@@ -757,6 +760,9 @@
     "morphology-module.js": {
       "WordAPI": [
         "api.js"
+      ],
+      "createSeqTicket": [
+        "utils.js"
       ]
     },
     "path-module.js": {
@@ -907,7 +913,7 @@
     "computeFamilyTreeLayout": 1,
     "computeRadialTreeLayout": 1,
     "createPressDirective": 1,
-    "createSeqTicket": 8,
+    "createSeqTicket": 10,
     "daysBetween": 1,
     "downloadTextFile": 3,
     "extractRelationType": 1,
@@ -1025,7 +1031,7 @@
     "confusables-module.js": {
       "factory": "Confusables",
       "kind": "factory",
-      "lines": 137,
+      "lines": 138,
       "load_index": 28
     },
     "consent-module.js": {
@@ -1055,7 +1061,7 @@
     "etymology-story-module.js": {
       "factory": "EtymologyStory",
       "kind": "factory",
-      "lines": 110,
+      "lines": 111,
       "load_index": 26
     },
     "etymology-tree-module.js": {
@@ -1067,7 +1073,7 @@
     "family-module.js": {
       "factory": "Family",
       "kind": "factory",
-      "lines": 451,
+      "lines": 469,
       "load_index": 19
     },
     "family-tree.js": {
@@ -1091,7 +1097,7 @@
     "morphology-module.js": {
       "factory": "Morphology",
       "kind": "factory",
-      "lines": 52,
+      "lines": 69,
       "load_index": 7
     },
     "origin-module.js": {
@@ -1103,7 +1109,7 @@
     "path-module.js": {
       "factory": "Path",
       "kind": "factory",
-      "lines": 141,
+      "lines": 142,
       "load_index": 34
     },
     "plan-module.js": {
@@ -1169,7 +1175,7 @@
     "utils.js": {
       "factory": "",
       "kind": "globals",
-      "lines": 377,
+      "lines": 378,
       "load_index": 1
     },
     "vocab-module-v2.js": {
@@ -1200,7 +1206,7 @@
     "ctx_peer_points": 67,
     "factory_modules": 29,
     "fetch_calls": 11,
-    "global_dep_points": 82,
+    "global_dep_points": 84,
     "global_symbols": 52,
     "js_files": 36
   }

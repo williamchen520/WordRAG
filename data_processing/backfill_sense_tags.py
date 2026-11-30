@@ -272,7 +272,7 @@ def build_rows(src, ids, cnt, topic_freq, topic_label_keys):
             if line_no % 400000 == 0:
                 print('    pass2 已扫 %s 行…' % fmt(line_no))
                 sys.stdout.flush()
-    if out:
+    if out or stats is not None:
         yield out, stats
 
 
@@ -297,7 +297,12 @@ def apply_rows(conn, gen):
             if inserted % 200000 < BATCH:
                 print('    已写 %s 行…（%.0fs）' % (fmt(inserted), time.time() - t0))
                 sys.stdout.flush()
-        if stats and stats.get('mismatch'):
+        if stats is None:
+            # 生成器在产出任何 stats 之前就结束 = 无法证明对齐成功。
+            # 不能把「没拿到结论」当成「没问题」提交空表。
+            cur.execute('ROLLBACK')
+            raise SystemExit(3)
+        if stats.get('mismatch'):
             # 下标错位 = 标签会挂到错误的释义上。必须**回滚**，不能提交半成品。
             cur.execute('ROLLBACK')
             raise SystemExit(2)

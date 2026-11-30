@@ -33,6 +33,7 @@ V11.128 在 `utils.js` 的模块加载期加了一行 `var todayRef = Vue.ref(ge
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -157,6 +158,9 @@ def check_builder_provides_vue():
 
 def main():
     print('=== JS 守卫可运行性（守守卫的守卫） ===')
+    if not shutil.which(NODE):
+        print('[SKIP] 找不到 node（%s）—— 本机没跑 JS 守卫，不是通过也不是失败' % NODE)
+        return 2
     selftest()
     guards, bad = run_guards()
     audit_sandbox_dir()

@@ -22,6 +22,7 @@ import argparse
 import io
 import json
 import os
+import subprocess
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -335,14 +336,40 @@ def chk_fetch_exit(man, graph, root):
 
 
 def chk_delegated(man, graph, root):
-    """ARCH-007/008/014：委托给现成守卫，这里只确认被委托的脚本存在。"""
+    """ARCH-007/008/014：真执行被委托的守卫并读 rc。
+
+    V11.135：旧实现只 `os.path.exists()`，这三条 block 规则在单跑架构守卫时
+    永远 PASS（ARCH-007 恰恰是实测过静默失效的事故守卫）。
+    rc=0 通过；rc=2 = 该守卫声明本机缺数据、不算失败；其它 rc 一律报红。
+    """
     out = []
     for rule in man['invariants']:
         if rule['kind'] != 'delegated_guard':
             continue
         target = rule['params'].get('delegate_to')
-        if target and not os.path.exists(os.path.join(root, target)):
+        if not target:
+            out.append('%s 没有 delegate_to' % rule['id'])
+            continue
+        path = os.path.join(root, target)
+        if not os.path.exists(path):
             out.append('%s 委托给 %s，但该文件不存在' % (rule['id'], target))
+            continue
+        try:
+            proc = subprocess.run(
+                [sys.executable, path], cwd=root,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=300,
+            )
+        except subprocess.TimeoutExpired:
+            out.append('%s 委托守卫 %s 超时（300s）' % (rule['id'], target))
+            continue
+        except OSError as exc:
+            out.append('%s 委托守卫 %s 无法执行：%s' % (rule['id'], target, exc))
+            continue
+        if proc.returncode not in (0, 2):
+            tail = (proc.stdout or b'').decode('utf-8', 'replace').strip().splitlines()[-3:]
+            out.append('%s 委托守卫 %s rc=%d：%s'
+                       % (rule['id'], target, proc.returncode, ' | '.join(tail)))
     return out
 
 

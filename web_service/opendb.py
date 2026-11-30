@@ -71,8 +71,11 @@ def _pair(name):
     return (mine, theirs) if theirs is not None and theirs is not mine else (mine,)
 
 
-# `except opendb.Error:` 一句话兜住两个驱动（元组是 except 支持的写法）
-Error = _pair('Error')
+# `except opendb.Error:` 一句话兜住两个驱动（元组是 except 支持的写法）。
+# V11.135：把 `dbkey.KeyMissing` 也并进来 —— 运行期密钥缺失/损坏时，各查询层
+# 原本只捕 `opendb.Error`，会从设计的 `available:false` 降级态变成 500。
+# 它仍可单独 `except opendb.KeyMissing` 拿到更精确的提示。
+Error = _pair('Error') + (dbkey.KeyMissing,)
 DatabaseError = _pair('DatabaseError')
 OperationalError = _pair('OperationalError')
 IntegrityError = _pair('IntegrityError')

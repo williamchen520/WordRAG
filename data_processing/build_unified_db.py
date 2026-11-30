@@ -177,18 +177,21 @@ class UnifiedDBBuilder:
                                 elif isinstance(ex, str):
                                     examples.append(ex)
                     
-                    # 词源
-                    etymology_text = r.get('etymology_text', '')
+                    # V11.135：kaikki 的 forms / derived 原来被塞进 morphemes / cognates 两列，
+                    # 列名与语义不符（230 万行）。forms/derived 仍保留在 etymology_detail 里，
+                    # 但 morphemes/cognates 只写语义真的对得上的值（kaikki 未提供 → 空）。
                     etymology_detail = json.dumps({
                         'etymology_templates': r.get('etymology_templates', []),
                         'head_templates': r.get('head_templates', []),
+                        'forms': r.get('forms', []),
+                        'derived': r.get('derived', []),
                     })
                     
                     batch.append((
                         word, 'kaikki', pos_list, json.dumps(pronunciation),
                         json.dumps(definitions), json.dumps(examples),
                         etymology_text, etymology_detail,
-                        json.dumps(r.get('forms', [])), json.dumps(r.get('derived', [])),
+                        json.dumps([]), json.dumps([]),
                         line_num
                     ))
                     

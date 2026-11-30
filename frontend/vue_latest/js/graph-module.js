@@ -328,7 +328,7 @@ window.createGraphModule = function(ctx) {
                 expandNode(nodeId);
 
                 // 更新信息框（如果正在显示这个节点）
-                if (nodeInfoVisible.value && ctx.nodeInfoData.value.word === nodeId) {
+                if (nodeInfoVisible.value && ctx.nodeInfoData.word === nodeId) {
                     showNodeInfo(nodeId, node);
                 }
             });

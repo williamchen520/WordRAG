@@ -590,11 +590,11 @@
                                     正在基于数据库分析构词结构，请稍候…
                                 </div>
 
-                                <div v-else-if="morphologyError" class="morph-error">
+                                <div v-else-if="morphologyError && morphologyMatchesWord" class="morph-error">
                                     ⚠️ {{ morphologyError }}
                                 </div>
 
-                                <div v-else-if="morphologyAnalysis" class="morph-body">
+                                <div v-else-if="morphologyAnalysis && morphologyMatchesWord" class="morph-body">
                                     <div v-if="morphologySlots.length" class="morph-slots">
                                         <span class="rf-label">分类槽</span>
                                         <span
@@ -777,7 +777,7 @@
                                                 <button class="family-mini-btn" @click="setFamilyPickAll(false)">清空</button>
                                                 <button
                                                     class="family-add-btn"
-                                                    :disabled="familyPickedCount === 0"
+                                                    :disabled="familyPickedCount === 0 || !familyMatchesWord"
                                                     @click="addPickedFamily()"
                                                 >加入当前词表（{{ familyPickedCount }}）</button>
                                             </div>
@@ -1658,8 +1658,11 @@
                                     v-for="(msg, index) in aiMessages"
                                     :key="index"
                                     :class="['ai-message', msg.type, { loading: msg.loading }]"
-                                    v-html="msg.content"
-                                ></div>
+                                >
+                                    <!-- 只有模型回答允许富文本；user / error 一律文本插值，防 XSS -->
+                                    <span v-if="msg.type === 'assistant'" v-html="msg.content"></span>
+                                    <span v-else>{{ msg.content }}</span>
+                                </div>
                             </div>
 
                             <!-- 快捷建议 -->

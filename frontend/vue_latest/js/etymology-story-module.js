@@ -87,6 +87,7 @@ window.createEtymologyStoryModule = function(ctx) {
     };
 
     var resetEtymologyStory = function() {
+        _seq.next();                    // 换词：作废在途请求
         etymologyStory.value = '';
         etymologyStoryChain.value = [];
         etymologyStoryError.value = '';

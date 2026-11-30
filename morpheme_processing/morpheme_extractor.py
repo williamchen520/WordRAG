@@ -514,7 +514,7 @@ class MorphemeExtractor:
             'raw_template': raw_tmpl,
             'stem': stem,
             'meaning_hint': meaning_hint,
-            'language_hint': 'Latin' if mtype in ('prefix', 'suffix') else '',
+            'language_hint': '',
             'word': word
         }
         result.append(morpheme)
@@ -564,7 +564,7 @@ class MorphemeExtractor:
                 'raw_template': raw_tmpl,
                 'stem': '',
                 'meaning_hint': '',
-                'language_hint': 'Greek' if len(parts) >= 2 else '',
+                'language_hint': '',
                 'word': word,
                 'is_compound_part': True
             }

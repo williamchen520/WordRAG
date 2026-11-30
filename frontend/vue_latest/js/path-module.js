@@ -78,6 +78,7 @@ window.createPathModule = function(ctx) {
 
     // 换词时清掉上一次的路径（由 app.js 的 reset 链调用）
     var resetPath = function() {
+        _seq.next();                    // 换词：作废在途请求
         pathResult.value = null;
         pathError.value = '';
         // A 不重置：留着让用户知道「刚才是跟哪个词比」，B 清空便于输入新词

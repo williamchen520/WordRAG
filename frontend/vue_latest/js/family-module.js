@@ -22,6 +22,10 @@
  * 用法与项目其它模块一致：window.createFamilyModule(ctx)
  */
 window.createFamilyModule = function(ctx) {
+    // V11.135：换词竞态票据（说明见 utils.js）
+    var _seq = createSeqTicket();
+    var _word = '';
+
     var familyWord = ctx.familyWord;
     var familyRoots = ctx.familyRoots;
     var familyMembers = ctx.familyMembers;
@@ -82,6 +86,8 @@ window.createFamilyModule = function(ctx) {
 
     // ---- 换词时清空（由 app.js 的 resetDetailTranslation 调用，与构词法面板同步）----
     var resetWordFamily = function() {
+        _seq.next();                    // 换词：作废在途请求
+        _word = '';
         familyWord.value = '';
         familyRoots.value = [];
         familyMembers.value = [];
@@ -152,6 +158,8 @@ window.createFamilyModule = function(ctx) {
             return Promise.resolve(false);
         }
         w = String(w).toLowerCase();
+        var ticket = _seq.next();
+        _word = w;
 
         if (limit) familyLimit.value = Math.min(Math.max(1, limit), MAX_LIMIT);
 
@@ -167,12 +175,14 @@ window.createFamilyModule = function(ctx) {
         familyIgnored.value = [];
 
         return ensureIndexChecked().then(function(ready) {
+            if (_seq.isStale(ticket)) return false;
             // 索引没建就不发第二个请求（省一次必然 503 的往返，也让提示更清楚）
             if (!ready) { familyLoading.value = false; return false; }
 
             return Http.getEnvelope('/api/word-family/' + encodeURIComponent(w) +
                                     '?limit=' + familyLimit.value)
                 .then(function(res) {
+                    if (_seq.isStale(ticket)) return false;
                     var d = res.body || {};
 
                     // 索引在「查状态」和「查词族」之间被删掉，或者别的进程动过库 —— 兜住
@@ -203,6 +213,7 @@ window.createFamilyModule = function(ctx) {
                     return true;
                 });
         }).catch(function(e) {
+            if (_seq.isStale(ticket)) return false;
             familyError.value = '查询同族词失败：' + (e && e.message ? e.message : e);
             familyLoading.value = false;
             return false;
@@ -425,9 +436,16 @@ window.createFamilyModule = function(ctx) {
         if (ctx.handleSearch) ctx.handleSearch();
     };
 
+    var familyMatchesWord = Vue.computed(function() {
+        var current = (ctx.wordInfo && ctx.wordInfo.value && ctx.wordInfo.value.word) ||
+                      (ctx.searchWord && ctx.searchWord.value) || '';
+        return !_word || String(current).toLowerCase() === _word;
+    });
+
     return {
         loadWordFamily: loadWordFamily,
         resetWordFamily: resetWordFamily,
+        familyMatchesWord: familyMatchesWord,
         loadMoreFamily: loadMoreFamily,
         toggleFamilyPick: toggleFamilyPick,
         setFamilyPickAll: setFamilyPickAll,

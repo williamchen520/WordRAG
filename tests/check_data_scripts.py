@@ -108,6 +108,34 @@ def main():
     b._add_relation('a', 'x<id:y', 'morphophonology', 'kaikki', {})
     ok(len(b.relations) == 1, '占位符 / <id: 目标在最后一道闸被拒')
 
+    print('\n=== §6 backfill_sense_tags：没有结论时不许 COMMIT 空表 ===')
+    import sqlite3
+    from backfill_sense_tags import apply_rows, SCHEMA_SQL
+
+    conn = sqlite3.connect(':memory:')
+    conn.executescript(SCHEMA_SQL)
+    conn.execute("INSERT INTO word_sense_tags (word_id, def_index, kind, tag, rank) "
+                 "VALUES (1, 0, 'register', 'sentinel', 0)")
+    conn.commit()
+
+    code = None
+    try:
+        apply_rows(conn, iter([]))
+    except SystemExit as exc:
+        code = exc.code
+    ok(code == 3, '生成器没产出 stats → 回滚 + SystemExit(3)（实际 %r）' % (code,))
+    left = conn.execute('SELECT COUNT(*) FROM word_sense_tags').fetchone()[0]
+    ok(left == 1, '回滚后原有行仍在（实际 %d）' % left)
+
+    code = None
+    try:
+        apply_rows(conn, iter([([], {'mismatch': [(1, 'x', 1, 0)]})]))
+    except SystemExit as exc:
+        code = exc.code
+    ok(code == 2, 'mismatch → 回滚 + SystemExit(2)（实际 %r）' % (code,))
+    left = conn.execute('SELECT COUNT(*) FROM word_sense_tags').fetchone()[0]
+    ok(left == 1, 'mismatch 回滚后原有行仍在（实际 %d）' % left)
+
     print('\n' + '=' * 60)
     if FAIL:
         print('数据脚本守卫：PASS %d / FAIL %d' % (PASS, FAIL))
