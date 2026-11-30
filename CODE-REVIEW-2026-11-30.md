@@ -221,4 +221,15 @@
 
 验证：`check_data_scripts` 24/0、`check_architecture` 0 违规、`check_architecture --selftest` 11 样本 0 未变红、`check_js_guard_boot` 11/0、`check_rebuild_contract` 通过、`check_version_sync` 43/0、`check_secrets` 4/0、`check_paths` 40/0。
 
+### WO-25 语义判据：先测量（只测量、未改数据）
+
+新增 `tests/measure_morpheme_semantics.py`，对主库抽样 2 万条 `words`：
+
+- **关键词**：裸子串命中 **114,787**，词边界命中 **37,342**，假阳性 **77,445**（`to` 47,990 / `on` 23,930 为主）。
+- **morphophonology**：181,714 条中，中间连字符 **42,627**；其中语言代码形 **30,226**、两段普通词 **5,332**、释义/标记串 **4,737**、其它 **2,332**。高频 target 是 `ine-pro` / `gem-pro` / `gmw-pro` 这类语言代码。
+- **`{{af}}`**：36,500 条中，有前/后连字符可判位置的 34,358；**裸词形 2,142（5.9%）** 无法靠连字符判前后缀。
+
+结论：三处都会改变 `morpheme_id`，必须和 WO-11 一起重建；WO-25 仍未改生产代码，等 Q4 口径决定「普通连字符词是否进图」。
+
+
 
