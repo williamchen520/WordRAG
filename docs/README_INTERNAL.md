@@ -32,13 +32,12 @@
 
 ### 1.1 环境要求
 
-- **Python 3.8+**（本仓库自带的虚拟环境 `venv_rag/` 已装好 flask，推荐直接用）
+- **Python 3.8+**（本仓库自带的虚拟环境 `venv/` 已装好 flask，推荐直接用）
 - **Ollama**（V11.1 起 AI 功能全部走本地模型，不再需要通义千问 API Key）
-- 前端无构建步骤：Vue 3 + Cytoscape.js 通过 CDN 引入，改完刷新即可
+- 前端无构建步骤：Vue 3 + Cytoscape.js 通过本地 vendor 副本引入，改完刷新即可
 
 ```bash
-pip install -r config/requirements.txt
-pip install -r config/requirements_web.txt
+pip install -r requirements.txt
 ```
 
 ### 1.2 启动 Ollama（AI 依赖）

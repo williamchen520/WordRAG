@@ -12,7 +12,7 @@ import sys
 # 仓库根从本文件位置推导（相对 tools/ 的上一级）
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace('\\', '/')
 NODE = os.environ.get('NODE_BIN') or 'node'
-PY = ROOT + '/venv_rag/Scripts/python.exe'
+PY = ROOT + '/venv/Scripts/python.exe'
 # 3.12 解释器：默认用当前解释器，需要指定时给 PY312_BIN
 PY312 = os.environ.get('PY312_BIN') or sys.executable
 OUT = 'outputs/v11.26-验证证据/验证证据.html'

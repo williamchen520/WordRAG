@@ -13,9 +13,9 @@
 
 用法（仓库根目录）：
 
-    ./venv_rag/Scripts/python.exe build/windows/make_data_version.py
-    ./venv_rag/Scripts/python.exe build/windows/make_data_version.py --check
-    ./venv_rag/Scripts/python.exe build/windows/make_data_version.py --version 2026.11
+    ./venv/Scripts/python.exe build/windows/make_data_version.py
+    ./venv/Scripts/python.exe build/windows/make_data_version.py --check
+    ./venv/Scripts/python.exe build/windows/make_data_version.py --version 2026.11
 
 `--check` 是**校验**：重算当前 `data/` 里 9 个库的 sha256，和 JSON 里记的比。
 词库被替换/改写过就会报出来（退出码 1）。`generated_at` 不参与比较

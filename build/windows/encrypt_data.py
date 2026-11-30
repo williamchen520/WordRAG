@@ -11,9 +11,9 @@
 "PRAGMA key requires a key of one or more characters"），官方指的就是这条路。
 
 用法：
-    ./venv_rag/Scripts/python.exe build/windows/encrypt_data.py --genkey
-    ./venv_rag/Scripts/python.exe build/windows/encrypt_data.py --out build/windows/_data_enc
-    ./venv_rag/Scripts/python.exe build/windows/encrypt_data.py --only collocations oewn
+    ./venv/Scripts/python.exe build/windows/encrypt_data.py --genkey
+    ./venv/Scripts/python.exe build/windows/encrypt_data.py --out build/windows/_data_enc
+    ./venv/Scripts/python.exe build/windows/encrypt_data.py --only collocations oewn
 
 密钥：默认读 `build/private/dbkey.hex`（**已被 .gitignore 挡住**），没有就报错；
 `--genkey` 才生成一把新的。**这把 key 丢了这个包就再也读不了自己的词库** ——

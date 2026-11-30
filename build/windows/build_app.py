@@ -21,18 +21,18 @@ V11.90 打包时出了一次事故，两种原因都不会报错、只会让产�
 ## 用法（在仓库任意目录都行，路径按脚本位置算）
 
     # 完整冻结（会自动把旧的 _out\\EtymologyRAG 改名到 _work\\old_EtymologyRAG_<ver>_<ts>）
-    ./venv_rag/Scripts/python.exe build/windows/build_app.py
+    ./venv/Scripts/python.exe build/windows/build_app.py
 
     # 只体检现有产物，不打包（改完守卫/换机器时先跑这个）
-    ./venv_rag/Scripts/python.exe build/windows/build_app.py --check-only
+    ./venv/Scripts/python.exe build/windows/build_app.py --check-only
 
     # 体检一个**别的**目录（假绿检验用：夹具里塞一个 ucrtbase.dll 应当判红）
-    ./venv_rag/Scripts/python.exe build/windows/build_app.py --check-only --dist some\\dir
+    ./venv/Scripts/python.exe build/windows/build_app.py --check-only --dist some\\dir
 
 打完接着出包（两步是分开的，包的种类由 make_msix 决定）：
 
-    ./venv_rag/Scripts/python.exe build/windows/make_msix.py --dev-cert
-    ./venv_rag/Scripts/python.exe build/windows/make_msix.py --dev-cert --with-data   # 词库进包
+    ./venv/Scripts/python.exe build/windows/make_msix.py --dev-cert
+    ./venv/Scripts/python.exe build/windows/make_msix.py --dev-cert --with-data   # 词库进包
 
 ## 边界
 
