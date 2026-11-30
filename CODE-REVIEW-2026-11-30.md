@@ -239,6 +239,24 @@
 - 新增 `tests/check_morpheme_semantics.py`（17 项）与 `_falsify_morpheme_semantics.py`（3 变异 3/3 HIT）。
 - ⚠️ **主库与索引尚未重建**，现有数据仍是旧口径；重建时与 WO-11 一起跑。
 
+### WO-11 抽样 + WO-25 重建（2026-12-01）
+
+- **WO-11**：30,000 条 kaikki 抽样，旧硬编码 Latin/Greek 与 `_infer_language` **33.2%** 不一致；
+  `un-` 推断 Germanic、`football` 成分为空。新增 `tests/measure_language_hint.py`；
+  `check_morpheme_semantics` 补 §4，反向靶子 D 命中。
+- **WO-25**：Q4=B 已实现。索引重建后关系 **4,630,680**（旧 4,671,564），
+  morphophonology **140,830**（旧 181,714）；`ine-pro` target **0**。
+  主库重建 **2,300,362 words / 4,630,680 relations / 4,785,884 categories /
+  1,071,820 word_sense_tags / 4,571,910,144 B**；旧库备份 `vocabulary.db.pre_wo25_swap.bak`。
+- 重建时修掉 `build_unified_db.py` 的 `etymology_text` 未定义（旧代码会吞掉全部 kaikki 行）。
+- 新库跑过 `backfill_sense_tags.py` 与 `backfill_antonym_taxonomy.py`，`check_antonym_taxonomy`
+  由红转绿。
+- **P3**：WO-31 的 `_TOKENS` 清扫/锁、`with _conn()` 显式 close、`queue.pop(0)`→deque、
+  `setup_logging` 幂等、feedback GET 上限；WO-32 `aiMessages`/`clozeCache` 封顶 +
+  Esc 关闭 AI 设置；WO-34 `build_morpheme_index` 大槽 set、`build_wordfreq` 空行保护。
+  WO-33 只做 Esc，焦点圈禁与 px→rem 留债；WO-35 SDD 部分按 Q5 作废，只留文档。
+
+
 
 
 

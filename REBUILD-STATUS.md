@@ -111,7 +111,7 @@ V11.15 曾因候选路径漏了 `rules/` 导致 78 条规则长期加载不到�
   morphophonology **140,830**（旧 181,714）；`ine-pro` 等语言代码 target **0**。
 - 主库重建：`words` **2,300,362** / `relations` **4,630,680** /
   `relation_categories` **4,785,884** / `word_sense_tags` **1,071,820**；
-  库大小 **4,546,912,256 B**；`DATA_VERSION.json` 已重算（9 库 / 4.58 GB）。
+  库大小 **4,571,910,144 B**；`DATA_VERSION.json` 已重算（9 库 / 4.60 GB）。
 - 旧库保留为 `vocabulary.db.pre_wo25_swap.bak`；重建前修掉 `build_unified_db.py`
   的 `etymology_text` 未定义（旧代码会吞掉全部 kaikki 行）。
 
