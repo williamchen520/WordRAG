@@ -187,6 +187,7 @@ class UnifiedDBBuilder:
                     # V11.135：kaikki 的 forms / derived 原来被塞进 morphemes / cognates 两列，
                     # 列名与语义不符（230 万行）。forms/derived 仍保留在 etymology_detail 里，
                     # 但 morphemes/cognates 只写语义真的对得上的值（kaikki 未提供 → 空）。
+                    etymology_text = r.get('etymology_text', '') or ''
                     etymology_detail = json.dumps({
                         'etymology_templates': r.get('etymology_templates', []),
                         'head_templates': r.get('head_templates', []),

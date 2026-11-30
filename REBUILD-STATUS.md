@@ -102,6 +102,20 @@ V11.15 曾因候选路径漏了 `rules/` 导致 78 条规则长期加载不到�
 点名它是 0 字节历史空壳、运行期读的是 `unified_db/vocabulary.db`；**本轮按「不强行合成一个
 数据库」原则不重建这个 legacy 库**，如实登记而非假绿。
 
+### 2.3 WO-11 / WO-25 重建窗口（2026-12-01）
+
+- **WO-11 抽样**：30,000 行 kaikki，旧硬编码 Latin/Greek 与 `_infer_language` 有 **33.2%**
+  不一致；`un-` 推断为 Germanic（旧写 Latin），`football` 成分为空（旧写 Greek）。
+  硬编码已在 P1 删除，本轮补测量 + 守卫 + 反向靶子。
+- **WO-25（Q4=B）**：`build_unified_index_v2` 重建后，关系 **4,630,680**（旧 4,671,564），
+  morphophonology **140,830**（旧 181,714）；`ine-pro` 等语言代码 target **0**。
+- 主库重建：`words` **2,300,362** / `relations` **4,630,680** /
+  `relation_categories` **4,785,884** / `word_sense_tags` **1,071,820**；
+  库大小 **4,546,912,256 B**；`DATA_VERSION.json` 已重算（9 库 / 4.58 GB）。
+- 旧库保留为 `vocabulary.db.pre_wo25_swap.bak`；重建前修掉 `build_unified_db.py`
+  的 `etymology_text` 未定义（旧代码会吞掉全部 kaikki 行）。
+
+
 ### 2.3 三条支链按用户判定跳过（「不用管 Brown / morphelex / nltk，用处不大」）
 
 | 支链 | 处理 |
