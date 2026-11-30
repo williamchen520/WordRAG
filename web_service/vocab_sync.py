@@ -22,6 +22,7 @@ vocab_sync.py（V11.11）—— 单词本后端持久化与云同步
     GET  /api/vocab/status                                -> {enabled, version}
 """
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -31,6 +32,7 @@ import paths   # V11.77：路径唯一出口
 import secrets
 import sqlite3
 import opendb
+import threading
 import time
 from datetime import datetime
 
@@ -53,6 +55,7 @@ SYNC_VERSION = 'V11.11'
 _DB = DbPath(lambda: _default_db())   # lambda：_default_db 定义在下方
 _TOKENS = {}          # token -> {'user_id': int, 'name': str, 'ts': float}
 _TOKEN_TTL = 60 * 60 * 24 * 30   # 30 天
+_TOKEN_LOCK = threading.Lock()   # V11.135：注册/登录/校验并发读写 dict
 
 
 def set_db_path(path):
@@ -77,14 +80,20 @@ def db_path():
     return _DB.path()
 
 
+@contextlib.contextmanager
 def _conn():
+    """**上下文管理器**：退出时一定 close（旧实现 `with _conn() as conn` 只提交、
+    不关闭，长期运行会积累连接）。"""
     p = _DB.path()
     if not p:
         # 走不到这里才对：所有路由入口都先过 `_require_db()`。
         # 留着是为了「万一漏了一个入口」时报一句人话，而不是 TypeError。
         raise RuntimeError('单词本后端已关闭（--user-db off），没有可连的库')
     conn = opendb.connect_rw(p, row=True)
-    return conn
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def _init_db():
@@ -171,14 +180,28 @@ def _int_field(obj, key, default, label):
         raise ValueError('%s.%s 必须是整数（收到 %r）' % (label, key, value))
 
 
+def _remember_token(token, user_id, name):
+    """写入 token 并顺手清掉过期的，dict 不随登录次数无限增长。"""
+    now = time.time()
+    with _TOKEN_LOCK:
+        expired = [k for k, v in _TOKENS.items()
+                   if now - v.get('ts', 0) > _TOKEN_TTL]
+        for k in expired:
+            _TOKENS.pop(k, None)
+        _TOKENS[token] = {'user_id': user_id, 'name': name, 'ts': now}
+
+
 def _user_by_token(token):
-    rec = _TOKENS.get(token or '')
-    if not rec:
+    if not token:
         return None
-    if time.time() - rec['ts'] > _TOKEN_TTL:
-        _TOKENS.pop(token, None)
-        return None
-    return rec
+    with _TOKEN_LOCK:
+        rec = _TOKENS.get(token)
+        if not rec:
+            return None
+        if time.time() - rec['ts'] > _TOKEN_TTL:
+            _TOKENS.pop(token, None)
+            return None
+        return rec
 
 
 def _require_user():
@@ -251,7 +274,7 @@ def api_register():
         row = conn.execute('SELECT id FROM vocab_users WHERE name = ?', (name,)).fetchone()
 
     token = secrets.token_urlsafe(32)
-    _TOKENS[token] = {'user_id': row['id'], 'name': name, 'ts': time.time()}
+    _remember_token(token, row['id'], name)
     logger.info('新用户注册：%s', name)
     return jsonify({'ok': True, 'token': token, 'name': name})
 
@@ -273,7 +296,7 @@ def api_login():
     if not row or not hmac.compare_digest(row['pass_hash'], _hash_pass(passwd, row['salt'])):
         return jsonify({'ok': False, 'error': '用户名或密码错误'}), 401
     token = secrets.token_urlsafe(32)
-    _TOKENS[token] = {'user_id': row['id'], 'name': name, 'ts': time.time()}
+    _remember_token(token, row['id'], name)
     return jsonify({'ok': True, 'token': token, 'name': name})
 
 
@@ -415,5 +438,6 @@ def api_sync():
 @bp.route('/api/vocab/logout', methods=['POST'])
 def api_logout():
     token = request.headers.get('X-Vocab-Token')
-    _TOKENS.pop(token, None)
+    with _TOKEN_LOCK:
+        _TOKENS.pop(token, None)
     return jsonify({'ok': True})

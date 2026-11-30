@@ -15,6 +15,7 @@
 import json
 import os
 import time
+from collections import deque
 from datetime import datetime
 
 from flask import Blueprint, jsonify, request
@@ -267,8 +268,10 @@ def api_get_feedback():
             })
 
         feedbacks = []
+        total = 0
         total_rating = 0
         rating_count = 0
+        keep = deque(maxlen=1000)   # V11.135：GET 不许把整个反馈文件读进内存
 
         with open(FEEDBACK_FILE, 'r', encoding='utf-8') as f:
             for line in f:
@@ -276,20 +279,24 @@ def api_get_feedback():
                 if line:
                     try:
                         fb = json.loads(line)
-                        feedbacks.append(fb)
+                        total += 1
+                        keep.append(fb)
                         if fb.get('rating', 0) > 0:
                             total_rating += fb['rating']
                             rating_count += 1
                     except json.JSONDecodeError:
                         continue
 
-        # 按时间倒序
+        # 按时间倒序（只保留最近 1000 条，total 仍是全量计数）
+        feedbacks = list(keep)
         feedbacks.sort(key=lambda x: x.get('id', 0), reverse=True)
 
         avg_rating = round(total_rating / rating_count, 1) if rating_count > 0 else 0
 
         return jsonify({
-            'total': len(feedbacks),
+            'total': total,
+            'returned': len(feedbacks),
+            'truncated': total > len(feedbacks),
             'average_rating': avg_rating,
             'feedbacks': feedbacks,
             'file': FEEDBACK_FILE

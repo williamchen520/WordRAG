@@ -246,6 +246,9 @@ def setup_logging(log_dir=None, console_level=logging.INFO, file_level=logging.D
     传 `log_dir` 仍然有效（测试会用临时目录），但**不许**再默认成 `'logs'` 这种
     CWD 相对值 —— 那让日志位置随启动目录漂移。
     """
+    if getattr(app.logger, '_etymology_log_file', None):
+        return app.logger._etymology_log_file      # V11.135：重复调用不重复挂 handler
+
     if log_dir is None:
         log_dir = DEFAULT_LOG_DIR
     # 创建日志目录
@@ -281,6 +284,7 @@ def setup_logging(log_dir=None, console_level=logging.INFO, file_level=logging.D
     # 关闭werkzeug默认的请求日志（太啰嗦），我们自己记录
     logging.getLogger('werkzeug').setLevel(logging.WARNING)
 
+    app.logger._etymology_log_file = log_file
     return log_file
 
 

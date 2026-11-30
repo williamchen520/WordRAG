@@ -315,6 +315,8 @@ window.createClozeModule = function(ctx) {
         return api.getWordInfo(word).then(function(data) {
             var sentence = pickClozeSentence(extractExamples(data), word);
             clozeCache[word] = sentence;               // 查到了（哪怕是空）就算定论
+            var keys = Object.keys(clozeCache);
+            if (keys.length > 500) delete clozeCache[keys[0]];   // V11.135：缓存封顶
             return { sentence: sentence, cached: false, ok: true };
         }).catch(function(e) {
             return { sentence: '', ok: false, error: (e && e.message) || String(e) };

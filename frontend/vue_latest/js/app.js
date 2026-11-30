@@ -171,6 +171,10 @@ var app = createApp({
             folderErr: false,        // 上面那条是不是错误
         });
         var aiMessages = ref([]);                // 聊天消息列表
+        // V11.135：长会话不把消息无限堆在内存里（只保留最近 200 条）
+        watch(aiMessages, function(v) {
+            if (v && v.length > 200) aiMessages.value = v.slice(-200);
+        }, { deep: true });
         var aiInput = ref('');                   // 输入框内容
         var aiLoading = ref(false);               // 是否正在加载
         var aiSuggestions = [                     // 快捷建议
@@ -984,6 +988,12 @@ var app = createApp({
 
         // ==================== 生命周期 ====================
         onMounted(function() {
+            // V11.135：AI 设置弹窗支持 Esc 关闭（焦点圈禁仍留债，见 WO-33）
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape' && aiSettings.open && ctx.closeAISettings) {
+                    ctx.closeAISettings();
+                }
+            });
             // V11.128：跨天信号（见 utils.js 的 todayRef）。
             // 计划 / 报表 / 统计三个 computed 都依赖"今天是哪天"，没有这个 timer
             // 它们开着过夜永远不会失效。

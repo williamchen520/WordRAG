@@ -52,6 +52,11 @@ def main():
         mutate('C morphophonology 退回含连字符即收', MORPH_TEXT,
                '    return (template_name or \'\').strip().lower() in AFFIX_TEMPLATES',
                '    return True'),
+        mutate('D language_hint 退回硬编码 Latin', EXTRACTOR,
+               "            'meaning_hint': meaning_hint,\n            'language_hint': '',\n            'word': word",
+               "            'meaning_hint': meaning_hint,\n"
+               "            'language_hint': 'Latin' if mtype in ('prefix', 'suffix') else '',\n"
+               "            'word': word"),
     ]
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))

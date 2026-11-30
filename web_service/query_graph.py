@@ -38,7 +38,7 @@
 
 import json
 import logging
-from collections import defaultdict
+from collections import defaultdict, deque
 
 # V11.73：程度级阶（独立小库、只读、三态开关）
 import degree_scale as degree_query
@@ -646,14 +646,14 @@ def lemmatize(word):
         'chose': 'choose', 'forgot': 'forget', 'began': 'begin',
         'drank': 'drink', 'sang': 'sing', 'swam': 'swim',
         'flew': 'fly', 'grew': 'grow', 'threw': 'throw',
-        'drew': 'draw', 'knew': 'know', 'showed': 'show',
+        'drew': 'draw', 'showed': 'show',
         'felt': 'feel', 'kept': 'keep', 'slept': 'sleep',
         'left': 'leave', 'lost': 'lose', 'meant': 'mean',
         'met': 'meet', 'paid': 'pay', 'sent': 'send',
         'spent': 'spend', 'stood': 'stand', 'understood': 'understand',
         'won': 'win', 'brought': 'bring', 'bought': 'buy',
         'caught': 'catch', 'fought': 'fight', 'taught': 'teach',
-        'thought': 'think', 'sought': 'seek', 'worked': 'work',
+        'sought': 'seek', 'worked': 'work',
     }
 
     # 1. 先查不规则变化
@@ -938,14 +938,14 @@ def query_full_network(conn, word, max_depth=3, max_breadth=30, max_nodes=500, r
     }
     visited.add(word)
 
-    # BFS队列：(word, depth)
-    queue = [(word, 0)]
+    # BFS队列：(word, depth)。deque.popleft() 是 O(1)；旧 list.pop(0) 每步搬整表
+    queue = deque([(word, 0)])
 
     cursor = conn.cursor()
     truncated = False  # 是否因为达到上限被截断
 
     while queue and len(nodes) < max_nodes:
-        current_word, depth = queue.pop(0)
+        current_word, depth = queue.popleft()
 
         if depth >= max_depth:
             continue

@@ -78,11 +78,33 @@ def main():
     ok(is_morphophonology_form('-ness', 'suffix'), '-ness 收')
     ok(is_morphophonology_form('*pel-', 'inh'), '*pel- 收')
     ok(not is_morphophonology_form('ine-pro', 'inh'), 'ine-pro 语言代码不收')
+    ok(not is_morphophonology_form('ine-pro', 'af'), 'af 模板里的语言代码也不收')
     ok(not is_morphophonology_form('well-known', 'der'), 'well-known 普通连字符不收')
     ok(not is_morphophonology_form('reddish-brown', 'compound'), 'reddish-brown 普通连字符不收')
     ok(is_morphophonology_form('-ness', 'suffix'), '词缀模板的 -ness 收')
     ok(not is_morphophonology_form('-', 'suffix'), '占位符 - 不收')
     ok(not is_morphophonology_form('verb-forming suffix', 'suffix'), '释义串不收')
+
+    print('\n§4 language_hint 不许硬编码 Latin/Greek')
+    rec = {'word': 'unhappy',
+           'etymology': {'etymology_templates': [
+               {'name': 'prefix', 'args': {'1': 'en', '2': 'un', '3': 'happy'}}]}}
+    got = ext._extract_from_wiktionary(rec)
+    ok(any(m.get('form', '').rstrip('-') == 'un' and m.get('language_hint', '') == ''
+           for m in got),
+       'un- 的 language_hint 为空，不写 Latin')
+    ok(router._infer_language('un-', 'prefix') == 'Germanic',
+       'un- 推断为 Germanic')
+    rec = {'word': 'football',
+           'etymology': {'etymology_templates': [
+               {'name': 'compound', 'args': {'1': 'en', '2': 'foot', '3': 'ball'}}]}}
+    got = ext._extract_from_wiktionary(rec)
+    ok(got and all(m.get('language_hint', '') == '' for m in got),
+       'football 成分不写 Greek')
+    ok(not any(m.get('language_hint') == 'Greek' for m in got),
+       'football 成分没有 Greek 硬编码')
+    ok(router._infer_language('foot', 'root') == 'unknown',
+       'foot 推断为 unknown，不冒充 Greek')
 
     print('\n' + '=' * 60)
     print('PASS %d / FAIL %d' % (PASS, FAIL))

@@ -82,4 +82,7 @@ def is_morphophonology_form(form, template_name=''):
         return False
     if any(ch in text for ch in ' \t,<>'):
         return False
+    # 语言代码（ine-pro / la-med / nds-de / cmn-pinyin）即使模板是 af 也不收
+    if re.fullmatch(r'[a-z]{2,4}-[a-z]{2,4}', text):
+        return False
     return (template_name or '').strip().lower() in AFFIX_TEMPLATES

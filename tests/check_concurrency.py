@@ -86,9 +86,9 @@ def read(p):
 # ---------------------------------------------------------------------------
 POLICY = {
     'vocab_sync.py::_TOKENS': (
-        'atomic-keys',
-        '请求线程只做单键 get / pop / [] =。**不许遍历** —— 遍历时别的线程 pop 一下就是 '
-        'RuntimeError: dictionary changed size during iteration'),
+        'locked',
+        'V11.135 起所有读写（含按 TTL 清扫）都在 `_TOKEN_LOCK` 里；'
+        '清扫要遍历整个 dict，单键原子已经不够了'),
     # ⚠️ V11.133：`collocation.py::_RE_CACHE` 从这张表里**删掉了** —— 不是因为它不重要，
     #    而是因为那个模块级 dict 已经不存在了：换成 `functools.lru_cache(maxsize=1024)`
     #    （原来登记的理由里写着「无上限（known debt）」，现在这条债还掉了）。
