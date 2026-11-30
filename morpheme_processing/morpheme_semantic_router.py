@@ -43,6 +43,33 @@ import re
 from typing import List, Dict, Any, Optional, Tuple
 
 
+# WO-25：`on` / `to` / `in` 这类短关键词必须按**独立词**匹配。
+# 旧实现 `kw in context` 会把 `Proto-Indo-European` 里的 `to`、`dictionary` 里的
+# `on` 全算成命中；实测抽 2 万词，旧命中 114,787、词边界命中 37,342。
+_BOUNDARY_CACHE = {}
+
+
+def _word_boundary_re(keyword):
+    """两侧都不是 ASCII 字母 —— 比 `\\b` 更适合带连字符的词缀（`un-`）。
+
+    词缀关键词自己带连字符时，那一侧不要求边界：`un-` 要能命中 `un-happy`，
+    `-ness` 要能命中 `happiness`（前者由调用方 rstripe 后使用）。
+    """
+    rx = _BOUNDARY_CACHE.get(keyword)
+    if rx is None:
+        left = '' if keyword.startswith('-') else r'(?<![A-Za-z])'
+        right = '' if keyword.endswith('-') else r'(?![A-Za-z])'
+        rx = re.compile(r'%s%s%s' % (left, re.escape(keyword), right))
+        _BOUNDARY_CACHE[keyword] = rx
+    return rx
+
+
+def _has_keyword(context_lower, context, keyword):
+    if keyword.isascii():
+        return _word_boundary_re(keyword).search(context_lower) is not None
+    return keyword in context
+
+
 # ============ 已知语义白名单 ============
 # 这些是常见的、合法的词素语义，不在此列表中的"长单词"会被怀疑是噪声
 KNOWN_SEMANTIC_WHITELIST = {
@@ -467,7 +494,9 @@ class SemanticRouter:
         search_forms = [form.lower().rstrip('-'), standard_form.lower().rstrip('-')]
         for sf in search_forms:
             if sf and len(sf) >= 2:
-                idx = text_lower.find(sf)
+                # 定位词素也要独立词：`in` 不能定位到 `dictionary` 的中间
+                m = _word_boundary_re(sf).search(text_lower)
+                idx = m.start() if m else -1
                 if idx >= 0:
                     start = max(0, idx - 100)
                     end = min(len(etymology_text), idx + len(sf) + 100)
@@ -482,7 +511,7 @@ class SemanticRouter:
         for meaning_key, info in SEMANTIC_KEYWORDS.items():
             score = 0
             for kw in info['keywords']:
-                if kw in context_lower:
+                if _has_keyword(context_lower, context, kw):
                     score += 2 if len(kw) > 3 else 1
             for kw in info['keywords_cn']:
                 if kw in context:

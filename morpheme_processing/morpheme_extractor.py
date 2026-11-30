@@ -237,8 +237,17 @@ class MorphemeExtractor:
 
             # {{prefix|en|in|legal|not}} - 前缀
             # {{af|en|im-|possible}} - 词缀（wiktionary 常用，结构和 prefix/affix 一样）
-            if name in ('prefix', 'af'):
+            if name == 'prefix':
                 extracted = self._parse_affix_template(args, 'prefix', word, tmpl)
+                for m in extracted:
+                    m['position'] = position
+                    position += 1
+                morphemes.extend(extracted)
+
+            # {{af|en|im-|possible}} / {{af|en|happy|-ness}}
+            # ⚠️ `af` 不区分前后缀：旧实现一律按 prefix，`-ness` 被当成前缀。
+            elif name == 'af':
+                extracted = self._parse_af_template(args, word, tmpl)
                 for m in extracted:
                     m['position'] = position
                     position += 1
@@ -456,6 +465,40 @@ class MorphemeExtractor:
                     })
 
         return morphemes
+
+    def _parse_af_template(self, args: Dict, word: str,
+                           raw_tmpl: Dict) -> List[Dict]:
+        """`{{af|...}}` 按连字符位置判前后缀；判不出来就不猜。
+
+        - `{{af|en|im-|possible}}` → 第一段以 `-` 结尾 → 前缀；
+        - `{{af|en|happy|-ness}}` → 最后一段以 `-` 开头 → 后缀；
+        - `{{af|en|un-|happy|-ness}}` → 两端都取；
+        - `{{af|en|happy|ness}}`（裸词形）→ 返回空：不靠位置瞎猜。
+
+        `_parse_affix_template` 仍负责变体识别和词根提取，这里只把
+        `args['2']` / `args['3']` 换成真正的前缀或后缀 + 词干。
+        """
+        parts = []
+        for key in sorted((k for k in args if k.isdigit() and k != '1'), key=int):
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                parts.append(val.strip())
+        if len(parts) < 2:
+            return []
+
+        def _call(mtype, affix, stem):
+            sub = dict(args)
+            sub['2'] = affix
+            sub['3'] = stem
+            return self._parse_affix_template(sub, mtype, word, raw_tmpl)
+
+        out = []
+        first, last = parts[0], parts[-1]
+        if first.endswith('-'):
+            out.extend(_call('prefix', first, parts[1]))
+        if last.startswith('-') and last != first:
+            out.extend(_call('suffix', last, parts[-2]))
+        return out
 
     def _parse_affix_template(self, args: Dict, mtype: str, word: str,
                                 raw_tmpl: Dict) -> List[Dict]:

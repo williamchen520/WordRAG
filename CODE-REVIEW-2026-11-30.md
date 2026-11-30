@@ -231,5 +231,14 @@
 
 结论：三处都会改变 `morpheme_id`，必须和 WO-11 一起重建；WO-25 仍未改生产代码，等 Q4 口径决定「普通连字符词是否进图」。
 
+### WO-25 实施（Q4 = B，代码已改、数据待重建）
+
+- `morpheme_semantic_router`：关键词与词素定位改为**词边界**（`un-` 这类词缀允许连字符侧无边）。
+- `morpheme_extractor`：新增 `_parse_af_template()`，`{{af}}` 按连字符位置判前后缀；裸词形（约 5.9%）不猜位置。
+- `morph_text.is_morphophonology_form()`：语言代码、释义串、普通连字符词不再进图；词缀模板里的 `-ness` / `im-` / `*pel-` 保留。
+- 新增 `tests/check_morpheme_semantics.py`（17 项）与 `_falsify_morpheme_semantics.py`（3 变异 3/3 HIT）。
+- ⚠️ **主库与索引尚未重建**，现有数据仍是旧口径；重建时与 WO-11 一起跑。
+
+
 
 

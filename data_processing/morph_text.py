@@ -52,3 +52,34 @@ def clean_template_arg(value):
 def is_placeholder_form(value):
     """`-` / `—` / `–` / `*` 这类**占位符**（不是词形）—— 屈折表里也会出现。"""
     return isinstance(value, str) and value.strip() in _EMPTY_FORMS
+
+
+# 只有这些模板才可能在两个字母段之间用连字符表达“复合/派生”；
+# `inh` / `der` / `bor` / `compound` 等模板里的 `ine-pro`、`reddish-brown` 不是词素。
+AFFIX_TEMPLATES = frozenset({
+    'prefix', 'suffix', 'affix', 'af', 'circumfix', 'infix', 'interfix',
+    'transfix', 'confix',
+})
+
+
+def is_morphophonology_form(form, template_name=''):
+    """**WO-25 口径**：什么形态参数才算 morphophonology 词素。
+
+    - 词缀：`im-` / `-ness` / `*pel-`（前/后/星号）→ 收；
+    - 普通连字符词：只有模板本身是词缀模板才收（`well-known` 来自 `der` → 不收）；
+    - 语言代码 / 释义串 / 空格 / 标记：一律不收。
+
+    这个函数只判“收不收”，不改词形；调用方仍需 `clean_template_arg()`。
+    """
+    if not isinstance(form, str):
+        return False
+    text = form.strip()
+    if not text or text in _EMPTY_FORMS:
+        return False
+    if text.startswith('*') or text.startswith('-') or text.endswith('-'):
+        return True
+    if '-' not in text:
+        return False
+    if any(ch in text for ch in ' \t,<>'):
+        return False
+    return (template_name or '').strip().lower() in AFFIX_TEMPLATES

@@ -37,7 +37,9 @@ from wordnet_fields import (  # noqa: E402
     FIELD_TO_RELATION_TYPE as WORDNET_FIELD_MAPPING,
     classify as wordnet_classify,
 )
-from morph_text import clean_template_arg, is_placeholder_form  # noqa: E402
+from morph_text import (  # noqa: E402
+    clean_template_arg, is_morphophonology_form, is_placeholder_form,
+)
 
 
 # ============================================================================
@@ -427,8 +429,7 @@ class UnifiedIndexBuilder:
                             for arg_key, arg_val in args.items():
                                 form = clean_template_arg(arg_val)
                                 if (form and len(form) < 50
-                                        and (form.startswith('*') or '-' in form
-                                             or form.endswith('-'))):
+                                        and is_morphophonology_form(form, template_name)):
                                     form = form.lower()
                                     categories = KaikkiClassifier.classify_morphophonology(
                                         form, template_name)
