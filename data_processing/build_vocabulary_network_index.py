@@ -64,9 +64,12 @@ class VocabularyNetworkIndexBuilder:
                         print(f"    已处理 {count:,} 条关系")
 
                 except Exception as e:
+                    self.stats['bad_relations'] += 1
+                    if self.stats['bad_relations'] <= 5:
+                        print(f"    ⚠️  第 {count + 1} 条关系解析失败: {e}")
                     continue
 
-        print(f"    完成，共处理 {count:,} 条关系")
+        print(f"    完成，共处理 {count:,} 条关系；坏行 {self.stats['bad_relations']:,} 条")
         return count
 
     def process_relation(self, rel):

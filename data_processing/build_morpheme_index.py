@@ -84,6 +84,7 @@ class MorphemeIndexBuilder:
             'unique_rule_ids': set(),
             'unique_meanings': set(),
             'ambiguous_morphemes': 0,
+            'bad_lines': 0,
             'words_per_morpheme_dist': defaultdict(int)
         }
 
@@ -191,6 +192,9 @@ class MorphemeIndexBuilder:
                 try:
                     record = json.loads(line)
                 except json.JSONDecodeError:
+                    self.stats['bad_lines'] += 1
+                    if self.stats['bad_lines'] <= 5:
+                        print(f"    ⚠️  第 {lines_processed + 1} 行 JSON 解析失败")
                     continue
 
                 self.process_record(record, source)
@@ -296,6 +300,7 @@ class MorphemeIndexBuilder:
         print("📊 词素倒排索引构建结果")
         print("=" * 70)
         print(f"  处理单词数:          {lines_processed:,}")
+        print(f"  坏行（JSON 解析失败）: {self.stats.get('bad_lines', 0):,}")
         print(f"  有标注的单词:        {s['words_with_annotation']:,} "
               f"({s['words_with_annotation']/max(s['total_words'],1)*100:.1f}%)")
         print(f"  总词素标注数:        {s['total_morphemes']:,}")

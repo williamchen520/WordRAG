@@ -55,6 +55,7 @@ class MorphemeAnnotator:
             'unique_morpheme_ids': set(),
             'unique_standard_forms': set(),
             'words_with_ambiguous': 0,
+            'bad_lines': 0,
             'rule_hits': {}
         }
 
@@ -143,6 +144,9 @@ class MorphemeAnnotator:
                 try:
                     record = json.loads(line)
                 except json.JSONDecodeError:
+                    self.stats['bad_lines'] += 1
+                    if self.stats['bad_lines'] <= 5:
+                        print(f"    ⚠️  第 {lines_processed + 1} 行 JSON 解析失败")
                     continue
 
                 annotated = self.annotate_record(record, source)
@@ -202,7 +206,8 @@ class MorphemeAnnotator:
         for rule_id, count in sorted(s['rule_hits'].items(), key=lambda x: -x[1])[:15]:
             print(f"    {rule_id:10s}: {count:>10,}")
 
-        print(f"\n  总耗时: {elapsed:.1f}秒")
+        print(f"\n  坏行（JSON 解析失败）: {s.get('bad_lines', 0):,}")
+        print(f"  总耗时: {elapsed:.1f}秒")
         print(f"  处理速度: {lines_processed/max(elapsed,0.001):,.0f} 行/秒")
         print("=" * 70)
 

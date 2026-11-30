@@ -48,6 +48,13 @@ class UnifiedDBBuilder:
             os.remove(self.db_path)
         self.conn = None
         self.stats = defaultdict(int)
+
+    def _record_error(self, kind, line_num, exc):
+        """坏行统一报数：计数 + 首 5 条样例；不许静默 continue。"""
+        key = 'errors_%s' % kind
+        self.stats[key] += 1
+        if self.stats[key] <= 5:
+            print(f"    ⚠️  {kind} 第 {line_num} 行解析失败: {exc}")
     
     def create_tables(self):
         """创建数据库表"""
@@ -210,8 +217,7 @@ class UnifiedDBBuilder:
                             print(f"    已导入 {count:,} 个单词")
                             
                 except Exception as e:
-                    if line_num <= 5:
-                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    self._record_error('line', line_num, e)
                     continue
         
         if batch:
@@ -293,8 +299,7 @@ class UnifiedDBBuilder:
                         batch = []
                         
                 except Exception as e:
-                    if line_num <= 5:
-                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    self._record_error('line', line_num, e)
                     continue
         
         if batch:
@@ -372,8 +377,7 @@ class UnifiedDBBuilder:
                             print(f"    已导入 {count:,} 个单词")
                             
                 except Exception as e:
-                    if line_num <= 5:
-                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    self._record_error('line', line_num, e)
                     continue
         
         if batch:
@@ -432,8 +436,7 @@ class UnifiedDBBuilder:
                     a['count'] += 1
                     
                 except Exception as e:
-                    if line_num <= 5:
-                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    self._record_error('line', line_num, e)
                     continue
         
         batch = []
@@ -526,8 +529,7 @@ class UnifiedDBBuilder:
                             print(f"    已导入 {count:,} 个单词")
                             
                 except Exception as e:
-                    if line_num <= 5:
-                        print(f"    ⚠️  第 {line_num} 行解析失败: {e}")
+                    self._record_error('line', line_num, e)
                     continue
         
         if batch:
@@ -588,7 +590,7 @@ class UnifiedDBBuilder:
                             print(f"    已导入 {count:,} 条关系")
                             
                 except Exception as e:
-                    print(f"    ⚠️  解析失败: {e}")
+                    self._record_error('relation', 0, e)
                     continue
         
         if batch:
@@ -666,6 +668,7 @@ class UnifiedDBBuilder:
                             print(f"    已导入 {count:,} 条分类")
                             
                 except Exception as e:
+                    self._record_error('category', 0, e)
                     continue
         
         if batch:
@@ -732,6 +735,9 @@ class UnifiedDBBuilder:
         print(f"  单词数: {word_count:,}")
         print(f"  关系数: {relation_count:,}")
         print(f"  分类数: {category_count:,}")
+        errors = {k: v for k, v in self.stats.items() if k.startswith('errors_')}
+        if errors:
+            print("  坏行统计: " + " / ".join('%s=%s' % (k[7:], v) for k, v in sorted(errors.items())))
         print(f"  总耗时: {elapsed:.1f}秒")
         print("=" * 70)
 
