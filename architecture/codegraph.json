@@ -1662,7 +1662,7 @@
       "file": "web_service/routes/translate.py",
       "handler": "api_translate",
       "layer": "service_entry",
-      "line": 139,
+      "line": 158,
       "methods": [
         "POST"
       ],

@@ -33,6 +33,10 @@ window.createGraphModule = function(ctx) {
     // 样式在 css/style.css 的 `.cy-tooltip`（position:absolute + pointer-events:none）。
     var tooltipEl = null;
 
+    // V11.135：节点展开的独立 loading —— 不再复用搜索主链路的 `loading`，
+    // 否则双击节点会把左侧详情整块顶成“正在查询单词”。
+    var expanding = Vue.ref(false);
+
     // 悬停提示的内容（V11.101+：结构化卡片，实现见 utils.js 的 buildHoverTipHtml）。
     // 节点与边共用这一份，由悬停事件调用；返回 HTML（标签已转义）。
     var buildHoverTip = function(ele) {
@@ -769,7 +773,7 @@ window.createGraphModule = function(ctx) {
             // ========== 短语拆分功能结束 ==========
 
             // 调用API获取该节点的网络数据
-            loading.value = true;
+            expanding.value = true;
             WordAPI.getNetwork(nodeId, GRAPH_CONFIG.maxNodesPerExpand)
                 .then(function(data) {
                     // 解析节点
@@ -826,7 +830,7 @@ window.createGraphModule = function(ctx) {
                     if (nodeEle.length > 0) nodeEle.removeClass('expanded');
                 })
                 .finally(function() {
-                    loading.value = false;
+                    expanding.value = false;
                 });
         };
         // ===== V11.48：星形图改用「椭圆环」布局，不再交给力导向 =====
@@ -2217,6 +2221,7 @@ window.createGraphModule = function(ctx) {
         addGraphNode: addGraphNode,
         addGraphEdge: addGraphEdge,
         expandNode: expandNode,
+        expanding: expanding,
         runLayout: runLayout,
         computeRingLayout: computeRingLayout,
         computeLayeredLayout: computeLayeredLayout,

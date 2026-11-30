@@ -122,6 +122,25 @@ def _ai_model():
     return getattr(state.ai_helper, 'active_model', None) or getattr(state.ai_helper, 'model', None)
 
 
+def _ai_source():
+    """翻译记忆的 source：按实际后端落，不再一律写 `ai_qwen`。
+
+    兼容旧行与旧测试：没有 provider 信息 / 本地 qwen 仍返回 `ai_qwen`；
+    本地非 qwen 返回 `ai_local`；在线返回 `ai_online`。
+    """
+    helper = state.ai_helper
+    if helper is None:
+        return 'ai_qwen'
+    provider = getattr(helper, 'active_provider', None)
+    name = getattr(provider, 'name', '') if provider is not None else ''
+    model = (_ai_model() or '').lower()
+    if name == 'online':
+        return 'ai_online'
+    if name == 'local' and 'qwen' not in model:
+        return 'ai_local'
+    return 'ai_qwen'
+
+
 def _ai_block():
     """响应里的 `ai` 块（没有就返回 None，调用方不塞这个字段）。"""
     if state.ai_helper is None:
@@ -366,7 +385,7 @@ def api_translate():
                 # 下面的迷你词典兜底是 V11.19 的降级路径，**不写** —— 降级一旦落库
                 # 就变成永久（下次再也不重试真 MT），见 `tm_store.py` 模块头纪律 1。
                 stored, why = tm_store.remember(
-                    text, final, 'ai_qwen', model=_ai_model(),
+                    text, final, _ai_source(), model=_ai_model(),
                     glossary_term=(gplan['term'] if gplan is not None else None))
                 if not stored:
                     if why in ('db-off', 'db-missing', 'db-broken'):
@@ -377,7 +396,7 @@ def api_translate():
                 body = {
                     'original': text,
                     'translation': final,
-                    'source': 'ai_qwen',
+                    'source': _ai_source(),
                     # V11.78：记的是**真正生成它的模型**（降级到在线时不是本地模型名）
                     'model': _ai_model(),
                     'stored': stored,      # 这一条有没有真的落库（能标不删）

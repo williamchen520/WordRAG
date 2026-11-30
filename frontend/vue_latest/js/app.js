@@ -65,7 +65,7 @@ var app = createApp({
 
         // 标签页
         var activeTab = ref('word');
-        var tabs = [
+        var tabs = reactive([
             { id: 'word', name: '单词详情', icon: '📖', iconImg: '' },
             { id: 'ai', name: 'AI助手', icon: '🤖', iconImg: 'img/ai-icon.png' },
             { id: 'history', name: '搜索历史', icon: '🕐', iconImg: '' },
@@ -73,7 +73,7 @@ var app = createApp({
             // 而详情页的「⭐ 收藏」写的是另一份旧列表 —— 名字、按钮、内容三者互相不对应。
             // 现已统一到单词本一套数据，这里把名字改成实际内容。
             { id: 'vocab', name: '单词本', icon: '📚', iconImg: '' }
-        ];
+        ]);
 
         // 快捷单词
         var quickWords = ['biology', 'happy', 'impossible', 'emotional', 'technology', 'universe'];

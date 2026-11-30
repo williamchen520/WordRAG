@@ -480,8 +480,10 @@ def check_structure():
     ok(i_gloss >= 0 and i_gloss < i_lookup, '§8.7 TM 排在术语表之前（滤镜来不及生效）')
 
     # 写回那一次调用的实参跨了好几行，所以看的是 i_remember 后面一段，不是「那一行」
-    ok("'ai_qwen'" in src[i_remember:i_remember + 300],
-       '§8.8 remember 的 source 不是 ai_qwen：%r'
+    # V11.135：source 不再写死 ai_qwen，而是 _ai_source()（本地 qwen 仍回 ai_qwen）
+    ok("_ai_source()" in src[i_remember:i_remember + 300]
+       or "'ai_qwen'" in src[i_remember:i_remember + 300],
+       '§8.8 remember 的 source 不是 _ai_source()/ai_qwen：%r'
        % src[i_remember:i_remember + 120].replace('\n', ' '))
     # 写回必须用**拼好的** final，不是裸 MT 输出 —— 看实参，不看附近出现过什么词
     ok(', final,' in src[i_remember:i_remember + 300],

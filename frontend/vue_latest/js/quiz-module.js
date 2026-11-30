@@ -284,7 +284,7 @@ window.createQuizModule = function(ctx) {
         clozeHintUsed.value = false;
     };
 
-    var getQuizStats = function() {
+    var quizStatsComputed = Vue.computed(function() {
         var total = quizResults.value.length;
         var correct = 0;
         for (var i = 0; i < total; i++) if (quizResults.value[i].correct) correct++;
@@ -300,7 +300,8 @@ window.createQuizModule = function(ctx) {
             accuracy: total > 0 ? Math.round(correct / total * 100) : 0,
             seconds: seconds
         };
-    };
+    });
+    var getQuizStats = function() { return quizStatsComputed.value; };
 
     return {
         startQuiz: startQuiz,

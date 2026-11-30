@@ -2756,6 +2756,7 @@
                         <button @click="zoomOut" class="tool-btn" title="缩小">🔍-</button>
                         <button @click="fitGraph" class="tool-btn" title="适应窗口">⊡ 适应</button>
                         <button @click="resetGraph" class="tool-btn" title="重置图谱">🔄 重置</button>
+                        <span v-if="expanding" class="graph-expanding">展开中…</span>
                     </div>
                     <div class="toolbar-group">
                         <button

@@ -363,7 +363,7 @@
         "parseVocabText": "anki-module.js"
       }
     },
-    "provided_total": 667,
+    "provided_total": 668,
     "read_total": 210,
     "wiring": {
       "created": [
@@ -1085,7 +1085,7 @@
     "graph-module.js": {
       "factory": "Graph",
       "kind": "factory",
-      "lines": 2265,
+      "lines": 2270,
       "load_index": 12
     },
     "help-module.js": {
@@ -1121,7 +1121,7 @@
     "quiz-module.js": {
       "factory": "Quiz",
       "kind": "factory",
-      "lines": 315,
+      "lines": 316,
       "load_index": 15
     },
     "radial-categories.js": {
