@@ -19,6 +19,7 @@ forbidden 永远压过 allowlist —— 否则在 may_depend_on 里放开一条�
 """
 
 import argparse
+import ast
 import io
 import json
 import os
@@ -230,19 +231,41 @@ def chk_paths_exit(man, graph, root):
 
 
 def chk_console(man, graph, root):
-    """ARCH-006：可执行入口必须在 import 阶段确保控制台安全。"""
+    """ARCH-006：可执行入口必须在**模块级**调用 console 安全函数。
+
+    V11.135：旧判据是 `name in src` —— 函数体里写一行注释、或者定义了
+    `make_console_safe` 却没调用，都会假绿。改成 AST 只看模块级调用。
+    """
     rule = next((r for r in man['invariants'] if r['id'] == 'ARCH-006'), None)
     entries = rule['params']['entry_points'] if rule else []
     need = rule['params']['require_any'] if rule else ['make_console_safe', 'ensure_streams']
+    wanted = {n.split('.')[-1].replace('()', '') for n in need}
     out = []
     for e in entries:
         path = os.path.join(root, e)
         if not os.path.exists(path):
             out.append('%s 不存在（manifest 记的入口已改名？）' % e)
             continue
-        src = read(path)
-        if not any(n.split('.')[-1] in src for n in need):
-            out.append('%s 没有调用 console 安全之一：%s' % (e, need))
+        try:
+            tree = ast.parse(read(path), filename=e)
+        except SyntaxError as exc:
+            out.append('%s 无法解析：%s' % (e, exc))
+            continue
+        called = set()
+        stack = list(tree.body)
+        while stack:
+            node = stack.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            if isinstance(node, ast.Call):
+                fn = node.func
+                name = fn.id if isinstance(fn, ast.Name) else (
+                    fn.attr if isinstance(fn, ast.Attribute) else '')
+                if name in wanted:
+                    called.add(name)
+            stack.extend(ast.iter_child_nodes(node))
+        if not called:
+            out.append('%s 没有在模块级调用 console 安全之一：%s' % (e, sorted(wanted)))
     return out
 
 
