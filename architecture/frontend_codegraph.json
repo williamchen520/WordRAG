@@ -283,6 +283,7 @@
         "applyTranslateModeOnWordLoad": "translation-module.js",
         "checkAIStatus": "ai-module.js",
         "clearRelationFilters": "relation-module.js",
+        "closeAISettings": "ai-settings-module.js",
         "clozeRejectReason": "anki-module.js",
         "createDeck": "vocab-module-v2.js",
         "describeVocabFile": "anki-module.js",
@@ -364,7 +365,7 @@
       }
     },
     "provided_total": 668,
-    "read_total": 210,
+    "read_total": 211,
     "wiring": {
       "created": [
         "vocabModule",
@@ -1013,13 +1014,13 @@
     "app.js": {
       "factory": "Vocab",
       "kind": "app",
-      "lines": 1951,
+      "lines": 1961,
       "load_index": 35
     },
     "cloze-module.js": {
       "factory": "Cloze",
       "kind": "factory",
-      "lines": 483,
+      "lines": 485,
       "load_index": 14
     },
     "collocation-module.js": {
@@ -1203,7 +1204,7 @@
   },
   "stats": {
     "ctx_hub_points": 206,
-    "ctx_peer_points": 67,
+    "ctx_peer_points": 68,
     "factory_modules": 29,
     "fetch_calls": 11,
     "global_dep_points": 84,

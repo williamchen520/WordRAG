@@ -1462,7 +1462,7 @@
       "file": "web_service/web_api.py",
       "handler": "index",
       "layer": "service_entry",
-      "line": 377,
+      "line": 381,
       "methods": [
         "GET"
       ],
@@ -1512,7 +1512,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_app_consent",
       "layer": "service_entry",
-      "line": 158,
+      "line": 159,
       "methods": [
         "POST"
       ],
@@ -1522,7 +1522,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_app_firstrun",
       "layer": "service_entry",
-      "line": 153,
+      "line": 154,
       "methods": [
         "GET"
       ],
@@ -1532,7 +1532,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_open_folder",
       "layer": "service_entry",
-      "line": 106,
+      "line": 107,
       "methods": [
         "POST"
       ],
@@ -1562,7 +1562,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_data_status",
       "layer": "service_entry",
-      "line": 66,
+      "line": 67,
       "methods": [
         "GET"
       ],
@@ -1592,7 +1592,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_submit_feedback",
       "layer": "service_entry",
-      "line": 190,
+      "line": 191,
       "methods": [
         "POST"
       ],
@@ -1602,7 +1602,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_get_feedback",
       "layer": "service_entry",
-      "line": 253,
+      "line": 254,
       "methods": [
         "GET"
       ],
@@ -1642,7 +1642,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_stats",
       "layer": "service_entry",
-      "line": 462,
+      "line": 466,
       "methods": [
         "GET"
       ],
@@ -1652,7 +1652,7 @@
       "file": "web_service/routes/app.py",
       "handler": "api_sysinfo",
       "layer": "service_entry",
-      "line": 38,
+      "line": 39,
       "methods": [
         "GET"
       ],
@@ -1672,7 +1672,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_memory",
       "layer": "service_entry",
-      "line": 423,
+      "line": 427,
       "methods": [
         "GET"
       ],
@@ -1682,7 +1682,7 @@
       "file": "web_service/web_api.py",
       "handler": "api_translate_stats",
       "layer": "service_entry",
-      "line": 383,
+      "line": 387,
       "methods": [
         "GET"
       ],
@@ -1692,7 +1692,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_login",
       "layer": "service_domain",
-      "line": 260,
+      "line": 283,
       "methods": [
         "POST"
       ],
@@ -1702,7 +1702,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_register",
       "layer": "service_domain",
-      "line": 222,
+      "line": 245,
       "methods": [
         "POST"
       ],
@@ -1712,7 +1712,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_logout",
       "layer": "service_domain",
-      "line": 416,
+      "line": 439,
       "methods": [
         "POST"
       ],
@@ -1722,7 +1722,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_get_state",
       "layer": "service_domain",
-      "line": 281,
+      "line": 304,
       "methods": [
         "GET"
       ],
@@ -1732,7 +1732,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_status",
       "layer": "service_domain",
-      "line": 212,
+      "line": 235,
       "methods": [
         "GET"
       ],
@@ -1742,7 +1742,7 @@
       "file": "web_service/vocab_sync.py",
       "handler": "api_sync",
       "layer": "service_domain",
-      "line": 316,
+      "line": 339,
       "methods": [
         "POST"
       ],

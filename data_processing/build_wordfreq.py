@@ -112,6 +112,8 @@ class WheelWordfreq:
             for n in z.namelist():
                 if n.endswith('METADATA'):
                     for line in z.read(n).decode('utf-8', 'replace').splitlines():
+                        if not line.strip():
+                            continue
                         if line.startswith('Version: '):
                             self.version = line.split(': ', 1)[1].strip()
                     break

@@ -57,12 +57,13 @@ class MorphemeIndexBuilder:
     """词素倒排索引构建器"""
 
     def __init__(self):
-        # 1. 词素槽索引：morpheme_id -> 单词列表
-        self.morpheme_index = defaultdict(list)
+        # 1. 词素槽索引：morpheme_id -> 单词集合（V11.135：list 的 `not in` 是 O(n)，
+        #    巨型槽会退化成平方；集合去重后输出时再排序）
+        self.morpheme_index = defaultdict(set)
         # 2. 标准形式索引：standard_form -> morpheme_id列表
         self.standard_form_index = defaultdict(list)
-        # 3. 规则槽索引：rule_id -> 单词列表
-        self.rule_index = defaultdict(list)
+        # 3. 规则槽索引：rule_id -> 单词集合
+        self.rule_index = defaultdict(set)
         # 4. 语义槽索引：meaning -> morpheme_id列表
         self.meaning_index = defaultdict(list)
         # 5. 单词正排索引：word -> 词素标注列表
@@ -138,8 +139,7 @@ class MorphemeIndexBuilder:
                 self.stats['ambiguous_morphemes'] += 1
 
             # 1. 词素槽索引
-            if word not in self.morpheme_index[morpheme_id]:
-                self.morpheme_index[morpheme_id].append(word)
+            self.morpheme_index[morpheme_id].add(word)
 
             # 2. 标准形式索引
             if morpheme_id not in self.standard_form_index[standard_form]:
@@ -147,8 +147,7 @@ class MorphemeIndexBuilder:
 
             # 3. 规则槽索引
             if rule_id:
-                if word not in self.rule_index[rule_id]:
-                    self.rule_index[rule_id].append(word)
+                self.rule_index[rule_id].add(word)
 
             # 3.5 位图索引（可选加速器，同时构建）
             if self.bitmap_index:
@@ -256,9 +255,11 @@ class MorphemeIndexBuilder:
 
         # 保存各索引
         self._save_json(meta, os.path.join(output_dir, 'index_meta.json'))
-        self._save_json(dict(self.morpheme_index), os.path.join(output_dir, 'morpheme_index.json'))
+        self._save_json({k: sorted(v) for k, v in self.morpheme_index.items()},
+                        os.path.join(output_dir, 'morpheme_index.json'))
         self._save_json(dict(self.standard_form_index), os.path.join(output_dir, 'standard_form_index.json'))
-        self._save_json(dict(self.rule_index), os.path.join(output_dir, 'rule_index.json'))
+        self._save_json({k: sorted(v) for k, v in self.rule_index.items()},
+                        os.path.join(output_dir, 'rule_index.json'))
         self._save_json(dict(self.meaning_index), os.path.join(output_dir, 'meaning_index.json'))
         self._save_json(self.word_forward_index, os.path.join(output_dir, 'word_forward_index.json'))
         self._save_json(self.form_lookup, os.path.join(output_dir, 'form_lookup.json'))

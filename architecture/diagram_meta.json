@@ -975,7 +975,7 @@
       [
         "/",
         "web_service/web_api.py",
-        377
+        381
       ],
       [
         "/api/ai/config",
@@ -1000,17 +1000,17 @@
       [
         "/api/app/consent",
         "web_service/routes/app.py",
-        158
+        159
       ],
       [
         "/api/app/firstrun",
         "web_service/routes/app.py",
-        153
+        154
       ],
       [
         "/api/app/open-folder",
         "web_service/routes/app.py",
-        106
+        107
       ],
       [
         "/api/ask",
@@ -1025,7 +1025,7 @@
       [
         "/api/data-status",
         "web_service/routes/app.py",
-        66
+        67
       ],
       [
         "/api/degree-scale/status",
@@ -1040,12 +1040,12 @@
       [
         "/api/feedback",
         "web_service/routes/app.py",
-        190
+        191
       ],
       [
         "/api/feedback",
         "web_service/routes/app.py",
-        253
+        254
       ],
       [
         "/api/layout",
@@ -1065,12 +1065,12 @@
       [
         "/api/stats",
         "web_service/web_api.py",
-        462
+        466
       ],
       [
         "/api/sysinfo",
         "web_service/routes/app.py",
-        38
+        39
       ],
       [
         "/api/translate",
@@ -1080,42 +1080,42 @@
       [
         "/api/translate/memory",
         "web_service/web_api.py",
-        423
+        427
       ],
       [
         "/api/translate/stats",
         "web_service/web_api.py",
-        383
+        387
       ],
       [
         "/api/vocab/auth/login",
         "web_service/vocab_sync.py",
-        260
+        283
       ],
       [
         "/api/vocab/auth/register",
         "web_service/vocab_sync.py",
-        222
+        245
       ],
       [
         "/api/vocab/logout",
         "web_service/vocab_sync.py",
-        416
+        439
       ],
       [
         "/api/vocab/state",
         "web_service/vocab_sync.py",
-        281
+        304
       ],
       [
         "/api/vocab/status",
         "web_service/vocab_sync.py",
-        212
+        235
       ],
       [
         "/api/vocab/sync",
         "web_service/vocab_sync.py",
-        316
+        339
       ],
       [
         "/api/word-family/<word>",
@@ -1334,5 +1334,5 @@
       ]
     }
   },
-  "fingerprint": "1dd557937e624cf909ccfb3e1ed313d699975d2ed07e8595d1e533acbc044131"
+  "fingerprint": "780d43b235d15ffcfed735394bab5b17d2f0237727de1bcf4361e847ed0967fb"
 }

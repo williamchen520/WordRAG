@@ -16,6 +16,7 @@
       "applyTranslateModeOnWordLoad": "translation-module.js",
       "checkAIStatus": "ai-module.js",
       "clearRelationFilters": "relation-module.js",
+      "closeAISettings": "ai-settings-module.js",
       "clozeRejectReason": "anki-module.js",
       "createDeck": "vocab-module-v2.js",
       "describeVocabFile": "anki-module.js",
