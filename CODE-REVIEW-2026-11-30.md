@@ -212,3 +212,13 @@
 
 已验证：`check_concurrency` 34/0、`check_ai_modes` 108/0、`check_shortest_path` 19/0、`check_word_payload` 549/0、`check_prefix_search` 39/0（1 SKIP）、`check_vocab_sync` 16/0、`check_architecture` 0 违规。
 
+### P2 第二批（2026-11-30 续二）
+
+- **WO-23**：4 个 v1 建库脚本移入 `archive/data_processing_v1/`，附归档 README；确认无守卫/代码按文件名引用。
+- **WO-22（剩余主体）**：`build_vocabulary_db_multi.py` 4 处、`build_vocabulary_network_index.py` 2 处补计数 + 首 5 条样例 + 收尾总数；`check_data_scripts.py` 增 §7，对 5 个已收口导入器禁止裸 `except→continue/pass`。
+- **WO-24**：`run_wiktextract.py` 改 `.tmp + os.replace` 原子写（失败清理临时文件）；`convert_oewn_to_wordnet_jsonl.py` 补齐 `ptr_bad_source` / `ptr_bad_target` 统计。
+- **WO-26（部分）**：`check_architecture --selftest` 失败 rc 2→1；`check_js_guard_boot` 捕获 `TimeoutExpired`（node 缺失仍 SKIP）。
+
+验证：`check_data_scripts` 24/0、`check_architecture` 0 违规、`check_architecture --selftest` 11 样本 0 未变红、`check_js_guard_boot` 11/0、`check_rebuild_contract` 通过、`check_version_sync` 43/0、`check_secrets` 4/0、`check_paths` 40/0。
+
+
