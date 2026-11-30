@@ -576,6 +576,13 @@ class UnifiedIndexBuilder:
                         morpheme_form = clean_template_arg(morpheme_form)
                         if is_placeholder_form(morpheme_form):
                             continue
+                        # WO-25/Q4=B：Etymology DB 没有模板名，只能靠 morpheme_type
+                        # 判「中间连字符」；root 型的 `ine-pro` / `well-known` 一律不收。
+                        if ('-' in morpheme_form
+                                and not morpheme_form.startswith('-')
+                                and not morpheme_form.endswith('-')
+                                and morpheme_type not in ('prefix', 'suffix', 'affix')):
+                            continue
 
                         if morpheme_form and morpheme_form != word:
                             categories = EtymologyDBClassifier.classify_morpheme(morpheme_type, source_language)
