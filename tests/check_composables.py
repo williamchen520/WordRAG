@@ -339,7 +339,8 @@ def main():
         ok('window.createDetailSession(' in app, 'app.js 调用了 createDetailSession')
         dkeys = ['definitionGroupsExpanded', 'expandedDefinitionGroups',
                  'morphologyLoading', 'morphologyAnalysis', 'morphologySlots',
-                 'morphologyError', 'morphologyTime']
+                 'morphologyError', 'morphologyTime',
+                 'translatedText', 'isTranslating']
         for key in dkeys:
             ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), detail) is not None,
                'Detail 工厂返回 %s' % key)
@@ -347,7 +348,9 @@ def main():
                'app.js 解构 %s = detailSession.%s' % (key, key))
         for pat in (r'var\s+definitionGroupsExpanded\s*=\s*ref\(',
                     r'var\s+morphologyLoading\s*=\s*ref\(',
-                    r'var\s+morphologyAnalysis\s*=\s*ref\('):
+                    r'var\s+morphologyAnalysis\s*=\s*ref\(',
+                    r'var\s+translatedText\s*=\s*ref\(',
+                    r'var\s+isTranslating\s*=\s*ref\('):
             ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
 
     print('\n§13 Local UI composable 契约')

@@ -228,9 +228,11 @@
         "EXAMPLES_PREVIEW_COUNT": "app.js",
         "EX_TRANSLATE_LIMIT": "app.js",
         "definitionsList": "app.js",
+        "error": "app.js",
         "etymologyText": "app.js",
         "examplesExpanded": "app.js",
         "examplesList": "app.js",
+        "searchWord": "app.js",
         "visibleDefinitionIndices": "app.js"
       },
       "uspron-module.js": {
@@ -545,8 +547,10 @@
         "searchWord": "use-search-session.js"
       },
       "translation-module.js": {
+        "error": "use-search-session.js",
         "etymologyTranslationSource": "etymology-tree-module.js",
-        "examplesExpanded": "use-local-ui-session.js"
+        "examplesExpanded": "use-local-ui-session.js",
+        "searchWord": "use-search-session.js"
       },
       "uspron-module.js": {
         "searchWord": "use-search-session.js",
@@ -1249,7 +1253,7 @@
     "app.js": {
       "factory": "Vocab",
       "kind": "app",
-      "lines": 1795,
+      "lines": 1780,
       "load_index": 45
     },
     "cloze-module.js": {
@@ -1399,7 +1403,7 @@
     "translation-module.js": {
       "factory": "Translation",
       "kind": "factory",
-      "lines": 331,
+      "lines": 355,
       "load_index": 43
     },
     "use-ai-session.js": {
@@ -1411,7 +1415,7 @@
     "use-detail-session.js": {
       "factory": "",
       "kind": "composable",
-      "lines": 34,
+      "lines": 41,
       "load_index": 11
     },
     "use-graph-session.js": {
@@ -1498,8 +1502,8 @@
     "js": "frontend/vue_latest/js/*.js"
   },
   "stats": {
-    "ctx_hub_points": 206,
-    "ctx_peer_points": 255,
+    "ctx_hub_points": 208,
+    "ctx_peer_points": 257,
     "factory_modules": 29,
     "fetch_calls": 11,
     "global_dep_points": 84,

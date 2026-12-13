@@ -152,6 +152,7 @@ console.log('\n§9 use-detail-session');
 const de = sandbox.window.createDetailSession();
 ok(de.definitionGroupsExpanded.value === false, '释义分组默认折叠');
 ok(de.morphologyLoading.value === false && de.morphologyTime.value === 0, '构词法未加载 / 耗时 0');
+ok(de.translatedText.value === '' && de.isTranslating.value === false, '整词翻译初值空 / 未翻译');
 
 // ---- 10. local UI ----
 console.log('\n§10 use-local-ui-session');

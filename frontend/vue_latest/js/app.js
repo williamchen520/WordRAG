@@ -146,6 +146,8 @@ var app = createApp({
         var morphologySlots = detailSession.morphologySlots;
         var morphologyError = detailSession.morphologyError;
         var morphologyTime = detailSession.morphologyTime;
+        var translatedText = detailSession.translatedText;
+        var isTranslating = detailSession.isTranslating;
 
         // V11.136：最后 5 个本地 UI 开关。
         var localUiSession = window.createLocalUiSession();
@@ -1021,6 +1023,9 @@ var app = createApp({
             morphologyError: morphologyError,
             morphologyLoading: morphologyLoading,
             morphologySlots: morphologySlots,
+            // V11.136：整词翻译状态（translation-module 的 translateWord 用）
+            translatedText: translatedText,
+            isTranslating: isTranslating,
             morphologyTime: morphologyTime,
             nodeDepthMap: nodeDepthMap,
             nodeInfoData: nodeInfoData,
@@ -1628,29 +1633,9 @@ var app = createApp({
             isSearchRecording: isSearchRecording,
             isAIRecording: isAIRecording,
 
-            // 翻译功能
-            translatedText: ref(''),
-            isTranslating: ref(false),
-            translateWord: function() {
-                var word = searchWord.value.trim();
-                if (!word) {
-                    error.value = '请先输入要翻译的单词';
-                    return;
-                }
-                var self = this;
-                self.isTranslating = true;
-                self.translatedText = '';
-                WordAPI.translate(word)
-                    .then(function(result) {
-                        self.translatedText = result;
-                        self.isTranslating = false;
-                    })
-                    .catch(function(err) {
-                        console.error('翻译失败', err);
-                        self.translatedText = '翻译失败，请稍后重试';
-                        self.isTranslating = false;
-                    });
-            },
+            // 翻译功能（V11.136：整词翻译方法已搬进 translation-module.js）
+            translatedText: translatedText,
+            isTranslating: isTranslating,
 
             // 单词详情双语翻译（V11.63：三态 + 请求闸门）已搬进 translation-module.js，
             // 其方法经上面 return 开头的 ...translationModule 展开，这里不再逐一列出。

@@ -278,8 +278,10 @@
       "searchWord": "use-search-session.js"
     },
     "translation-module.js": {
+      "error": "use-search-session.js",
       "etymologyTranslationSource": "etymology-tree-module.js",
-      "examplesExpanded": "use-local-ui-session.js"
+      "examplesExpanded": "use-local-ui-session.js",
+      "searchWord": "use-search-session.js"
     },
     "uspron-module.js": {
       "searchWord": "use-search-session.js",
@@ -318,6 +320,6 @@
       "wordnetWord": "use-lookup-session.js"
     }
   },
-  "hub_baseline": 206,
+  "hub_baseline": 208,
   "dangling_must_be_empty": true
 }

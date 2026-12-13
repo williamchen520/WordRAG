@@ -7,7 +7,8 @@
 
 /** @typedef {{ morphologyLoading: any, morphologyAnalysis: any, morphologySlots: any,
  *             morphologyError: any, morphologyTime: any,
- *             definitionGroupsExpanded: any, expandedDefinitionGroups: any }} DetailSession */
+ *             definitionGroupsExpanded: any, expandedDefinitionGroups: any,
+ *             translatedText: any, isTranslating: any }} DetailSession */
 
 window.createDetailSession = function() {
     var Vue = window.Vue;
@@ -21,6 +22,10 @@ window.createDetailSession = function() {
     var morphologyError = Vue.ref('');
     var morphologyTime = Vue.ref(0);
 
+    // V11.136：旧的「单词整词翻译」状态（与详情页逐条翻译不是同一条链）
+    var translatedText = Vue.ref('');
+    var isTranslating = Vue.ref(false);
+
     return {
         definitionGroupsExpanded: definitionGroupsExpanded,
         expandedDefinitionGroups: expandedDefinitionGroups,
@@ -28,6 +33,8 @@ window.createDetailSession = function() {
         morphologyAnalysis: morphologyAnalysis,
         morphologySlots: morphologySlots,
         morphologyError: morphologyError,
-        morphologyTime: morphologyTime
+        morphologyTime: morphologyTime,
+        translatedText: translatedText,
+        isTranslating: isTranslating
     };
 };

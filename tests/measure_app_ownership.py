@@ -32,6 +32,7 @@ METHOD_DOMAIN = {
     'onImportDrop': 'sync-import',
     'clearImportFile': 'sync-import',
     'confirmImport': 'sync-import',
+    'translateWord': 'quick-translate',
 }
 
 
@@ -42,12 +43,13 @@ def main():
     if setup_start < 0 or ctx_start < 0:
         print('FAIL 找不到 setup 或 ctx')
         return 1
-    setup = src[setup_start:ctx_start]
+    setup = src[setup_start:]
 
     refs = re.findall(r'var\s+(\w+)\s*=\s*ref\(', setup)
     reacts = re.findall(r'var\s+(\w+)\s*=\s*reactive\(', setup)
     computed = re.findall(r'var\s+(\w+)\s*=\s*computed\(', setup)
     methods = re.findall(r'var\s+(\w+)\s*=\s*function', setup)
+    methods += re.findall(r'^\s{12}(\w+)\s*:\s*function\s*\(', setup, re.M)
 
     print('=== app.js setup 归属测量 ===')
     print('\n§1 领域状态（应为 0）')

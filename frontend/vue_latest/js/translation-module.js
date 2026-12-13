@@ -299,6 +299,29 @@ window.createTranslationModule = function(ctx) {
         alwaysHidden.value = false;
     }
 
+    // V11.136：旧版整词翻译（app.js 里内联的 translateWord）搬到这里。
+    // 它与详情页逐条翻译是两条链，状态在 use-detail-session.js。
+    function translateWord() {
+        var word = ctx.searchWord.value.trim();
+        if (!word) {
+            ctx.error.value = '请先输入要翻译的单词';
+            return;
+        }
+        var self = ctx;
+        self.isTranslating.value = true;
+        self.translatedText.value = '';
+        WordAPI.translate(word)
+            .then(function(result) {
+                self.translatedText.value = result;
+                self.isTranslating.value = false;
+            })
+            .catch(function(err) {
+                console.error('翻译失败', err);
+                self.translatedText.value = '翻译失败，请稍后重试';
+                self.isTranslating.value = false;
+            });
+    }
+
     return {
         translateMode: translateMode,
         zhRequestedForWord: zhRequestedForWord,
@@ -326,5 +349,6 @@ window.createTranslationModule = function(ctx) {
         exampleTranslationPending: exampleTranslationPending,
         exampleTranslationText: exampleTranslationText,
         resetTranslation: resetTranslation,
+        translateWord: translateWord,   // V11.136：整词翻译（旧内联逻辑）
     };
 };
