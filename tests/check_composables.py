@@ -221,6 +221,38 @@ def main():
                     r'var\s+planFormDailyNew\s*=\s*ref\('):
             ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
 
+    print('\n§9 Quiz composable 契约')
+    QUIZ = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-quiz-session.js')
+    if not os.path.exists(QUIZ):
+        ok(False, 'use-quiz-session.js 存在')
+    else:
+        quiz = open(QUIZ, encoding='utf-8').read()
+        ok('use-quiz-session.js' in scripts, 'index.html 加载了 use-quiz-session.js')
+        if 'use-quiz-session.js' in scripts and 'app.js' in scripts:
+            i_q = scripts.index('use-quiz-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_q < i_app, 'quiz composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_q > i_utils, 'quiz composable 排在 utils.js 之后')
+        ok('// @ts-check' in quiz, 'use-quiz-session.js 带 // @ts-check')
+        ok('window.createQuizSession = function' in quiz, '导出 window.createQuizSession')
+        ok('window.createQuizSession(' in app, 'app.js 调用了 createQuizSession')
+        qkeys = ['quizActive', 'quizMode', 'quizQuestions', 'quizIndex',
+                 'quizInput', 'quizPicked', 'quizAnswered', 'quizLastCorrect',
+                 'quizResults', 'quizFinished', 'quizStartedAt', 'clozeItems',
+                 'clozeLoading', 'clozeProgress', 'clozeSkipped',
+                 'clozeHintUsed', 'clozeMsg', 'clozeErr']
+        for key in qkeys:
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), quiz) is not None,
+               'Quiz 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*quizSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = quizSession.%s' % (key, key))
+        for pat in (r'var\s+quizActive\s*=\s*ref\(',
+                    r'var\s+quizQuestions\s*=\s*ref\(',
+                    r'var\s+clozeItems\s*=\s*ref\(',
+                    r'var\s+clozeProgress\s*=\s*ref\('):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
     print('\n' + '=' * 60)
     print('PASS %d / FAIL %d' % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

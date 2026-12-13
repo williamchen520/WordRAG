@@ -263,26 +263,26 @@ var app = createApp({
         var usPronLoading = ref(false);
         var usPronError = ref('');
         var usPronWord = ref('');              // 这份数据属于哪个词（防旧词数据串台）
-        // V11.13：主动回忆测验
-        var quizActive = ref(false);
-        var quizMode = ref('choice');       // choice / spell
-        var quizQuestions = ref([]);
-        var quizIndex = ref(0);
-        var quizInput = ref('');
-        var quizPicked = ref(-1);
-        var quizAnswered = ref(false);
-        var quizLastCorrect = ref(false);
-        var quizResults = ref([]);
-        var quizFinished = ref(false);
-        var quizStartedAt = ref(0);
-        // V11.27：例句挖空（第三种题型，与 quiz 共用状态机，另加这几个）
-        var clozeItems = ref([]);             // 本组可导出的挖空题（题面 parts 都在里面）
-        var clozeLoading = ref(false);        // 正在取例句
-        var clozeProgress = ref({ done: 0, total: 0 });
-        var clozeSkipped = ref([]);           // 查到了但没有可用例句的词
-        var clozeHintUsed = ref(false);       // 当前题是否已看提示
-        var clozeMsg = ref('');               // 覆盖情况 / 失败原因（必须看得见）
-        var clozeErr = ref(false);
+        // V11.136：测验 / 挖空状态抽到 use-quiz-session.js（出题与判卷仍在模块里）。
+        var quizSession = window.createQuizSession();
+        var quizActive = quizSession.quizActive;
+        var quizMode = quizSession.quizMode;
+        var quizQuestions = quizSession.quizQuestions;
+        var quizIndex = quizSession.quizIndex;
+        var quizInput = quizSession.quizInput;
+        var quizPicked = quizSession.quizPicked;
+        var quizAnswered = quizSession.quizAnswered;
+        var quizLastCorrect = quizSession.quizLastCorrect;
+        var quizResults = quizSession.quizResults;
+        var quizFinished = quizSession.quizFinished;
+        var quizStartedAt = quizSession.quizStartedAt;
+        var clozeItems = quizSession.clozeItems;
+        var clozeLoading = quizSession.clozeLoading;
+        var clozeProgress = quizSession.clozeProgress;
+        var clozeSkipped = quizSession.clozeSkipped;
+        var clozeHintUsed = quizSession.clozeHintUsed;
+        var clozeMsg = quizSession.clozeMsg;
+        var clozeErr = quizSession.clozeErr;
         // V11.11：后端持久化（云同步）
         var syncUser = ref('');
         var syncPass = ref('');

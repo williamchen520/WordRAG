@@ -24,6 +24,7 @@ AI = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-ai-session.js')
 SHELL = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-shell-session.js')
 GRAPH = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-graph-session.js')
 VOCAB = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-vocab-session.js')
+QUIZ = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-quiz-session.js')
 
 
 def mutate(name, path, old, new):
@@ -59,6 +60,8 @@ def main():
                '        graphReady: graphReady,\n', ''),
         mutate('G Vocab 工厂不再返回 vocabWords', VOCAB,
                '        vocabWords: vocabWords,\n', ''),
+        mutate('H Quiz 工厂不再返回 quizActive', QUIZ,
+               '        quizActive: quizActive,\n', ''),
     ]
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))
