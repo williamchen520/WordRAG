@@ -340,11 +340,12 @@ def sec4():
     for path in js_files():
         name = os.path.basename(path)
         raw = strip_js_comments(read(path))
-        if name in ('app.js', 'ai-settings-module.js', 'api.js'):
+        if name in ('app.js', 'ai-settings-module.js', 'api.js', 'use-ai-session.js'):
             continue
         if 'apiKey' in raw:
             holders.append(name)
-    ok(not holders, '§4.4 key 只在 app.js / 模块 / api.js 三处出现（别处 %r）' % (holders[:3] or ''))
+    ok(not holders, '§4.4 key 只在 app.js / 模块 / api.js / use-ai-session.js 四处出现（别处 %r）'
+       % (holders[:3] or ''))
 
 
 # ============================================================================

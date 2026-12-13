@@ -3,9 +3,22 @@
   "note": "模块↔模块依赖快照。给 tests/check_ctx_contract.py 做漂移检测：提供方改名/删除 → 必须变红；依赖面变化 → 需人工复核后重新 --freeze。",
   "peer_deps": {
     "ai-advice-module.js": {
+      "aiEnabled": "use-ai-session.js",
       "getStudyReport": "report-module.js"
     },
+    "ai-module.js": {
+      "aiEnabled": "use-ai-session.js",
+      "aiInput": "use-ai-session.js",
+      "aiLoading": "use-ai-session.js",
+      "aiMessages": "use-ai-session.js",
+      "aiModel": "use-ai-session.js",
+      "aiStatus": "use-ai-session.js",
+      "loading": "use-search-session.js",
+      "searchWord": "use-search-session.js",
+      "wordInfo": "use-search-session.js"
+    },
     "ai-settings-module.js": {
+      "aiSettings": "use-ai-session.js",
       "checkAIStatus": "ai-module.js"
     },
     "anki-module.js": {
@@ -61,19 +74,52 @@
       "buildAnkiClozeTsv": "anki-module.js",
       "currentScopeName": "anki-module.js"
     },
+    "collocation-module.js": {
+      "searchWord": "use-search-session.js"
+    },
+    "confusables-module.js": {
+      "searchWord": "use-search-session.js"
+    },
+    "degree-scale-module.js": {
+      "searchWord": "use-search-session.js",
+      "wordInfo": "use-search-session.js"
+    },
+    "ecdict-module.js": {
+      "searchWord": "use-search-session.js"
+    },
+    "etymology-story-module.js": {
+      "searchWord": "use-search-session.js"
+    },
+    "etymology-tree-module.js": {
+      "wordInfo": "use-search-session.js"
+    },
     "family-module.js": {
       "addToVocabBook": "vocab-module-v2.js",
       "isInVocabBook": "vocab-module-v2.js",
-      "switchTab": "ai-module.js"
+      "searchWord": "use-search-session.js",
+      "switchTab": "ai-module.js",
+      "wordInfo": "use-search-session.js"
     },
     "graph-module.js": {
-      "relationTypeName": "relation-module.js"
+      "error": "use-search-session.js",
+      "loading": "use-search-session.js",
+      "relationTypeName": "relation-module.js",
+      "searchWord": "use-search-session.js",
+      "wordInfo": "use-search-session.js"
     },
     "help-module.js": {
       "openAISettings": "ai-settings-module.js"
     },
+    "morphology-module.js": {
+      "searchWord": "use-search-session.js",
+      "wordInfo": "use-search-session.js"
+    },
+    "origin-module.js": {
+      "wordInfo": "use-search-session.js"
+    },
     "path-module.js": {
-      "relationTypeName": "relation-module.js"
+      "relationTypeName": "relation-module.js",
+      "searchWord": "use-search-session.js"
     },
     "plan-module.js": {
       "countNewLearnedToday": "vocab-module-v2.js",
@@ -89,12 +135,28 @@
       "fetchClozeSentences": "cloze-module.js",
       "markWordReviewed": "vocab-module-v2.js"
     },
+    "relation-module.js": {
+      "wordInfo": "use-search-session.js"
+    },
+    "sense-tag-module.js": {
+      "wordInfo": "use-search-session.js"
+    },
+    "speech-module.js": {
+      "aiInput": "use-ai-session.js",
+      "searchWord": "use-search-session.js"
+    },
     "translation-module.js": {
       "etymologyTranslationSource": "etymology-tree-module.js"
+    },
+    "uspron-module.js": {
+      "searchWord": "use-search-session.js"
     },
     "vocab-module-v2.js": {
       "clozeRejectReason": "anki-module.js",
       "parseVocabText": "anki-module.js"
+    },
+    "wordnet-module.js": {
+      "searchWord": "use-search-session.js"
     }
   },
   "hub_baseline": 206,

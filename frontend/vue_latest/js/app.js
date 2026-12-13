@@ -56,12 +56,8 @@ var app = createApp({
     setup: function() {
         // ==================== 响应式数据 ====================
 
-        // 搜索相关
-        var searchWord = ref('');
+        // 搜索相关（V11.136：状态与历史抽到 composables/use-search-session.js）
         var wordSeq = createSeqTicket();   // V11.127：主查询的换词票据（说明见 utils.js）
-        var loading = ref(false);
-        var error = ref('');
-        var wordInfo = ref(null);
 
         // 标签页
         var activeTab = ref('word');
@@ -88,16 +84,18 @@ var app = createApp({
         };
         var dismissStorageNotice = function() { storageNotice.value = ''; };
 
-        // 搜索历史
-        // V11.26：这里原来是裸的 `JSON.parse(localStorage.getItem(...) || '[]')` ——
-        // 存坏一次就在 **setup 期抛错 = 整站白屏**，而用户根本不知道是搜索历史把它搞崩的，
-        // 除了自己去清站点数据没有任何自救路径。现在走形态守卫：读不出来就当空历史，
-        // 原文备份，并且把这件事显示出来（console.warn + 顶部横幅）。
-        var historyRead = readStoreJson('vue_demo_history', 'array', 'vue_demo_history__bak');
-        var searchHistory = ref(historyRead.value);
-        addStorageNotice(storeProblemText([
-            { name: '搜索历史', status: historyRead.status, backup: 'vue_demo_history__bak' }
-        ]));
+        // V11.136：搜索会话（当前词 / loading / error / wordInfo / 历史）从 setup 抽出。
+        // 必须放在 storageNotice 之后 —— 历史读坏时要把提示交给它。
+        var searchSession = window.createSearchSession({
+            addStorageNotice: addStorageNotice
+        });
+        var searchWord = searchSession.searchWord;
+        var loading = searchSession.loading;
+        var error = searchSession.error;
+        var wordInfo = searchSession.wordInfo;
+        var searchHistory = searchSession.searchHistory;
+        var addToHistory = searchSession.addToHistory;
+        var clearHistory = searchSession.clearHistory;
 
         // V11.24：旧版「⭐ 收藏」只保留在 localStorage 里等迁移（见下方 loadVocab 之后的
         // migrateLegacyFavorites()），应用内不再有第二份收藏列表。
@@ -105,39 +103,7 @@ var app = createApp({
         // 一整套作用于 'vue_demo_vocab' 的实现，与单词本（vocabWords）并行 —— 已删除。
 
         // ==================== AI聊天相关响应式数据 ====================
-        var aiEnabled = ref(false);              // AI功能是否启用
-        var aiStatus = ref('检查中...');         // AI状态文本
-        var aiModel = ref('');                   // AI模型名称
-        // V11.79：「AI 设置」弹窗的全部状态。**一个对象，不是十几个散装 ref** ——
-        // 这些字段只被 `ai-settings-module.js` 读写，拆开只会让 ctx 与 return
-        // 两处各多十几行，而没有任何一处需要单独 watch。
-        // ⚠️ 里面**没有**任何持久化路径：`apiKey` 只活在内存，存完/关窗即清空，
-        //    既不进 localStorage，也不进 URL，也不写 cookie。
-        var aiSettings = reactive({
-            open: false,
-            loading: false,          // 正在读配置
-            saving: false,           // 正在保存
-            testing: false,          // 正在测试连接
-            clearing: false,         // 正在清除
-            mode: 'auto',
-            modeSource: '',
-            preset: 'local-ollama',
-            localBase: '',
-            localModel: '',
-            onlineBase: '',
-            onlineModel: '',
-            apiKey: '',
-            keySet: false,
-            configPath: '',
-            status: null,            // /api/ai/status 的原始响应（脱敏，无 key）
-            testChain: [],           // 最近一次测试的逐后端结果
-            testApplied: false,      // 测过但没保存（= 已临时生效，未写盘）
-            msg: '',
-            msgErr: false,
-            // V11.81：系统门禁数据（`/api/sysinfo` 的 mem 块）。null = 还没拿到，
-            // 这时**不限制**本地模型 —— 拿不到不等于配置不够，不能把门锁死。
-            sys: null,
-        });
+        // V11.136：AI 对话/设置状态已抽到 use-ai-session.js（见下方解构）。
         // V11.81：首次启动的免责声明（第 3/5 项）。`needs` 初始 **false**：
         // 页面挂载后由 loadConsent() 问后端，问到了才决定弹不弹。
         // 为什么不初始化成 true —— 无头回归只跑 setup()、不挂载，初始 true 会让
@@ -170,19 +136,16 @@ var app = createApp({
             folderMsg: '',           // 「已打开 / 打不开」的结果
             folderErr: false,        // 上面那条是不是错误
         });
-        var aiMessages = ref([]);                // 聊天消息列表
-        // V11.135：长会话不把消息无限堆在内存里（只保留最近 200 条）
-        watch(aiMessages, function(v) {
-            if (v && v.length > 200) aiMessages.value = v.slice(-200);
-        }, { deep: true });
-        var aiInput = ref('');                   // 输入框内容
-        var aiLoading = ref(false);               // 是否正在加载
-        var aiSuggestions = [                     // 快捷建议
-            '这个单词的词源故事是什么？',
-            '帮我分析这个单词的构词法',
-            '推荐几种记忆这个单词的方法',
-            '用这个单词造几个例句'
-        ];
+        // V11.136：AI 状态从 setup 抽到 use-ai-session.js，避免与 consent/help 混在一起。
+        var aiSession = window.createAISession();
+        var aiEnabled = aiSession.aiEnabled;
+        var aiStatus = aiSession.aiStatus;
+        var aiModel = aiSession.aiModel;
+        var aiSettings = aiSession.aiSettings;
+        var aiMessages = aiSession.aiMessages;
+        var aiInput = aiSession.aiInput;
+        var aiLoading = aiSession.aiLoading;
+        var aiSuggestions = aiSession.aiSuggestions;
 
         // 关系筛选：数据源 / 分类槽 / 标签（五源联合索引，不合并展示）
         var sourceFilter = ref([]);           // 选中的数据源（空 = 全部）
@@ -857,24 +820,8 @@ var app = createApp({
             handleSearch();
         };
 
-        // 添加到搜索历史
-        var addToHistory = function(word) {
-            var idx = searchHistory.value.indexOf(word);
-            if (idx > -1) searchHistory.value.splice(idx, 1);
-            searchHistory.value.unshift(word);
-            if (searchHistory.value.length > 50) searchHistory.value.pop();
-            // V11.26：走 writeStoreJson —— 裸 setItem 在隐私模式 / 配额满时会把
-            // 「点一下搜索」变成抛异常。
-            // 这里**只 console.warn、不上横幅**：搜索历史是「缓存」（丢了只是少几条建议），
-            // 不是用户攒的数据。单词本 / 学习设置才是用户资产，那边写失败必须上横幅。
-            writeStoreJson('vue_demo_history', searchHistory.value);
-        };
-
-        // 清空搜索历史
-        var clearHistory = function() {
-            searchHistory.value = [];
-            try { localStorage.removeItem('vue_demo_history'); } catch (e) {}
-        };
+        // 添加到搜索历史 / 清空历史：V11.136 起由 use-search-session 提供
+        // （addToHistory / clearHistory 已在上方从 composable 解构）。
 
         // V11.24：详情页的「📒 加入单词本」直接绑 toggleVocabBook（定义见下方），
         // 这里不再需要一套独立的收藏增删（原 addToVocab / removeFromVocab / clearVocab 已删）。

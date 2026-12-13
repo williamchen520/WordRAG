@@ -1,0 +1,130 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""Composables 契约守卫（V11.136）。
+
+`app.js` 的 setup 不再继续堆所有领域状态；第一块拆到
+`frontend/vue_latest/js/use-search-session.js`。这个守卫钉住四件事：
+
+1. 加载顺序：index.html 里 composable 必须在 `utils.js` 之后、`app.js` 之前；
+2. 工厂存在：`window.createSearchSession` 且文件带 `// @ts-check`；
+3. 返回契约：app.js 从工厂解构的 7 个名字，工厂必须全部返回；
+4. 不回流：app.js 里不许再出现 `var searchWord = ref(` 这类重复定义，
+   也不许自己再实现 `addToHistory` / `clearHistory`。
+
+用法：python tests/check_composables.py；rc 0 = 通过。
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
+APP = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'app.js')
+COMP = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-search-session.js')
+
+EXPECTED_KEYS = [
+    'searchWord', 'loading', 'error', 'wordInfo',
+    'searchHistory', 'addToHistory', 'clearHistory',
+]
+
+PASS = 0
+FAIL = 0
+
+
+def ok(cond, msg):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print('  PASS %s' % msg)
+    else:
+        FAIL += 1
+        print('  FAIL %s' % msg)
+    return bool(cond)
+
+
+def main():
+    global PASS, FAIL
+    print('=== Composables 契约 ===')
+    if not all(os.path.exists(p) for p in (INDEX, APP, COMP)):
+        print('  FAIL 缺少 index.html / app.js / use-search-session.js')
+        return 1
+
+    html = open(INDEX, encoding='utf-8').read()
+    app = open(APP, encoding='utf-8').read()
+    comp = open(COMP, encoding='utf-8').read()
+
+    scripts = re.findall(r'<script\s+src="js/([^"]+)"></script>', html)
+    print('\n§1 加载顺序')
+    ok('use-search-session.js' in scripts, 'index.html 加载了 use-search-session.js')
+    ok('app.js' in scripts, 'index.html 仍加载 app.js')
+    if 'use-search-session.js' in scripts and 'app.js' in scripts:
+        i_comp = scripts.index('use-search-session.js')
+        i_app = scripts.index('app.js')
+        i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+        ok(i_comp < i_app, 'composable 排在 app.js 之前')
+        ok(i_utils >= 0 and i_comp > i_utils,
+           'composable 排在 utils.js 之后（readStoreJson 已定义）')
+    else:
+        ok(False, '脚本顺序无法检查')
+
+    print('\n§2 工厂与类型标注')
+    ok('// @ts-check' in comp, 'use-search-session.js 带 // @ts-check')
+    ok('window.createSearchSession = function' in comp, '导出 window.createSearchSession')
+    ok('window.createSearchSession(' in app, 'app.js 调用了 createSearchSession')
+    ok('Vue.createApp' not in comp and '.mount(' not in comp,
+       'composable 不创建/挂载 app（只做状态）')
+    ok('fetch(' not in comp, 'composable 不发请求')
+
+    print('\n§3 返回键 == app.js 解构键')
+    for key in EXPECTED_KEYS:
+        ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), comp) is not None,
+           '工厂返回 %s' % key)
+        ok(re.search(r'var\s+%s\s*=\s*searchSession\.%s\b' % (key, key), app),
+           'app.js 解构 %s = searchSession.%s' % (key, key))
+
+    print('\n§4 状态/逻辑不回流 app.js')
+    for pat in (r'var\s+searchWord\s*=\s*ref\(',
+                r'var\s+loading\s*=\s*ref\(',
+                r'var\s+error\s*=\s*ref\(',
+                r'var\s+wordInfo\s*=\s*ref\(',
+                r'var\s+searchHistory\s*=\s*ref\(',
+                r'var\s+addToHistory\s*=\s*function',
+                r'var\s+clearHistory\s*=\s*function'):
+        ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
+    print('\n§5 AI composable 契约')
+    AI = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-ai-session.js')
+    if not os.path.exists(AI):
+        ok(False, 'use-ai-session.js 存在')
+    else:
+        ai = open(AI, encoding='utf-8').read()
+        ok('use-ai-session.js' in scripts, 'index.html 加载了 use-ai-session.js')
+        if 'use-ai-session.js' in scripts and 'app.js' in scripts:
+            i_ai = scripts.index('use-ai-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_ai < i_app, 'AI composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_ai > i_utils, 'AI composable 排在 utils.js 之后')
+        ok('// @ts-check' in ai, 'use-ai-session.js 带 // @ts-check')
+        ok('window.createAISession = function' in ai, '导出 window.createAISession')
+        ok('window.createAISession(' in app, 'app.js 调用了 createAISession')
+        for key in ('aiEnabled', 'aiStatus', 'aiModel', 'aiSettings',
+                    'aiMessages', 'aiInput', 'aiLoading', 'aiSuggestions'):
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), ai) is not None,
+               'AI 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*aiSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = aiSession.%s' % (key, key))
+        for pat in (r'var\s+aiEnabled\s*=\s*ref\(',
+                    r'var\s+aiSettings\s*=\s*reactive\(',
+                    r'var\s+aiMessages\s*=\s*ref\(',
+                    r'var\s+aiInput\s*=\s*ref\(',
+                    r'var\s+aiLoading\s*=\s*ref\('):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
+    print('\n' + '=' * 60)
+    print('PASS %d / FAIL %d' % (PASS, FAIL))
+    return 0 if FAIL == 0 else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

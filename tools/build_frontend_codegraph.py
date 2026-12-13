@@ -95,6 +95,7 @@ def classify_module(name, src):
         facade        api.js —— 唯一 HTTP 门面
         constants     constants.js —— 文件级常量
         globals       utils.js / radial-layout.js / radial-categories.js / family-tree.js —— 文件级全局函数
+        composable    use-*.js —— setup 领域状态工厂（V11.136）
         factory       window.create<Name>Module(ctx) 工厂模块
     """
     if name == 'app.js':
@@ -105,6 +106,8 @@ def classify_module(name, src):
         return 'constants'
     if name in ('utils.js', 'radial-layout.js', 'radial-categories.js', 'family-tree.js'):
         return 'globals'
+    if name.startswith('use-') and re.search(r'window\.create[A-Za-z0-9_]*\s*=\s*function', src):
+        return 'composable'
     if re.search(r'window\.create[A-Za-z0-9_]*Module\s*=\s*(?:function|\()', src):
         return 'factory'
     # 兜底：既不是已知全局库、也不是工厂 —— 需要人归类（守卫会判红）

@@ -10,7 +10,7 @@
       "id": "entry",
       "kinds": ["app"],
       "files": ["app.js"],
-      "may_depend_on": ["facade", "constants", "globals", "modules"],
+      "may_depend_on": ["facade", "constants", "globals", "composables", "modules"],
       "note": "唯一装配点。持有 var ctx 上帝对象，把各模块工厂建出来、合进 ctx、摊进 setup 的 return。app.js 是全局符号的最大消费方，也是 ctx 的唯一提供方。"
     },
     {
@@ -35,9 +35,16 @@
       "note": "文件级全局函数库。utils.js 的约定是「缩进包裹、脚本顶层仍为全局 var」（既成事实，非推荐模式）；radial-*.js 是径向布局/分类的纯函数；family-tree.js 是词族树纯几何布局（V11.122）。它们不经 ctx，被模块裸调用。"
     },
     {
+      "id": "composables",
+      "kinds": ["composable"],
+      "files": ["use-search-session.js", "use-ai-session.js"],
+      "may_depend_on": ["constants", "globals"],
+      "note": "setup 领域状态 composable（V11.136 起）：只定义工厂与状态，不建 app、不发请求；app.js 调用后把返回值摊进 ctx/return。"
+    },
+    {
       "id": "modules",
       "kinds": ["factory"],
-      "may_depend_on": ["facade", "constants", "globals"],
+      "may_depend_on": ["facade", "constants", "globals", "composables"],
       "note": "window.create<Name>Module(ctx) 工厂模块，前端业务主体。模块之间只能经 ctx 通信（ARCH-F-003），不许互读文件级全局符号之外的私有变量。"
     }
   ],
