@@ -1,6 +1,6 @@
 {
   "content": {
-    "baseline": "V11.126",
+    "baseline": "V11.134",
     "diagram_version": 1,
     "frontend_load_order": [
       "vendor/vue.global.prod.js",
@@ -78,6 +78,16 @@
       "frontend/vue_latest/js/sense-tag-module.js",
       "frontend/vue_latest/js/speech-module.js",
       "frontend/vue_latest/js/translation-module.js",
+      "frontend/vue_latest/js/use-ai-session.js",
+      "frontend/vue_latest/js/use-detail-session.js",
+      "frontend/vue_latest/js/use-graph-session.js",
+      "frontend/vue_latest/js/use-local-ui-session.js",
+      "frontend/vue_latest/js/use-lookup-session.js",
+      "frontend/vue_latest/js/use-quiz-session.js",
+      "frontend/vue_latest/js/use-search-session.js",
+      "frontend/vue_latest/js/use-shell-session.js",
+      "frontend/vue_latest/js/use-sync-session.js",
+      "frontend/vue_latest/js/use-vocab-session.js",
       "frontend/vue_latest/js/uspron-module.js",
       "frontend/vue_latest/js/vocab-module-v2.js",
       "frontend/vue_latest/js/vocab-sync.js",
@@ -1209,8 +1219,9 @@
       ]
     ],
     "stats": {
+      "frontend_composables": 10,
       "frontend_fetch_calls": 11,
-      "frontend_modules": 29,
+      "frontend_modules": 39,
       "import_edges": 159,
       "py_modules": 55,
       "route_declarations": 45,
@@ -1344,5 +1355,5 @@
       ]
     }
   },
-  "fingerprint": "c65fe1ac39a32633a8207f0329769d394ca4ddc72bc1ae33ddee8fa4b0e28c73"
+  "fingerprint": "d98eb8479a66fb37d5eba507a73b46f03851df73841202ab3a5a7382dd9238fa"
 }

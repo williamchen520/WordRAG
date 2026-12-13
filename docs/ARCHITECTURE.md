@@ -15,8 +15,8 @@
 
 - **规模**：约 **13.5 万行**（frontend 24,170 = js 13,569 + css 6,976 + html 3,625 /
   data_processing 12,936 / web_service 19,240 / tests 73,354 / morpheme_processing 1,959 /
-  tools 3,470 = **136,022**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
-  （2026-11-26 V11.134 实测：**136,022** —— 代码审核修复：① 数据重建两个污染源（OEWN 词级指针的 source 半段、kaikki 语言正则 63.6% 丢失）；② 后端图谱参数/上限、连接 `finally`、`--ai-key` 不落盘、坏输入 400、`request_stats` 加锁；③ SDD 契约 diff / 磁盘审计 / `allow_exec` 补齐；④ 前端翻译换词票据、例句与关系筛选空态；新增 `tests/check_data_scripts.py` 与 7 条 SDD 回归。`APP_VERSION` = `API_VERSION` = V11.134（第九十七次同步）。）
+  tools 3,470 = **136,029**；`frontend/vue_latest/vendor/` 是第三方固定副本，**不计入**）
+  （2026-11-26 V11.134 实测：**136,029** —— 代码审核修复：① 数据重建两个污染源（OEWN 词级指针的 source 半段、kaikki 语言正则 63.6% 丢失）；② 后端图谱参数/上限、连接 `finally`、`--ai-key` 不落盘、坏输入 400、`request_stats` 加锁；③ SDD 契约 diff / 磁盘审计 / `allow_exec` 补齐；④ 前端翻译换词票据、例句与关系筛选空态；新增 `tests/check_data_scripts.py` 与 7 条 SDD 回归。`APP_VERSION` = `API_VERSION` = V11.134（第九十七次同步）。）
   （2026-11-25 V11.133 实测：**134,310** —— ① 守卫的**结论出口**补上最后一个环：S5 只审「有 `__main__` 块」的 66 个，2 个走**模块级** `sys.exit(...)` 的守卫（`check_us_syllables` / `check_version_sync`）一个判据都没有 —— 写成 `print` 跑到文件末尾就是 rc=0，`sys.exit(0)` 更糟（判据红成一片也是 rc=0）；`check_skip_contract` 新增 **S6**（两种出口必须占一个）/ **S7**（顶层出口的实参不许是常量；`if FAIL: sys.exit(1)` 这类早退也要判红 —— 成功路径跑到文件末尾、退出码恒为 0），判据抽成纯函数 `classify()` 只为让「两种出口都没有」那条分支能被自测喂到（仓库里一个实例都没有）；靶子 4 → **6 前向 + 1 反向全 HIT**。② 还掉一条 known debt：`collocation._RE_CACHE`（模块级无上限 dict）→ `functools.lru_cache(maxsize=1024)`，接口零变化，`API_VERSION` 因此仍停在 V11.126；`check_concurrency` 撤掉登记项、新增 **§1b** 专抓 `functools.cache` / `lru_cache(maxsize=None)`（状态在装饰器闭包里，§1 的普查看不见 = 看不见的无界缓存），§3 后置断言改读 `cache_info()`；靶子 4 → **5 前向 + 1 反向全 HIT**。
   （2026-11-25 V11.132 实测：**134,001** —— ① 22 个守卫缺主库时不再崩：`tests/_needs.py`（`main_db` / `data_file` / `data_files` / `module`）是唯一判据实现，15 个早退 rc=2、4 个跑完再 rc=2（`paths` 36 项 / `data_pack` 56 项 / `startup_guards` 32 项 / `ai_modes` 78 项保留）；② 顺带查出裸 `main()` 会丢掉 `return 2`（3 处），`check_skip_contract` 加 S5；③ 新增 `check_concurrency.py`：递归普查模块级可变全局（抓到 `ai/providers.py::_PROBE_CACHE` 与 `routes/translate.py::_TM_DOWN_WARNED`）+ `atomic-keys` / `read-only-after-init` / `locked` 三套判据 + 8 线程压测。
   （2026-11-25 V11.131 实测：**133,052** —— `feature/morphology-databases` 分支：① 分类器三条判据会撒谎（traceback 在中间 ≠ 崩了 / 6 个守卫用 `x` 打失败项 / rc=2 能掩护真红）；② `check_translate_ledger` §7 因为钉死 `web_api.py` 整节静默失效；③ 数据依赖的红改判 SKIP + rc=2；④ 新增 `check_skip_contract.py`；+507 全在 `tests/`，`web_service/` 与前端一行未改，`API_VERSION` 仍停在 V11.126）
@@ -445,8 +445,9 @@
 ## 2. 分层与模块边界
 
 ```
-┌─ 前端 frontend/vue_latest/ ──────────────── 29 个模块 + app.js，全局挂载，无构建
-│    constants → utils → api → vocab-module-v2 → anki → speech → ai → morphology
+┌─ 前端 frontend/vue_latest/ ──────────────── 29 个业务模块 + 10 个 composable + app.js，全局挂载，无构建
+│    constants → utils → api → use-shell/search/ai/graph/vocab/quiz/lookup/sync/detail/local-ui
+│    → vocab-module-v2 → anki → speech → ai → morphology
 │    → graph → vocab-sync → cloze → quiz → report → plan → ai-advice → family
 │    → sense-tag → collocation → ecdict → wordnet → uspron → origin
 │    → degree-scale → ai-settings → app
@@ -524,9 +525,9 @@
   `return` 188 键，`app.js` 1,780 行。结论：**不再继续拆 composable**——再拆只会把
   编排切碎；后续若动，应是「方法下沉到模块」而不是新建状态层。
 - ⚠️ **耦合的真实形状（2026-12 实测，别凭感觉猜）**：读 `app.js` 核心 ref/方法的有
-  **206 个点 / 29 个模块**（V11.134 复测；V11.79 是 180 / 21；V11.73 是 179 / 20；V11.29 首次量是 171 / 18；
-  V11.72 是 176 / 19 —— 本版新增的 `ai-settings-module.js` 读 `checkAIStatus` 一个点，
-  保存后要刷新对话页状态），而模块↔模块的 ctx peer 点现为 **257 个 / 30 个消费模块**
+  **208 个点 / 29 个模块**（V11.136 复测；V11.134 是 206 / 29；V11.79 是 180 / 21；
+  V11.73 是 179 / 20；V11.29 首次量是 171 / 18；V11.72 是 176 / 19），而模块↔模块的
+  ctx peer 点现为 **257 个 / 30 个消费模块**
   （V11.136 抽 composable 后提供方从 app.js 变成 `use-search-session.js` /
   `use-ai-session.js` / `use-shell-session.js` / `use-graph-session.js` /
   `use-vocab-session.js` / `use-quiz-session.js` / `use-lookup-session.js` /

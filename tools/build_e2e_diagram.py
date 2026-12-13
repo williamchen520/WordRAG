@@ -103,7 +103,7 @@ def arrow(x1, y1, x2, y2, color='#64748b', lw=1.6, dashed=False, label=None,
 # ---------------------------------------------------------------- 标题
 txt(2, 76.6, 'WordRAG 端到端架构：从原始语料、离线构建、只读数据，到 Flask API 与 Vue 前端',
     16.5, True, '#0f172a')
-txt(2, 74.9, 'V11.134 实测：主库 230 万词 / 467 万关系；独立小库 8 个；前端 29 个模块、45 条路由；构建物全部可重建',
+txt(2, 74.9, 'V11.134 实测：主库 230 万词 / 467 万关系；独立小库 8 个；前端 29 个模块 + 10 个 composable、45 条路由；构建物全部可重建',
     9.2, False, '#64748b')
 
 # 图例
@@ -270,15 +270,16 @@ box(2.0, 7.6, 22.4, 7.0, 'API 客户端 / 工具', [
     'api.js  Http 唯一出口',
     'utils.js（票据 / 格式化）',
     'constants.js（颜色 / 布局）',
-    'app.js  setup + refs',
+    'app.js  setup + 编排（无领域 ref）',
     'index.html  加载顺序唯一来源',
 ], C_FE, tsize=8.1, lsize=7.1)
-box(26.4, 7.6, 52.0, 7.0, '业务模块（按职责分组，共 29 个）', [
+box(26.4, 7.6, 52.0, 7.0, '业务模块 + 状态 composable（29 + 10）', [
     '查词/呈现：word · morphology · relation · sense-tag · collocation · ecdict',
     '           wordnet · uspron · degree-scale · confusables · origin · etymology-tree',
     '图谱/词族：graph（含径向） · family · path',
     '学习/复习：vocab · anki · speech · cloze · quiz · report · plan · ai-advice · vocab-sync',
     '翻译/AI：translation · ai · ai-settings    系统：consent · help',
+    '状态层：use-*.js composable ×10（搜索/AI/外壳/图谱/单词本/测验/面板/同步/详情/本地UI）',
 ], C_FE, tsize=8.1, lsize=7.1)
 box(80.4, 7.6, 37.8, 7.0, '渲染 / 交互', [
     'Vue 3.5 + Cytoscape 3.28（vendor 固定副本）',

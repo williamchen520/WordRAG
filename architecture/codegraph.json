@@ -110,119 +110,198 @@
   "frontend_modules": [
     {
       "factory": "createAIAdviceModule",
-      "file": "frontend/vue_latest/js/ai-advice-module.js"
+      "file": "frontend/vue_latest/js/ai-advice-module.js",
+      "kind": "module"
     },
     {
       "factory": "createAIModule",
-      "file": "frontend/vue_latest/js/ai-module.js"
+      "file": "frontend/vue_latest/js/ai-module.js",
+      "kind": "module"
     },
     {
       "factory": "createAISettingsModule",
-      "file": "frontend/vue_latest/js/ai-settings-module.js"
+      "file": "frontend/vue_latest/js/ai-settings-module.js",
+      "kind": "module"
     },
     {
       "factory": "createAnkiModule",
-      "file": "frontend/vue_latest/js/anki-module.js"
+      "file": "frontend/vue_latest/js/anki-module.js",
+      "kind": "module"
     },
     {
       "factory": "createClozeModule",
-      "file": "frontend/vue_latest/js/cloze-module.js"
+      "file": "frontend/vue_latest/js/cloze-module.js",
+      "kind": "module"
     },
     {
       "factory": "createCollocationModule",
-      "file": "frontend/vue_latest/js/collocation-module.js"
+      "file": "frontend/vue_latest/js/collocation-module.js",
+      "kind": "module"
     },
     {
       "factory": "createConfusablesModule",
-      "file": "frontend/vue_latest/js/confusables-module.js"
+      "file": "frontend/vue_latest/js/confusables-module.js",
+      "kind": "module"
     },
     {
       "factory": "createConsentModule",
-      "file": "frontend/vue_latest/js/consent-module.js"
+      "file": "frontend/vue_latest/js/consent-module.js",
+      "kind": "module"
     },
     {
       "factory": "createDegreeScaleModule",
-      "file": "frontend/vue_latest/js/degree-scale-module.js"
+      "file": "frontend/vue_latest/js/degree-scale-module.js",
+      "kind": "module"
     },
     {
       "factory": "createEcdictModule",
-      "file": "frontend/vue_latest/js/ecdict-module.js"
+      "file": "frontend/vue_latest/js/ecdict-module.js",
+      "kind": "module"
     },
     {
       "factory": "createEtymologyStoryModule",
-      "file": "frontend/vue_latest/js/etymology-story-module.js"
+      "file": "frontend/vue_latest/js/etymology-story-module.js",
+      "kind": "module"
     },
     {
       "factory": "createEtymologyTreeModule",
-      "file": "frontend/vue_latest/js/etymology-tree-module.js"
+      "file": "frontend/vue_latest/js/etymology-tree-module.js",
+      "kind": "module"
     },
     {
       "factory": "createFamilyModule",
-      "file": "frontend/vue_latest/js/family-module.js"
+      "file": "frontend/vue_latest/js/family-module.js",
+      "kind": "module"
     },
     {
       "factory": "createGraphModule",
-      "file": "frontend/vue_latest/js/graph-module.js"
+      "file": "frontend/vue_latest/js/graph-module.js",
+      "kind": "module"
     },
     {
       "factory": "createHelpModule",
-      "file": "frontend/vue_latest/js/help-module.js"
+      "file": "frontend/vue_latest/js/help-module.js",
+      "kind": "module"
     },
     {
       "factory": "createMorphologyModule",
-      "file": "frontend/vue_latest/js/morphology-module.js"
+      "file": "frontend/vue_latest/js/morphology-module.js",
+      "kind": "module"
     },
     {
       "factory": "createOriginModule",
-      "file": "frontend/vue_latest/js/origin-module.js"
+      "file": "frontend/vue_latest/js/origin-module.js",
+      "kind": "module"
     },
     {
       "factory": "createPathModule",
-      "file": "frontend/vue_latest/js/path-module.js"
+      "file": "frontend/vue_latest/js/path-module.js",
+      "kind": "module"
     },
     {
       "factory": "createPlanModule",
-      "file": "frontend/vue_latest/js/plan-module.js"
+      "file": "frontend/vue_latest/js/plan-module.js",
+      "kind": "module"
     },
     {
       "factory": "createQuizModule",
-      "file": "frontend/vue_latest/js/quiz-module.js"
+      "file": "frontend/vue_latest/js/quiz-module.js",
+      "kind": "module"
     },
     {
       "factory": "createRelationModule",
-      "file": "frontend/vue_latest/js/relation-module.js"
+      "file": "frontend/vue_latest/js/relation-module.js",
+      "kind": "module"
     },
     {
       "factory": "createReportModule",
-      "file": "frontend/vue_latest/js/report-module.js"
+      "file": "frontend/vue_latest/js/report-module.js",
+      "kind": "module"
     },
     {
       "factory": "createSenseTagModule",
-      "file": "frontend/vue_latest/js/sense-tag-module.js"
+      "file": "frontend/vue_latest/js/sense-tag-module.js",
+      "kind": "module"
     },
     {
       "factory": "createSpeechModule",
-      "file": "frontend/vue_latest/js/speech-module.js"
+      "file": "frontend/vue_latest/js/speech-module.js",
+      "kind": "module"
     },
     {
       "factory": "createTranslationModule",
-      "file": "frontend/vue_latest/js/translation-module.js"
+      "file": "frontend/vue_latest/js/translation-module.js",
+      "kind": "module"
+    },
+    {
+      "factory": "createAISession",
+      "file": "frontend/vue_latest/js/use-ai-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createDetailSession",
+      "file": "frontend/vue_latest/js/use-detail-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createGraphSession",
+      "file": "frontend/vue_latest/js/use-graph-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createLocalUiSession",
+      "file": "frontend/vue_latest/js/use-local-ui-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createLookupSession",
+      "file": "frontend/vue_latest/js/use-lookup-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createQuizSession",
+      "file": "frontend/vue_latest/js/use-quiz-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createSearchSession",
+      "file": "frontend/vue_latest/js/use-search-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createShellSession",
+      "file": "frontend/vue_latest/js/use-shell-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createSyncSession",
+      "file": "frontend/vue_latest/js/use-sync-session.js",
+      "kind": "composable"
+    },
+    {
+      "factory": "createVocabSession",
+      "file": "frontend/vue_latest/js/use-vocab-session.js",
+      "kind": "composable"
     },
     {
       "factory": "createUsPronModule",
-      "file": "frontend/vue_latest/js/uspron-module.js"
+      "file": "frontend/vue_latest/js/uspron-module.js",
+      "kind": "module"
     },
     {
       "factory": "createVocabModule",
-      "file": "frontend/vue_latest/js/vocab-module-v2.js"
+      "file": "frontend/vue_latest/js/vocab-module-v2.js",
+      "kind": "module"
     },
     {
       "factory": "createVocabSyncModule",
-      "file": "frontend/vue_latest/js/vocab-sync.js"
+      "file": "frontend/vue_latest/js/vocab-sync.js",
+      "kind": "module"
     },
     {
       "factory": "createWordnetModule",
-      "file": "frontend/vue_latest/js/wordnet-module.js"
+      "file": "frontend/vue_latest/js/wordnet-module.js",
+      "kind": "module"
     }
   ],
   "generator": "tools/build_codegraph.py",
@@ -1925,8 +2004,9 @@
     "python": "web_service/**/*.py"
   },
   "stats": {
+    "frontend_composables": 10,
     "frontend_fetch_calls": 11,
-    "frontend_modules": 29,
+    "frontend_modules": 39,
     "import_edges": 159,
     "py_modules": 55,
     "route_declarations": 45,

@@ -17,7 +17,7 @@
 | ② 离线构建 | build-time 脚本，只产出数据，不参与线上请求 | `build_etymology_db_from_kaikki.py`、`convert_oewn_to_wordnet_jsonl.py`、`build_unified_index_v2.py`、`build_unified_db.py`、`backfill_sense_tags.py`、`word_family.py --build` |
 | ③ 数据产物 | `data/` 下的构建物，**运行期只读**，全部可重建 | `unified_index_v2/`、`vocabulary.db`、8 个独立小库、`DATA_VERSION.json` |
 | ④ 运行时后端 | Flask 应用；主库/小库只读打开，只有用户库可写 | `web_api.py` / `flask_app.py`、5 个蓝图、查询层、AI/翻译层、`db_guard` / `opendb` / `dbkey` |
-| ⑤ 前端 | Vue 3 + 本地 vendor + Cytoscape，无构建步骤 | `index.html`、`app.js`、29 个模块、`api.js` 唯一 HTTP 出口 |
+| ⑤ 前端 | Vue 3 + 本地 vendor + Cytoscape，无构建步骤 | `index.html`、`app.js`、29 个业务模块 + 10 个状态 composable、`api.js` 唯一 HTTP 出口 |
 | ⑥ 交付 / 运行 | 程序包与数据包分开；运行在 `127.0.0.1` | PyInstaller exe、MSIX / Setup、9 库数据包、用户目录 |
 
 ## 2. 三条关键边界
@@ -106,7 +106,7 @@ AI 是**可选增强**：没有模型时 `/api/ask` 返回 `answer:null + answer
 | `collocations` 行 / 语料 token | 3,439,910 / 13,678,976 |
 | `word_family` 词干 / 对 | 192,616 / 913,037 |
 | 独立小库 | 8 个 |
-| 前端模块 / 路由 | 29 / 45（43 条唯一路径） |
+| 前端模块 / composable / 路由 | 29 / 10 / 45（43 条唯一路径） |
 
 ## 6. Mermaid 可编辑版（简化）
 
@@ -158,7 +158,7 @@ flowchart TD
 
   subgraph FE["⑤ 前端"]
     API["api.js"]
-    MOD["29 个 Vue 模块"]
+    MOD["29 个业务模块 + 10 个 composable"]
     UI["页面 / 图谱 / 设置"]
   end
 

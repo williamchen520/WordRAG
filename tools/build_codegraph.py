@@ -245,14 +245,16 @@ def scan_frontend():
             path = os.path.join(FE_JS_DIR, name)
             src = read(path)
             relpath = rel(path)
-            # 只认**定义**（window.createXModule = function / = (ctx) =>），
+            # 只认**定义**（window.createXModule / createXSession = function / = (ctx) =>），
             # 不认引用：app.js 里 24 处 create*Module( 是调用，不是定义。
+            # V11.136：composable 的工厂叫 createXSession，也要进图，否则架构图会漏掉状态层。
             for m in re.finditer(
-                    r'window\.create([A-Za-z0-9_]*)Module\s*=\s*(?:function|\()', src):
-                key = ('create%sModule' % m.group(1), relpath)
+                    r'window\.create([A-Za-z0-9_]*)(Module|Session)\s*=\s*(?:function|\()', src):
+                kind = 'composable' if m.group(2) == 'Session' else 'module'
+                key = ('create%s%s' % (m.group(1), m.group(2)), relpath)
                 if key not in seen_factories:
                     seen_factories.add(key)
-                    modules.append({'factory': key[0], 'file': relpath})
+                    modules.append({'factory': key[0], 'file': relpath, 'kind': kind})
             for m in re.finditer(r'fetch\s*\(', src):
                 tail = src[m.end():m.end() + 300]
                 lits = re.findall(r"'([^']*)'|\"([^\"]*)\"", tail[:tail.find(')') + 1 if ')' in tail else len(tail)])
@@ -331,6 +333,7 @@ def build():
             'unique_route_paths': len(route_paths),
             'tables_touched': len({t for v in tables.values() for t in v['reads'] + v['writes']}),
             'frontend_modules': len(fe_modules),
+            'frontend_composables': sum(1 for m in fe_modules if m.get('kind') == 'composable'),
             'frontend_fetch_calls': len(fe_fetch),
         },
     }

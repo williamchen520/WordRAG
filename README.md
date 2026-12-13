@@ -56,8 +56,8 @@
 | 只读库总数 | **9 个**（主库 + 8 个独立小库） |
 | 词库包 | **约 4.58 GB**（9 个库 + `DATA_VERSION.json`） |
 | 后端 | Python 3 + Flask；**55 个 `.py` / 45 条路由声明 / 43 条唯一路径** |
-| 前端 | **29 个模块 + `app.js` + 6 个库文件**（36 个 JS），Vue 3.5 + Cytoscape 3.28，**无打包器** |
-| 守卫 | `tests/run_all_guards.py` 全量：**79 PASS / 4 SKIP / 0 FAIL** |
+| 前端 | **29 个业务模块 + 10 个状态 composable + `app.js` + 6 个库文件**（46 个 JS），Vue 3.5 + Cytoscape 3.28，**无打包器** |
+| 守卫 | `tests/run_all_guards.py` 全量：**85 PASS / 4 SKIP / 0 FAIL** |
 
 > 4 个 SKIP 都是本机数据/环境限制（没有 MorphoLex 源、缺用户库/词库 exe、没有加密库密钥、启动环境不满足），不是失败。
 
@@ -195,7 +195,9 @@ Vue 3（无构建）
 ```
 
 - 主库与 8 个小库**只读**；只有用户库可写。
-- 后端 5 个蓝图、45 条路由；前端 29 个模块由 `app.js` 调度，模块间不互相 import。
+- 后端 5 个蓝图、45 条路由；前端 29 个业务模块 + 10 个状态 composable 由 `app.js` 调度，
+  模块间不互相 import。`app.js` 只保留装配、18 个 computed 与 13 个编排方法；
+  领域状态全部下放到 `frontend/vue_latest/js/use-*.js`。
 - 代码分层/模块边见 [architecture/architecture.png](architecture/architecture.png)；
   数据流见上面的 E2E 图。两张图分工不同，不要混用。
 
@@ -221,7 +223,7 @@ Vue 3（无构建）
 ## 7. 验证
 
 ```bat
-:: 全量守卫（推荐；本机当前 79 PASS / 4 SKIP / 0 FAIL）
+:: 全量守卫（推荐；本机当前 85 PASS / 4 SKIP / 0 FAIL）
 venv\Scripts\python.exe tests\run_all_guards.py
 
 :: 版本号 / 架构 / 路径 / 离线资产
@@ -230,7 +232,7 @@ venv\Scripts\python.exe tests\check_architecture.py
 venv\Scripts\python.exe tests\check_offline_assets.py
 venv\Scripts\python.exe tests\check_paths.py
 
-:: 无头前端回归（Node 18+，29 个模块 / 45 条路由）
+:: 无头前端回归（Node 18+，29 个模块 + 10 个 composable / 45 条路由）
 node tests\verify_frontend_headless.js
 ```
 
@@ -248,7 +250,7 @@ EngNet/
 │  ├─ ai\                   Off / Local / Online provider 抽象
 │  ├─ web_api.py            主服务与路由装配
 │  └─ launcher.py           桌面入口与词库探测
-├─ frontend\vue_latest\     静态前端（29 个模块，Vue 3 + Cytoscape，无构建）
+├─ frontend\vue_latest\     静态前端（29 个业务模块 + 10 个 composable，Vue 3 + Cytoscape，无构建）
 │  └─ vendor\               Vue / Cytoscape 本地固定副本
 ├─ data_processing\         建库脚本（普通使用者不需要）
 ├─ data\                    词库（不进仓库）

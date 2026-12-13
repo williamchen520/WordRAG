@@ -292,10 +292,12 @@ def render(man, graph, path):
             fontproperties=zh, fontsize=13, fontweight='bold', color='#111111',
             va='top', zorder=5)
     stat_txt = ('%d 模块 · %d import 边 · %d 路由 / %d 唯一路径 · '
-                '%d 表被读写 · %d 前端模块'
+                '%d 表被读写 · %d 前端工厂（%d 模块 + %d composable）'
                 % (s.get('py_modules', 0), s.get('import_edges', 0),
                    s.get('route_declarations', 0), s.get('unique_route_paths', 0),
-                   s.get('tables_touched', 0), s.get('frontend_modules', 0)))
+                   s.get('tables_touched', 0), s.get('frontend_modules', 0),
+                   s.get('frontend_modules', 0) - s.get('frontend_composables', 0),
+                   s.get('frontend_composables', 0)))
     ax.text(0.15, fig_h - 0.45, stat_txt,
             fontproperties=zh, fontsize=8.5, color='#555555',
             va='top', zorder=5)
@@ -333,8 +335,9 @@ def cmd_report(man, graph, digest, payload):
     print('  路由              %d 声明 / %d 唯一路径' % (
           s.get('route_declarations', 0), s.get('unique_route_paths', 0)))
     print('  表                %d 被读写' % s.get('tables_touched', 0))
-    print('  前端模块          %d / fetch %d' % (
-          s.get('frontend_modules', 0), s.get('frontend_fetch_calls', 0)))
+    print('  前端工厂          %d（composable %d） / fetch %d' % (
+          s.get('frontend_modules', 0), s.get('frontend_composables', 0),
+          s.get('frontend_fetch_calls', 0)))
     print('  内容指纹 sha256    %s' % digest)
     return 0
 
