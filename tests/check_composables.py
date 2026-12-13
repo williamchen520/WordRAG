@@ -187,6 +187,40 @@ def main():
                     r'var\s+relationTypeOptions\s*=\s*\['):
             ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
 
+    print('\n§8 Vocab composable 契约')
+    VOCAB = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-vocab-session.js')
+    if not os.path.exists(VOCAB):
+        ok(False, 'use-vocab-session.js 存在')
+    else:
+        vocab = open(VOCAB, encoding='utf-8').read()
+        ok('use-vocab-session.js' in scripts, 'index.html 加载了 use-vocab-session.js')
+        if 'use-vocab-session.js' in scripts and 'app.js' in scripts:
+            i_v = scripts.index('use-vocab-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_v < i_app, 'vocab composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_v > i_utils, 'vocab composable 排在 utils.js 之后')
+        ok('// @ts-check' in vocab, 'use-vocab-session.js 带 // @ts-check')
+        ok('window.createVocabSession = function' in vocab, '导出 window.createVocabSession')
+        ok('window.createVocabSession(' in app, 'app.js 调用了 createVocabSession')
+        vkeys = ['vocabWords', 'vocabSettings', 'vocabActiveTab', 'vocabDecks',
+                 'activeDeckId', 'newDeckName', 'newDeckPlanDays', 'createNewDeck',
+                 'reportTab', 'adviceOpen', 'adviceKind', 'adviceLoading',
+                 'adviceText', 'adviceError', 'adviceScope', 'advicePrompt',
+                 'tipWord', 'tipLoading', 'tipText', 'tipError',
+                 'planFormDailyNew', 'planMsg', 'planErr']
+        for key in vkeys:
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), vocab) is not None,
+               'Vocab 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*vocabSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = vocabSession.%s' % (key, key))
+        for pat in (r'var\s+vocabWords\s*=\s*ref\(',
+                    r'var\s+vocabSettings\s*=\s*ref\(',
+                    r'var\s+vocabDecks\s*=\s*ref\(',
+                    r'var\s+adviceOpen\s*=\s*ref\(',
+                    r'var\s+planFormDailyNew\s*=\s*ref\('):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
     print('\n' + '=' * 60)
     print('PASS %d / FAIL %d' % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

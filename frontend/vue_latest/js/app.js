@@ -190,38 +190,32 @@ var app = createApp({
 
         // 学习阶段配置
 
-        // 单词本响应式数据
-        var vocabWords = ref({});
-        // V11.26：默认值来自 constants.js 的 VOCAB_SETTINGS_DEFAULTS ——
-        // vocab-module-v2 的 sanitizeVocabSettings 也要落回同一份默认值，两处各写一份必漂移。
-        var vocabSettings = ref(Object.assign({}, VOCAB_SETTINGS_DEFAULTS));
-        var vocabActiveTab = ref('today');  // today/review/all/curve
-        // V11.10：词表（Deck）
-        var vocabDecks = ref({});           // { [id]: {id,name,source,planDays,wordsPerDay,total,...} }
-        var activeDeckId = ref('');         // '' = 全部
-        var newDeckName = ref('');          // 导入时新建词表的名字
-        var newDeckPlanDays = ref(30);      // 计划天数
-        var createNewDeck = ref(true);      // 导入时是否新建词表
-        // V11.14：学习报告
-        var reportTab = ref('overview');   // overview / hard / forecast
-
-        // V11.21：AI 学习建议 / 记忆提示 / 错词分析（T4 盘点 ⑤）
-        var adviceOpen = ref(false);       // 建议卡片是否展开
-        var adviceKind = ref('');          // 'study' 学习建议 | 'wrong' 错词分析
-        var adviceLoading = ref(false);
-        var adviceText = ref('');          // AI 返回的原始 markdown（模板再转 HTML）
-        var adviceError = ref('');         // 失败原因（失败时 adviceText 必为空）
-        var adviceScope = ref('');         // 本次统计范围，展示给用户
-        var advicePrompt = ref('');        // 实际发给 AI 的数据，可展开自查
-        var tipWord = ref('');             // 记忆提示当前针对的词（'' = 收起）
-        var tipLoading = ref(false);
-        var tipText = ref('');
-        var tipError = ref('');
-
-        // V11.22：每日学习计划（T4 盘点 ④）
-        var planFormDailyNew = ref(30);    // 「每天新学几个新词」输入框
-        var planMsg = ref('');             // 保存成功提示
-        var planErr = ref('');             // 保存失败原因（失败时 planMsg 必为空）
+        // V11.136：单词本 / 复习 / 报告 / 计划 / AI 建议状态抽到 use-vocab-session.js
+        // （只抽状态；loadVocab / saveVocab / 增删改仍在 vocab-module-v2.js）。
+        var vocabSession = window.createVocabSession();
+        var vocabWords = vocabSession.vocabWords;
+        var vocabSettings = vocabSession.vocabSettings;
+        var vocabActiveTab = vocabSession.vocabActiveTab;
+        var vocabDecks = vocabSession.vocabDecks;
+        var activeDeckId = vocabSession.activeDeckId;
+        var newDeckName = vocabSession.newDeckName;
+        var newDeckPlanDays = vocabSession.newDeckPlanDays;
+        var createNewDeck = vocabSession.createNewDeck;
+        var reportTab = vocabSession.reportTab;
+        var adviceOpen = vocabSession.adviceOpen;
+        var adviceKind = vocabSession.adviceKind;
+        var adviceLoading = vocabSession.adviceLoading;
+        var adviceText = vocabSession.adviceText;
+        var adviceError = vocabSession.adviceError;
+        var adviceScope = vocabSession.adviceScope;
+        var advicePrompt = vocabSession.advicePrompt;
+        var tipWord = vocabSession.tipWord;
+        var tipLoading = vocabSession.tipLoading;
+        var tipText = vocabSession.tipText;
+        var tipError = vocabSession.tipError;
+        var planFormDailyNew = vocabSession.planFormDailyNew;
+        var planMsg = vocabSession.planMsg;
+        var planErr = vocabSession.planErr;
 
         // V11.17：词族学习路径（family-module.js）
         var familyWord = ref('');             // 已查到词族的那个词

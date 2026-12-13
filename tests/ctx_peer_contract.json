@@ -3,8 +3,21 @@
   "note": "模块↔模块依赖快照。给 tests/check_ctx_contract.py 做漂移检测：提供方改名/删除 → 必须变红；依赖面变化 → 需人工复核后重新 --freeze。",
   "peer_deps": {
     "ai-advice-module.js": {
+      "activeDeckId": "use-vocab-session.js",
+      "adviceError": "use-vocab-session.js",
+      "adviceKind": "use-vocab-session.js",
+      "adviceLoading": "use-vocab-session.js",
+      "adviceOpen": "use-vocab-session.js",
+      "advicePrompt": "use-vocab-session.js",
+      "adviceScope": "use-vocab-session.js",
+      "adviceText": "use-vocab-session.js",
       "aiEnabled": "use-ai-session.js",
-      "getStudyReport": "report-module.js"
+      "getStudyReport": "report-module.js",
+      "tipError": "use-vocab-session.js",
+      "tipLoading": "use-vocab-session.js",
+      "tipText": "use-vocab-session.js",
+      "tipWord": "use-vocab-session.js",
+      "vocabDecks": "use-vocab-session.js"
     },
     "ai-module.js": {
       "activeTab": "use-shell-session.js",
@@ -23,8 +36,10 @@
       "checkAIStatus": "ai-module.js"
     },
     "anki-module.js": {
+      "activeDeckId": "use-vocab-session.js",
       "ankiExportErr": "use-graph-session.js",
       "ankiExportMsg": "use-graph-session.js",
+      "vocabDecks": "use-vocab-session.js",
       "wordsInActiveDeck": "vocab-module-v2.js"
     },
     "app.js": {
@@ -70,7 +85,8 @@
       "syncInit": "vocab-sync.js",
       "syncPlanForm": "plan-module.js",
       "translateVisibleDefinitions": "translation-module.js",
-      "translateVisibleExamples": "translation-module.js"
+      "translateVisibleExamples": "translation-module.js",
+      "vocabDecks": "use-vocab-session.js"
     },
     "cloze-module.js": {
       "ankiExportErr": "use-graph-session.js",
@@ -102,10 +118,12 @@
       "wordInfo": "use-search-session.js"
     },
     "family-module.js": {
+      "activeDeckId": "use-vocab-session.js",
       "addToVocabBook": "vocab-module-v2.js",
       "isInVocabBook": "vocab-module-v2.js",
       "searchWord": "use-search-session.js",
       "switchTab": "ai-module.js",
+      "vocabDecks": "use-vocab-session.js",
       "wordInfo": "use-search-session.js"
     },
     "graph-module.js": {
@@ -152,18 +170,28 @@
       "searchWord": "use-search-session.js"
     },
     "plan-module.js": {
+      "activeDeckId": "use-vocab-session.js",
       "countNewLearnedToday": "vocab-module-v2.js",
       "countReviewedToday": "vocab-module-v2.js",
       "getTodayNewWords": "vocab-module-v2.js",
       "getTodayReviewWords": "vocab-module-v2.js",
-      "saveVocab": "vocab-module-v2.js"
+      "planErr": "use-vocab-session.js",
+      "planFormDailyNew": "use-vocab-session.js",
+      "planMsg": "use-vocab-session.js",
+      "saveVocab": "vocab-module-v2.js",
+      "vocabDecks": "use-vocab-session.js",
+      "vocabSettings": "use-vocab-session.js",
+      "vocabWords": "use-vocab-session.js"
     },
     "quiz-module.js": {
+      "activeDeckId": "use-vocab-session.js",
       "clozeAnswerMatches": "cloze-module.js",
       "clozeCoverageText": "cloze-module.js",
       "clozeEmptyReason": "cloze-module.js",
       "fetchClozeSentences": "cloze-module.js",
-      "markWordReviewed": "vocab-module-v2.js"
+      "markWordReviewed": "vocab-module-v2.js",
+      "vocabDecks": "use-vocab-session.js",
+      "vocabWords": "use-vocab-session.js"
     },
     "relation-module.js": {
       "graphRelationTypes": "use-graph-session.js",
@@ -173,6 +201,12 @@
       "sourceFilter": "use-graph-session.js",
       "tagFilter": "use-graph-session.js",
       "wordInfo": "use-search-session.js"
+    },
+    "report-module.js": {
+      "activeDeckId": "use-vocab-session.js",
+      "vocabDecks": "use-vocab-session.js",
+      "vocabSettings": "use-vocab-session.js",
+      "vocabWords": "use-vocab-session.js"
     },
     "sense-tag-module.js": {
       "wordInfo": "use-search-session.js"
@@ -188,12 +222,19 @@
       "searchWord": "use-search-session.js"
     },
     "vocab-module-v2.js": {
+      "activeDeckId": "use-vocab-session.js",
       "addStorageNotice": "use-shell-session.js",
       "clozeRejectReason": "anki-module.js",
-      "parseVocabText": "anki-module.js"
+      "parseVocabText": "anki-module.js",
+      "vocabDecks": "use-vocab-session.js",
+      "vocabSettings": "use-vocab-session.js",
+      "vocabWords": "use-vocab-session.js"
     },
     "vocab-sync.js": {
-      "addStorageNotice": "use-shell-session.js"
+      "addStorageNotice": "use-shell-session.js",
+      "vocabDecks": "use-vocab-session.js",
+      "vocabSettings": "use-vocab-session.js",
+      "vocabWords": "use-vocab-session.js"
     },
     "wordnet-module.js": {
       "searchWord": "use-search-session.js"
