@@ -253,6 +253,44 @@ def main():
                     r'var\s+clozeProgress\s*=\s*ref\('):
             ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
 
+    print('\n§10 Lookup composable 契约')
+    LOOKUP = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-lookup-session.js')
+    if not os.path.exists(LOOKUP):
+        ok(False, 'use-lookup-session.js 存在')
+    else:
+        look = open(LOOKUP, encoding='utf-8').read()
+        ok('use-lookup-session.js' in scripts, 'index.html 加载了 use-lookup-session.js')
+        if 'use-lookup-session.js' in scripts and 'app.js' in scripts:
+            i_l = scripts.index('use-lookup-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_l < i_app, 'lookup composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_l > i_utils, 'lookup composable 排在 utils.js 之后')
+        ok('// @ts-check' in look, 'use-lookup-session.js 带 // @ts-check')
+        ok('window.createLookupSession = function' in look, '导出 window.createLookupSession')
+        ok('window.createLookupSession(' in app, 'app.js 调用了 createLookupSession')
+        lkeys = ['familyWord', 'familyRoots', 'familyMembers', 'familyLoading',
+                 'familyError', 'familyIndexReady', 'familyIndexHint', 'familyIndexStats',
+                 'familyPicked', 'familyPickedCount', 'familyAddMsg', 'familyLimit',
+                 'familyKind', 'familyIgnored', 'familySignals', 'familyViewMode',
+                 'collocations', 'collocLoading', 'collocError', 'collocWord',
+                 'cooccurrence', 'coocLoading', 'coocError', 'coocWord',
+                 'ecdict', 'ecdictLoading', 'ecdictError', 'ecdictWord',
+                 'wordnet', 'wordnetLoading', 'wordnetError', 'wordnetWord',
+                 'usPron', 'usPronLoading', 'usPronError', 'usPronWord']
+        for key in lkeys:
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), look) is not None,
+               'Lookup 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*lookupSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = lookupSession.%s' % (key, key))
+        for pat in (r'var\s+familyWord\s*=\s*ref\(',
+                    r'var\s+familyMembers\s*=\s*ref\(',
+                    r'var\s+collocations\s*=\s*ref\(',
+                    r'var\s+ecdict\s*=\s*ref\(',
+                    r'var\s+wordnet\s*=\s*ref\(',
+                    r'var\s+usPron\s*=\s*ref\('):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
     print('\n' + '=' * 60)
     print('PASS %d / FAIL %d' % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

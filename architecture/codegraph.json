@@ -69,6 +69,7 @@
     "js/use-graph-session.js",
     "js/use-vocab-session.js",
     "js/use-quiz-session.js",
+    "js/use-lookup-session.js",
     "js/vocab-module-v2.js",
     "js/anki-module.js",
     "js/speech-module.js",

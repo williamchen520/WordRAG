@@ -439,8 +439,10 @@ def sec_frontend():
     check(i_mod < i_app, 'ecdict-module.js 必须排在 app.js 之前（否则 createEcdictModule 不存在）')
     check(i_mod > i_col, '应排在 collocation-module.js 之后（顺序 = 依赖顺序，diff 只落末尾）')
 
+    lookup = open(os.path.join(FRONT, 'js', 'use-lookup-session.js'), encoding='utf-8').read()
     for name in ('ecdict', 'ecdictLoading', 'ecdictError', 'ecdictWord'):
-        check(re.search(r'var %s = ref\(' % name, app), 'app.js 没定义 ref %s' % name)
+        check(re.search(r'var %s = Vue\.ref\(' % name, lookup),
+              'use-lookup-session.js 没定义 ref %s' % name)
         check(len(re.findall(r'\b%s: %s,' % (name, name), app)) >= 2,
               'app.js 里 %s 没有同时进 ctx 和 return（应各一处）' % name)
     check(re.search(r'window\.createEcdictModule\(ctx\)', app),

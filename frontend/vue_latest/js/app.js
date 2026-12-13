@@ -217,52 +217,45 @@ var app = createApp({
         var planMsg = vocabSession.planMsg;
         var planErr = vocabSession.planErr;
 
-        // V11.17：词族学习路径（family-module.js）
-        var familyWord = ref('');             // 已查到词族的那个词
-        var familyRoots = ref([]);            // 该词的词根（已过滤：必须是它字面上的子串）
-        var familyMembers = ref([]);          // 同族词 {word,phonetic,meaning,shared,score}
-        var familyLoading = ref(false);
-        var familyError = ref('');
-        var familyIndexReady = ref(null);     // true / false / null(还没问过后端)
-        var familyIndexHint = ref('');        // 未就绪时的补救提示
-        var familyIndexStats = ref({ stems: 0, pairs: 0 });   // 索引规模，用于说明数据量
-        var familyPicked = ref({});           // { word: true } 勾选状态
-        var familyPickedCount = ref(0);
-        var familyAddMsg = ref('');
-        var familyLimit = ref(20);            // 本次查询取多少个同族词（上限 100）
-        // V11.28：词根/词缀判定 —— 词缀不许冒充词根（否则 happiness 的同族词会变成 business）
-        var familyKind = ref('');             // root(同族) / affix(只剩词缀词根，已降级标注) / none
-        var familyIgnored = ref([]);          // 被判掉、没拿来算词族的词根 [{stem,size,reason}]
-        // V11.39：这一族两个词频信号各覆盖多少 + 排序规则的中文说明（文案由接口下发，前端不存映射表）
-        var familySignals = ref(null);
-        // V11.122：词族视图切换（list 列表 / tree 词族树），树用 family-tree.js 的纯函数布局
-        var familyViewMode = ref('list');
-        // V11.36：搭配网络（collocation-module.js）
-        var collocations = ref({});           // 接口原样响应（含 left/right/stats）
-        var collocLoading = ref(false);
-        var collocError = ref('');
-        var collocWord = ref('');             // 这份数据属于哪个词（防旧词数据串台）
-        // V11.45：共现网络（collocation-module.js，与搭配同一张表、**不新建库**）
-        // 它回答的是「搭配词之间谁跟谁抱团」，不是「跟谁一起出现」—— 两件事两个接口。
-        var cooccurrence = ref({});           // 接口原样响应（含 nodes/edges/stats）
-        var coocLoading = ref(false);
-        var coocError = ref('');
-        var coocWord = ref('');               // 这份数据属于哪个词（防旧词数据串台）
-        // V11.37：ECDICT 补充信息（ecdict-module.js）
-        var ecdict = ref({});                 // 接口原样响应
-        var ecdictLoading = ref(false);
-        var ecdictError = ref('');
-        var ecdictWord = ref('');              // 这份数据属于哪个词（防旧词数据串台）
-        // V11.40：词网义项（wordnet-module.js，Open English WordNet 2025）
-        var wordnet = ref({});                // 接口原样响应
-        var wordnetLoading = ref(false);
-        var wordnetError = ref('');
-        var wordnetWord = ref('');             // 这份数据属于哪个词（防旧词数据串台）
-        // V11.41：美式读音（uspron-module.js，CMUdict）
-        var usPron = ref({});                 // 接口原样响应（只含 IPA，不含 ARPAbet）
-        var usPronLoading = ref(false);
-        var usPronError = ref('');
-        var usPronWord = ref('');              // 这份数据属于哪个词（防旧词数据串台）
+        // V11.136：词族 / 搭配 / 共现 / ECDICT / WordNet / 美音 六组查询面板状态
+        // 形状一致（数据 + loading + error + 所属词），统一收进 use-lookup-session.js。
+        var lookupSession = window.createLookupSession();
+        var familyWord = lookupSession.familyWord;
+        var familyRoots = lookupSession.familyRoots;
+        var familyMembers = lookupSession.familyMembers;
+        var familyLoading = lookupSession.familyLoading;
+        var familyError = lookupSession.familyError;
+        var familyIndexReady = lookupSession.familyIndexReady;
+        var familyIndexHint = lookupSession.familyIndexHint;
+        var familyIndexStats = lookupSession.familyIndexStats;
+        var familyPicked = lookupSession.familyPicked;
+        var familyPickedCount = lookupSession.familyPickedCount;
+        var familyAddMsg = lookupSession.familyAddMsg;
+        var familyLimit = lookupSession.familyLimit;
+        var familyKind = lookupSession.familyKind;
+        var familyIgnored = lookupSession.familyIgnored;
+        var familySignals = lookupSession.familySignals;
+        var familyViewMode = lookupSession.familyViewMode;
+        var collocations = lookupSession.collocations;
+        var collocLoading = lookupSession.collocLoading;
+        var collocError = lookupSession.collocError;
+        var collocWord = lookupSession.collocWord;
+        var cooccurrence = lookupSession.cooccurrence;
+        var coocLoading = lookupSession.coocLoading;
+        var coocError = lookupSession.coocError;
+        var coocWord = lookupSession.coocWord;
+        var ecdict = lookupSession.ecdict;
+        var ecdictLoading = lookupSession.ecdictLoading;
+        var ecdictError = lookupSession.ecdictError;
+        var ecdictWord = lookupSession.ecdictWord;
+        var wordnet = lookupSession.wordnet;
+        var wordnetLoading = lookupSession.wordnetLoading;
+        var wordnetError = lookupSession.wordnetError;
+        var wordnetWord = lookupSession.wordnetWord;
+        var usPron = lookupSession.usPron;
+        var usPronLoading = lookupSession.usPronLoading;
+        var usPronError = lookupSession.usPronError;
+        var usPronWord = lookupSession.usPronWord;
         // V11.136：测验 / 挖空状态抽到 use-quiz-session.js（出题与判卷仍在模块里）。
         var quizSession = window.createQuizSession();
         var quizActive = quizSession.quizActive;

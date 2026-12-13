@@ -104,6 +104,14 @@
       "currentScopeName": "anki-module.js"
     },
     "collocation-module.js": {
+      "collocError": "use-lookup-session.js",
+      "collocLoading": "use-lookup-session.js",
+      "collocWord": "use-lookup-session.js",
+      "collocations": "use-lookup-session.js",
+      "coocError": "use-lookup-session.js",
+      "coocLoading": "use-lookup-session.js",
+      "coocWord": "use-lookup-session.js",
+      "cooccurrence": "use-lookup-session.js",
       "searchWord": "use-search-session.js"
     },
     "confusables-module.js": {
@@ -117,6 +125,10 @@
       "wordInfo": "use-search-session.js"
     },
     "ecdict-module.js": {
+      "ecdict": "use-lookup-session.js",
+      "ecdictError": "use-lookup-session.js",
+      "ecdictLoading": "use-lookup-session.js",
+      "ecdictWord": "use-lookup-session.js",
       "searchWord": "use-search-session.js"
     },
     "etymology-story-module.js": {
@@ -128,6 +140,22 @@
     "family-module.js": {
       "activeDeckId": "use-vocab-session.js",
       "addToVocabBook": "vocab-module-v2.js",
+      "familyAddMsg": "use-lookup-session.js",
+      "familyError": "use-lookup-session.js",
+      "familyIgnored": "use-lookup-session.js",
+      "familyIndexHint": "use-lookup-session.js",
+      "familyIndexReady": "use-lookup-session.js",
+      "familyIndexStats": "use-lookup-session.js",
+      "familyKind": "use-lookup-session.js",
+      "familyLimit": "use-lookup-session.js",
+      "familyLoading": "use-lookup-session.js",
+      "familyMembers": "use-lookup-session.js",
+      "familyPicked": "use-lookup-session.js",
+      "familyPickedCount": "use-lookup-session.js",
+      "familyRoots": "use-lookup-session.js",
+      "familySignals": "use-lookup-session.js",
+      "familyViewMode": "use-lookup-session.js",
+      "familyWord": "use-lookup-session.js",
       "isInVocabBook": "vocab-module-v2.js",
       "searchWord": "use-search-session.js",
       "switchTab": "ai-module.js",
@@ -245,7 +273,11 @@
       "etymologyTranslationSource": "etymology-tree-module.js"
     },
     "uspron-module.js": {
-      "searchWord": "use-search-session.js"
+      "searchWord": "use-search-session.js",
+      "usPron": "use-lookup-session.js",
+      "usPronError": "use-lookup-session.js",
+      "usPronLoading": "use-lookup-session.js",
+      "usPronWord": "use-lookup-session.js"
     },
     "vocab-module-v2.js": {
       "activeDeckId": "use-vocab-session.js",
@@ -263,7 +295,11 @@
       "vocabWords": "use-vocab-session.js"
     },
     "wordnet-module.js": {
-      "searchWord": "use-search-session.js"
+      "searchWord": "use-search-session.js",
+      "wordnet": "use-lookup-session.js",
+      "wordnetError": "use-lookup-session.js",
+      "wordnetLoading": "use-lookup-session.js",
+      "wordnetWord": "use-lookup-session.js"
     }
   },
   "hub_baseline": 206,
