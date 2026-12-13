@@ -37,7 +37,7 @@
     {
       "id": "composables",
       "kinds": ["composable"],
-      "files": ["use-shell-session.js", "use-search-session.js", "use-ai-session.js", "use-graph-session.js", "use-vocab-session.js", "use-quiz-session.js", "use-lookup-session.js"],
+      "files": ["use-shell-session.js", "use-search-session.js", "use-ai-session.js", "use-graph-session.js", "use-vocab-session.js", "use-quiz-session.js", "use-lookup-session.js", "use-sync-session.js", "use-detail-session.js"],
       "may_depend_on": ["constants", "globals"],
       "note": "setup 领域状态 composable（V11.136 起）：只定义工厂与状态，不建 app、不发请求；app.js 调用后把返回值摊进 ctx/return。"
     },

@@ -195,6 +195,11 @@
       "openAISettings": "ai-settings-module.js"
     },
     "morphology-module.js": {
+      "morphologyAnalysis": "use-detail-session.js",
+      "morphologyError": "use-detail-session.js",
+      "morphologyLoading": "use-detail-session.js",
+      "morphologySlots": "use-detail-session.js",
+      "morphologyTime": "use-detail-session.js",
       "searchWord": "use-search-session.js",
       "wordInfo": "use-search-session.js"
     },
@@ -283,6 +288,7 @@
       "activeDeckId": "use-vocab-session.js",
       "addStorageNotice": "use-shell-session.js",
       "clozeRejectReason": "anki-module.js",
+      "importBlockedReason": "use-sync-session.js",
       "parseVocabText": "anki-module.js",
       "vocabDecks": "use-vocab-session.js",
       "vocabSettings": "use-vocab-session.js",
@@ -290,6 +296,12 @@
     },
     "vocab-sync.js": {
       "addStorageNotice": "use-shell-session.js",
+      "syncLastAt": "use-sync-session.js",
+      "syncMessage": "use-sync-session.js",
+      "syncPanelOpen": "use-sync-session.js",
+      "syncPass": "use-sync-session.js",
+      "syncStatus": "use-sync-session.js",
+      "syncUser": "use-sync-session.js",
       "vocabDecks": "use-vocab-session.js",
       "vocabSettings": "use-vocab-session.js",
       "vocabWords": "use-vocab-session.js"

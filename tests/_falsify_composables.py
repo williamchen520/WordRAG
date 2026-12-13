@@ -26,6 +26,8 @@ GRAPH = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-graph-session.js
 VOCAB = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-vocab-session.js')
 QUIZ = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-quiz-session.js')
 LOOKUP = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-lookup-session.js')
+SYNC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-sync-session.js')
+DETAIL = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-detail-session.js')
 
 
 def mutate(name, path, old, new):
@@ -65,6 +67,10 @@ def main():
                '        quizActive: quizActive,\n', ''),
         mutate('I Lookup 工厂不再返回 familyWord', LOOKUP,
                '        familyWord: familyWord,\n', ''),
+        mutate('J Sync 工厂不再返回 syncUser', SYNC,
+               '        syncUser: syncUser,\n', ''),
+        mutate('K Detail 工厂不再返回 morphologyLoading', DETAIL,
+               '        morphologyLoading: morphologyLoading,\n', ''),
     ]
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))

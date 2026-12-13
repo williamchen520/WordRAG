@@ -291,6 +291,65 @@ def main():
                     r'var\s+usPron\s*=\s*ref\('):
             ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
 
+    print('\n§11 Sync composable 契约')
+    SYNC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-sync-session.js')
+    if not os.path.exists(SYNC):
+        ok(False, 'use-sync-session.js 存在')
+    else:
+        sync = open(SYNC, encoding='utf-8').read()
+        ok('use-sync-session.js' in scripts, 'index.html 加载了 use-sync-session.js')
+        if 'use-sync-session.js' in scripts and 'app.js' in scripts:
+            i_s = scripts.index('use-sync-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_s < i_app, 'sync composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_s > i_utils, 'sync composable 排在 utils.js 之后')
+        ok('// @ts-check' in sync, 'use-sync-session.js 带 // @ts-check')
+        ok('window.createSyncSession = function' in sync, '导出 window.createSyncSession')
+        ok('window.createSyncSession(' in app, 'app.js 调用了 createSyncSession')
+        skeys = ['syncUser', 'syncPass', 'syncStatus', 'syncMessage', 'syncLastAt',
+                 'syncPanelOpen', 'importText', 'showImportPanel', 'importFileName',
+                 'importFileInfo', 'importFileError', 'importDragOver', 'importBlockedReason']
+        for key in skeys:
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), sync) is not None,
+               'Sync 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*syncSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = syncSession.%s' % (key, key))
+        for pat in (r'var\s+syncUser\s*=\s*ref\(',
+                    r'var\s+syncStatus\s*=\s*ref\(',
+                    r'var\s+importText\s*=\s*ref\(',
+                    r'var\s+importBlockedReason\s*=\s*ref\('):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
+    print('\n§12 Detail composable 契约')
+    DETAIL = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-detail-session.js')
+    if not os.path.exists(DETAIL):
+        ok(False, 'use-detail-session.js 存在')
+    else:
+        detail = open(DETAIL, encoding='utf-8').read()
+        ok('use-detail-session.js' in scripts, 'index.html 加载了 use-detail-session.js')
+        if 'use-detail-session.js' in scripts and 'app.js' in scripts:
+            i_d = scripts.index('use-detail-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_d < i_app, 'detail composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_d > i_utils, 'detail composable 排在 utils.js 之后')
+        ok('// @ts-check' in detail, 'use-detail-session.js 带 // @ts-check')
+        ok('window.createDetailSession = function' in detail, '导出 window.createDetailSession')
+        ok('window.createDetailSession(' in app, 'app.js 调用了 createDetailSession')
+        dkeys = ['definitionGroupsExpanded', 'expandedDefinitionGroups',
+                 'morphologyLoading', 'morphologyAnalysis', 'morphologySlots',
+                 'morphologyError', 'morphologyTime']
+        for key in dkeys:
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), detail) is not None,
+               'Detail 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*detailSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = detailSession.%s' % (key, key))
+        for pat in (r'var\s+definitionGroupsExpanded\s*=\s*ref\(',
+                    r'var\s+morphologyLoading\s*=\s*ref\(',
+                    r'var\s+morphologyAnalysis\s*=\s*ref\('):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
     print('\n' + '=' * 60)
     print('PASS %d / FAIL %d' % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

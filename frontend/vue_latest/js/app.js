@@ -137,6 +137,16 @@ var app = createApp({
         var nodeInfoData = graphSession.nodeInfoData;
         var nodeInfoPosition = graphSession.nodeInfoPosition;
 
+        // V11.136：详情页释义分组 + 构词法状态。
+        var detailSession = window.createDetailSession();
+        var definitionGroupsExpanded = detailSession.definitionGroupsExpanded;
+        var expandedDefinitionGroups = detailSession.expandedDefinitionGroups;
+        var morphologyLoading = detailSession.morphologyLoading;
+        var morphologyAnalysis = detailSession.morphologyAnalysis;
+        var morphologySlots = detailSession.morphologySlots;
+        var morphologyError = detailSession.morphologyError;
+        var morphologyTime = detailSession.morphologyTime;
+
         // ==================== 图谱内部变量（非响应式） ====================
         var cy = null;                          // Cytoscape实例
         var expandedNodeSet = new Set();       // 已展开的节点集合
@@ -276,24 +286,21 @@ var app = createApp({
         var clozeHintUsed = quizSession.clozeHintUsed;
         var clozeMsg = quizSession.clozeMsg;
         var clozeErr = quizSession.clozeErr;
-        // V11.11：后端持久化（云同步）
-        var syncUser = ref('');
-        var syncPass = ref('');
-        var syncStatus = ref('off');        // off / ok / syncing / error / offline
-        var syncMessage = ref('');
-        var syncLastAt = ref('');
-        var syncPanelOpen = ref(false);
-        var importText = ref('');
-        var showImportPanel = ref(false);
-        // V11.9：txt/ csv 文件导入
-        var importFileName = ref('');
-        var importFileInfo = ref('');
-        var importFileError = ref('');
-        var importDragOver = ref(false);
-        // V11.27：导入被**拒绝**的理由（比如把 Anki 挖空卡当词表导）。
-        // 与 importFileError 分开：那个是「还没导就先报错」，这个是「点了导入才被拦下」，
-        // 而且必须在导入动作之后还能被看到 —— 否则用户只看到「成功导入 0 个单词」。
-        var importBlockedReason = ref('');
+        // V11.136：云同步与导入状态抽到 use-sync-session.js（请求/解析仍在编排里）。
+        var syncSession = window.createSyncSession();
+        var syncUser = syncSession.syncUser;
+        var syncPass = syncSession.syncPass;
+        var syncStatus = syncSession.syncStatus;
+        var syncMessage = syncSession.syncMessage;
+        var syncLastAt = syncSession.syncLastAt;
+        var syncPanelOpen = syncSession.syncPanelOpen;
+        var importText = syncSession.importText;
+        var showImportPanel = syncSession.showImportPanel;
+        var importFileName = syncSession.importFileName;
+        var importFileInfo = syncSession.importFileInfo;
+        var importFileError = syncSession.importFileError;
+        var importDragOver = syncSession.importDragOver;
+        var importBlockedReason = syncSession.importBlockedReason;
 
         // 日期工具函数
 
@@ -429,8 +436,7 @@ var app = createApp({
         var DEF_FLAT_LIMIT = 5;         // 只有一组时的老口径（V11.3 的 5 条）
         var DEF_GROUP_LIMIT = 2;        // 多组时默认露几组
         var DEF_GROUP_ITEM_LIMIT = 2;   // 多组时每组默认露几条
-        var definitionGroupsExpanded = ref(false);   // 是否展开全部组
-        var expandedDefinitionGroups = ref([]);      // 单独展开的组 key
+        // 是否展开全部组 / 单独展开的组 key：V11.136 起在 use-detail-session.js
 
         // 同名词性的多组要能区分（名词①②③），否则三组「名词」长得一模一样
         var GROUP_ORDINALS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩',
@@ -925,11 +931,7 @@ var app = createApp({
         // 与 AI 问答区分开：这是专门的构词法分析，走 /api/analyze_morphology。
         // 后端 V11.6 起复用 /api/ask 的同一套严格性 prompt，
         // 只基于数据库内容（词素切分 / 派生关系 / 分类槽）分析，数据库没有就直说没有。
-        var morphologyLoading = ref(false);
-        var morphologyAnalysis = ref('');
-        var morphologySlots = ref([]);
-        var morphologyError = ref('');
-        var morphologyTime = ref(0);
+        // 构词法分析状态：V11.136 起在 use-detail-session.js（请求仍在下方编排）。
 
         // 切词时清空上一次的分析结果（由 resetDetailTranslation 调用）
 

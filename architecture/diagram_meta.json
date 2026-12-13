@@ -15,6 +15,8 @@
       "js/use-vocab-session.js",
       "js/use-quiz-session.js",
       "js/use-lookup-session.js",
+      "js/use-sync-session.js",
+      "js/use-detail-session.js",
       "js/vocab-module-v2.js",
       "js/anki-module.js",
       "js/speech-module.js",
@@ -1341,5 +1343,5 @@
       ]
     }
   },
-  "fingerprint": "6cd4343ebdc0e60099b6c6967b4769073cf492cd3ae0bd7643dd3497229ed61a"
+  "fingerprint": "97b0047dcefbf0af659623c2b7e6a0129aee14ec7a2e3c3019d93f522ba3913a"
 }
