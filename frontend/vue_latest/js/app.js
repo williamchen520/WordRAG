@@ -101,102 +101,41 @@ var app = createApp({
         var aiLoading = aiSession.aiLoading;
         var aiSuggestions = aiSession.aiSuggestions;
 
-        // 关系筛选：数据源 / 分类槽 / 标签（五源联合索引，不合并展示）
-        var sourceFilter = ref([]);           // 选中的数据源（空 = 全部）
-        var slotFilter = ref([]);             // 选中的分类槽
-        var tagFilter = ref([]);              // 选中的标签
-        var relationsViewMode = ref('category');  // V11.2 默认按大类折叠 | type：按关系类型 | source：按数据源分组
-        var showRelationTagFilter = ref(false);  // 筛选面板是否展开（与图谱的多选筛选面板区分）
-
-        // ==================== 图谱相关响应式数据 ====================
-        var graphReady = ref(false);           // 图谱是否已就绪（有节点）
-        var graphExportMsg = ref('');          // V11.20：导出图表/数据的临时提示（成功或失败原因）
-        var graphExportErr = ref(false);       // V11.20：上面那条提示是不是失败（决定红色/绿色）
-        var ankiExportMsg = ref('');           // V11.25：词表导出（Anki / CSV）的临时提示
-        var ankiExportErr = ref(false);        // V11.25：上面那条提示是不是失败
-        var fullNetworkMode = ref(false);      // 全图模式
-        // V11.111：径向模式（中心在圆心、关系词按语义组聚成扇区）
-        var radialMode = ref(false);
-        var radialCanGoBack = ref(false);      // 历史栈非空 -> 「返回」可点
-        var radialCrumb = ref('');             // 面包屑（换中心的路径）
-        var physicsEnabled = ref(true);        // 物理碰撞开关
-        var maxDepth = ref(GRAPH_CONFIG.maxDepth); // 当前最大深度
-        var filterRelationType = ref('all');   // 关系类型筛选（兼容旧版，单选）
-        var selectedRelationTypes = ref([]);    // 多选关系类型筛选（filterActive 为 true 时才是「显式选择」）
-        // V11.106：区分「还没筛过（全显示）」与「显式选了 0 个（全隐藏）」。
-        // 之前靠 `selectedRelationTypes.length === 0` 判「全显示」→ 面板上全是 ☑，
-        // 用户取消勾选一项时反而把它 push 进去、变成「只显示这一项」，其余全消失（语义反了）。
-        var filterActive = ref(false);
-        // V11.104：多选面板的类型清单**从当前图现算**（graph-module 在 updateGraphStats 里写）。
-        // 之前手抄了 15 条：其中 8 条库里根本不存在，又漏掉 14 种真实类型（含全库最大的
-        // etymology_relation = 31%），结果 43.4% 的关系选不到、一勾选就被全藏掉。
-        var graphRelationTypes = ref([]);
-        var showRelationFilter = ref(false);     // 是否显示关系筛选面板
-        var graphStats = reactive({             // 图谱统计
-            nodes: 0,                           // V11.48：只数**画出来的**节点
-            edges: 0,
-            depth: 0,
-            ringHidden: 0                       // V11.48：环布局放不下、被隐藏的节点数（必须显示）
-        });
-
-        // 视图优化控制变量
-        var edgeFocusMode = ref(false);         // 边聚焦模式（只高亮选中节点的边）
-        var displayDepth = ref(0);              // 显示层数（0=全部，1=只显示第1层，以此类推）
-        var fisheyeEnabled = ref(false);        // 鱼眼效果开关
-        var edgeStyle = ref('bezier');          // 边样式：bezier(曲线)/haystack(快速线)/straight(直线)
-
-        // 边样式选项
-        var edgeStyleOptions = [
-            { value: 'bezier', name: '🎨 曲线' },
-            { value: 'straight', name: '📏 直线' },
-            { value: 'haystack', name: '⚡ 快速线' }
-        ];
-
-        // 显示层数选项
-        var displayDepthOptions = [
-            { value: 0, name: '全部层' },
-            { value: 1, name: '只看第1层' },
-            { value: 2, name: '前2层' },
-            { value: 3, name: '前3层' },
-            { value: 4, name: '前4层' }
-        ];
-
-        // 节点简要信息框（单击节点时显示）
-        var nodeInfoVisible = ref(false);       // 信息框是否可见
-        var nodeInfoLoading = ref(false);       // 信息框加载中
-        var nodeInfoData = reactive({            // 信息框数据
-            word: '',
-            phonetic: '',
-            pos: '',
-            definition: '',
-            relationType: '',
-            depth: 0,
-            expanded: false
-        });
-        var nodeInfoPosition = reactive({        // 信息框位置
-            x: 0,
-            y: 0
-        });
-
-        // 关系类型筛选选项
-        var relationTypeOptions = [
-            { value: 'all', name: '全部关系' },
-            { value: 'derivation', name: '派生词' },
-            { value: 'synonym', name: '同义词' },
-            { value: 'antonym', name: '反义词' },
-            { value: 'etymology', name: '词源关系' },
-            { value: 'hypernym', name: '上位词' },
-            { value: 'hyponym', name: '下位词' },
-            { value: 'inflection', name: '屈折变化' },
-            { value: 'part', name: '部分词' },
-            { value: 'morph', name: '形态音位' },
-            { value: 'related', name: '相关词' },
-            { value: 'root', name: '词根' },
-            { value: 'prefix', name: '前缀' },
-            { value: 'suffix', name: '后缀' },
-            { value: 'morpheme', name: '词素' },
-            { value: 'affix', name: '词缀' }
-        ];
+        // V11.136：图谱与关系筛选状态从 setup 抽到 use-graph-session.js。
+        var graphSession = window.createGraphSession();
+        var sourceFilter = graphSession.sourceFilter;
+        var slotFilter = graphSession.slotFilter;
+        var tagFilter = graphSession.tagFilter;
+        var relationsViewMode = graphSession.relationsViewMode;
+        var showRelationTagFilter = graphSession.showRelationTagFilter;
+        var graphReady = graphSession.graphReady;
+        var graphExportMsg = graphSession.graphExportMsg;
+        var graphExportErr = graphSession.graphExportErr;
+        var ankiExportMsg = graphSession.ankiExportMsg;
+        var ankiExportErr = graphSession.ankiExportErr;
+        var fullNetworkMode = graphSession.fullNetworkMode;
+        var radialMode = graphSession.radialMode;
+        var radialCanGoBack = graphSession.radialCanGoBack;
+        var radialCrumb = graphSession.radialCrumb;
+        var physicsEnabled = graphSession.physicsEnabled;
+        var maxDepth = graphSession.maxDepth;
+        var filterRelationType = graphSession.filterRelationType;
+        var selectedRelationTypes = graphSession.selectedRelationTypes;
+        var filterActive = graphSession.filterActive;
+        var graphRelationTypes = graphSession.graphRelationTypes;
+        var showRelationFilter = graphSession.showRelationFilter;
+        var graphStats = graphSession.graphStats;
+        var edgeFocusMode = graphSession.edgeFocusMode;
+        var displayDepth = graphSession.displayDepth;
+        var fisheyeEnabled = graphSession.fisheyeEnabled;
+        var edgeStyle = graphSession.edgeStyle;
+        var edgeStyleOptions = graphSession.edgeStyleOptions;
+        var displayDepthOptions = graphSession.displayDepthOptions;
+        var relationTypeOptions = graphSession.relationTypeOptions;
+        var nodeInfoVisible = graphSession.nodeInfoVisible;
+        var nodeInfoLoading = graphSession.nodeInfoLoading;
+        var nodeInfoData = graphSession.nodeInfoData;
+        var nodeInfoPosition = graphSession.nodeInfoPosition;
 
         // ==================== 图谱内部变量（非响应式） ====================
         var cy = null;                          // Cytoscape实例

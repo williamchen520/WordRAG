@@ -11,6 +11,7 @@
       "js/use-shell-session.js",
       "js/use-search-session.js",
       "js/use-ai-session.js",
+      "js/use-graph-session.js",
       "js/vocab-module-v2.js",
       "js/anki-module.js",
       "js/speech-module.js",
@@ -1337,5 +1338,5 @@
       ]
     }
   },
-  "fingerprint": "da83ad762185a81dc19acf06c601fecad82b51e6ad18b1f29ef0ad983d3a241f"
+  "fingerprint": "96fdaf63b55d53e79f39656dc91289948c94bfb858c746513c0a501edca54027"
 }

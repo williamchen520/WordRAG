@@ -150,6 +150,43 @@ def main():
                     r'var\s+help\s*=\s*reactive\('):
             ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
 
+    print('\n§7 Graph composable 契约')
+    GRAPH = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-graph-session.js')
+    if not os.path.exists(GRAPH):
+        ok(False, 'use-graph-session.js 存在')
+    else:
+        graph = open(GRAPH, encoding='utf-8').read()
+        ok('use-graph-session.js' in scripts, 'index.html 加载了 use-graph-session.js')
+        if 'use-graph-session.js' in scripts and 'app.js' in scripts:
+            i_g = scripts.index('use-graph-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_g < i_app, 'graph composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_g > i_utils, 'graph composable 排在 utils.js 之后')
+        ok('// @ts-check' in graph, 'use-graph-session.js 带 // @ts-check')
+        ok('window.createGraphSession = function' in graph, '导出 window.createGraphSession')
+        ok('window.createGraphSession(' in app, 'app.js 调用了 createGraphSession')
+        gkeys = ['sourceFilter', 'slotFilter', 'tagFilter', 'relationsViewMode',
+                 'showRelationTagFilter', 'graphReady', 'graphExportMsg', 'graphExportErr',
+                 'ankiExportMsg', 'ankiExportErr', 'fullNetworkMode', 'radialMode',
+                 'radialCanGoBack', 'radialCrumb', 'physicsEnabled', 'maxDepth',
+                 'filterRelationType', 'selectedRelationTypes', 'filterActive',
+                 'graphRelationTypes', 'showRelationFilter', 'graphStats',
+                 'edgeFocusMode', 'displayDepth', 'fisheyeEnabled', 'edgeStyle',
+                 'edgeStyleOptions', 'displayDepthOptions', 'relationTypeOptions',
+                 'nodeInfoVisible', 'nodeInfoLoading', 'nodeInfoData', 'nodeInfoPosition']
+        for key in gkeys:
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), graph) is not None,
+               'Graph 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*graphSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = graphSession.%s' % (key, key))
+        for pat in (r'var\s+sourceFilter\s*=\s*ref\(',
+                    r'var\s+graphReady\s*=\s*ref\(',
+                    r'var\s+graphStats\s*=\s*reactive\(',
+                    r'var\s+nodeInfoData\s*=\s*reactive\(',
+                    r'var\s+relationTypeOptions\s*=\s*\['):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
     print('\n' + '=' * 60)
     print('PASS %d / FAIL %d' % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

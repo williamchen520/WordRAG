@@ -23,6 +23,8 @@
       "checkAIStatus": "ai-module.js"
     },
     "anki-module.js": {
+      "ankiExportErr": "use-graph-session.js",
+      "ankiExportMsg": "use-graph-session.js",
       "wordsInActiveDeck": "vocab-module-v2.js"
     },
     "app.js": {
@@ -71,6 +73,8 @@
       "translateVisibleExamples": "translation-module.js"
     },
     "cloze-module.js": {
+      "ankiExportErr": "use-graph-session.js",
+      "ankiExportMsg": "use-graph-session.js",
       "ankiFileName": "anki-module.js",
       "buildAnkiClozeTsv": "anki-module.js",
       "currentScopeName": "anki-module.js"
@@ -105,10 +109,31 @@
       "wordInfo": "use-search-session.js"
     },
     "graph-module.js": {
+      "displayDepth": "use-graph-session.js",
+      "edgeFocusMode": "use-graph-session.js",
+      "edgeStyle": "use-graph-session.js",
       "error": "use-search-session.js",
+      "filterActive": "use-graph-session.js",
+      "filterRelationType": "use-graph-session.js",
+      "fisheyeEnabled": "use-graph-session.js",
+      "fullNetworkMode": "use-graph-session.js",
+      "graphExportErr": "use-graph-session.js",
+      "graphExportMsg": "use-graph-session.js",
+      "graphReady": "use-graph-session.js",
+      "graphRelationTypes": "use-graph-session.js",
+      "graphStats": "use-graph-session.js",
       "loading": "use-search-session.js",
+      "nodeInfoData": "use-graph-session.js",
+      "nodeInfoLoading": "use-graph-session.js",
+      "nodeInfoPosition": "use-graph-session.js",
+      "nodeInfoVisible": "use-graph-session.js",
+      "physicsEnabled": "use-graph-session.js",
+      "radialCanGoBack": "use-graph-session.js",
+      "radialCrumb": "use-graph-session.js",
+      "radialMode": "use-graph-session.js",
       "relationTypeName": "relation-module.js",
       "searchWord": "use-search-session.js",
+      "selectedRelationTypes": "use-graph-session.js",
       "wordInfo": "use-search-session.js"
     },
     "help-module.js": {
@@ -141,6 +166,12 @@
       "markWordReviewed": "vocab-module-v2.js"
     },
     "relation-module.js": {
+      "graphRelationTypes": "use-graph-session.js",
+      "relationsViewMode": "use-graph-session.js",
+      "showRelationTagFilter": "use-graph-session.js",
+      "slotFilter": "use-graph-session.js",
+      "sourceFilter": "use-graph-session.js",
+      "tagFilter": "use-graph-session.js",
       "wordInfo": "use-search-session.js"
     },
     "sense-tag-module.js": {

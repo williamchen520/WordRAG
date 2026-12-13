@@ -105,9 +105,11 @@ def main():
        'graph-module 里不再有旧的 root/prefix/suffix 硬编码串')
     ok("'morpheme', 'affix'" not in g, '也不再有 morpheme/affix 硬编码串')
 
-    sect('§5 app.js：ref + 按组 computed')
+    sect('§5 app.js / graph composable：ref + 按组 computed')
     a = read(APPJS)
-    ok('var graphRelationTypes = ref([])' in a, 'graphRelationTypes 是 ref')
+    gs = read(APPJS.replace('app.js', 'use-graph-session.js'))
+    ok('var graphRelationTypes = Vue.ref([])' in gs or 'var graphRelationTypes = ref([])' in gs,
+       'graphRelationTypes 是 ref（V11.136 起在 use-graph-session.js）')
     # V11.128 起 relationGroupOptions 搬进 relation-module.js（模块自己的 computed）
     rel = read(RELATION)
     ok('relationGroupOptions = Vue.computed(' in rel,
@@ -116,7 +118,8 @@ def main():
     ok('NODE_GROUP_COLORS[' in rel, '组色取 NODE_GROUP_COLORS（与画布同源）')
 
     sect('§6 勾选语义（V11.106）：勾上=显示、取消=隐藏，空≠全显示')
-    ok('var filterActive = ref(false)' in a, 'filterActive 是 ref（区分「没筛过」与「显式选 0 个」）')
+    ok('var filterActive = Vue.ref(false)' in gs or 'var filterActive = ref(false)' in gs,
+       'filterActive 是 ref（V11.136 起在 use-graph-session.js）')
     ok('if (!filterActive || !filterActive.value) return true;' in g,
        'isRelationSelected 走 filterActive，不再用 length===0 判全显示')
     ok('var materializeFilter = function()' in g,
