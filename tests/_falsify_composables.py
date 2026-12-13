@@ -21,6 +21,7 @@ GUARD = os.path.join(ROOT, 'tests', 'check_composables.py')
 INDEX = os.path.join(ROOT, 'frontend', 'vue_latest', 'index.html')
 COMP = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-search-session.js')
 AI = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-ai-session.js')
+SHELL = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-shell-session.js')
 
 
 def mutate(name, path, old, new):
@@ -50,6 +51,8 @@ def main():
                '        searchHistory: searchHistory,\n', ''),
         mutate('D AI 工厂不再返回 aiSettings', AI,
                '        aiSettings: aiSettings,\n', ''),
+        mutate('E Shell 工厂不再返回 activeTab', SHELL,
+               '        activeTab: activeTab,\n', ''),
     ]
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))

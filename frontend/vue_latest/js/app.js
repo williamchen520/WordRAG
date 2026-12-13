@@ -59,33 +59,19 @@ var app = createApp({
         // 搜索相关（V11.136：状态与历史抽到 composables/use-search-session.js）
         var wordSeq = createSeqTicket();   // V11.127：主查询的换词票据（说明见 utils.js）
 
-        // 标签页
-        var activeTab = ref('word');
-        var tabs = reactive([
-            { id: 'word', name: '单词详情', icon: '📖', iconImg: '' },
-            { id: 'ai', name: 'AI助手', icon: '🤖', iconImg: 'img/ai-icon.png' },
-            { id: 'history', name: '搜索历史', icon: '🕐', iconImg: '' },
-            // V11.24：这个标签页的内容一直是「📚 单词本」面板，名字却叫「我的收藏」；
-            // 而详情页的「⭐ 收藏」写的是另一份旧列表 —— 名字、按钮、内容三者互相不对应。
-            // 现已统一到单词本一套数据，这里把名字改成实际内容。
-            { id: 'vocab', name: '单词本', icon: '📚', iconImg: '' }
-        ]);
-
-        // 快捷单词
-        var quickWords = ['biology', 'happy', 'impossible', 'emotional', 'technology', 'universe'];
-
-        // V11.26：本地数据「读不出来 / 存不进去」时的可见提示。
-        // 规则：**故障不许静默**。读不出来就当空数据启动没问题，但必须让人看见 ——
-        // 悄悄把用户的单词本清空，比报个错恶劣得多（他连「东西去哪了」都不知道）。
-        var storageNotice = ref('');
-        var addStorageNotice = function(text) {
-            if (!text) return;
-            storageNotice.value = storageNotice.value ? (storageNotice.value + '  ' + text) : text;
-        };
-        var dismissStorageNotice = function() { storageNotice.value = ''; };
+        // 标签页 / 快捷词 / 存储提示 / 免责 / 帮助：V11.136 起由 use-shell-session 提供。
+        var shellSession = window.createShellSession();
+        var activeTab = shellSession.activeTab;
+        var tabs = shellSession.tabs;
+        var quickWords = shellSession.quickWords;
+        var storageNotice = shellSession.storageNotice;
+        var addStorageNotice = shellSession.addStorageNotice;
+        var dismissStorageNotice = shellSession.dismissStorageNotice;
+        var consent = shellSession.consent;
+        var help = shellSession.help;
 
         // V11.136：搜索会话（当前词 / loading / error / wordInfo / 历史）从 setup 抽出。
-        // 必须放在 storageNotice 之后 —— 历史读坏时要把提示交给它。
+        // 必须排在 shell 之后 —— 历史读坏时要把提示交给 addStorageNotice。
         var searchSession = window.createSearchSession({
             addStorageNotice: addStorageNotice
         });
@@ -104,39 +90,7 @@ var app = createApp({
 
         // ==================== AI聊天相关响应式数据 ====================
         // V11.136：AI 对话/设置状态已抽到 use-ai-session.js（见下方解构）。
-        // V11.81：首次启动的免责声明（第 3/5 项）。`needs` 初始 **false**：
-        // 页面挂载后由 loadConsent() 问后端，问到了才决定弹不弹。
-        // 为什么不初始化成 true —— 无头回归只跑 setup()、不挂载，初始 true 会让
-        // 「模板引用」那几节平白多出一个全屏遮罩。真浏览器里 onMounted 必调
-        // loadConsent()，而它的两条失败路径（读不到 / 读出错）都是 fail-closed
-        // （照样弹），所以初始 false 不会把条款漏掉。
-        var consent = reactive({
-            needs: false,            // 要不要显示遮罩（后端说了算）
-            docVersion: '',          // 条款版本（**只有后端有**，前端不写第二份）
-            acceptedAt: '',          // 上次同意的时间（只显示，不参与判断）
-            agreed: false,           // 勾选状态（不持久化，见 consent-module 文件头）
-            saving: false,           // 正在提交
-            error: '',               // 写不进去时的原因（原样显示，不许吞）
-            overridable: false,      // 失败后才放出「仍然进入（本次不记录）」
-            // V11.113：正文比可视区高时，底部那条「下面还有」提示要不要显示
-            // （实测 1366×768 下正文 944px、可视 427px —— 不提示的话最后两段像被截断）
-            moreBelow: false,
-        });
-        // V11.81：帮助与常见问题（第 4/5 项）。`sys` 是 `/api/sysinfo` 的原样响应，
-        // 只在**打开帮助时**才去读（帮助页反复开关不该刷服务端日志），读到就一直用缓存。
-        // 初值 null 而不是空对象：模板据此区分「没读过」与「读过但字段缺失」——
-        // 空对象会让路径显示成空字符串，看起来像「路径是空的」。
-        var help = reactive({
-            open: false,             // 弹窗开关
-            openFaq: '',             // 当前展开的 FAQ id（空 = 全收起）
-            loading: false,          // 正在读 /api/sysinfo
-            sys: null,               // 系统信息（**后端原样**，前端不加工数字）
-            err: '',                 // 读系统信息失败的原因（原样显示）
-            folderBusy: '',          // 正在打开的目录键（log/user/data）
-            folderMsg: '',           // 「已打开 / 打不开」的结果
-            folderErr: false,        // 上面那条是不是错误
-        });
-        // V11.136：AI 状态从 setup 抽到 use-ai-session.js，避免与 consent/help 混在一起。
+        // V11.136：AI 状态从 setup 抽到 use-ai-session.js（consent/help 已由 shell 提供）。
         var aiSession = window.createAISession();
         var aiEnabled = aiSession.aiEnabled;
         var aiStatus = aiSession.aiStatus;

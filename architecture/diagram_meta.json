@@ -8,6 +8,7 @@
       "js/constants.js",
       "js/utils.js",
       "js/api.js",
+      "js/use-shell-session.js",
       "js/use-search-session.js",
       "js/use-ai-session.js",
       "js/vocab-module-v2.js",
@@ -1336,5 +1337,5 @@
       ]
     }
   },
-  "fingerprint": "9e3a97be3cf0ad8f27ac2b11f424dba92a9093759dbfe1b2266e8d9727d02214"
+  "fingerprint": "da83ad762185a81dc19acf06c601fecad82b51e6ad18b1f29ef0ad983d3a241f"
 }

@@ -509,8 +509,9 @@ def s4_consent(sections):
        '§4.19 遮罩压过 AI 设置弹窗（z-index %d > %d）—— 否则首次启动能绕过条款' % (z_consent, z_ai))
 
     app = read(APP_JS)
-    j = app.find('var consent = reactive({')
-    head = app[j:j + 400] if j >= 0 else ''
+    shell = read(os.path.join(os.path.dirname(APP_JS), 'use-shell-session.js'))
+    j = shell.find('var consent = Vue.reactive({')
+    head = shell[j:j + 400] if j >= 0 else ''
     ok('needs: false' in head,
        '§4.20 reactive 的 needs 初值 false（初值 true 会让无头回归平白多出遮罩）')
     ok('consent: consent,' in app, '§4.21 ctx 里有 consent（模板要看得见）')
@@ -643,8 +644,9 @@ def s5_help(sections):
     ok(z_help < z_consent, '§5.19 帮助低于免责声明（%d < %d）—— 没同意条款时不能被帮助盖住' % (z_help, z_consent))
 
     app = read(APP_JS)
-    j = app.find('var help = reactive({')
-    head = app[j:j + 400] if j >= 0 else ''
+    shell = read(os.path.join(os.path.dirname(APP_JS), 'use-shell-session.js'))
+    j = shell.find('var help = Vue.reactive({')
+    head = shell[j:j + 400] if j >= 0 else ''
     ok('sys: null' in head, '§5.20 sys 初值 null（空对象会把路径显示成空字符串，像"路径是空的"）')
     ok('help: help,' in app, '§5.21 ctx 里有 help（模板要看得见）')
     ok('window.createHelpModule(ctx)' in app and '...helpModule,' in app,

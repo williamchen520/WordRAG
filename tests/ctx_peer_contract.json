@@ -7,6 +7,7 @@
       "getStudyReport": "report-module.js"
     },
     "ai-module.js": {
+      "activeTab": "use-shell-session.js",
       "aiEnabled": "use-ai-session.js",
       "aiInput": "use-ai-session.js",
       "aiLoading": "use-ai-session.js",
@@ -80,6 +81,9 @@
     "confusables-module.js": {
       "searchWord": "use-search-session.js"
     },
+    "consent-module.js": {
+      "consent": "use-shell-session.js"
+    },
     "degree-scale-module.js": {
       "searchWord": "use-search-session.js",
       "wordInfo": "use-search-session.js"
@@ -108,6 +112,7 @@
       "wordInfo": "use-search-session.js"
     },
     "help-module.js": {
+      "help": "use-shell-session.js",
       "openAISettings": "ai-settings-module.js"
     },
     "morphology-module.js": {
@@ -152,8 +157,12 @@
       "searchWord": "use-search-session.js"
     },
     "vocab-module-v2.js": {
+      "addStorageNotice": "use-shell-session.js",
       "clozeRejectReason": "anki-module.js",
       "parseVocabText": "anki-module.js"
+    },
+    "vocab-sync.js": {
+      "addStorageNotice": "use-shell-session.js"
     },
     "wordnet-module.js": {
       "searchWord": "use-search-session.js"

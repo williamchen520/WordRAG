@@ -121,6 +121,35 @@ def main():
                     r'var\s+aiLoading\s*=\s*ref\('):
             ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
 
+    print('\n§6 Shell composable 契约')
+    SHELL = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-shell-session.js')
+    if not os.path.exists(SHELL):
+        ok(False, 'use-shell-session.js 存在')
+    else:
+        shell = open(SHELL, encoding='utf-8').read()
+        ok('use-shell-session.js' in scripts, 'index.html 加载了 use-shell-session.js')
+        if 'use-shell-session.js' in scripts and 'app.js' in scripts:
+            i_shell = scripts.index('use-shell-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_shell < i_app, 'shell composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_shell > i_utils, 'shell composable 排在 utils.js 之后')
+        ok('// @ts-check' in shell, 'use-shell-session.js 带 // @ts-check')
+        ok('window.createShellSession = function' in shell, '导出 window.createShellSession')
+        ok('window.createShellSession(' in app, 'app.js 调用了 createShellSession')
+        for key in ('activeTab', 'tabs', 'quickWords', 'storageNotice',
+                    'addStorageNotice', 'dismissStorageNotice', 'consent', 'help'):
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), shell) is not None,
+               'Shell 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*shellSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = shellSession.%s' % (key, key))
+        for pat in (r'var\s+activeTab\s*=\s*ref\(',
+                    r'var\s+tabs\s*=\s*reactive\(',
+                    r'var\s+quickWords\s*=\s*\[',
+                    r'var\s+consent\s*=\s*reactive\(',
+                    r'var\s+help\s*=\s*reactive\('):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
     print('\n' + '=' * 60)
     print('PASS %d / FAIL %d' % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

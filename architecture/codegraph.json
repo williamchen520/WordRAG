@@ -63,6 +63,7 @@
     "js/constants.js",
     "js/utils.js",
     "js/api.js",
+    "js/use-shell-session.js",
     "js/use-search-session.js",
     "js/use-ai-session.js",
     "js/vocab-module-v2.js",
