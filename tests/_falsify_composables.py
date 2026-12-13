@@ -28,6 +28,7 @@ QUIZ = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-quiz-session.js')
 LOOKUP = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-lookup-session.js')
 SYNC = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-sync-session.js')
 DETAIL = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-detail-session.js')
+LOCAL = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-local-ui-session.js')
 
 
 def mutate(name, path, old, new):
@@ -71,6 +72,8 @@ def main():
                '        syncUser: syncUser,\n', ''),
         mutate('K Detail 工厂不再返回 morphologyLoading', DETAIL,
                '        morphologyLoading: morphologyLoading,\n', ''),
+        mutate('L LocalUi 工厂不再返回 soundEnabled', LOCAL,
+               '        soundEnabled: soundEnabled,\n', ''),
     ]
     hits = sum(1 for r in results if r)
     print('\n变异 %d 个：命中 %d，未命中 %d' % (len(results), hits, len(results) - hits))

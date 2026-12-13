@@ -297,6 +297,7 @@
         "aiStatus": "use-ai-session.js",
         "loading": "use-search-session.js",
         "searchWord": "use-search-session.js",
+        "soundEnabled": "use-local-ui-session.js",
         "wordInfo": "use-search-session.js"
       },
       "ai-settings-module.js": {
@@ -539,10 +540,13 @@
       },
       "speech-module.js": {
         "aiInput": "use-ai-session.js",
+        "isAIRecording": "use-local-ui-session.js",
+        "isSearchRecording": "use-local-ui-session.js",
         "searchWord": "use-search-session.js"
       },
       "translation-module.js": {
-        "etymologyTranslationSource": "etymology-tree-module.js"
+        "etymologyTranslationSource": "etymology-tree-module.js",
+        "examplesExpanded": "use-local-ui-session.js"
       },
       "uspron-module.js": {
         "searchWord": "use-search-session.js",
@@ -1176,6 +1180,7 @@
     "js/use-lookup-session.js",
     "js/use-sync-session.js",
     "js/use-detail-session.js",
+    "js/use-local-ui-session.js",
     "js/vocab-module-v2.js",
     "js/anki-module.js",
     "js/speech-module.js",
@@ -1215,25 +1220,25 @@
       "factory": "AIAdvice",
       "kind": "factory",
       "lines": 341,
-      "load_index": 27
+      "load_index": 28
     },
     "ai-module.js": {
       "factory": "AI",
       "kind": "factory",
       "lines": 360,
-      "load_index": 15
+      "load_index": 16
     },
     "ai-settings-module.js": {
       "factory": "AISettings",
       "kind": "factory",
       "lines": 352,
-      "load_index": 39
+      "load_index": 40
     },
     "anki-module.js": {
       "factory": "Anki",
       "kind": "factory",
       "lines": 521,
-      "load_index": 13
+      "load_index": 14
     },
     "api.js": {
       "factory": "",
@@ -1244,32 +1249,32 @@
     "app.js": {
       "factory": "Vocab",
       "kind": "app",
-      "lines": 1790,
-      "load_index": 44
+      "lines": 1795,
+      "load_index": 45
     },
     "cloze-module.js": {
       "factory": "Cloze",
       "kind": "factory",
       "lines": 485,
-      "load_index": 23
+      "load_index": 24
     },
     "collocation-module.js": {
       "factory": "Collocation",
       "kind": "factory",
       "lines": 540,
-      "load_index": 30
+      "load_index": 31
     },
     "confusables-module.js": {
       "factory": "Confusables",
       "kind": "factory",
       "lines": 138,
-      "load_index": 37
+      "load_index": 38
     },
     "consent-module.js": {
       "factory": "Consent",
       "kind": "factory",
       "lines": 258,
-      "load_index": 40
+      "load_index": 41
     },
     "constants.js": {
       "factory": "",
@@ -1281,121 +1286,121 @@
       "factory": "DegreeScale",
       "kind": "factory",
       "lines": 86,
-      "load_index": 38
+      "load_index": 39
     },
     "ecdict-module.js": {
       "factory": "Ecdict",
       "kind": "factory",
       "lines": 192,
-      "load_index": 31
+      "load_index": 32
     },
     "etymology-story-module.js": {
       "factory": "EtymologyStory",
       "kind": "factory",
       "lines": 111,
-      "load_index": 35
+      "load_index": 36
     },
     "etymology-tree-module.js": {
       "factory": "EtymologyTree",
       "kind": "factory",
       "lines": 83,
-      "load_index": 36
+      "load_index": 37
     },
     "family-module.js": {
       "factory": "Family",
       "kind": "factory",
       "lines": 469,
-      "load_index": 28
+      "load_index": 29
     },
     "family-tree.js": {
       "factory": "",
       "kind": "globals",
       "lines": 200,
-      "load_index": 19
+      "load_index": 20
     },
     "graph-module.js": {
       "factory": "Graph",
       "kind": "factory",
       "lines": 2270,
-      "load_index": 21
+      "load_index": 22
     },
     "help-module.js": {
       "factory": "Help",
       "kind": "factory",
       "lines": 326,
-      "load_index": 41
+      "load_index": 42
     },
     "morphology-module.js": {
       "factory": "Morphology",
       "kind": "factory",
       "lines": 69,
-      "load_index": 16
+      "load_index": 17
     },
     "origin-module.js": {
       "factory": "Origin",
       "kind": "factory",
       "lines": 100,
-      "load_index": 34
+      "load_index": 35
     },
     "path-module.js": {
       "factory": "Path",
       "kind": "factory",
       "lines": 147,
-      "load_index": 43
+      "load_index": 44
     },
     "plan-module.js": {
       "factory": "Plan",
       "kind": "factory",
       "lines": 388,
-      "load_index": 26
+      "load_index": 27
     },
     "quiz-module.js": {
       "factory": "Quiz",
       "kind": "factory",
       "lines": 316,
-      "load_index": 24
+      "load_index": 25
     },
     "radial-categories.js": {
       "factory": "",
       "kind": "globals",
       "lines": 125,
-      "load_index": 18
+      "load_index": 19
     },
     "radial-layout.js": {
       "factory": "",
       "kind": "globals",
       "lines": 198,
-      "load_index": 17
+      "load_index": 18
     },
     "relation-module.js": {
       "factory": "Relation",
       "kind": "factory",
       "lines": 522,
-      "load_index": 20
+      "load_index": 21
     },
     "report-module.js": {
       "factory": "Report",
       "kind": "factory",
       "lines": 212,
-      "load_index": 25
+      "load_index": 26
     },
     "sense-tag-module.js": {
       "factory": "SenseTag",
       "kind": "factory",
       "lines": 140,
-      "load_index": 29
+      "load_index": 30
     },
     "speech-module.js": {
       "factory": "Speech",
       "kind": "factory",
       "lines": 111,
-      "load_index": 14
+      "load_index": 15
     },
     "translation-module.js": {
       "factory": "Translation",
       "kind": "factory",
       "lines": 331,
-      "load_index": 42
+      "load_index": 43
     },
     "use-ai-session.js": {
       "factory": "",
@@ -1414,6 +1419,12 @@
       "kind": "composable",
       "lines": 148,
       "load_index": 6
+    },
+    "use-local-ui-session.js": {
+      "factory": "",
+      "kind": "composable",
+      "lines": 29,
+      "load_index": 12
     },
     "use-lookup-session.js": {
       "factory": "",
@@ -1455,7 +1466,7 @@
       "factory": "UsPron",
       "kind": "factory",
       "lines": 187,
-      "load_index": 33
+      "load_index": 34
     },
     "utils.js": {
       "factory": "",
@@ -1467,19 +1478,19 @@
       "factory": "Vocab",
       "kind": "factory",
       "lines": 785,
-      "load_index": 12
+      "load_index": 13
     },
     "vocab-sync.js": {
       "factory": "VocabSync",
       "kind": "factory",
       "lines": 258,
-      "load_index": 22
+      "load_index": 23
     },
     "wordnet-module.js": {
       "factory": "Wordnet",
       "kind": "factory",
       "lines": 189,
-      "load_index": 32
+      "load_index": 33
     }
   },
   "sources": {
@@ -1488,11 +1499,11 @@
   },
   "stats": {
     "ctx_hub_points": 206,
-    "ctx_peer_points": 251,
+    "ctx_peer_points": 255,
     "factory_modules": 29,
     "fetch_calls": 11,
     "global_dep_points": 84,
     "global_symbols": 52,
-    "js_files": 45
+    "js_files": 46
   }
 }

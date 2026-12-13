@@ -30,6 +30,7 @@
       "aiStatus": "use-ai-session.js",
       "loading": "use-search-session.js",
       "searchWord": "use-search-session.js",
+      "soundEnabled": "use-local-ui-session.js",
       "wordInfo": "use-search-session.js"
     },
     "ai-settings-module.js": {
@@ -272,10 +273,13 @@
     },
     "speech-module.js": {
       "aiInput": "use-ai-session.js",
+      "isAIRecording": "use-local-ui-session.js",
+      "isSearchRecording": "use-local-ui-session.js",
       "searchWord": "use-search-session.js"
     },
     "translation-module.js": {
-      "etymologyTranslationSource": "etymology-tree-module.js"
+      "etymologyTranslationSource": "etymology-tree-module.js",
+      "examplesExpanded": "use-local-ui-session.js"
     },
     "uspron-module.js": {
       "searchWord": "use-search-session.js",

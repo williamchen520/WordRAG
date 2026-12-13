@@ -350,6 +350,36 @@ def main():
                     r'var\s+morphologyAnalysis\s*=\s*ref\('):
             ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
 
+    print('\n§13 Local UI composable 契约')
+    LOCAL = os.path.join(ROOT, 'frontend', 'vue_latest', 'js', 'use-local-ui-session.js')
+    if not os.path.exists(LOCAL):
+        ok(False, 'use-local-ui-session.js 存在')
+    else:
+        local = open(LOCAL, encoding='utf-8').read()
+        ok('use-local-ui-session.js' in scripts, 'index.html 加载了 use-local-ui-session.js')
+        if 'use-local-ui-session.js' in scripts and 'app.js' in scripts:
+            i_u = scripts.index('use-local-ui-session.js')
+            i_app = scripts.index('app.js')
+            i_utils = scripts.index('utils.js') if 'utils.js' in scripts else -1
+            ok(i_u < i_app, 'local-ui composable 排在 app.js 之前')
+            ok(i_utils >= 0 and i_u > i_utils, 'local-ui composable 排在 utils.js 之后')
+        ok('// @ts-check' in local, 'use-local-ui-session.js 带 // @ts-check')
+        ok('window.createLocalUiSession = function' in local, '导出 window.createLocalUiSession')
+        ok('window.createLocalUiSession(' in app, 'app.js 调用了 createLocalUiSession')
+        lkeys = ['soundEnabled', 'isSearchRecording', 'isAIRecording',
+                 'examplesExpanded', 'legacyFavNotice']
+        for key in lkeys:
+            ok(re.search(r'\b%s\s*:\s*%s\b' % (key, key), local) is not None,
+               'LocalUi 工厂返回 %s' % key)
+            ok(re.search(r'var\s+%s\s*=\s*localUiSession\.%s\b' % (key, key), app),
+               'app.js 解构 %s = localUiSession.%s' % (key, key))
+        for pat in (r'var\s+soundEnabled\s*=\s*ref\(',
+                    r'var\s+isSearchRecording\s*=\s*ref\(',
+                    r'var\s+isAIRecording\s*=\s*ref\(',
+                    r'var\s+examplesExpanded\s*=\s*ref\(',
+                    r'var\s+legacyFavNotice\s*=\s*ref\('):
+            ok(re.search(pat, app) is None, 'app.js 没有回流定义：%s' % pat)
+
     print('\n' + '=' * 60)
     print('PASS %d / FAIL %d' % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

@@ -147,6 +147,14 @@ var app = createApp({
         var morphologyError = detailSession.morphologyError;
         var morphologyTime = detailSession.morphologyTime;
 
+        // V11.136：最后 5 个本地 UI 开关。
+        var localUiSession = window.createLocalUiSession();
+        var soundEnabled = localUiSession.soundEnabled;
+        var isSearchRecording = localUiSession.isSearchRecording;
+        var isAIRecording = localUiSession.isAIRecording;
+        var examplesExpanded = localUiSession.examplesExpanded;
+        var legacyFavNotice = localUiSession.legacyFavNotice;
+
         // ==================== 图谱内部变量（非响应式） ====================
         var cy = null;                          // Cytoscape实例
         var expandedNodeSet = new Set();       // 已展开的节点集合
@@ -167,9 +175,8 @@ var app = createApp({
 
         // 清空AI聊天记录
 
-        // ==================== AI音效（摩斯码+电流声） ====================
+        // AI音效（摩斯码+电流声）：状态在 use-local-ui-session.js
         var audioContext = null;
-        var soundEnabled = ref(true);  // 音效开关
 
         // 初始化AudioContext（需要用户交互后才能创建）
 
@@ -184,8 +191,6 @@ var app = createApp({
         // 发送AI问题（带音效）
 
         // ==================== 语音输入（Web Speech API） ====================
-        var isSearchRecording = ref(false);
-        var isAIRecording = ref(false);
         var speechRecognition = null;
 
         // 初始化语音识别
@@ -592,7 +597,7 @@ var app = createApp({
 
         // ==================== V11.3 例句默认折叠 ====================
         // 例句是否展开（默认 false → 只显示前 EXAMPLES_PREVIEW_COUNT 条）
-        var examplesExpanded = ref(false);
+        // 例句是否展开（状态在 use-local-ui-session.js）
 
         // V11.3：默认折叠时预览的例句条数
         var EXAMPLES_PREVIEW_COUNT = 2;
@@ -1309,7 +1314,7 @@ var app = createApp({
 
         // V11.24：旧版「⭐ 收藏」列表并入单词本（一次性，原数据留备份不删）。
         // 必须在 loadVocab() 之后 —— 迁移调用的 addToVocabBook 会写 vocabWords。
-        var legacyFavNotice = ref('');
+        // 旧收藏迁移提示（状态在 use-local-ui-session.js）
         var dismissLegacyFavNotice = function() { legacyFavNotice.value = ''; };
         try {
             var legacyFavMigrated = ctx.migrateLegacyFavorites();
